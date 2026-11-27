@@ -1,0 +1,17 @@
+{
+  "id": "video-001",
+  "object": "interaction",
+  "model": "gemini-omni-1.2-flash",
+  "status": "completed",
+  "created": "2026-11-27T00:00:00Z",
+  "updated": "2026-11-27T00:00:03Z",
+  "steps": [
+    {"type": "user_input", "content": [
+      {"type": "image", "mime_type": "image/png", "data": "aW5wdXQgaW1hZ2U="},
+      {"type": "video", "mime_type": "video/mp4", "data": "aW5wdXQgdmlkZW8="}
+    ]},
+    {"type": "model_output", "content": [
+      {"type": "video", "mime_type": "video/mp4", "data": "Z2VuZXJhdGVkIHZpZGVv"}
+    ]}
+  ]
+}

@@ -1,0 +1,24 @@
+"""Provider registration without changes to existing provider implementations."""
+
+from gevanni.providers.base import Provider
+
+
+class ProviderRegistry:
+    def __init__(self) -> None:
+        self._providers: dict[str, type[Provider]] = {}
+
+    def register(self, provider: type[Provider]) -> None:
+        if provider.name in self._providers:
+            raise ValueError(f"Provider already registered: {provider.name}")
+        self._providers[provider.name] = provider
+
+    def all(self) -> tuple[type[Provider], ...]:
+        return tuple(self._providers.values())
+
+
+def default_registry() -> ProviderRegistry:
+    from gevanni.providers.gemini import GeminiProvider
+
+    registry = ProviderRegistry()
+    registry.register(GeminiProvider)
+    return registry

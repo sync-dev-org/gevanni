@@ -1,0 +1,16 @@
+{
+  "id": "image-001",
+  "object": "interaction",
+  "model": "gemini-nano-banana-2.1",
+  "status": "completed",
+  "created": "2026-11-27T00:00:00Z",
+  "updated": "2026-11-27T00:00:01Z",
+  "steps": [
+    {"type": "user_input", "content": [{"type": "image", "mime_type": "image/png", "data": "aW5wdXQgaW1hZ2U="}]},
+    {"type": "thought", "content": [{"type": "image", "mime_type": "image/png", "data": "dGhvdWdodA=="}]},
+    {"type": "model_output", "content": [
+      {"type": "text", "text": "Here is the generated image."},
+      {"type": "image", "mime_type": "image/png", "data": "Z2VuZXJhdGVkIGltYWdl"}
+    ]}
+  ]
+}

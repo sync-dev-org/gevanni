@@ -1,0 +1,9 @@
+{
+  "id": "video-001",
+  "object": "interaction",
+  "model": "gemini-omni-1.2-flash",
+  "status": "in_progress",
+  "created": "2026-11-27T00:00:00Z",
+  "updated": "2026-11-27T00:00:00Z",
+  "steps": []
+}
