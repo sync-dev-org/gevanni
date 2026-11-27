@@ -186,7 +186,10 @@ def test_errors_never_expose_api_key(write_job, raw_response, monkeypatch, failu
         if failure == "transport":
             raise httpx.ReadTimeout(f"request failed with {key}", request=request)
         if failure == "http":
-            return httpx.Response(401, json={"error": {"message": f"Bad key {key}"}})
+            return httpx.Response(
+                401,
+                json={"error": {"message": f"Bad key {key}", "code": f"invalid_key_{key}"}},
+            )
         payload = raw_response("image_create")
         payload["id"] = f"request-{key}"
         payload["steps"] = []
@@ -205,6 +208,67 @@ def test_errors_never_expose_api_key(write_job, raw_response, monkeypatch, failu
     assert result.stderr
     assert key not in result.output + result.stderr
     assert not isinstance(result.exception, httpx.HTTPError)
+    if failure == "http":
+        assert "Bad key [REDACTED]" in result.stderr
+        assert "invalid_key_[REDACTED]" in result.stderr
+
+
+@pytest.mark.req("SP-GEVANNI-24")
+@pytest.mark.parametrize("code", ["invalid_request", 400])
+def test_http_error_reports_api_message_and_code(write_job, monkeypatch, code):
+    """Rejected API requests report their HTTP status, API code and message in stderr."""
+    from gevanni.cli import create_app
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    message = "Image delivery mode is not supported."
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(400, json={"error": {"message": message, "code": code}})
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["gemini", "run", "-c", str(write_job())],
+    )
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "HTTP 400" in result.stderr
+    assert str(code) in result.stderr.split("HTTP 400", 1)[1]
+    assert message in result.stderr
+    assert len(requests) == 1
+
+
+@pytest.mark.req("SP-GEVANNI-24")
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"upstream unavailable",
+        b'{"message": "unrelated field"}',
+        b"null",
+        b"[]",
+        b'{"error": "unstructured error"}',
+        b'{"error": {}}',
+    ],
+)
+def test_http_error_without_structured_details_reports_only_status(write_job, monkeypatch, body):
+    """API failures without structured error details retain the HTTP status diagnostic."""
+    from gevanni.cli import create_app
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    def respond(request):
+        return httpx.Response(400, content=body)
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["gemini", "run", "-c", str(write_job())],
+    )
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "API request failed (HTTP 400)" in result.stderr
+    assert ":" not in result.stderr
+    assert "Traceback" not in result.stderr
 
 
 @pytest.mark.req("SP-GEVANNI-25")

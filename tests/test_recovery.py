@@ -9,7 +9,9 @@ from typer.testing import CliRunner
 
 @pytest.mark.req("SP-GEVANNI-3")
 @pytest.mark.req("SP-GEVANNI-5")
-@pytest.mark.parametrize("failure", ["unauthorized", "server", "connection"])
+@pytest.mark.req("SP-GEVANNI-24")
+@pytest.mark.req("SP-GEVANNI-6")
+@pytest.mark.parametrize("failure", ["unauthorized", "server", "connection", "api_error"])
 def test_run_returns_accepted_id_when_polling_fails(write_job, monkeypatch, failure):
     """A failed poll returns the accepted ID in stdout so the caller can fetch or cancel it."""
     from gevanni.cli import create_app
@@ -31,6 +33,11 @@ def test_run_returns_accepted_id_when_polling_fails(write_job, monkeypatch, fail
             )
         if failure == "connection":
             raise httpx.ConnectError(f"connection failed with {key}", request=request)
+        if failure == "api_error":
+            return httpx.Response(
+                401,
+                json={"error": {"message": f"Bad key {key}", "code": "invalid_key"}},
+            )
         return httpx.Response(401 if failure == "unauthorized" else 503, text=key)
 
     result = CliRunner().invoke(
@@ -45,10 +52,13 @@ def test_run_returns_accepted_id_when_polling_fails(write_job, monkeypatch, fail
     }
     assert sum(request.method == "POST" for request in requests) == 1
     gets = [request for request in requests if request.method == "GET"]
-    assert len(gets) == (1 if failure == "unauthorized" else 3)
+    assert len(gets) == (1 if failure in {"unauthorized", "api_error"} else 3)
     assert all(request.url.path == "/v1beta/interactions/known-background-id" for request in gets)
     assert result.stderr
     assert key not in result.stdout + result.stderr
+    if failure == "api_error":
+        assert "Bad key [REDACTED]" in result.stderr
+        assert "invalid_key" in result.stderr
 
 
 @pytest.mark.req("SP-GEVANNI-3")

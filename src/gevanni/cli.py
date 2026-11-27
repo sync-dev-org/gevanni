@@ -73,7 +73,22 @@ def _error_message(error: Exception) -> str:
             for item in error.errors(include_input=False, include_url=False)
         )
     if isinstance(error, httpx.HTTPStatusError):
-        return f"API request failed (HTTP {error.response.status_code})"
+        status = f"HTTP {error.response.status_code}"
+        try:
+            payload = error.response.json()
+        except ValueError:
+            payload = None
+        details = payload.get("error") if isinstance(payload, dict) else None
+        if not isinstance(details, dict):
+            return f"API request failed ({status})"
+        code = details.get("code")
+        if type(code) in (str, int) and code != "":
+            status += f" {code}"
+        message = f"API request failed ({status})"
+        detail_message = details.get("message")
+        if isinstance(detail_message, str) and detail_message:
+            message += f": {detail_message}"
+        return message
     if isinstance(error, httpx.RequestError):
         return f"API request failed ({type(error).__name__})"
     return str(error)
