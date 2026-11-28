@@ -10,12 +10,18 @@ import typer
 from pydantic import ValidationError
 from ruamel.yaml import YAML
 
+from gevanni import (
+    AcceptedInteractionError,
+    APIError,
+    JobValidationError,
+    Result,
+    Session,
+    TransportError,
+)
 from gevanni.auth import redact
-from gevanni.http import RestClient
 from gevanni.jobs import load_job, load_output_job
 from gevanni.providers import ProviderRegistry, default_registry
 from gevanni.providers.base import Provider
-from gevanni.runner import AcceptedInteractionError, Runner
 
 ConfigPath = Annotated[
     Path, typer.Option("--config", "-c", exists=True, dir_okay=False, readable=True)
@@ -45,64 +51,74 @@ async def _execute(
     request_id: str | None,
     transport: httpx.AsyncBaseTransport | None,
     secrets: set[str],
-) -> dict[str, Any] | None:
+) -> Result | None:
     if operation == "validate":
         assert config is not None
         job = load_job(config)
-        provider_type.validate(job)
+        Session(provider_type).validate(job)
         typer.echo(redact(f"valid: {job.app_id}", secrets))
         return None
     if request_id == "":
         raise ValueError("The interaction ID must not be empty")
-    base_url, headers = provider_type.connection()
-    secrets.update(headers.values())
-    client = RestClient(
-        base_url,
-        headers_provider=lambda method, url: provider.headers(method, url),
-        transport=transport,
-    )
-    provider = provider_type(client)
-    try:
-        async with client:
-            runner = Runner(provider)
+    async with Session(provider_type, transport=transport) as session:
+        try:
+            # Preserve the CLI's configuration diagnostics before reading the job.
+            await session._get_runner()
             if operation == "cancel":
                 assert request_id is not None
-                return await runner.cancel(request_id)
+                return await session.cancel(request_id)
             assert config is not None
             if operation == "fetch":
                 assert request_id is not None
-                return await runner.fetch(load_output_job(config), request_id)
-            return await runner.run(load_job(config))
-    finally:
-        secrets.update(provider.secrets)
+                return await session.fetch(request_id, output=load_output_job(config))
+            job = load_job(config)
+            return await session.run(job, output=job)
+        finally:
+            secrets.update(session.secrets)
 
 
 def _error_message(error: Exception) -> str:
+    if isinstance(error, JobValidationError):
+        return "\n".join(
+            f"{'.'.join(map(str, issue.location))}: {issue.message}"
+            if issue.location is not None
+            else issue.message
+            for issue in error.issues
+        )
     if isinstance(error, ValidationError):
         return "\n".join(
             f"{'.'.join(map(str, item['loc']))}: {item['msg']}"
             for item in error.errors(include_input=False, include_url=False)
         )
-    if isinstance(error, httpx.HTTPStatusError):
-        status = f"HTTP {error.response.status_code}"
-        try:
-            payload = error.response.json()
-        except ValueError:
-            payload = None
-        details = payload.get("error") if isinstance(payload, dict) else None
-        if not isinstance(details, dict):
-            return f"API request failed ({status})"
-        code = details.get("code")
-        if type(code) in (str, int) and code != "":
-            status += f" {code}"
+    if isinstance(error, APIError):
+        status = f"HTTP {error.status_code}"
+        if error.code is not None:
+            status += f" {error.code}"
         message = f"API request failed ({status})"
-        detail_message = details.get("message")
-        if isinstance(detail_message, str) and detail_message:
-            message += f": {detail_message}"
+        if error.message:
+            message += f": {error.message}"
         return message
-    if isinstance(error, httpx.RequestError):
-        return f"API request failed ({type(error).__name__})"
+    if isinstance(error, TransportError):
+        return f"API request failed ({error.kind})"
     return str(error)
+
+
+def _result_payload(result: Result, *, cancel: bool = False) -> dict[str, Any]:
+    if cancel:
+        return {"request_id": result.request_id, "status": result.status}
+    takes = []
+    if result.take is not None:
+        takes.append(
+            {
+                "take": result.take,
+                "request_id": result.request_id,
+                "batches": [
+                    {"batch": batch, "file_path": str(item.file_path)}
+                    for batch, item in enumerate(result.artifacts, start=1)
+                ],
+            }
+        )
+    return {"request_id": result.request_id, "takes": takes, "status": result.status}
 
 
 def _command(
@@ -119,14 +135,15 @@ def _command(
         )
     except Exception as error:
         if isinstance(error, AcceptedInteractionError):
-            _emit(error.result, secrets)
+            if operation == "run":
+                _emit(_result_payload(error.result), secrets)
             error = error.cause
         typer.echo(redact(_error_message(error), secrets), err=True)
         raise typer.Exit(1) from None
     if payload is not None:
-        _emit(payload, secrets)
+        _emit(_result_payload(payload, cancel=operation == "cancel"), secrets)
         successful = {"cancelled"} if operation == "cancel" else {"completed", "in_progress"}
-        if payload["status"] not in successful:
+        if payload.status not in successful:
             raise typer.Exit(2)
 
 

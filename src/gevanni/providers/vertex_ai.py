@@ -5,7 +5,7 @@ import base64
 import binascii
 import json
 import mimetypes
-import os
+import threading
 from collections.abc import AsyncIterator
 from typing import Any, ClassVar, Self
 from urllib.parse import quote
@@ -16,6 +16,7 @@ from google.auth.credentials import Credentials
 from google.auth.transport.requests import Request
 from pydantic import Field, field_validator, model_validator
 
+from gevanni.config import VertexAIConfig
 from gevanni.http import RestClient
 from gevanni.jobs import Job
 from gevanni.media import Media
@@ -150,20 +151,19 @@ class VertexAIProvider(GeminiProvider):
         )
     }
 
-    def __init__(self, client: RestClient) -> None:
+    def __init__(self, client: RestClient, *, config: VertexAIConfig | None = None) -> None:
         super().__init__(client)
-        project = os.environ.get("GOOGLE_CLOUD_PROJECT", "").strip()
-        if not project:
-            raise ValueError("GOOGLE_CLOUD_PROJECT is required")
-        location = os.environ.get("GOOGLE_CLOUD_LOCATION", "global").strip()
-        if not location:
-            raise ValueError("GOOGLE_CLOUD_LOCATION must not be empty")
+        config = (config or VertexAIConfig()).resolved()
+        project, location = config.project, config.location
         self._location = location
         self._location_path = (
             f"v1/projects/{quote(project, safe='')}/locations/{quote(location, safe='')}"
         )
         self.interactions_path = f"{self._location_path}/interactions"
-        self._credentials: Credentials | None = None
+        self._credentials: Credentials | None = config.credentials
+        self._auth_lock = threading.Lock()
+        if self._credentials is not None and self._credentials.token:
+            self.secrets.add(self._credentials.token)
 
     @staticmethod
     def _generate_speech_body(parameters: VertexFlashTTS) -> dict[str, Any]:
@@ -395,10 +395,17 @@ class VertexAIProvider(GeminiProvider):
 
     @classmethod
     def connection(cls) -> tuple[str, dict[str, str]]:
+        import os
+
         base_url = os.environ.get("GOOGLE_VERTEX_BASE_URL", "https://aiplatform.googleapis.com")
         return base_url.rstrip("/") + "/", {}
 
     def _authentication_headers(self, method: str, url: str) -> dict[str, str]:
+        # The worker thread retains this lock even if its awaiting task is cancelled.
+        with self._auth_lock:
+            return self._locked_authentication_headers(method, url)
+
+    def _locked_authentication_headers(self, method: str, url: str) -> dict[str, str]:
         if self._credentials is None:
             self._credentials, _ = google.auth.default(
                 scopes=["https://www.googleapis.com/auth/cloud-platform"]

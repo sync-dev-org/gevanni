@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from gevanni.jobs import OutputJob
+from gevanni.jobs import Output
 
 _AUDIO_EXTENSIONS = {"audio/wav": ".wav", "audio/mp3": ".mp3", "audio/mpeg": ".mp3"}
 
@@ -41,7 +41,7 @@ def next_take(output_dir: Path) -> int:
 
 
 async def save_media(
-    job: OutputJob,
+    job: Output,
     media: Sequence[Media],
     *,
     take: int,

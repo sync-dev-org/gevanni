@@ -9,6 +9,8 @@ from urllib.parse import quote
 
 from pydantic import Field
 
+from gevanni.config import GeminiConfig
+from gevanni.http import RestClient
 from gevanni.jobs import Job
 from gevanni.media import Media
 from gevanni.parameters import (
@@ -109,6 +111,17 @@ class GeminiProvider(Provider):
         )
     }
     interactions_path = "v1beta/interactions"
+
+    def __init__(self, client: RestClient, *, config: GeminiConfig | None = None) -> None:
+        super().__init__(client)
+        self._config = config
+        if config is not None and config.api_key:
+            self.secrets.add(config.api_key)
+
+    async def headers(self, method: str, url: str) -> dict[str, str]:
+        if self._config is None:
+            return await super().headers(method, url)
+        return {"x-goog-api-key": self._config.api_key}
 
     @classmethod
     def known_secrets(cls) -> set[str]:

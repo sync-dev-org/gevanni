@@ -48,17 +48,13 @@ def test_image_job_builds_request_and_saves_only_model_output(
 
     result = asyncio.run(exercise())
     expected = tmp_path / "output/v1-1/robot_v1-1-1.png"
-    assert result == {
-        "request_id": "image-001",
-        "status": "completed",
-        "takes": [
-            {
-                "take": 1,
-                "request_id": "image-001",
-                "batches": [{"batch": 1, "file_path": str(expected)}],
-            }
-        ],
-    }
+    assert result.request_id == "image-001"
+    assert result.status == "completed"
+    assert result.take == 1
+    assert [
+        {"batch": batch, "file_path": str(item.file_path)}
+        for batch, item in enumerate(result.artifacts, start=1)
+    ] == [{"batch": 1, "file_path": str(expected)}]
     assert expected.read_bytes() == b"generated image"
     assert list(expected.parent.iterdir()) == [expected]
     assert len(requests) == 1
@@ -128,9 +124,12 @@ def test_video_job_polls_background_interaction_then_saves_output(
             return await Runner(GeminiProvider(c), poll_interval=0).run(load_job(job_path))
 
     result = asyncio.run(exercise())
-    assert result["request_id"] == "video-001"
-    assert result["status"] == "completed"
-    batches = result["takes"][0]["batches"]
+    assert result.request_id == "video-001"
+    assert result.status == "completed"
+    batches = [
+        {"batch": batch, "file_path": str(item.file_path)}
+        for batch, item in enumerate(result.artifacts, start=1)
+    ]
     expected = tmp_path / "output/v1-1/robot_v1-1-1.mp4"
     assert batches == [{"batch": 1, "file_path": str(expected)}]
     assert expected.read_bytes() == b"generated video"
@@ -194,7 +193,10 @@ def test_unsuccessful_interaction_never_saves_media(
             return await runner.fetch(job, "image-001")
 
     result = asyncio.run(exercise())
-    assert result == {"request_id": "image-001", "status": status, "takes": []}
+    assert result.request_id == "image-001"
+    assert result.status == status
+    assert result.artifacts == ()
+    assert result.take is None
     assert not (tmp_path / "output").exists()
 
 

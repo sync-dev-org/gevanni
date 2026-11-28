@@ -1,6 +1,8 @@
 # gevanni
 
-gevanni は、画像と動画などの生成 API を YAML の job から呼び、生成物を file に保存する CLI `gev` である。provider の API ごとに subcommand を持ち、Gemini API は `gev gemini`、Google Cloud の Agent Platform (旧 Vertex AI) は `gev vertex-ai` で呼ぶ。
+gevanni は、画像と動画などの生成 API を Python と YAML の job から呼ぶライブラリと、
+生成物を file に保存する CLI `gev` を持つ。provider の API ごとに subcommand を持ち、
+Gemini API は `gev gemini`、Google Cloud の Agent Platform (旧 Vertex AI) は `gev vertex-ai` で呼ぶ。
 
 両方の subcommand は、共通の構造を持つ画像・動画・音声・音楽の job を受け付ける。`gev gemini` は API キー、
 `gev vertex-ai` は Google の ADC (Application Default Credentials) で認証する。
@@ -23,6 +25,80 @@ gevanni は、画像と動画などの生成 API を YAML の job から呼び�
 | `lyria-3.5` (音楽) | Interactions API | — |
 
 Python 3.12 以上と uv を使う。
+
+## Python から使う
+
+公開 API は `gevanni` の top level から import する。ほかの module は内部の実装である。
+既存の event loop の中から、次の `generate` を `await generate()` で呼べる。
+`Session` は `async with` で開いて閉じ、同じ event loop の複数の task から共有できる。
+認証情報と HTTP client は最初の request の時に用意し、終了時に client を閉じる。
+
+```python
+from pathlib import Path
+
+from gevanni import Job, Output, Session
+
+
+async def generate():
+    job = Job.from_mapping(
+        {
+            "app_id": "gemini-nano-banana-2.1",
+            "parameters": {"prompt": "A friendly robot in a sunlit workshop"},
+        },
+        base_dir=Path.cwd(),
+    )
+    async with Session("gemini") as session:
+        validation = session.validate(job)  # 認証も通信も不要
+        result = await session.run(job)  # 保存せず、生成物を bytes で返す
+        for artifact in result.artifacts:
+            print(artifact.mime_type, len(artifact.data))
+
+        # local に保存する時だけ、保存先の情報を渡す。
+        saved = await session.run(
+            job,
+            output=Output(output_dir=Path.cwd() / "output", slug="robot", version=1),
+        )
+        for artifact in saved.artifacts:
+            print(saved.take, artifact.file_path)
+        return validation, result, saved
+```
+
+`Job` は生成に要る `app_id` と `parameters`、`Output` は保存用の `output_dir`、`slug`、
+`version` を持つ。`Job.from_yaml(Path("job.yaml"))` と `Job.from_mapping(..., base_dir=...)`
+は同じ検証を行い、相対 path の入力をそれぞれ YAML の directory と指定した directory から解決する。
+CLI の保存先を含む YAML も読める。保存先は `Output.from_yaml(...)` で別に取り出し、
+保存する呼び出しにだけ渡す。`session.validate(job)` は session を開く前にも使える。
+
+`await session.fetch(request_id, output=...)` は interaction を一回取得する。
+`output` を省くと生成物を bytes で返し、生成時の job と入力 file は要求しない。
+`await session.cancel(request_id)` は interaction ID だけで取り消す。
+`run` は完了まで poll する。`fetch` は未完了なら `status: in_progress` を返す。
+
+`ValidationResult` は `app_id`、`status`、`request_id` を持つ。
+`Result` は `status`、nullable の `request_id`、順序を保つ `artifacts`、
+local に保存した時だけの `take` を持つ。各 `Artifact` は `mime_type` と、
+保存しない時の `data` (bytes)、または保存した時の `file_path` (Path) を持つ。
+歌詞と説明も `text/plain` の bytes として、音声と同じ並びに入る。
+同じ event loop の task が同じ保存先を並行に使っても、それぞれ異なる take に保存する。
+
+`Session("gemini", config=GeminiConfig(...))` と
+`Session("vertex-ai", config=VertexAIConfig(...))` に明示の設定を渡せる。
+`GeminiConfig` の欄は `api_key` と `base_url`、`VertexAIConfig` の欄は
+`project`、`location`、`base_url`、`credentials` (google-auth の Credentials) である。
+設定の型も top level から import する。渡した項目が環境変数より優先し、`None` の項目だけを
+下記の環境変数で補う。`credentials=None` は ADC の通常の探索を使う。
+環境変数を書き換える必要はなく、別の session と値を共有しない。
+同じ session の ADC の初期化と token の refresh は直列に行い、HTTP request は並行に送れる。
+
+検証の失敗は `JobValidationError` の `issues` (各 `ValidationIssue` の `location` と `message`)、
+HTTP の失敗は `APIError` の `status_code`、provider の `code` と `message` から調べられる。
+通信の失敗は `TransportError` の `kind`、受理後の処理の失敗は `AcceptedInteractionError` の
+`request_id`、最後の `status`、`result`、`cause` から調べられる。
+これらと認証・local 処理の失敗は `GevanniError` でまとめて捕捉できる。
+例外の message と構造化した詳細は、その session の API キーと取得した token を伏せる。
+provider が返す `failed` や `cancelled` は例外にせず `Result.status` で返す。
+
+## CLI から使う
 
 ```bash
 uv sync
