@@ -2,16 +2,20 @@
 
 import asyncio
 import base64
+import binascii
+import json
 import mimetypes
 import os
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, ClassVar, Literal, Self
 from urllib.parse import quote
 
 import google.auth
+import httpx
 from google.auth.credentials import Credentials
 from google.auth.transport.requests import Request
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from gevanni.http import RestClient
 from gevanni.jobs import Job
@@ -128,6 +132,54 @@ class VertexLyria(Model):
         return self
 
 
+class VertexLyria3Pro(Model):
+    app_id = "lyria-3-pro-preview"
+    generation_api: ClassVar[str] = "interactions_stream"
+
+    prompt: str = Field(min_length=1)
+    images: list[Path] = Field(default_factory=list)
+
+    @field_validator("images")
+    @classmethod
+    def local_images(cls, paths: list[Path], info: ValidationInfo) -> list[Path]:
+        return GeminiModel.local_media(paths, info)
+
+
+class VertexLyria3Clip(VertexLyria3Pro):
+    app_id = "lyria-3-clip-preview"
+
+
+async def _interaction_events(response: httpx.Response) -> AsyncIterator[dict[str, Any]]:
+    """Decode SSE records while leaving content delta interpretation to the provider."""
+    data: list[str] = []
+    event_type = ""
+    async for line in response.aiter_lines():
+        if line:
+            field, _, value = line.partition(":")
+            if value.startswith(" "):
+                value = value[1:]
+            if field == "data":
+                data.append(value)
+            elif field == "event":
+                event_type = value
+            continue
+        if data and data != ["[DONE]"]:
+            try:
+                payload = json.loads("\n".join(data))
+            except ValueError:
+                raise ValueError("Lyria 3 returned invalid SSE JSON data") from None
+            if not isinstance(payload, dict):
+                raise ValueError("Lyria 3 SSE data must be an event object")
+            payload.setdefault("event_type", event_type)
+            if not isinstance(payload["event_type"], str) or not payload["event_type"]:
+                raise ValueError("Lyria 3 SSE data has no event type")
+            yield payload
+        data = []
+        event_type = ""
+    if data and data != ["[DONE]"]:
+        raise ValueError("Lyria 3 SSE event was interrupted before its record ended")
+
+
 class VertexAIProvider(GeminiProvider):
     name = "vertex-ai"
     models = {
@@ -142,6 +194,8 @@ class VertexAIProvider(GeminiProvider):
             VertexFlashTTS,
             VertexFlashLiteTTS,
             VertexLyria,
+            VertexLyria3Pro,
+            VertexLyria3Clip,
         )
     }
 
@@ -153,6 +207,7 @@ class VertexAIProvider(GeminiProvider):
         location = os.environ.get("GOOGLE_CLOUD_LOCATION", "global").strip()
         if not location:
             raise ValueError("GOOGLE_CLOUD_LOCATION must not be empty")
+        self._location = location
         self._location_path = (
             f"v1/projects/{quote(project, safe='')}/locations/{quote(location, safe='')}"
         )
@@ -270,8 +325,93 @@ class VertexAIProvider(GeminiProvider):
             )
         return Interaction(request_id=None, status="completed", media=tuple(media))
 
+    @staticmethod
+    def _music_body(parameters: VertexLyria3Pro) -> dict[str, Any]:
+        content = [{"type": "text", "text": parameters.prompt}]
+        content.extend(
+            {
+                "type": "image",
+                "mime_type": mimetypes.guess_type(path.name)[0],
+                "data": base64.b64encode(path.read_bytes()).decode("ascii"),
+            }
+            for path in parameters.images
+        )
+        return {
+            "model": parameters.app_id,
+            "input": [{"type": "user_input", "content": content}],
+            "stream": True,
+            "store": False,
+        }
+
+    @staticmethod
+    async def _interpret_music_stream(response: httpx.Response) -> Interaction:
+        contents: dict[int, dict[str, Any]] = {}
+        completed = False
+        async for event in _interaction_events(response):
+            event_type = event["event_type"]
+            if event_type in {"content.start", "content.delta"}:
+                index = event.get("index")
+                if type(index) is not int or index < 0:
+                    raise ValueError("Lyria 3 SSE content has an invalid index")
+                if event_type == "content.start":
+                    content = event.get("content")
+                    if not isinstance(content, dict) or content.get("type") not in {
+                        "text",
+                        "audio",
+                    }:
+                        raise ValueError("Lyria 3 SSE content has an unknown type")
+                    if index in contents:
+                        raise ValueError("Lyria 3 SSE content index started more than once")
+                    contents[index] = {**content, "chunks": []}
+                    continue
+                content = contents.get(index)
+                delta = event.get("delta")
+                if content is None or not isinstance(delta, dict):
+                    raise ValueError("Lyria 3 SSE delta has no content or data object")
+                if content["type"] == "text":
+                    text = delta.get("text")
+                    if not isinstance(text, str):
+                        raise ValueError("Lyria 3 SSE text delta has no text")
+                    content["chunks"].append(text.encode("utf-8"))
+                else:
+                    mime_type = delta.get("mime_type", content.get("mime_type"))
+                    if mime_type not in {"audio/mpeg", "audio/mp3"}:
+                        raise ValueError("Lyria 3 audio delta has no supported MP3 MIME type")
+                    if content.get("mime_type", mime_type) != mime_type:
+                        raise ValueError("Lyria 3 audio MIME type changed within one content")
+                    content["mime_type"] = mime_type
+                    audio = delta.get("data")
+                    if not isinstance(audio, str):
+                        raise ValueError("Lyria 3 audio delta has no base64 data")
+                    try:
+                        content["chunks"].append(base64.b64decode(audio, validate=True))
+                    except (ValueError, binascii.Error):
+                        raise ValueError("Lyria 3 audio delta has invalid base64 data") from None
+            elif event_type == "interaction.complete":
+                interaction = event.get("interaction")
+                if not isinstance(interaction, dict) or interaction.get("status") != "completed":
+                    raise ValueError("Lyria 3 interaction did not reach completed status")
+                completed = True
+        if not completed:
+            raise ValueError("Lyria 3 stream ended before interaction.complete")
+        media = []
+        has_audio = False
+        for _, content in sorted(contents.items()):
+            data = b"".join(content["chunks"])
+            if content["type"] == "audio":
+                if not data:
+                    raise ValueError("Lyria 3 returned empty audio content")
+                has_audio = True
+                mime_type = content["mime_type"]
+            else:
+                mime_type = "text/plain"
+            media.append(Media(mime_type=mime_type, data=data))
+        if not has_audio:
+            raise ValueError("Lyria 3 completed without audio output")
+        return Interaction(request_id=None, status="completed", media=tuple(media))
+
     async def create(
-        self, job: Job, parameters: GeminiModel | VertexFlashTTS | VertexLyria
+        self, job: Job, parameters: GeminiModel | VertexFlashTTS | VertexLyria | VertexLyria3Pro
     ) -> Interaction:
         if parameters.generation_api == "generateContent":
             response = await self.client.request(
@@ -289,6 +429,13 @@ class VertexAIProvider(GeminiProvider):
                 json=self._predict_body(parameters),
             )
             return self._interpret_predict(response.json())
+        if parameters.generation_api == "interactions_stream":
+            if self._location != "global":
+                raise ValueError("Lyria 3 requires GOOGLE_CLOUD_LOCATION=global")
+            async with self.client.stream(
+                "POST", f"{self.interactions_path}?alt=sse", json=self._music_body(parameters)
+            ) as response:
+                return await self._interpret_music_stream(response)
         return await super().create(job, parameters)
 
     @classmethod

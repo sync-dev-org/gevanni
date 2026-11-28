@@ -1313,3 +1313,393 @@ def test_vertex_lyria_rejects_predictions_without_audio_with_a_clear_diagnostic(
     assert "bytesBase64Encoded" in result.stderr
     assert "audioContent" in result.stderr
     assert not (tmp_path / "output").exists()
+
+
+LYRIA3_MODELS = ["lyria-3-pro-preview", "lyria-3-clip-preview"]
+
+
+@pytest.fixture
+def lyria3_events():
+    # Observed event shape: issue #5 comment 7235872900; all content is synthetic.
+    return [
+        {"event_type": "interaction.start", "interaction": {"id": "", "status": "in_progress"}},
+        {"event_type": "interaction.status_update", "status": "in_progress", "interaction_id": ""},
+        {"event_type": "content.start", "index": 0, "content": {"type": "text"}},
+        {
+            "event_type": "content.delta",
+            "index": 0,
+            "delta": {"type": "text", "text": "[0.0:] 朝の歌\n"},
+        },
+        {
+            "event_type": "content.delta",
+            "index": 0,
+            "delta": {"type": "text", "text": "Caption: A folk song."},
+        },
+        {"event_type": "content.stop", "index": 0},
+        {"event_type": "content.start", "index": 1, "content": {"type": "audio"}},
+        {
+            "event_type": "content.delta",
+            "index": 1,
+            "delta": {
+                "type": "audio",
+                "mime_type": "audio/mpeg",
+                "data": base64.b64encode(b"ID3 music").decode(),
+            },
+        },
+        {
+            "event_type": "content.delta",
+            "index": 1,
+            "delta": {
+                "type": "audio",
+                "mime_type": "audio/mpeg",
+                "data": base64.b64encode(b" ending").decode(),
+            },
+        },
+        {"event_type": "content.stop", "index": 1},
+        {"event_type": "interaction.complete", "interaction": {"id": "", "status": "completed"}},
+    ]
+
+
+@pytest.fixture
+def lyria3_transport(tmp_path):
+    def create(events, *, failure=None, status=200):
+        requests, streams = [], []
+        records = [
+            f"event: {event['event_type']}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+            if isinstance(event, dict)
+            else event
+            for event in events
+        ]
+        content = (": keepalive\n\n" + "".join(records) + "event: done\ndata: [DONE]\n\n").encode()
+
+        class Stream(httpx.AsyncByteStream):
+            closed = False
+
+            async def __aiter__(self):
+                for offset in range(0, len(content), 13):
+                    assert not (tmp_path / "output").exists(), "Do not save a partial response"
+                    yield content[offset : offset + 13]
+                assert not (tmp_path / "output").exists(), "Read the entire response before saving"
+                if failure is not None:
+                    raise failure
+
+            async def aclose(self):
+                self.closed = True
+
+        def respond(request):
+            requests.append(request)
+            stream = Stream()
+            streams.append(stream)
+            return httpx.Response(
+                status, headers={"content-type": "text/event-stream"}, stream=stream
+            )
+
+        return httpx.MockTransport(respond), requests, streams
+
+    return create
+
+
+@pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-5")
+@pytest.mark.req("SP-GEVANNI-6")
+@pytest.mark.req("SP-GEVANNI-24")
+@pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-31")
+@pytest.mark.parametrize("app_id", LYRIA3_MODELS)
+@pytest.mark.parametrize("with_images,mime_type", [(False, "audio/mpeg"), (True, "audio/mp3")])
+def test_vertex_lyria3_streams_music_and_text_then_saves_without_recovery_id(
+    tmp_path,
+    write_job,
+    adc,
+    monkeypatch,
+    lyria3_events,
+    lyria3_transport,
+    app_id,
+    with_images,
+    mime_type,
+):
+    """Lyria 3 saves complete MP3 and UTF-8 text with null IDs after text and image input."""
+    from gevanni.cli import create_app
+
+    monkeypatch.setenv("GOOGLE_VERTEX_BASE_URL", "https://vertex.test/custom/")
+    parameters = {"prompt": "An upbeat folk song at 120 BPM, about 30 seconds long."}
+    content = [{"type": "text", "text": parameters["prompt"]}]
+    if with_images:
+        parameters["images"] = ["reference.png", "reference.jpg"]
+        for name, mime in [("reference.png", "image/png"), ("reference.jpg", "image/jpeg")]:
+            (tmp_path / name).write_bytes(name.encode())
+            content.append(
+                {
+                    "type": "image",
+                    "mime_type": mime,
+                    "data": base64.b64encode(name.encode()).decode(),
+                }
+            )
+    for event in lyria3_events:
+        if event["event_type"] == "content.delta" and event["index"] == 1:
+            event["delta"]["mime_type"] = mime_type
+    path = write_job(app_id, parameters, slug="music")
+    original = path.read_bytes()
+    transport, requests, streams = lyria3_transport(lyria3_events)
+    result = CliRunner().invoke(
+        create_app(transport=transport), ["vertex-ai", "run", "-c", str(path)]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.method == "POST"
+    assert (
+        str(request.url)
+        == "https://vertex.test/custom/v1/projects/test-project/locations/global/interactions?alt=sse"
+    )
+    assert request.headers["authorization"] == "Bearer synthetic-adc-initial-token"
+    assert "x-goog-api-key" not in request.headers
+    assert json.loads(request.content) == {
+        "model": app_id,
+        "stream": True,
+        "store": False,
+        "input": [{"type": "user_input", "content": content}],
+    }
+    text = tmp_path / "output/v1-1/music_v1-1-1.txt"
+    audio = tmp_path / "output/v1-1/music_v1-1-2.mp3"
+    assert YAML(typ="safe").load(result.stdout) == {
+        "request_id": None,
+        "status": "completed",
+        "takes": [
+            {
+                "take": 1,
+                "request_id": None,
+                "batches": [
+                    {"batch": 1, "file_path": str(text)},
+                    {"batch": 2, "file_path": str(audio)},
+                ],
+            }
+        ],
+    }
+    assert text.read_bytes() == "[0.0:] 朝の歌\nCaption: A folk song.".encode()
+    assert audio.read_bytes() == b"ID3 music ending"
+    assert set(text.parent.iterdir()) == {text, audio}
+    assert path.read_bytes() == original
+    assert streams[0].closed
+
+
+@pytest.mark.req("SP-GEVANNI-5")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-31")
+@pytest.mark.parametrize("app_id", LYRIA3_MODELS)
+def test_vertex_lyria3_keeps_interleaved_content_separate_by_index(
+    tmp_path,
+    write_job,
+    adc,
+    lyria3_events,
+    lyria3_transport,
+    app_id,
+):
+    """Interleaved text contents keep their own delta order and are saved by content index."""
+    from gevanni.cli import create_app
+
+    extra = [
+        {"event_type": "content.start", "index": 2, "content": {"type": "text"}},
+        {
+            "event_type": "content.delta",
+            "index": 2,
+            "delta": {"type": "text", "text": "Separate caption."},
+        },
+        {"event_type": "content.stop", "index": 2},
+    ]
+    events = lyria3_events[:3] + extra[:2] + lyria3_events[3:-1] + extra[2:] + lyria3_events[-1:]
+    transport, _, _ = lyria3_transport(events)
+    result = CliRunner().invoke(
+        create_app(transport=transport),
+        ["vertex-ai", "run", "-c", str(write_job(app_id, slug="music"))],
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = YAML(typ="safe").load(result.stdout)
+    outputs = [Path(batch["file_path"]) for batch in payload["takes"][0]["batches"]]
+    assert [path.suffix for path in outputs] == [".txt", ".mp3", ".txt"]
+    assert [path.read_bytes() for path in outputs] == [
+        "[0.0:] 朝の歌\nCaption: A folk song.".encode(),
+        b"ID3 music ending",
+        b"Separate caption.",
+    ]
+
+
+@pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize("app_id", LYRIA3_MODELS)
+@pytest.mark.parametrize("operation", ["validate", "run"])
+@pytest.mark.parametrize(
+    "parameters,field",
+    [
+        ({}, "prompt"),
+        ({"prompt": ""}, "prompt"),
+        ({"prompt": "Music", "images": ["missing.png"]}, "images"),
+        ({"prompt": "Music", "images": ["input.mp4"]}, "images"),
+        ({"prompt": "Music", "bpm": 120}, "bpm"),
+        ({"prompt": "Music", "duration": "30s"}, "duration"),
+        ({"prompt": "Music", "seed": 1}, "seed"),
+        ({"prompt": "Music", "negative_prompt": "drums"}, "negative_prompt"),
+        ({"prompt": "Music", "stream": False}, "stream"),
+        ({"prompt": "Music", "input": []}, "input"),
+    ],
+)
+def test_vertex_lyria3_rejects_invalid_parameters_before_adc_or_submission(
+    tmp_path,
+    write_job,
+    adc,
+    lyria3_transport,
+    app_id,
+    operation,
+    parameters,
+    field,
+):
+    """Lyria 3 rejects missing prompts, invalid images and extra fields before ADC or HTTP."""
+    from gevanni.cli import create_app
+
+    (tmp_path / "input.mp4").write_bytes(b"video")
+    transport, requests, _ = lyria3_transport([])
+    result = CliRunner().invoke(
+        create_app(transport=transport),
+        ["vertex-ai", operation, "-c", str(write_job(app_id, parameters))],
+    )
+    assert result.exit_code == 1
+    assert "Unknown model" not in result.stderr
+    assert field in result.stderr
+    assert requests == []
+    assert adc[1] == []
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-6")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize("app_id", LYRIA3_MODELS)
+def test_vertex_lyria3_validates_locally_without_project_or_adc(
+    write_job, adc, monkeypatch, app_id
+):
+    """A valid Lyria 3 music job validates without project configuration or credentials."""
+    from gevanni.cli import create_app
+
+    monkeypatch.delenv("GOOGLE_CLOUD_PROJECT")
+    result = CliRunner().invoke(
+        create_app(), ["vertex-ai", "validate", "-c", str(write_job(app_id))]
+    )
+    assert result.exit_code == 0, result.output
+    assert app_id in result.stdout
+    assert adc[1] == []
+
+
+@pytest.mark.req("SP-GEVANNI-5")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-31")
+@pytest.mark.parametrize("app_id", LYRIA3_MODELS)
+@pytest.mark.parametrize(
+    "failure,diagnostic",
+    [
+        ("text_only", "audio"),
+        ("empty_audio", "audio"),
+        ("truncated", "interaction.complete"),
+        ("invalid_json", "SSE"),
+        ("invalid_object", "SSE"),
+        ("bad_base64", "audio"),
+        ("disconnect", "ReadError"),
+        ("failed_status", "completed"),
+    ],
+)
+def test_vertex_lyria3_never_saves_incomplete_or_uninterpretable_music(
+    tmp_path,
+    write_job,
+    adc,
+    lyria3_events,
+    lyria3_transport,
+    app_id,
+    failure,
+    diagnostic,
+):
+    """Missing audio, incomplete streams and malformed data fail without saving partial output."""
+    from gevanni.cli import create_app
+
+    events = lyria3_events
+    if failure == "text_only":
+        events = events[:6] + events[-1:]
+    elif failure == "empty_audio":
+        events = events[:7] + events[9:]
+    elif failure == "truncated":
+        events = events[:-1]
+    elif failure == "invalid_json":
+        events = events[:9] + ["event: content.delta\ndata: {broken\n\n"] + events[9:]
+    elif failure == "invalid_object":
+        events = events[:9] + ["event: content.delta\ndata: []\n\n"] + events[9:]
+    elif failure == "bad_base64":
+        events[7]["delta"]["data"] = "not base64!"
+    elif failure == "failed_status":
+        events[-1]["interaction"]["status"] = "failed"
+    transport, requests, streams = lyria3_transport(
+        events, failure=httpx.ReadError("lost stream") if failure == "disconnect" else None
+    )
+    result = CliRunner().invoke(
+        create_app(transport=transport), ["vertex-ai", "run", "-c", str(write_job(app_id))]
+    )
+    assert result.exit_code == 1
+    assert "Unknown model" not in result.stderr
+    assert diagnostic in result.stderr
+    assert result.stdout == ""
+    assert len(requests) == 1
+    assert streams[0].closed
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.req("SP-GEVANNI-6")
+@pytest.mark.req("SP-GEVANNI-24")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize("app_id", LYRIA3_MODELS)
+@pytest.mark.parametrize("status", [401, 429, 503])
+def test_vertex_lyria3_http_errors_close_the_stream_without_resubmitting(
+    tmp_path,
+    write_job,
+    adc,
+    lyria3_transport,
+    app_id,
+    status,
+):
+    """A denied or failed Lyria 3 creation reports the HTTP status once and closes its response."""
+    from gevanni.cli import create_app
+
+    transport, requests, streams = lyria3_transport([], status=status)
+    result = CliRunner().invoke(
+        create_app(transport=transport), ["vertex-ai", "run", "-c", str(write_job(app_id))]
+    )
+    assert result.exit_code == 1
+    assert f"HTTP {status}" in result.stderr
+    assert len(requests) == 1
+    assert streams[0].closed
+    assert result.stdout == ""
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize("app_id", LYRIA3_MODELS)
+def test_vertex_lyria3_requires_global_before_authentication(
+    write_job,
+    adc,
+    monkeypatch,
+    lyria3_transport,
+    app_id,
+):
+    """Lyria 3 rejects a regional location without attempting authentication or generation."""
+    from gevanni.cli import create_app
+
+    monkeypatch.setenv("GOOGLE_CLOUD_LOCATION", "us-central1")
+    transport, requests, _ = lyria3_transport([])
+    result = CliRunner().invoke(
+        create_app(transport=transport), ["vertex-ai", "run", "-c", str(write_job(app_id))]
+    )
+    assert result.exit_code == 1
+    assert "global" in result.stderr
+    assert requests == []
+    assert adc[1] == []

@@ -1,7 +1,8 @@
 """Shared asynchronous REST requests and bounded retry timing."""
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Self
 
@@ -45,6 +46,16 @@ class RestClient:
     async def __aexit__(self, *args: Any) -> None:
         await self._client.__aexit__(*args)
 
+    async def _request_headers(
+        self, method: str, path: str, authenticated: bool
+    ) -> Mapping[str, str]:
+        if not authenticated:
+            return {}
+        if self._headers_provider is not None:
+            url = str(self._client.base_url.join(path))
+            return await self._headers_provider(method, url)
+        return self._headers
+
     async def request(
         self,
         method: str,
@@ -56,12 +67,7 @@ class RestClient:
     ) -> httpx.Response:
         attempts = self._retry_policy.attempts if retry else 1
         for attempt in range(attempts):
-            headers = {}
-            if authenticated:
-                headers = self._headers
-                if self._headers_provider is not None:
-                    url = str(self._client.base_url.join(path))
-                    headers = await self._headers_provider(method, url)
+            headers = await self._request_headers(method, path, authenticated)
             try:
                 response = await self._client.request(
                     method,
@@ -80,6 +86,18 @@ class RestClient:
                 await response.aclose()
             await self._sleep(self._retry_policy.delay * 2**attempt)
         raise AssertionError("Unreachable retry state")
+
+    @asynccontextmanager
+    async def stream(
+        self, method: str, path: str, *, json: Any = None
+    ) -> AsyncIterator[httpx.Response]:
+        """Open one authenticated streaming request without retrying its submission."""
+        headers = await self._request_headers(method, path, True)
+        async with self._client.stream(method, path, json=json, headers=headers) as response:
+            if not response.is_success:
+                await response.aread()
+            response.raise_for_status()
+            yield response
 
     async def download(self, url: str) -> bytes:
         response = await self.request("GET", url, retry=True, authenticated=False)

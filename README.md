@@ -4,7 +4,7 @@ gevanni は、画像と動画などの生成 API を YAML の job から呼び�
 
 両方の subcommand は、共通の構造を持つ画像と動画の job を受け付ける。`gev gemini` は API キー、
 `gev vertex-ai` は Google の ADC (Application Default Credentials) で認証する。
-`gev vertex-ai` は Gemini の TTS による音声と、Lyria 2 による音楽の生成にも対応する。
+`gev vertex-ai` は Gemini の TTS による音声と、Lyria 2 と Lyria 3 による音楽の生成にも対応する。
 
 | model | `gev gemini` | `gev vertex-ai` |
 |---|---|---|
@@ -17,6 +17,8 @@ gevanni は、画像と動画などの生成 API を YAML の job から呼び�
 | `gemini-3.8-flash-tts` (音声) | — | `generateContent` (同期) |
 | `gemini-3.8-flash-lite-tts` (音声) | — | `generateContent` (同期) |
 | `lyria-002` (音楽) | — | `predict` (同期) |
+| `lyria-3-pro-preview` (音楽) | — | Interactions API (streaming、保存は完了後) |
+| `lyria-3-clip-preview` (音楽) | — | Interactions API (streaming、保存は完了後) |
 
 Python 3.12 以上と uv を使う。
 
@@ -141,6 +143,27 @@ Lyria 2 は、`predictions` に返った本数の WAV を変換せずに保存�
 欄の対応は [Google の Lyria API reference](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/lyria-music-generation)、
 本数の上限と prompt の言語は [Lyria 2 の model の文書](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/lyria/lyria-002) に従う。
 
+`gev vertex-ai` の Lyria 3 で音楽を生成する job の例:
+
+```yaml
+app_id: lyria-3-pro-preview
+parameters:
+  prompt: A warm acoustic folk song at 100 BPM, about 60 seconds long, with gentle vocals.
+  images: [./reference.png]  # 任意、local の参照画像
+output_dir: ./output
+slug: folk-song
+```
+
+`app_id` を `lyria-3-clip-preview` に替えると、短い曲を生成する model を使える。
+`prompt` は必須で、BPM や曲の長さも prompt の文章で指定する。
+画像は既存の job と同じく YAML の directory から相対 path を解決し、inline の data として送る。
+画像の入力の形は [Google の Lyria 3 の生成例](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/music/generate-music) に従う。
+両 model は `GOOGLE_CLOUD_LOCATION=global` で呼ぶ。
+gevanni は `stream: true`、`store: false` で Interactions API を呼び、SSE の応答を最後まで受け取ってから
+MP3 の音声と、歌詞と説明の UTF-8 の `.txt` を共通の保存先に保存する。
+text の content ごとに一つの `.txt` を作り、同じ content に届いた歌詞と説明を分割・加工しない。
+音声が返らない応答や、`interaction.complete` の前に切れた応答はエラーになる。
+
 `run` は生成から保存までを行い、`fetch` は指定した interaction を一回取得する。
 未完了の `fetch` は file を作らず `status: in_progress` を返す。
 `fetch` は model の登録と保存先の欄を検証し、生成時の入力 file が移動・削除されても取得できる。
@@ -152,6 +175,8 @@ Lyria 2 は、`predictions` に返った本数の WAV を変換せずに保存�
 `fetch` と `cancel` に使える interaction ID が無いため、同期の画像・TTS・Lyria 2 は両 command の対象にならない。
 stdout の `request_id` は、top level と `takes` の中で `null` になる。
 API の `responseId` は interaction ID ではないため、`request_id` に使わない。
+Lyria 3 も `store: false` のため、`request_id` は top level と `takes` の中で `null` になる。
+Lyria 3 の生成結果は `fetch` で取り直せず、`cancel` に使える interaction ID も無い。
 
 Interactions API の結果の例:
 
@@ -172,8 +197,8 @@ CLI は job を書き換えず、interaction の state を保存しない。呼�
 `run` の受付後に状態の取得や保存が失敗した場合も、stdout の YAML に `request_id`、
 最後に確認できた API の `status`、空の `takes` を返す。終了 code 1 と stderr が処理の失敗を示す。
 保存に失敗した時は API の `status` が `completed` の場合もあるため、呼び出す側は終了 code も確認する。
-同期の画像・TTS・Lyria 2 の保存失敗でも `request_id: null`、`status: completed`、`takes: []` を返す。
-同期の画像・TTS・Lyria 2 は `fetch` で取り直せない。もう一度 `run` を実行すると新しい生成になる。
+同期の画像・TTS・Lyria 2 と、Lyria 3 の保存失敗でも `request_id: null`、`status: completed`、`takes: []` を返す。
+これらの model の生成結果は `fetch` で取り直せない。もう一度 `run` を実行すると新しい生成になる。
 CLI は、保存失敗や通信のエラーで生成の POST を自動で繰り返さない。
 検証や通信のエラーは終了 code 1、生成の `failed` や `cancelled` などは終了 code 2 で返す。
 `cancel` は API が返した状態を報告し、取り消しが完了した場合は終了 code 0 で返す。
