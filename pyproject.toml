@@ -15,6 +15,11 @@ dependencies = [
 [project.scripts]
 gev = "gevanni.cli:app"
 
+[project.optional-dependencies]
+media = [
+    "opencv-python-headless>=4.13.0.92",
+]
+
 [dependency-groups]
 dev = ["pytest>=8", "pytest-xdist>=3", "ruff>=0.5"]
 

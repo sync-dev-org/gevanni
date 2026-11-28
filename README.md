@@ -2,9 +2,10 @@
 
 gevanni は、画像と動画などの生成 API を Python と YAML の job から呼ぶライブラリと、
 生成物を file に保存する CLI `gev` を持つ。provider の API ごとに subcommand を持ち、
-Gemini API は `gev gemini`、Google Cloud の Agent Platform (旧 Vertex AI) は `gev vertex-ai` で呼ぶ。
+Gemini API は `gev gemini`、Google Cloud の Agent Platform (旧 Vertex AI) は `gev vertex-ai`、
+Topaz Labs の画像と動画の加工 API は `gev topaz`、fal.ai は `gev fal` で呼ぶ。
 
-両方の subcommand は、共通の構造を持つ画像・動画・音声・音楽の job を受け付ける。`gev gemini` は API キー、
+Google の二つの subcommand は、共通の構造を持つ画像・動画・音声・音楽の job を受け付ける。`gev gemini` は API キー、
 `gev vertex-ai` は Google の ADC (Application Default Credentials) で認証する。
 音声は Gemini の TTS、音楽は Lyria を使う。`gev gemini` は全 model を Interactions API で呼び、
 画像・TTS・音楽は streaming を使わずに応答を受け取る。
@@ -79,7 +80,12 @@ CLI の保存先を含む YAML も読める。保存先は `Output.from_yaml(...
 local に保存した時だけの `take` を持つ。各 `Artifact` は `mime_type` と、
 保存しない時の `data` (bytes)、または保存した時の `file_path` (Path) を持つ。
 歌詞と説明も `text/plain` の bytes として、音声と同じ並びに入る。
-同じ event loop の task が同じ保存先を並行に使っても、それぞれ異なる take に保存する。
+同じ event loop の task が同じ保存先を並行に使う時も、各生成物を保存する。
+`run_matrix` は、同じ event loop で実体の保存先と version が同じ呼び出しを、
+take の選択から保存の終わりまで順番に処理する。別の `Session` からの呼び出しも同じ順番に従う。
+後続の呼び出しは、先行の全 cell が済んでいれば次の take を使い、一部だけ済んでいれば
+同じ take の残りの cell を送る。別の保存先、別の version、保存先を持たない呼び出しは待たせない。
+この調停は同じ event loop の task の間に適用し、別の event loop や process の間には適用しない。
 
 `Session("gemini", config=GeminiConfig(...))` と
 `Session("vertex-ai", config=VertexAIConfig(...))` に明示の設定を渡せる。
@@ -320,6 +326,8 @@ CLI は、保存失敗や通信のエラーで生成の POST を自動で繰り�
 |---|---|---|---|
 | `gev gemini` | 環境変数 `GEMINI_API_KEY` | `GOOGLE_GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com` |
 | `gev vertex-ai` | Google の ADC | `GOOGLE_VERTEX_BASE_URL` | `https://aiplatform.googleapis.com` |
+| `gev topaz` | 環境変数 `TOPAZ_API_KEY` | `TOPAZ_BASE_URL` | `https://api.topazlabs.com` |
+| `gev fal` | 環境変数 `FAL_KEY` | `FAL_QUEUE_RUN_HOST` | `https://queue.fal.run` |
 
 `gev vertex-ai` は環境変数 `GOOGLE_CLOUD_PROJECT` を必須とし、`GOOGLE_CLOUD_LOCATION` は
 省略時 `global` を使う。`global` 以外を使う場合は、その location に対応する接続先を
@@ -340,6 +348,126 @@ uv run gev vertex-ai run -c job.yaml
 gevanni は認証情報を file や keychain に書き込まない。
 Gemini の API キーは、秘密値の管理の仕組みから `gev` の process の環境変数にだけ渡す。
 CLI は API キーと、その command が取得した access token を出力から伏せる。
+
+## Topaz の画像と動画を加工する
+
+`gev topaz` は画像の `topaz/bloom-2` と動画の `topaz/proteus` を使える。
+画像の job は、入力を `source_path`、`source_url`、`source_id` のいずれか一つで指定する。
+Bloom 2 の `seed` は省略時 2 である。
+
+```yaml
+app_id: topaz/bloom-2
+parameters:
+  source_path: input.png
+  output_format: png
+output_dir: output
+slug: bloom
+```
+
+動画の job は、入力と出力の大きさを次のように指定する。
+
+```yaml
+app_id: topaz/proteus
+parameters:
+  source_path: input.mp4
+  output_width: 1280
+  output_height: 720
+output_dir: output
+slug: proteus
+```
+
+入力の大きさ、frame rate、frame 数、長さ、file の大きさと container は、明示した値を保ち、
+足りない値を local の動画から補う。動画の読み取りと画像の費用の見積もりには、`media` extra を使う。
+extra を省いても library の import、model の schema の取得、動画の情報をすべて明示した job の検証は動く。
+
+```bash
+uv sync --extra media
+uv run --extra media gev topaz validate -c job.yaml
+uv run --extra media gev topaz estimate -c job.yaml
+uv run --extra media gev topaz credits
+uv run --extra media gev topaz run -c job.yaml
+uv run --extra media gev topaz fetch -c job.yaml --request-id <request-id>
+uv run --extra media gev topaz cancel -c job.yaml --request-id <request-id>
+```
+
+`TOPAZ_BASE_URL` は画像、動画、account の接続先をまとめて差し替える。
+Python では `from gevanni import TopazConfig` で設定の型を読み込み、
+`Session("topaz", config=TopazConfig(api_key=..., base_url=...))` に明示の値を渡せる。
+明示した欄は環境変数より優先し、`None` の欄だけを環境変数で補う。
+画像は 2 秒ごとに最大 1800 秒、動画は 15 秒ごとに最大 64800 秒待つ。
+Python の `Session` の `poll_interval` と `poll_timeout` に明示した値は、model の既定値に優先する。
+Python から取得と取り消しを行う時は、生成時に返った `Result.reference` を渡す。
+参照は request の ID と model を持つため、画像と動画の取得の経路を区別できる。
+
+動画の `destination_external` は S3 の出力先を指定する。例えば次の欄を `parameters` に足す。
+
+```yaml
+destination_external:
+  presigned_url: https://storage.example.invalid/output.mp4?signature=EXAMPLE
+```
+
+S3 の role を使う時は、`presigned_url` の代わりに `bucket_name`、`key`、
+`aws_credentials: {role_arn: ..., external_id: ...}` を指定する。
+外部への出力が完了すると、gevanni は生成物を download せず、署名や資格情報を含まない
+`Result.receipt` を返す。local の保存先がある時は take の folder に `.external.yaml` を書く。
+外部出力を後から取得する時も、外部の出力先を保持した `Result.reference` を `Session.fetch` に渡す。
+CLI の `fetch` は job の `destination_external` から外部の出力先を復元するため、
+生成時の入力動画を削除した後も、OpenCV を使わずに受領の記録を保存できる。
+画像の API が返す消費 `credits` は、`run` と `fetch` の `Result.metadata` に残る。
+動画の `express: true` は express の送信を使い、`source_external` で S3 の入力も指定できる。
+express の費用は送信後に API が返す `estimates` で調べる。
+
+## fal.ai を使う
+
+`gev fal` は次の三つの model を queue API で呼ぶ。
+
+| model | 用途 |
+|---|---|
+| `alibaba/qwen-image-3/text-to-image` | 画像の生成 |
+| `alibaba/qwen-image-3/edit` | 画像の編集 |
+| `kling/v4/flash/reference-to-video` | 参照画像や動画からの動画の生成 |
+
+```yaml
+app_id: alibaba/qwen-image-3/text-to-image
+parameters:
+  prompt: A small ceramic bird on a plain studio background
+  seed: 42
+output_dir: ./output
+slug: bird
+```
+
+```bash
+uv run gev fal validate -c job.yaml
+uv run gev fal run -c job.yaml
+uv run gev fal fetch -c job.yaml --request-id <request-id>
+uv run gev fal cancel -c job.yaml --request-id <request-id>
+uv run gev fal upload reference.png reference.mp4
+```
+
+`parameters` の `image_urls`、`video_urls`、`start_image_url` や、`elements` の中の URL の欄には、
+公開 URL または local の file の path を指定する。gevanni は local の入力を CDN に upload して、
+得た URL を送る。相対 path は job の YAML の directory から解決する。`upload` command は、
+成功した file ごとに元の path と CDN の URL をタブで区切って stdout に返す。個々の失敗は
+stderr に示し、残りの file を続け、一つでも失敗があれば終了 code 1 を返す。
+CDN の file 名は ASCII 化し、残る文字が無い名前には hash を使う。local の file 名は変えない。
+upload は REST API から取得した短命の token で fal の CDN に送る。100 MiB を超える file は
+10 MiB ごとの multipart で送る。100 MiB 以下の file で CDN への送信に失敗した時は、
+REST API が返す presigned URL への PUT に切り替える。
+
+`FAL_QUEUE_RUN_HOST` は scheme を含まない host 名で指定する。省略時は
+`FAL_RUN_HOST` (既定 `fal.run`) に `queue.` を付ける。Python からは
+`from gevanni import FalConfig` で設定の型を読み、`Session("fal", config=FalConfig(...))`
+に渡す。`api_key` と `base_url` の明示の値は環境変数より優先する。
+`upload_base_url` は CDN の token の取得と fallback の upload の開始に使う REST の接続先で、
+既定は `https://rest.fal.ai`。
+`output_expiration_seconds` に正の整数を指定すると、生成の要求に生成物の有効期間の header を付ける。
+この二つは Python の設定にだけ指定でき、job の API parameter には含めない。
+
+Python の `fetch` と `cancel` では、生成結果の `result.reference` を渡す。
+参照は request ID、model、API が返した操作の URL を保持する。CLI は job の `app_id` を使い、
+生成時の `parameters` や local の入力を要求しない。取り消しの受け付けの応答だけでは完了とせず、
+状態を取得してから `cancelled` または処理中などの状態を返す。
+三つの最小の job の例は `tests/fixtures/fal/` にある。
 
 開発用の検査:
 

@@ -1,0 +1,193 @@
+import builtins
+import subprocess
+import sys
+
+import pytest
+from pydantic import ValidationError
+
+from gevanni import Job, Session
+from gevanni.providers.topaz import TopazProvider
+from gevanni.providers.topaz.models import Bloom2, Proteus
+
+
+def video_parameters(source="input.mp4", **updates):
+    return {
+        "source_path": str(source),
+        "source_container": "mp4",
+        "source_size": 12,
+        "duration": 1,
+        "frame_count": 24,
+        "frame_rate": 24,
+        "input_width": 32,
+        "input_height": 24,
+        "output_width": 64,
+        "output_height": 48,
+        **updates,
+    }
+
+
+@pytest.mark.req("SP-GEVANNI-43")
+@pytest.mark.req("SP-GEVANNI-25")
+def test_bloom_defaults_and_form_preserve_seed_and_sources(tmp_path):
+    """Bloom sends its existing seed and form defaults and resolves job-relative input files."""
+    job = Job.from_mapping(
+        {"app_id": "topaz/bloom-2", "parameters": {"source_path": "input.png"}},
+        base_dir=tmp_path,
+    )
+    model = TopazProvider.validate(job)
+    assert isinstance(model, Bloom2)
+    assert model.source_file == tmp_path / "input.png"
+    form = model.to_form_fields()
+    assert form["model"] == "Bloom 2"
+    assert form["seed"] == "2"
+    assert form["creativity"] == "3"
+    assert form["grain"] == "false"
+    assert form["color_preservation"] == "true"
+    assert "source_path" not in form
+    assert "app_id" not in form
+    assert Bloom2(source_id="retained", seed=83).to_form_fields()["seed"] == "83"
+
+
+@pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {},
+        {"source_url": "https://input.test/image", "source_id": "also"},
+        {"source_id": "source", "seed": 0},
+        {"source_id": "source", "creativity": 10},
+        {"source_id": "source", "unknown": 1},
+    ],
+)
+def test_bloom_rejects_ambiguous_sources_and_invalid_parameters(parameters):
+    """Bloom rejects missing or duplicate sources and values outside its model limits."""
+    with pytest.raises(ValidationError):
+        Bloom2(**parameters)
+
+
+@pytest.mark.req("SP-GEVANNI-25")
+def test_proteus_sends_source_output_filters_and_external_storage(tmp_path):
+    """Proteus maps validated inputs and output settings into the video API request."""
+    external = {
+        "bucket_name": "outputs",
+        "key": "movie.mp4",
+        "aws_credentials": {"role_arn": "role-secret", "external_id": "identity-secret"},
+    }
+    job = Job.from_mapping(
+        {
+            "app_id": "topaz/proteus",
+            "parameters": video_parameters(destination_external=external, noise=0.5),
+        },
+        base_dir=tmp_path,
+    )
+    model = TopazProvider.validate(job)
+    assert isinstance(model, Proteus)
+    assert model.source_file == tmp_path / "input.mp4"
+    payload = model.to_create_request_payload()
+    assert payload["source"] == {
+        "container": "mp4",
+        "size": 12,
+        "duration": 1,
+        "frameCount": 24,
+        "frameRate": 24,
+        "resolution": {"width": 32, "height": 24},
+    }
+    assert payload["filters"] == [{"model": "prob-4", "noise": 0.5}]
+    assert payload["output"] == {
+        "resolution": {"width": 64, "height": 48},
+        "frameRate": 24,
+        "audioCodec": "AAC",
+        "audioTransfer": "Copy",
+        "container": "mp4",
+        "dynamicCompressionLevel": "High",
+    }
+    assert payload["destination"]["external"]["bucketName"] == "outputs"
+    assert model.external_destination() == "s3://outputs/movie.mp4"
+    assert model.destination_external.public_descriptor() == {
+        "kind": "external",
+        "provider": "s3",
+        "access_mode": "assume_role",
+        "bucket_name": "outputs",
+        "key": "movie.mp4",
+    }
+
+
+@pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.parametrize(
+    "updates",
+    [
+        {"noise": 1.1},
+        {"video_encoder": "H264", "video_profile": "Main10"},
+        {"video_encoder": "ProRes", "output_container": "mp4"},
+        {"video_bitrate": "10m", "dynamic_compression_level": "Low"},
+        {"video_encoder": "VP9"},
+        {"video_encoder": "H264", "output_width": 5000},
+        {"audio_transfer": "None", "audio_bitrate": "128k"},
+        {"destination_external": {"bucket_name": "missing-credentials"}},
+    ],
+)
+def test_proteus_rejects_invalid_filters_codecs_and_external_storage(updates):
+    """Video validation preserves model ranges and the dependent output and storage rules."""
+    with pytest.raises(ValidationError):
+        Proteus(**video_parameters(**updates))
+
+
+@pytest.mark.req("SP-GEVANNI-25")
+def test_local_video_metadata_is_read_from_a_real_video_without_overwriting_values(tmp_path):
+    """Local video dimensions, frame rate, frames, size and duration fill only absent fields."""
+    cv2 = pytest.importorskip("cv2")
+
+    source = tmp_path / "source.avi"
+    writer = cv2.VideoWriter(str(source), cv2.VideoWriter_fourcc(*"MJPG"), 12, (32, 24))
+    assert writer.isOpened()
+    # Decode a small real PPM image to obtain an input frame without a NumPy API dependency.
+    image = tmp_path / "frame.ppm"
+    image.write_bytes(b"P6\n32 24\n255\n" + bytes([30, 60, 90]) * 32 * 24)
+    frame = cv2.imread(str(image))
+    try:
+        for _ in range(6):
+            writer.write(frame)
+    finally:
+        writer.release()
+    model = Proteus(source_path=str(source), output_width=64, output_height=48, frame_rate=30)
+    assert model.source_container == "avi"
+    assert model.source_size == source.stat().st_size
+    assert (model.frame_count, model.frame_rate) == (6, 30)
+    assert (model.input_width, model.input_height) == (32, 24)
+    assert model.duration == pytest.approx(0.2)
+
+
+@pytest.mark.req("SP-GEVANNI-25")
+def test_missing_media_extra_only_blocks_metadata_that_needs_video_decoding(monkeypatch, tmp_path):
+    """Explicit video metadata validates without OpenCV and absent metadata explains the extra."""
+    original_import = builtins.__import__
+
+    def without_cv2(name, *args, **kwargs):
+        if name == "cv2":
+            raise ModuleNotFoundError("No module named 'cv2'", name="cv2")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", without_cv2)
+    Session(TopazProvider).validate(Job(app_id="topaz/proteus", parameters=video_parameters()))
+    source = tmp_path / "input.mp4"
+    source.write_bytes(b"video")
+    with pytest.raises(ValueError, match=r"gevanni\[media\]"):
+        Proteus(source_path=str(source), output_width=64, output_height=48)
+
+
+@pytest.mark.req("SP-GEVANNI-26")
+def test_library_import_and_offline_model_schema_and_validation_without_media_extra():
+    """Imports, model inspection and validation with explicit metadata need no OpenCV."""
+    script = """
+import sys
+sys.modules["cv2"] = None
+import gevanni
+from gevanni.providers.topaz import TopazProvider
+from gevanni.providers.topaz.models import Proteus
+assert set(TopazProvider.models) == {"topaz/bloom-2", "topaz/proteus"}
+assert Proteus.model_json_schema()["properties"]["output_width"]
+job = gevanni.Job(app_id="topaz/bloom-2", parameters={"source_id": "x"})
+gevanni.Session(TopazProvider).validate(job)
+"""
+    completed = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert completed.returncode == 0, completed.stderr

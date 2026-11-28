@@ -3,10 +3,10 @@
 import asyncio
 import base64
 import binascii
-import json
 import mimetypes
+import os
 import threading
-from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 from typing import Any, ClassVar, Self
 from urllib.parse import quote
 
@@ -16,7 +16,6 @@ from google.auth.credentials import Credentials
 from google.auth.transport.requests import Request
 from pydantic import Field, field_validator, model_validator
 
-from gevanni.config import VertexAIConfig
 from gevanni.http import RestClient
 from gevanni.jobs import Job
 from gevanni.media import Media
@@ -30,8 +29,42 @@ from gevanni.parameters import (
     ProImageParameters,
     TTSParameters,
 )
+from gevanni.providers._google import GeminiModel, GoogleInteractionsProvider, OmniFlash
 from gevanni.providers.base import Interaction
-from gevanni.providers.gemini import GeminiModel, GeminiProvider, OmniFlash
+from gevanni.sse import json_events
+
+
+@dataclass(frozen=True)
+class VertexAIConfig:
+    project: str | None = None
+    location: str | None = None
+    base_url: str | None = None
+    credentials: Credentials | None = field(default=None, repr=False)
+
+    def resolved(self) -> "VertexAIConfig":
+        project = (
+            self.project if self.project is not None else os.environ.get("GOOGLE_CLOUD_PROJECT", "")
+        )
+        if not project.strip():
+            raise ValueError("GOOGLE_CLOUD_PROJECT is required")
+        location = (
+            self.location
+            if self.location is not None
+            else os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
+        )
+        if not location.strip():
+            raise ValueError("GOOGLE_CLOUD_LOCATION must not be empty")
+        base_url = (
+            self.base_url
+            if self.base_url is not None
+            else os.environ.get("GOOGLE_VERTEX_BASE_URL", "https://aiplatform.googleapis.com")
+        )
+        return VertexAIConfig(
+            project=project.strip(),
+            location=location.strip(),
+            base_url=base_url.rstrip("/") + "/",
+            credentials=self.credentials,
+        )
 
 
 class VertexImage(ImageParameters):
@@ -101,39 +134,9 @@ class VertexLyria3Clip(VertexLyria3Pro):
     app_id = "lyria-3-clip-preview"
 
 
-async def _interaction_events(response: httpx.Response) -> AsyncIterator[dict[str, Any]]:
-    """Decode SSE records while leaving content delta interpretation to the provider."""
-    data: list[str] = []
-    event_type = ""
-    async for line in response.aiter_lines():
-        if line:
-            field, _, value = line.partition(":")
-            if value.startswith(" "):
-                value = value[1:]
-            if field == "data":
-                data.append(value)
-            elif field == "event":
-                event_type = value
-            continue
-        if data and data != ["[DONE]"]:
-            try:
-                payload = json.loads("\n".join(data))
-            except ValueError:
-                raise ValueError("Lyria 3 returned invalid SSE JSON data") from None
-            if not isinstance(payload, dict):
-                raise ValueError("Lyria 3 SSE data must be an event object")
-            payload.setdefault("event_type", event_type)
-            if not isinstance(payload["event_type"], str) or not payload["event_type"]:
-                raise ValueError("Lyria 3 SSE data has no event type")
-            yield payload
-        data = []
-        event_type = ""
-    if data and data != ["[DONE]"]:
-        raise ValueError("Lyria 3 SSE event was interrupted before its record ended")
-
-
-class VertexAIProvider(GeminiProvider):
+class VertexAIProvider(GoogleInteractionsProvider):
     name = "vertex-ai"
+    config_type = VertexAIConfig
     models = {
         model.app_id: model
         for model in (
@@ -152,8 +155,8 @@ class VertexAIProvider(GeminiProvider):
     }
 
     def __init__(self, client: RestClient, *, config: VertexAIConfig | None = None) -> None:
-        super().__init__(client)
         config = (config or VertexAIConfig()).resolved()
+        super().__init__(client, config=config)
         project, location = config.project, config.location
         self._location = location
         self._location_path = (
@@ -162,8 +165,16 @@ class VertexAIProvider(GeminiProvider):
         self.interactions_path = f"{self._location_path}/interactions"
         self._credentials: Credentials | None = config.credentials
         self._auth_lock = threading.Lock()
-        if self._credentials is not None and self._credentials.token:
-            self.secrets.add(self._credentials.token)
+
+    @classmethod
+    def config_secrets(cls, config: Any) -> set[str]:
+        if (
+            isinstance(config, VertexAIConfig)
+            and config.credentials is not None
+            and config.credentials.token
+        ):
+            return {config.credentials.token}
+        return set()
 
     @staticmethod
     def _generate_speech_body(parameters: VertexFlashTTS) -> dict[str, Any]:
@@ -245,7 +256,12 @@ class VertexAIProvider(GeminiProvider):
                         data=base64.b64decode(inline["data"], validate=True),
                     )
                 )
-        return Interaction(request_id=None, status="completed", media=tuple(media))
+        return Interaction(
+            request_id=None,
+            status="completed",
+            media=tuple(media),
+            metadata={key: value for key, value in payload.items() if key != "candidates"},
+        )
 
     @staticmethod
     def _predict_body(parameters: VertexLyria) -> dict[str, Any]:
@@ -274,31 +290,22 @@ class VertexAIProvider(GeminiProvider):
                     data=base64.b64decode(audio, validate=True),
                 )
             )
-        return Interaction(request_id=None, status="completed", media=tuple(media))
-
-    @staticmethod
-    def _music_body(parameters: VertexLyria3Pro) -> dict[str, Any]:
-        content = [{"type": "text", "text": parameters.prompt}]
-        content.extend(
-            {
-                "type": "image",
-                "mime_type": mimetypes.guess_type(path.name)[0],
-                "data": base64.b64encode(path.read_bytes()).decode("ascii"),
-            }
-            for path in parameters.images
+        return Interaction(
+            request_id=None,
+            status="completed",
+            media=tuple(media),
+            metadata={key: value for key, value in payload.items() if key != "predictions"},
         )
-        return {
-            "model": parameters.app_id,
-            "input": [{"type": "user_input", "content": content}],
-            "stream": True,
-            "store": False,
-        }
+
+    def _music_body(self, parameters: VertexLyria3Pro) -> dict[str, Any]:
+        return {**self._request_body(parameters), "stream": True, "store": False}
 
     @staticmethod
     async def _interpret_music_stream(response: httpx.Response) -> Interaction:
         contents: dict[int, dict[str, Any]] = {}
         completed = False
-        async for event in _interaction_events(response):
+        metadata: dict[str, Any] = {}
+        async for event in json_events(response, source="Lyria 3"):
             event_type = event["event_type"]
             if event_type in {"content.start", "content.delta"}:
                 index = event.get("index")
@@ -343,6 +350,14 @@ class VertexAIProvider(GeminiProvider):
                 if not isinstance(interaction, dict) or interaction.get("status") != "completed":
                     raise ValueError("Lyria 3 interaction did not reach completed status")
                 completed = True
+                metadata.update(
+                    {
+                        key: value
+                        for key, value in interaction.items()
+                        if key not in {"status", "steps", "outputs"}
+                        and not (key == "id" and value == "")
+                    }
+                )
         if not completed:
             raise ValueError("Lyria 3 stream ended before interaction.complete")
         media = []
@@ -359,7 +374,9 @@ class VertexAIProvider(GeminiProvider):
             media.append(Media(mime_type=mime_type, data=data))
         if not has_audio:
             raise ValueError("Lyria 3 completed without audio output")
-        return Interaction(request_id=None, status="completed", media=tuple(media))
+        return Interaction(
+            request_id=None, status="completed", media=tuple(media), metadata=metadata
+        )
 
     async def create(
         self, job: Job, parameters: GeminiModel | VertexFlashTTS | VertexLyria | VertexLyria3Pro
@@ -370,6 +387,7 @@ class VertexAIProvider(GeminiProvider):
                 f"{self._location_path}/publishers/google/models/"
                 f"{quote(parameters.app_id, safe='')}:generateContent",
                 json=self._generate_content_body(parameters),
+                create=True,
             )
             return self._interpret_generate_content(response.json())
         if parameters.generation_api == "predict":
@@ -378,13 +396,17 @@ class VertexAIProvider(GeminiProvider):
                 f"{self._location_path}/publishers/google/models/"
                 f"{quote(parameters.app_id, safe='')}:predict",
                 json=self._predict_body(parameters),
+                create=True,
             )
             return self._interpret_predict(response.json())
         if parameters.generation_api == "interactions_stream":
             if self._location != "global":
                 raise ValueError("Lyria 3 requires GOOGLE_CLOUD_LOCATION=global")
             async with self.client.stream(
-                "POST", f"{self.interactions_path}?alt=sse", json=self._music_body(parameters)
+                "POST",
+                f"{self.interactions_path}?alt=sse",
+                json=self._music_body(parameters),
+                create=True,
             ) as response:
                 return await self._interpret_music_stream(response)
         return await super().create(job, parameters)
@@ -395,8 +417,6 @@ class VertexAIProvider(GeminiProvider):
 
     @classmethod
     def connection(cls) -> tuple[str, dict[str, str]]:
-        import os
-
         base_url = os.environ.get("GOOGLE_VERTEX_BASE_URL", "https://aiplatform.googleapis.com")
         return base_url.rstrip("/") + "/", {}
 

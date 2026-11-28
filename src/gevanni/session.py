@@ -1,21 +1,20 @@
 """The async library entry point, owning provider assembly and resource lifetime."""
 
 import asyncio
+from dataclasses import replace
 from typing import Any, Self
 
 import httpx
 
-from gevanni.config import GeminiConfig, VertexAIConfig
 from gevanni.errors import public_error, validation_error
 from gevanni.http import RestClient
 from gevanni.jobs import Job, Output, OutputJob
+from gevanni.matrix import _Cell, _validated_cells
 from gevanni.models import Model
 from gevanni.providers import default_registry
 from gevanni.providers.base import Provider
-from gevanni.providers.gemini import GeminiProvider
-from gevanni.providers.vertex_ai import VertexAIProvider
-from gevanni.results import Result, ValidationResult
-from gevanni.runner import Runner
+from gevanni.results import InteractionReference, MatrixResult, Result, ValidationResult
+from gevanni.runner import Runner, _validated_parameters
 
 
 class Session:
@@ -25,10 +24,10 @@ class Session:
         self,
         provider: str | type[Provider],
         *,
-        config: GeminiConfig | VertexAIConfig | None = None,
+        config: Any = None,
         transport: httpx.AsyncBaseTransport | None = None,
-        poll_interval: float = 2.0,
-        poll_timeout: float = 1800.0,
+        poll_interval: float | None = None,
+        poll_timeout: float | None = None,
     ) -> None:
         if isinstance(provider, str):
             providers = {item.name: item for item in default_registry().all()}
@@ -46,14 +45,7 @@ class Session:
         self._setup_lock = asyncio.Lock()
         self._active = False
         self._secrets = provider.known_secrets()
-        if isinstance(config, GeminiConfig) and config.api_key:
-            self._secrets.add(config.api_key)
-        if (
-            isinstance(config, VertexAIConfig)
-            and config.credentials is not None
-            and config.credentials.token
-        ):
-            self._secrets.add(config.credentials.token)
+        self._secrets.update(provider.config_secrets(config))
 
     @property
     def secrets(self) -> set[str]:
@@ -76,16 +68,25 @@ class Session:
         self._client = None
         self._runner = None
 
-    def _parameters(self, job: Job) -> Model:
+    def _parameters(self, job: Job, *, single: bool = False) -> Model:
         try:
-            return self._provider_type.validate(job)
+            return _validated_parameters(self._provider_type, job, single=single)
         except ValueError as error:
             raise validation_error(error, self.secrets) from None
 
     def validate(self, job: Job) -> ValidationResult:
         """Validate without constructing a client or loading credentials."""
-        self._parameters(job)
+        if job.matrix_axes is not None:
+            self._matrix_cells(job)
+        else:
+            self._parameters(job)
         return ValidationResult(app_id=job.app_id)
+
+    def _matrix_cells(self, job: Job) -> tuple[_Cell, ...]:
+        try:
+            return _validated_cells(self._provider_type, job)
+        except ValueError as error:
+            raise validation_error(error, self.secrets) from None
 
     async def _get_runner(self) -> Runner:
         if not self._active:
@@ -94,28 +95,18 @@ class Session:
             if self._runner is not None:
                 return self._runner
             provider_type = self._provider_type
-            if provider_type is GeminiProvider:
-                if self._config is not None and not isinstance(self._config, GeminiConfig):
-                    raise ValueError("gemini requires GeminiConfig")
-                config = (self._config or GeminiConfig()).resolved()
-                base_url = config.base_url
-                self._secrets.add(config.api_key)
-            elif provider_type is VertexAIProvider:
-                if self._config is not None and not isinstance(self._config, VertexAIConfig):
-                    raise ValueError("vertex-ai requires VertexAIConfig")
-                config = (self._config or VertexAIConfig()).resolved()
+            config = provider_type.resolve_config(self._config)
+            self._secrets.update(provider_type.config_secrets(config))
+            if config is not None:
                 base_url = config.base_url
             else:
-                if self._config is not None:
-                    raise ValueError(
-                        "Provider-specific configuration is unavailable for this provider"
-                    )
-                config = None
                 base_url, headers = provider_type.connection()
                 self._secrets.update(headers.values())
             client = RestClient(
                 base_url,
                 headers_provider=lambda method, url: provider.headers(method, url),
+                error_parser=provider_type.parse_error,
+                idempotency_header=provider_type.idempotency_header,
                 transport=self._transport,
             )
             provider = (
@@ -132,31 +123,57 @@ class Session:
 
     async def run(self, job: Job, *, output: Output | None = None) -> Result:
         """Generate through completion; omit output to receive bytes without saving."""
-        parameters = self._parameters(job)
+        parameters = self._parameters(job, single=True)
         try:
             runner = await self._get_runner()
             return await runner.run(job, output=output, parameters=parameters)
         except Exception as error:
             raise public_error(error, self.secrets) from None
 
-    async def fetch(self, request_id: str, *, output: Output | None = None) -> Result:
-        """Retrieve once, without requiring generation parameters or input files."""
+    async def run_all(self, job: Job, *, output: Output | None = None) -> tuple[Result, ...]:
+        """Generate every iteration and retain submission order, including partial failures."""
+        parameters = self._parameters(job)
         try:
-            if not request_id:
-                raise ValueError("The interaction ID must not be empty")
-            if isinstance(output, OutputJob):
-                self._provider_type.model_for(output.app_id)
             runner = await self._get_runner()
-            return await runner.fetch(None, request_id, output=output)
+            return await runner.run_all(job, output=output, parameters=parameters)
         except Exception as error:
             raise public_error(error, self.secrets) from None
 
-    async def cancel(self, request_id: str) -> Result:
-        """Cancel using only the provider's interaction ID."""
+    async def run_matrix(self, job: Job, *, output: Output | None = None) -> MatrixResult:
+        """Generate validated Cartesian cells and resume cells already saved locally."""
+        cells = self._matrix_cells(job)
         try:
-            if not request_id:
-                raise ValueError("The interaction ID must not be empty")
             runner = await self._get_runner()
-            return await runner.cancel(request_id)
+            return await runner.run_matrix(job, output=output, cells=cells)
+        except Exception as error:
+            raise public_error(error, self.secrets) from None
+
+    async def fetch(
+        self, request_id: InteractionReference | str, *, output: Output | None = None
+    ) -> Result:
+        """Retrieve once, without requiring generation parameters or input files."""
+        try:
+            if isinstance(output, OutputJob):
+                self._provider_type.model_for(output.app_id)
+            reference = self._provider_type.operation_reference(
+                request_id, "fetch", model=output.app_id if isinstance(output, OutputJob) else None
+            )
+            if isinstance(output, OutputJob) and reference.external_destination is None:
+                model = self._provider_type.model_for(output.app_id)
+                parameters = model.model_construct(**output.parameters)
+                reference = replace(
+                    reference, external_destination=parameters.external_destination()
+                )
+            runner = await self._get_runner()
+            return await runner.fetch(None, reference, output=output)
+        except Exception as error:
+            raise public_error(error, self.secrets) from None
+
+    async def cancel(self, request_id: InteractionReference | str) -> Result:
+        """Cancel using a retained reference or a provider-supported bare ID."""
+        try:
+            reference = self._provider_type.operation_reference(request_id, "cancel")
+            runner = await self._get_runner()
+            return await runner.cancel(reference)
         except Exception as error:
             raise public_error(error, self.secrets) from None

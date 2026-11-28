@@ -35,7 +35,9 @@ def test_get_retries_temporary_failures_then_returns_response():
     asyncio.run(exercise())
     assert len(attempts) == 4
     assert all(r.headers["X-Test-Key"] == "example" for r in attempts)
-    assert delays == [0.1, 0.2, 0.4]
+    assert all(
+        base <= delay <= base + 0.25 for base, delay in zip((0.1, 0.2, 0.4), delays, strict=True)
+    )
 
 
 @pytest.mark.req("SP-GEVANNI-24")

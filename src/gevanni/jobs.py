@@ -2,9 +2,17 @@
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
@@ -75,6 +83,50 @@ class ModelJobFields(JobFields):
 class OutputJob(Output, ModelJobFields):
     """Model and destination fields needed by the CLI to retrieve an interaction."""
 
+    parameters: dict[str, Any] = Field(default_factory=dict)
+
+
+class MatrixAxis(BaseModel):
+    """One parameter or a synchronized group of parameters in a Cartesian product."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    field: str | None = None
+    values: list[Any] | None = Field(default=None, min_length=1)
+    fields: list[str] | None = Field(default=None, min_length=1)
+    value_set: list[list[Any]] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def axis_shape(self) -> Self:
+        single = self.field is not None or self.values is not None
+        grouped = self.fields is not None or self.value_set is not None
+        if single and grouped:
+            raise ValueError("matrix axis field/values and fields/value_set are mutually exclusive")
+        if single and self.field is not None and self.values is not None:
+            return self
+        if grouped and self.fields is not None and self.value_set is not None:
+            if any(len(row) != len(self.fields) for row in self.value_set):
+                raise ValueError("matrix axis value_set rows must match the number of fields")
+            return self
+        raise ValueError("matrix axis requires field/values or fields/value_set together")
+
+    @property
+    def parameter_fields(self) -> tuple[str, ...]:
+        return tuple(self.fields) if self.fields is not None else (self.field,)
+
+    @property
+    def replacement_groups(self) -> tuple[tuple[Any, ...], ...]:
+        if self.value_set is not None:
+            return tuple(tuple(row) for row in self.value_set)
+        return tuple((value,) for value in self.values)
+
+
+class MatrixAxes(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    mode: Literal["cartesian"]
+    axes: list[MatrixAxis] = Field(min_length=1)
+
 
 class Job(ModelJobFields):
     """A generation job with parameters to validate before submission."""
@@ -82,6 +134,22 @@ class Job(ModelJobFields):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     parameters: dict[str, Any]
+    iterations: int = Field(default=1, ge=1, strict=True)
+    max_concurrency: int = Field(default=8, ge=1, strict=True)
+    matrix_axes: MatrixAxes | None = None
+
+    @model_validator(mode="after")
+    def matrix_parameters_exist(self) -> Self:
+        if self.matrix_axes is not None:
+            missing = [
+                field
+                for axis in self.matrix_axes.axes
+                for field in axis.parameter_fields
+                if field not in self.parameters
+            ]
+            if missing:
+                raise ValueError(f"matrix_axes references unknown parameter fields: {missing!r}")
+        return self
 
     @classmethod
     def from_mapping(cls, payload: Mapping[str, Any], *, base_dir: Path) -> Self:
@@ -93,7 +161,10 @@ class Job(ModelJobFields):
             # A CLI YAML may contain a destination. Validate that full schema, then
             # leave saving to the caller's separate Output value.
             stored = StoredJob.from_mapping(payload, base_dir=base_dir)
-            payload = {"app_id": stored.app_id, "parameters": stored.parameters}
+            payload = {
+                name: getattr(stored, name)
+                for name in ("app_id", "parameters", "iterations", "max_concurrency", "matrix_axes")
+            }
         return super().from_mapping(payload, base_dir=base_dir)
 
 

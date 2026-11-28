@@ -1,37 +1,41 @@
 """Gemini Interactions API request mapping and raw REST response interpretation."""
 
-import base64
-import mimetypes
 import os
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar, Literal
-from urllib.parse import quote
+from typing import Any, ClassVar
 
 from pydantic import Field
 
-from gevanni.config import GeminiConfig
-from gevanni.http import RestClient
-from gevanni.jobs import Job
-from gevanni.media import Media
 from gevanni.parameters import (
     Flash25ImageParameters,
     FlashImageParameters,
     FlashLiteImageParameters,
     ImageParameters,
-    MediaParameters,
     MusicParameters,
     ProImageParameters,
     TTSParameters,
 )
-from gevanni.providers.base import Interaction, Provider
+from gevanni.providers._google import GeminiModel, GoogleInteractionsProvider, OmniFlash
 
 
-class GeminiModel(MediaParameters):
-    output_type: ClassVar[str]
-    background: ClassVar[bool] = False
-    generation_api: ClassVar[str] = "interactions"
+@dataclass(frozen=True)
+class GeminiConfig:
+    api_key: str | None = field(default=None, repr=False)
+    base_url: str | None = None
 
-    seed: int | None = Field(default=None, strict=True)
+    def resolved(self) -> "GeminiConfig":
+        key = self.api_key if self.api_key is not None else os.environ.get("GEMINI_API_KEY", "")
+        if not key.strip():
+            raise ValueError("GEMINI_API_KEY is required")
+        base_url = (
+            self.base_url
+            if self.base_url is not None
+            else os.environ.get(
+                "GOOGLE_GEMINI_BASE_URL", "https://generativelanguage.googleapis.com"
+            )
+        )
+        return GeminiConfig(api_key=key, base_url=base_url.rstrip("/") + "/")
 
 
 class NanoBanana(ImageParameters, GeminiModel):
@@ -53,16 +57,6 @@ class FlashLiteImage(FlashLiteImageParameters, NanoBanana):
 
 class Flash25Image(Flash25ImageParameters, NanoBanana):
     app_id = "gemini-2.5-flash-image"
-
-
-class OmniFlash(GeminiModel):
-    app_id = "gemini-omni-1.2-flash"
-    output_type = "video"
-    background = True
-
-    aspect_ratio: Literal["16:9", "9:16"] | None = None
-    resolution: Literal["360p", "720p", "1080p", "4k"] | None = None
-    duration: str | None = Field(default=None, pattern=r"^(?:[3-9]|1[0-5])s$")
 
 
 class FlashTTS(TTSParameters):
@@ -89,11 +83,9 @@ class Lyria35(Lyria3Pro):
     images: list[Path] = Field(default_factory=list, max_length=10)
 
 
-GeminiParameters = GeminiModel | FlashTTS | Lyria3Pro
-
-
-class GeminiProvider(Provider):
+class GeminiProvider(GoogleInteractionsProvider):
     name = "gemini"
+    config_type = GeminiConfig
     models = {
         model.app_id: model
         for model in (
@@ -110,13 +102,17 @@ class GeminiProvider(Provider):
             Lyria35,
         )
     }
-    interactions_path = "v1beta/interactions"
 
-    def __init__(self, client: RestClient, *, config: GeminiConfig | None = None) -> None:
-        super().__init__(client)
-        self._config = config
-        if config is not None and config.api_key:
-            self.secrets.add(config.api_key)
+    @classmethod
+    def resolve_config(cls, config: Any = None) -> GeminiConfig | None:
+        # Keep connection() overrides usable when callers supply no settings.
+        if config is None:
+            return None
+        return super().resolve_config(config)
+
+    @classmethod
+    def config_secrets(cls, config: Any) -> set[str]:
+        return {config.api_key} if isinstance(config, GeminiConfig) and config.api_key else set()
 
     async def headers(self, method: str, url: str) -> dict[str, str]:
         if self._config is None:
@@ -133,146 +129,3 @@ class GeminiProvider(Provider):
         from gevanni.auth import gemini_connection
 
         return gemini_connection()
-
-    @staticmethod
-    def _speech_body(parameters: FlashTTS) -> dict[str, Any]:
-        config = {}
-        if parameters.prompt is not None:
-            part = {"type": "text", "text": parameters.prompt}
-            if parameters.style is not None:
-                part["annotations"] = [{"type": "speech_metadata", "style": parameters.style}]
-            content = [part]
-            if parameters.voice is not None:
-                config["speech_config"] = [{"voice": parameters.voice}]
-        else:
-            content = [
-                {
-                    "type": "text",
-                    "text": turn.text,
-                    "annotations": [
-                        {
-                            "type": "speech_metadata",
-                            "speaker": turn.speaker,
-                            **({"style": turn.style} if turn.style is not None else {}),
-                        }
-                    ],
-                }
-                for turn in parameters.turns
-            ]
-            config["speech_config"] = {
-                "speakers": [
-                    {"speaker": speaker.name, "voice": speaker.voice}
-                    for speaker in parameters.speakers
-                ]
-            }
-        body = {
-            "model": parameters.app_id,
-            "input": [{"type": "user_input", "content": content}],
-            "response_format": {"type": "audio"},
-        }
-        if config:
-            body["generation_config"] = config
-        return body
-
-    def _request_body(self, parameters: GeminiParameters) -> dict[str, Any]:
-        if isinstance(parameters, FlashTTS):
-            return self._speech_body(parameters)
-        content = [{"type": "text", "text": parameters.prompt}]
-        inputs = [("image", parameters.images)]
-        if isinstance(parameters, GeminiModel):
-            inputs.append(("video", parameters.videos))
-        for kind, paths in inputs:
-            content.extend(
-                {
-                    "type": kind,
-                    "mime_type": mimetypes.guess_type(path.name)[0],
-                    "data": base64.b64encode(path.read_bytes()).decode("ascii"),
-                }
-                for path in paths
-            )
-        body = {
-            "model": parameters.app_id,
-            "input": [{"type": "user_input", "content": content}],
-        }
-        if isinstance(parameters, Lyria3Pro):
-            return body
-        fields = parameters.model_dump(exclude_none=True)
-        output = {"type": parameters.output_type}
-        output.update(
-            {
-                key: fields[key]
-                for key in ("aspect_ratio", "image_size", "resolution", "duration")
-                if key in fields
-            }
-        )
-        body["response_format"] = output
-        if parameters.seed is not None:
-            body["generation_config"] = {"seed": parameters.seed}
-        if parameters.background:
-            body.update(background=True, store=True)
-        return body
-
-    @classmethod
-    def _interpret(cls, payload: Any) -> Interaction:
-        if not isinstance(payload, dict):
-            raise ValueError("Gemini response must be an interaction object")
-        request_id, status = payload.get("id"), payload.get("status")
-        if not isinstance(request_id, str) or not request_id:
-            raise ValueError("Gemini response has no interaction ID")
-        if status not in {
-            "in_progress",
-            "completed",
-            "failed",
-            "cancelled",
-            "incomplete",
-            "requires_action",
-            "requires_continuation",
-        }:
-            raise ValueError("Gemini response has an unknown interaction status")
-        media = []
-        if status == "completed":
-            model = cls.models.get(payload.get("model"))
-            music = model is not None and issubclass(model, MusicParameters)
-            has_audio = False
-            for step in payload.get("steps", []):
-                if step.get("type") != "model_output":
-                    continue
-                for part in step.get("content", []):
-                    kind = part.get("type")
-                    if kind == "text" and music:
-                        text = part.get("text")
-                        if not isinstance(text, str):
-                            raise ValueError("Gemini returned music text without text data")
-                        media.append(Media(mime_type="text/plain", data=text.encode("utf-8")))
-                        continue
-                    if kind not in {"image", "video", "audio"}:
-                        continue
-                    if not isinstance(part.get("data"), str):
-                        raise ValueError("Gemini returned media without inline data")
-                    data = base64.b64decode(part["data"], validate=True)
-                    if kind == "audio":
-                        if not data:
-                            raise ValueError("Gemini returned empty audio output")
-                        has_audio = True
-                    media.append(Media(mime_type=part["mime_type"], data=data))
-            if music and not has_audio:
-                raise ValueError("Gemini music completed without audio output")
-        return Interaction(request_id=request_id, status=status, media=tuple(media))
-
-    async def create(self, job: Job, parameters: GeminiParameters) -> Interaction:
-        response = await self.client.request(
-            "POST", self.interactions_path, json=self._request_body(parameters)
-        )
-        return self._interpret(response.json())
-
-    async def fetch(self, request_id: str) -> Interaction:
-        response = await self.client.request(
-            "GET", f"{self.interactions_path}/{quote(request_id, safe='')}", retry=True
-        )
-        return self._interpret(response.json())
-
-    async def cancel(self, request_id: str) -> Interaction:
-        response = await self.client.request(
-            "POST", f"{self.interactions_path}/{quote(request_id, safe='')}/cancel"
-        )
-        return self._interpret(response.json())

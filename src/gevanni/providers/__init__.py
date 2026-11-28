@@ -17,10 +17,14 @@ class ProviderRegistry:
 
 
 def default_registry() -> ProviderRegistry:
+    from gevanni.providers.fal import FalProvider
     from gevanni.providers.gemini import GeminiProvider
+    from gevanni.providers.topaz import TopazProvider
     from gevanni.providers.vertex_ai import VertexAIProvider
 
     registry = ProviderRegistry()
     registry.register(GeminiProvider)
     registry.register(VertexAIProvider)
+    registry.register(TopazProvider)
+    registry.register(FalProvider)
     return registry

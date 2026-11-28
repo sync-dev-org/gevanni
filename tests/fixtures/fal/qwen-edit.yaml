@@ -1,0 +1,7 @@
+app_id: alibaba/qwen-image-3/edit
+parameters:
+  prompt: Give the scene soft golden morning lighting
+  image_urls:
+    - https://v3b.fal.media/files/b/0a8bf01f/TUehdcnBygWa1-SnEbp3K_image_123.png
+output_dir: ./output
+slug: qwen-edit
