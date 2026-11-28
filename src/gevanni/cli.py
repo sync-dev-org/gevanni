@@ -29,13 +29,13 @@ CancellationConfig = Annotated[
 ]
 
 
-def _emit(payload: dict[str, Any]) -> None:
+def _emit(payload: dict[str, Any], secrets: set[str]) -> None:
     yaml = YAML(typ="safe")
     yaml.default_flow_style = False
     yaml.sort_base_mapping_type_on_output = False
     stream = StringIO()
     yaml.dump(payload, stream)
-    typer.echo(redact(stream.getvalue()), nl=False)
+    typer.echo(redact(stream.getvalue(), secrets), nl=False)
 
 
 async def _execute(
@@ -44,26 +44,37 @@ async def _execute(
     config: Path | None,
     request_id: str | None,
     transport: httpx.AsyncBaseTransport | None,
+    secrets: set[str],
 ) -> dict[str, Any] | None:
     if operation == "validate":
         assert config is not None
         job = load_job(config)
         provider_type.validate(job)
-        typer.echo(redact(f"valid: {job.app_id}"))
+        typer.echo(redact(f"valid: {job.app_id}", secrets))
         return None
     if request_id == "":
         raise ValueError("The interaction ID must not be empty")
     base_url, headers = provider_type.connection()
-    async with RestClient(base_url, headers=headers, transport=transport) as client:
-        runner = Runner(provider_type(client))
-        if operation == "cancel":
-            assert request_id is not None
-            return await runner.cancel(request_id)
-        assert config is not None
-        if operation == "fetch":
-            assert request_id is not None
-            return await runner.fetch(load_output_job(config), request_id)
-        return await runner.run(load_job(config))
+    secrets.update(headers.values())
+    client = RestClient(
+        base_url,
+        headers_provider=lambda method, url: provider.headers(method, url),
+        transport=transport,
+    )
+    provider = provider_type(client)
+    try:
+        async with client:
+            runner = Runner(provider)
+            if operation == "cancel":
+                assert request_id is not None
+                return await runner.cancel(request_id)
+            assert config is not None
+            if operation == "fetch":
+                assert request_id is not None
+                return await runner.fetch(load_output_job(config), request_id)
+            return await runner.run(load_job(config))
+    finally:
+        secrets.update(provider.secrets)
 
 
 def _error_message(error: Exception) -> str:
@@ -101,16 +112,19 @@ def _command(
     transport: httpx.AsyncBaseTransport | None,
     request_id: str | None = None,
 ) -> None:
+    secrets = provider_type.known_secrets()
     try:
-        payload = asyncio.run(_execute(provider_type, operation, config, request_id, transport))
+        payload = asyncio.run(
+            _execute(provider_type, operation, config, request_id, transport, secrets)
+        )
     except Exception as error:
         if isinstance(error, AcceptedInteractionError):
-            _emit(error.result)
+            _emit(error.result, secrets)
             error = error.cause
-        typer.echo(redact(_error_message(error)), err=True)
+        typer.echo(redact(_error_message(error), secrets), err=True)
         raise typer.Exit(1) from None
     if payload is not None:
-        _emit(payload)
+        _emit(payload, secrets)
         successful = {"cancelled"} if operation == "cancel" else {"completed", "in_progress"}
         if payload["status"] not in successful:
             raise typer.Exit(2)
@@ -123,17 +137,21 @@ def _provider_app(
 
     @commands.command()
     def run(config: ConfigPath) -> None:
-        """Generate media, wait for completion and save the model output."""
+        """Generate and save media.
+
+        vertex-ai images from generateContent have request_id: null and no ID
+        for fetch or cancel.
+        """
         _command(provider_type, "run", config, transport)
 
     @commands.command()
     def fetch(config: ConfigPath, request_id: RequestId) -> None:
-        """Retrieve an interaction and save its output if completed."""
+        """Retrieve a stored interaction. vertex-ai images have no ID to fetch."""
         _command(provider_type, "fetch", config, transport, request_id)
 
     @commands.command()
     def cancel(request_id: RequestId, config: CancellationConfig = None) -> None:
-        """Cancel a background interaction."""
+        """Cancel a background interaction. vertex-ai images have no ID to cancel."""
         _command(provider_type, "cancel", config, transport, request_id)
 
     @commands.command()

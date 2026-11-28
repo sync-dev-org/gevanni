@@ -18,7 +18,9 @@ class ProviderRegistry:
 
 def default_registry() -> ProviderRegistry:
     from gevanni.providers.gemini import GeminiProvider
+    from gevanni.providers.vertex_ai import VertexAIProvider
 
     registry = ProviderRegistry()
     registry.register(GeminiProvider)
+    registry.register(VertexAIProvider)
     return registry

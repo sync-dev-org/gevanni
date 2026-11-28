@@ -143,3 +143,39 @@ def test_download_does_not_send_provider_authentication():
     asyncio.run(exercise())
     assert len(requests) == 2
     assert all("x-goog-api-key" not in request.headers for request in requests)
+
+
+@pytest.mark.req("SP-GEVANNI-6")
+@pytest.mark.req("SP-GEVANNI-24")
+def test_retry_obtains_fresh_headers_and_download_skips_provider_authentication():
+    """Each retry asks for current credentials while media downloads never request credentials."""
+    from gevanni.http import RestClient, RetryPolicy
+
+    requests = []
+    header_calls = []
+
+    async def headers(method, url):
+        header_calls.append((method, url))
+        return {"Authorization": f"Bearer token-{len(header_calls)}"}
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(503 if len(requests) == 1 else 200, content=b"media")
+
+    async def exercise():
+        async with RestClient(
+            "https://provider.test/",
+            headers_provider=headers,
+            transport=httpx.MockTransport(respond),
+            retry_policy=RetryPolicy(delay=0),
+        ) as client:
+            await client.request("GET", "interactions/id", retry=True)
+            assert await client.download("https://cdn.test/media") == b"media"
+
+    asyncio.run(exercise())
+    assert header_calls == [("GET", "https://provider.test/interactions/id")] * 2
+    assert [r.headers.get("authorization") for r in requests] == [
+        "Bearer token-1",
+        "Bearer token-2",
+        None,
+    ]

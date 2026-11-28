@@ -9,7 +9,7 @@ from gevanni.providers.base import Interaction, Provider
 
 
 class AcceptedInteractionError(RuntimeError):
-    def __init__(self, request_id: str, status: str, cause: Exception) -> None:
+    def __init__(self, request_id: str | None, status: str, cause: Exception) -> None:
         super().__init__("An accepted interaction could not be processed")
         self.result = {"request_id": request_id, "takes": [], "status": status}
         self.cause = cause

@@ -41,6 +41,49 @@ def test_validate_checks_job_without_credentials_or_api_calls(tmp_path, write_jo
 
 
 @pytest.mark.req("SP-GEVANNI-6")
+@pytest.mark.req("SP-GEVANNI-26")
+def test_validate_redacts_api_key_in_missing_input_file_diagnostic(write_job, monkeypatch):
+    """Validation hides a known API key in an input filename before opening a connection."""
+    from gevanni.cli import create_app
+
+    key = "synthetic-review-gemini-key"
+    monkeypatch.setenv("GEMINI_API_KEY", key)
+
+    def respond(request):
+        raise AssertionError("Validation must not call the API")
+
+    path = write_job(parameters={"prompt": "A robot", "images": [f"missing-{key}.png"]})
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["gemini", "validate", "-c", str(path)],
+    )
+    assert result.exit_code == 1
+    assert "Local input file does not exist" in result.stderr
+    assert "missing-[REDACTED].png" in result.stderr
+    assert key not in result.stdout + result.stderr
+
+
+@pytest.mark.req("SP-GEVANNI-6")
+def test_validate_redacts_known_api_key_in_success_output(write_job, monkeypatch):
+    """Validation also hides a known API key when a successful confirmation contains it."""
+    from gevanni.cli import create_app
+
+    key = "gemini-nano-banana-2.1"
+    monkeypatch.setenv("GEMINI_API_KEY", key)
+
+    def respond(request):
+        raise AssertionError("Validation must not call the API")
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["gemini", "validate", "-c", str(write_job())],
+    )
+    assert result.exit_code == 0, result.output
+    assert "valid: [REDACTED]" in result.stdout
+    assert key not in result.stdout + result.stderr
+
+
+@pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.parametrize("command", ["run", "fetch", "cancel"])
 def test_missing_api_key_fails_without_api_access(write_job, monkeypatch, command):
     """Generation operations fail locally when GEMINI_API_KEY is absent."""

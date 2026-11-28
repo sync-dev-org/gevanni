@@ -12,7 +12,7 @@ from gevanni.models import Model
 
 @dataclass(frozen=True)
 class Interaction:
-    request_id: str
+    request_id: str | None
     status: str
     media: tuple[Media, ...] = ()
 
@@ -23,6 +23,12 @@ class Provider(ABC):
 
     def __init__(self, client: RestClient) -> None:
         self.client = client
+        self.secrets = self.known_secrets()
+
+    @classmethod
+    def known_secrets(cls) -> set[str]:
+        """Return optional secrets already available without loading credentials or connecting."""
+        return set()
 
     @classmethod
     def model_for(cls, app_id: str) -> type[Model]:
@@ -40,6 +46,12 @@ class Provider(ABC):
     @abstractmethod
     def connection(cls) -> tuple[str, dict[str, str]]:
         """Read this provider's endpoint and authentication headers."""
+
+    async def headers(self, method: str, url: str) -> dict[str, str]:
+        """Provide authentication for one request, retaining secrets for output redaction."""
+        _, headers = self.connection()
+        self.secrets.update(headers.values())
+        return headers
 
     @abstractmethod
     async def create(self, job: Job, parameters: Model) -> Interaction:

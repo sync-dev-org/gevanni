@@ -24,12 +24,14 @@ class RestClient:
         base_url: str,
         *,
         headers: Mapping[str, str] | None = None,
+        headers_provider: Callable[[str, str], Awaitable[Mapping[str, str]]] | None = None,
         timeout: float = 300.0,
         transport: httpx.AsyncBaseTransport | None = None,
         retry_policy: RetryPolicy = RetryPolicy(),
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._headers = dict(headers or {})
+        self._headers_provider = headers_provider
         self._retry_policy = retry_policy
         self._sleep = sleep
         self._client = httpx.AsyncClient(
@@ -54,12 +56,18 @@ class RestClient:
     ) -> httpx.Response:
         attempts = self._retry_policy.attempts if retry else 1
         for attempt in range(attempts):
+            headers = {}
+            if authenticated:
+                headers = self._headers
+                if self._headers_provider is not None:
+                    url = str(self._client.base_url.join(path))
+                    headers = await self._headers_provider(method, url)
             try:
                 response = await self._client.request(
                     method,
                     path,
                     json=json,
-                    headers=self._headers if authenticated else {},
+                    headers=headers,
                 )
             except httpx.TransportError:
                 if attempt + 1 == attempts:

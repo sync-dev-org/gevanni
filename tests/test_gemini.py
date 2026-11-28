@@ -68,11 +68,16 @@ def test_image_job_builds_request_and_saves_only_model_output(
     assert body == {
         "model": "gemini-nano-banana-2.1",
         "input": [
-            {"type": "text", "text": "A robot"},
             {
-                "type": "image",
-                "mime_type": "image/png",
-                "data": base64.b64encode(b"local reference").decode(),
+                "type": "user_input",
+                "content": [
+                    {"type": "text", "text": "A robot"},
+                    {
+                        "type": "image",
+                        "mime_type": "image/png",
+                        "data": base64.b64encode(b"local reference").decode(),
+                    },
+                ],
             },
         ],
         "response_format": {
@@ -141,16 +146,21 @@ def test_video_job_polls_background_interaction_then_saves_output(
         "duration": "6s",
     }
     assert body["input"] == [
-        {"type": "text", "text": "A camera move"},
         {
-            "type": "image",
-            "mime_type": "image/png",
-            "data": base64.b64encode(b"reference image").decode(),
-        },
-        {
-            "type": "video",
-            "mime_type": "video/mp4",
-            "data": base64.b64encode(b"reference video").decode(),
+            "type": "user_input",
+            "content": [
+                {"type": "text", "text": "A camera move"},
+                {
+                    "type": "image",
+                    "mime_type": "image/png",
+                    "data": base64.b64encode(b"reference image").decode(),
+                },
+                {
+                    "type": "video",
+                    "mime_type": "video/mp4",
+                    "data": base64.b64encode(b"reference video").decode(),
+                },
+            ],
         },
     ]
 

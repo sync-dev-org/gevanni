@@ -1,6 +1,7 @@
-"""Environment-only Gemini authentication and endpoint configuration."""
+"""Gemini environment configuration and provider-independent secret redaction."""
 
 import os
+from collections.abc import Iterable
 
 
 def gemini_connection() -> tuple[str, dict[str, str]]:
@@ -11,6 +12,7 @@ def gemini_connection() -> tuple[str, dict[str, str]]:
     return base_url.rstrip("/") + "/", {"x-goog-api-key": key}
 
 
-def redact(message: str) -> str:
-    key = os.environ.get("GEMINI_API_KEY", "")
-    return message.replace(key, "[REDACTED]") if key else message
+def redact(message: str, secrets: Iterable[str]) -> str:
+    for secret in sorted(set(secrets) - {""}, key=len, reverse=True):
+        message = message.replace(secret, "[REDACTED]")
+    return message

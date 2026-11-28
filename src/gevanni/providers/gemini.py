@@ -2,6 +2,7 @@
 
 import base64
 import mimetypes
+import os
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 from urllib.parse import quote
@@ -17,6 +18,7 @@ from gevanni.providers.base import Interaction, Provider
 class GeminiModel(Model):
     output_type: ClassVar[str]
     background: ClassVar[bool] = False
+    generation_api: ClassVar[str] = "interactions"
 
     prompt: str = Field(min_length=1)
     images: list[Path] = Field(default_factory=list)
@@ -77,6 +79,12 @@ class OmniFlash(GeminiModel):
 class GeminiProvider(Provider):
     name = "gemini"
     models = {model.app_id: model for model in (NanoBanana, OmniFlash)}
+    interactions_path = "v1beta/interactions"
+
+    @classmethod
+    def known_secrets(cls) -> set[str]:
+        key = os.environ.get("GEMINI_API_KEY", "")
+        return {key} if key else set()
 
     @classmethod
     def connection(cls) -> tuple[str, dict[str, str]]:
@@ -104,7 +112,11 @@ class GeminiProvider(Provider):
                 if key in fields
             }
         )
-        body = {"model": parameters.app_id, "input": content, "response_format": output}
+        body = {
+            "model": parameters.app_id,
+            "input": [{"type": "user_input", "content": content}],
+            "response_format": output,
+        }
         if parameters.seed is not None:
             body["generation_config"] = {"seed": parameters.seed}
         if parameters.background:
@@ -148,18 +160,18 @@ class GeminiProvider(Provider):
 
     async def create(self, job: Job, parameters: GeminiModel) -> Interaction:
         response = await self.client.request(
-            "POST", "v1beta/interactions", json=self._request_body(parameters)
+            "POST", self.interactions_path, json=self._request_body(parameters)
         )
         return self._interpret(response.json())
 
     async def fetch(self, request_id: str) -> Interaction:
         response = await self.client.request(
-            "GET", f"v1beta/interactions/{quote(request_id, safe='')}", retry=True
+            "GET", f"{self.interactions_path}/{quote(request_id, safe='')}", retry=True
         )
         return self._interpret(response.json())
 
     async def cancel(self, request_id: str) -> Interaction:
         response = await self.client.request(
-            "POST", f"v1beta/interactions/{quote(request_id, safe='')}/cancel"
+            "POST", f"{self.interactions_path}/{quote(request_id, safe='')}/cancel"
         )
         return self._interpret(response.json())
