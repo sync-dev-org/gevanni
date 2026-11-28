@@ -7,26 +7,36 @@ import json
 import mimetypes
 import os
 from collections.abc import AsyncIterator
-from pathlib import Path
-from typing import Any, ClassVar, Literal, Self
+from typing import Any, ClassVar, Self
 from urllib.parse import quote
 
 import google.auth
 import httpx
 from google.auth.credentials import Credentials
 from google.auth.transport.requests import Request
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from gevanni.http import RestClient
 from gevanni.jobs import Job
 from gevanni.media import Media
 from gevanni.models import Model
+from gevanni.parameters import (
+    Flash25ImageParameters,
+    FlashImageParameters,
+    FlashLiteImageParameters,
+    ImageParameters,
+    MusicParameters,
+    ProImageParameters,
+    TTSParameters,
+)
 from gevanni.providers.base import Interaction
-from gevanni.providers.gemini import GeminiModel, GeminiProvider, NanoBanana, OmniFlash
+from gevanni.providers.gemini import GeminiModel, GeminiProvider, OmniFlash
 
 
-class VertexImage(NanoBanana):
-    generation_api = "generateContent"
+class VertexImage(ImageParameters):
+    generation_api: ClassVar[str] = "generateContent"
+
+    seed: int | None = Field(default=None, strict=True)
 
     @field_validator("seed")
     @classmethod
@@ -40,76 +50,25 @@ class VertexNanoBanana(VertexImage):
     app_id = "gemini-nano-banana-2.1"
 
 
-class VertexProImage(VertexImage):
+class VertexProImage(ProImageParameters, VertexImage):
     app_id = "gemini-3-pro-image"
 
-    # The model card contradicts itself about video input, so do not accept it.
-    videos: list[Path] = Field(default_factory=list, max_length=0)
 
-
-class VertexFlashImage(VertexImage):
+class VertexFlashImage(FlashImageParameters, VertexImage):
     app_id = "gemini-3.1-flash-image"
 
-    image_size: Literal["512", "1K", "2K", "4K"] | None = None
 
-
-class VertexFlashLiteImage(VertexImage):
+class VertexFlashLiteImage(FlashLiteImageParameters, VertexImage):
     app_id = "gemini-3.1-flash-lite-image"
 
-    image_size: Literal["1K"] | None = None
 
-
-class Vertex25FlashImage(VertexImage):
+class Vertex25FlashImage(Flash25ImageParameters, VertexImage):
     app_id = "gemini-2.5-flash-image"
 
-    aspect_ratio: (
-        Literal["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"] | None
-    ) = None
-    image_size: None = None
-    videos: list[Path] = Field(default_factory=list, max_length=0)
 
-
-class TTSSpeaker(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    name: str = Field(min_length=1)
-    voice: str = Field(min_length=1)
-
-
-class TTSTurn(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    speaker: str = Field(min_length=1)
-    text: str = Field(min_length=1)
-    style: str | None = Field(default=None, min_length=1)
-
-
-class VertexFlashTTS(Model):
+class VertexFlashTTS(TTSParameters):
     app_id = "gemini-3.8-flash-tts"
     generation_api: ClassVar[str] = "generateContent"
-
-    prompt: str | None = Field(default=None, min_length=1)
-    voice: str | None = Field(default=None, min_length=1)
-    style: str | None = Field(default=None, min_length=1)
-    speakers: list[TTSSpeaker] | None = Field(default=None, min_length=2, max_length=2)
-    turns: list[TTSTurn] | None = Field(default=None, min_length=1)
-
-    @model_validator(mode="after")
-    def speech_mode(self) -> Self:
-        if self.prompt is not None:
-            if self.speakers is not None or self.turns is not None:
-                raise ValueError("prompt and (speakers, turns) are mutually exclusive")
-            return self
-        if self.speakers is None or self.turns is None:
-            raise ValueError("Provide prompt or both speakers and turns")
-        if self.voice is not None or self.style is not None:
-            raise ValueError("For dialogue, set voice in speakers and style in turns")
-        names = {speaker.name for speaker in self.speakers}
-        if len(names) != len(self.speakers):
-            raise ValueError("Speaker names must be unique")
-        if any(turn.speaker not in names for turn in self.turns):
-            raise ValueError("Every turns speaker must match a name in speakers")
-        return self
 
 
 class VertexFlashLiteTTS(VertexFlashTTS):
@@ -132,17 +91,9 @@ class VertexLyria(Model):
         return self
 
 
-class VertexLyria3Pro(Model):
+class VertexLyria3Pro(MusicParameters):
     app_id = "lyria-3-pro-preview"
     generation_api: ClassVar[str] = "interactions_stream"
-
-    prompt: str = Field(min_length=1)
-    images: list[Path] = Field(default_factory=list)
-
-    @field_validator("images")
-    @classmethod
-    def local_images(cls, paths: list[Path], info: ValidationInfo) -> list[Path]:
-        return GeminiModel.local_media(paths, info)
 
 
 class VertexLyria3Clip(VertexLyria3Pro):
