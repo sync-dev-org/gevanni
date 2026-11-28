@@ -1,7 +1,9 @@
 import base64
 import json
 import threading
+import wave
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 
 import google.auth
@@ -174,6 +176,203 @@ def generate_content_response():
             },
         ],
     }
+
+
+IMAGE_MODELS = (
+    "gemini-3-pro-image",
+    "gemini-3.1-flash-image",
+    "gemini-3.1-flash-lite-image",
+    "gemini-2.5-flash-image",
+)
+IMAGE_ASPECT_RATIOS = ("1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9")
+WIDE_IMAGE_ASPECT_RATIOS = ("1:4", "4:1", "1:8", "8:1")
+
+
+@pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-5")
+@pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize(
+    "app_id,image_config,video_input",
+    [
+        ("gemini-3-pro-image", {"aspectRatio": "1:8", "imageSize": "4K"}, False),
+        ("gemini-3.1-flash-image", {"aspectRatio": "4:1", "imageSize": "512"}, True),
+        ("gemini-3.1-flash-lite-image", {"aspectRatio": "8:1", "imageSize": "1K"}, True),
+        ("gemini-2.5-flash-image", {"aspectRatio": "21:9"}, False),
+        *[(app_id, {}, False) for app_id in IMAGE_MODELS],
+    ],
+)
+def test_added_vertex_image_models_submit_parameters_and_save_inline_images(
+    tmp_path, write_job, adc, generate_content_response, app_id, image_config, video_input
+):
+    """Each added image model sends its settings and saves every image with null recovery IDs."""
+    from gevanni.cli import create_app
+
+    (tmp_path / "reference.png").write_bytes(b"reference image")
+    parameters = {"prompt": "A robot", "images": ["reference.png"]}
+    parts = [
+        {"text": "A robot"},
+        {
+            "inlineData": {
+                "mimeType": "image/png",
+                "data": base64.b64encode(b"reference image").decode(),
+            }
+        },
+    ]
+    if video_input:
+        (tmp_path / "reference.mp4").write_bytes(b"reference video")
+        parameters["videos"] = ["reference.mp4"]
+        parts.append(
+            {
+                "inlineData": {
+                    "mimeType": "video/mp4",
+                    "data": base64.b64encode(b"reference video").decode(),
+                }
+            }
+        )
+    for job_field, api_field in (("aspect_ratio", "aspectRatio"), ("image_size", "imageSize")):
+        if api_field in image_config:
+            parameters[job_field] = image_config[api_field]
+    path = write_job(app_id, parameters)
+    original = path.read_bytes()
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json=generate_content_response)
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["vertex-ai", "run", "-c", str(path)],
+    )
+    assert result.exit_code == 0, result.output
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.method == "POST"
+    assert str(request.url) == (
+        "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/"
+        f"publishers/google/models/{app_id}:generateContent"
+    )
+    config = {"responseModalities": ["IMAGE"]}
+    if image_config:
+        config["imageConfig"] = image_config
+    assert json.loads(request.content) == {
+        "contents": [{"role": "user", "parts": parts}],
+        "generationConfig": config,
+    }
+    assert request.headers["authorization"] == "Bearer synthetic-adc-initial-token"
+    assert "x-goog-api-key" not in request.headers
+    payload = YAML(typ="safe").load(result.stdout)
+    assert payload["status"] == "completed"
+    assert payload["request_id"] is None
+    assert len(payload["takes"]) == 1
+    take = payload["takes"][0]
+    assert take["request_id"] is None
+    expected = [
+        tmp_path / f"output/v1-1/robot_v1-1-{n}.{ext}"
+        for n, ext in enumerate(("png", "jpg", "png"), start=1)
+    ]
+    assert take["batches"] == [
+        {"batch": n, "file_path": str(path)} for n, path in enumerate(expected, start=1)
+    ]
+    assert [path.read_bytes() for path in expected] == [
+        b"first image",
+        b"second image",
+        b"third image",
+    ]
+    assert sorted(expected[0].parent.iterdir()) == sorted(expected)
+    assert path.read_bytes() == original
+
+
+@pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize(
+    "app_id,field,value",
+    [
+        (app_id, "aspect_ratio", ratio)
+        for app_id in IMAGE_MODELS
+        for ratio in (
+            IMAGE_ASPECT_RATIOS
+            + (() if app_id == "gemini-2.5-flash-image" else WIDE_IMAGE_ASPECT_RATIOS)
+        )
+    ]
+    + [
+        (app_id, "image_size", size)
+        for app_id, sizes in (
+            ("gemini-3-pro-image", ("1K", "2K", "4K")),
+            ("gemini-3.1-flash-image", ("512", "1K", "2K", "4K")),
+            ("gemini-3.1-flash-lite-image", ("1K",)),
+        )
+        for size in sizes
+    ],
+)
+def test_added_vertex_image_models_accept_supported_geometry(write_job, adc, app_id, field, value):
+    """Validation accepts each model's documented aspect ratios and image sizes without ADC."""
+    from gevanni.cli import create_app
+
+    def respond(request):
+        raise AssertionError("Validation must not call the API")
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["vertex-ai", "validate", "-c", str(write_job(app_id, {"prompt": "p", field: value}))],
+    )
+    assert result.exit_code == 0, result.output
+    assert app_id in result.stdout
+    assert adc[1] == []
+
+
+@pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize("operation", ["run", "validate"])
+@pytest.mark.parametrize(
+    "app_id,field,value",
+    [
+        (app_id, field, value)
+        for app_id in IMAGE_MODELS
+        for field, value in (
+            ("seed", 0),
+            ("seed", 42),
+            ("aspect_ratio", "7:5"),
+            ("image_size", "8K"),
+        )
+    ]
+    + [
+        (app_id, "image_size", size)
+        for app_id, sizes in (
+            ("gemini-3-pro-image", ("512",)),
+            ("gemini-3.1-flash-lite-image", ("512", "2K", "4K")),
+            ("gemini-2.5-flash-image", ("512", "1K", "2K", "4K")),
+        )
+        for size in sizes
+    ]
+    + [("gemini-2.5-flash-image", "aspect_ratio", ratio) for ratio in WIDE_IMAGE_ASPECT_RATIOS]
+    + [(app_id, "videos", ["reference.mp4"]) for app_id in (IMAGE_MODELS[0], IMAGE_MODELS[3])],
+)
+def test_added_vertex_image_models_reject_unsupported_parameters_before_adc(
+    tmp_path, write_job, adc, app_id, field, value, operation
+):
+    """Unsupported geometry, seeds and video inputs fail before authentication or submission."""
+    from gevanni.cli import create_app
+
+    (tmp_path / "reference.mp4").write_bytes(b"reference video")
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(500)
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["vertex-ai", operation, "-c", str(write_job(app_id, {"prompt": "p", field: value}))],
+    )
+    assert result.exit_code == 1
+    assert field in result.stderr
+    assert "Unknown model" not in result.stderr
+    assert adc[1] == []
+    assert requests == []
 
 
 @pytest.mark.req("SP-GEVANNI-3")
@@ -589,3 +788,528 @@ def test_missing_vertex_configuration_fails_before_api_request(
     assert result.exit_code == 1
     assert result.stdout == ""
     assert ("GOOGLE_CLOUD_PROJECT" if missing == "project" else "credentials") in result.stderr
+
+
+TTS_MODELS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]
+TTS_SPEAKERS = [{"name": "Joe", "voice": "Puck"}, {"name": "Jane", "voice": "Kore"}]
+TTS_TURNS = [
+    {"speaker": "Joe", "text": "How was your weekend?"},
+    {"speaker": "Jane", "text": "It was great, thanks.", "style": "excited"},
+    {"speaker": "Joe", "text": "Glad to hear it.", "style": "cheerful and friendly"},
+]
+
+
+@pytest.fixture
+def speech_response():
+    stream = BytesIO()
+    with wave.open(stream, "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(24000)
+        audio.writeframes(b"\x01\x00\x02\x00")
+    data = stream.getvalue()
+    return data, {
+        "responseId": "speech-response-is-not-an-interaction-id",
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {"text": "Generated speech"},
+                        {
+                            "inlineData": {
+                                "mimeType": "audio/wav",
+                                "data": base64.b64encode(data).decode(),
+                            }
+                        },
+                    ]
+                }
+            }
+        ],
+    }
+
+
+@pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-5")
+@pytest.mark.req("SP-GEVANNI-24")
+@pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize("model", TTS_MODELS)
+@pytest.mark.parametrize("voice", [None, "Kore"])
+@pytest.mark.parametrize("style", [None, "cheerful and friendly"])
+def test_vertex_tts_speaks_verbatim_with_optional_voice_and_style_and_saves_wav(
+    tmp_path, write_job, adc, speech_response, model, voice, style
+):
+    """Both TTS models send text, voice and style in their API fields and save the returned WAV."""
+    from gevanni.cli import create_app
+
+    parameters = {"prompt": "こんにちは。今日は良い天気ですね。"}
+    if voice is not None:
+        parameters["voice"] = voice
+    if style is not None:
+        parameters["style"] = style
+    path = write_job(model, parameters, slug="greeting")
+    original = path.read_bytes()
+    requests = []
+    data, response = speech_response
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json=response)
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["vertex-ai", "run", "-c", str(path)],
+    )
+    assert result.exit_code == 0, result.output
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.method == "POST"
+    assert str(request.url) == (
+        "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/"
+        f"publishers/google/models/{model}:generateContent"
+    )
+    assert request.headers["authorization"] == "Bearer synthetic-adc-initial-token"
+    assert "x-goog-api-key" not in request.headers
+    part = {"text": parameters["prompt"]}
+    if style is not None:
+        part["speechMetadata"] = {"style": style}
+    config = {"responseModalities": ["AUDIO"]}
+    if voice is not None:
+        config["speechConfig"] = {"voiceConfig": {"voice": voice}}
+    assert json.loads(request.content) == {
+        "contents": [{"role": "user", "parts": [part]}],
+        "generationConfig": config,
+    }
+    output = tmp_path / "output/v1-1/greeting_v1-1-1.wav"
+    assert YAML(typ="safe").load(result.stdout) == {
+        "request_id": None,
+        "status": "completed",
+        "takes": [
+            {
+                "take": 1,
+                "request_id": None,
+                "batches": [{"batch": 1, "file_path": str(output)}],
+            }
+        ],
+    }
+    assert output.read_bytes() == data
+    assert list(output.parent.iterdir()) == [output]
+    assert path.read_bytes() == original
+
+
+@pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-5")
+@pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize("model", TTS_MODELS)
+def test_vertex_tts_preserves_dialogue_turns_styles_and_each_speakers_voice(
+    tmp_path, write_job, adc, speech_response, model
+):
+    """Two-speaker TTS assigns each voice and preserves ordered turns with per-turn styles."""
+    from gevanni.cli import create_app
+
+    path = write_job(model, {"speakers": TTS_SPEAKERS, "turns": TTS_TURNS}, slug="dialogue")
+    requests = []
+    data, response = speech_response
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json=response)
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["vertex-ai", "run", "-c", str(path)],
+    )
+    assert result.exit_code == 0, result.output
+    assert len(requests) == 1
+    assert requests[0].url.path.endswith(f"/{model}:generateContent")
+    assert json.loads(requests[0].content) == {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"text": "How was your weekend?", "speechMetadata": {"speaker": "Joe"}},
+                    {
+                        "text": "It was great, thanks.",
+                        "speechMetadata": {"speaker": "Jane", "style": "excited"},
+                    },
+                    {
+                        "text": "Glad to hear it.",
+                        "speechMetadata": {"speaker": "Joe", "style": "cheerful and friendly"},
+                    },
+                ],
+            }
+        ],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {
+                "multiSpeakerVoiceConfig": {
+                    "speakerVoiceConfigs": [
+                        {"speaker": "Joe", "voiceConfig": {"voice": "Puck"}},
+                        {"speaker": "Jane", "voiceConfig": {"voice": "Kore"}},
+                    ]
+                }
+            },
+        },
+    }
+    payload = YAML(typ="safe").load(result.stdout)
+    output = tmp_path / "output/v1-1/dialogue_v1-1-1.wav"
+    assert payload["request_id"] is None
+    assert payload["takes"][0]["request_id"] is None
+    assert payload["takes"][0]["batches"] == [{"batch": 1, "file_path": str(output)}]
+    assert output.read_bytes() == data
+
+
+@pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize("model", TTS_MODELS)
+@pytest.mark.parametrize("operation", ["validate", "run"])
+@pytest.mark.parametrize(
+    "parameters,field",
+    [
+        ({}, "prompt"),
+        ({"prompt": ""}, "prompt"),
+        ({"prompt": "hello", "speakers": TTS_SPEAKERS, "turns": TTS_TURNS}, "prompt"),
+        ({"prompt": "hello", "speakers": TTS_SPEAKERS}, "prompt"),
+        ({"prompt": "hello", "turns": TTS_TURNS}, "prompt"),
+        ({"speakers": TTS_SPEAKERS}, "turns"),
+        ({"turns": TTS_TURNS}, "speakers"),
+        ({"speakers": TTS_SPEAKERS[:1], "turns": TTS_TURNS}, "speakers"),
+        (
+            {"speakers": [*TTS_SPEAKERS, {"name": "Sam", "voice": "Puck"}], "turns": TTS_TURNS},
+            "speakers",
+        ),
+        ({"speakers": [TTS_SPEAKERS[0], TTS_SPEAKERS[0]], "turns": TTS_TURNS}, "names"),
+        ({"speakers": [{"name": "Joe"}, TTS_SPEAKERS[1]], "turns": TTS_TURNS}, "voice"),
+        ({"speakers": TTS_SPEAKERS, "turns": [{"speaker": "Sam", "text": "hello"}]}, "speaker"),
+        ({"speakers": TTS_SPEAKERS, "turns": []}, "turns"),
+        ({"speakers": TTS_SPEAKERS, "turns": [{"speaker": "Joe", "text": ""}]}, "text"),
+        ({"speakers": TTS_SPEAKERS, "turns": TTS_TURNS, "voice": "Kore"}, "voice"),
+        ({"speakers": TTS_SPEAKERS, "turns": TTS_TURNS, "style": "calm"}, "style"),
+        ({"prompt": "hello", "seed": 42}, "seed"),
+        ({"prompt": "hello", "speechConfig": {}}, "speechConfig"),
+        (
+            {"speakers": [{"name": "Joe", "voice": ""}, TTS_SPEAKERS[1]], "turns": TTS_TURNS},
+            "voice",
+        ),
+        (
+            {
+                "speakers": TTS_SPEAKERS,
+                "turns": [{"speaker": "Joe", "text": "hello", "voice": "Kore"}],
+            },
+            "voice",
+        ),
+    ],
+)
+def test_vertex_tts_rejects_invalid_speech_jobs_before_authentication_or_submission(
+    tmp_path, write_job, adc, model, operation, parameters, field
+):
+    """Invalid speech modes, speaker assignments and unsupported fields fail before ADC or HTTP."""
+    from gevanni.cli import create_app
+
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(500)
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["vertex-ai", operation, "-c", str(write_job(model, parameters))],
+    )
+    assert result.exit_code == 1
+    assert "Unknown model" not in result.stderr
+    assert field in result.stderr
+    assert requests == []
+    assert adc[1] == []
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize("model", TTS_MODELS)
+@pytest.mark.parametrize(
+    "parameters", [{"prompt": "hello"}, {"speakers": TTS_SPEAKERS, "turns": TTS_TURNS}]
+)
+def test_vertex_tts_validate_accepts_both_speech_modes_without_loading_adc(
+    write_job, adc, model, parameters
+):
+    """Both TTS models validate a transcript or dialogue locally without ADC or API access."""
+    from gevanni.cli import create_app
+
+    def respond(request):
+        raise AssertionError("Validation must not call the API")
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["vertex-ai", "validate", "-c", str(write_job(model, parameters))],
+    )
+    assert result.exit_code == 0, result.output
+    assert model in result.stdout
+    assert adc[1] == []
+
+
+@pytest.fixture
+def lyria_response():
+    clips = []
+    for frame in (1, 2, 3, 4):
+        stream = BytesIO()
+        with wave.open(stream, "wb") as audio:
+            audio.setnchannels(2)
+            audio.setsampwidth(2)
+            audio.setframerate(48000)
+            audio.writeframes(bytes([frame, 0]) * 4)
+        clips.append(stream.getvalue())
+    return clips
+
+
+@pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-5")
+@pytest.mark.req("SP-GEVANNI-6")
+@pytest.mark.req("SP-GEVANNI-24")
+@pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize(
+    "optional,instance_fields,api_parameters,returned_clips",
+    [
+        ({}, {}, {}, 1),
+        ({"seed": 0}, {"seed": 0}, {}, 1),
+        (
+            {"seed": 98765, "negative_prompt": "drums, electric guitar"},
+            {"seed": 98765, "negative_prompt": "drums, electric guitar"},
+            {},
+            1,
+        ),
+        ({"sample_count": 1}, {}, {"sample_count": 1}, 1),
+        (
+            {"sample_count": 4, "negative_prompt": "vocals"},
+            {"negative_prompt": "vocals"},
+            {"sample_count": 4},
+            4,
+        ),
+        ({"sample_count": 4}, {}, {"sample_count": 4}, 2),
+    ],
+)
+def test_vertex_lyria_submits_predict_fields_and_saves_every_returned_wav(
+    tmp_path,
+    write_job,
+    adc,
+    lyria_response,
+    optional,
+    instance_fields,
+    api_parameters,
+    returned_clips,
+):
+    """Lyria sends predict fields, saves returned WAVs unchanged and reports null recovery IDs."""
+    from gevanni.cli import create_app
+
+    prompt = "A calm acoustic folk song with a gentle guitar melody and soft strings."
+    path = write_job("lyria-002", {"prompt": prompt, **optional}, slug="music")
+    original = path.read_bytes()
+    clips = lyria_response[:returned_clips]
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "predictions": [
+                    {"audioContent": base64.b64encode(clip).decode(), "mimeType": "audio/wav"}
+                    for clip in clips
+                ],
+                "deployedModelId": "deployment-is-not-an-interaction-id",
+                "model": (
+                    "projects/test-project/locations/global/publishers/google/models/lyria-002"
+                ),
+                "modelDisplayName": "Lyria 2",
+            },
+        )
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["vertex-ai", "run", "-c", str(path)],
+    )
+    assert result.exit_code == 0, result.output
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.method == "POST"
+    assert str(request.url) == (
+        "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/"
+        "publishers/google/models/lyria-002:predict"
+    )
+    assert request.headers["authorization"] == "Bearer synthetic-adc-initial-token"
+    assert "x-goog-api-key" not in request.headers
+    assert json.loads(request.content) == {
+        "instances": [{"prompt": prompt, **instance_fields}],
+        "parameters": api_parameters,
+    }
+    outputs = [
+        tmp_path / f"output/v1-1/music_v1-1-{batch}.wav" for batch in range(1, len(clips) + 1)
+    ]
+    assert YAML(typ="safe").load(result.stdout) == {
+        "request_id": None,
+        "status": "completed",
+        "takes": [
+            {
+                "take": 1,
+                "request_id": None,
+                "batches": [
+                    {"batch": batch, "file_path": str(output)}
+                    for batch, output in enumerate(outputs, start=1)
+                ],
+            }
+        ],
+    }
+    assert [output.read_bytes() for output in outputs] == clips
+    assert set(outputs[0].parent.iterdir()) == set(outputs)
+    assert path.read_bytes() == original
+
+
+@pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize("operation", ["validate", "run"])
+@pytest.mark.parametrize(
+    "parameters,field",
+    [
+        ({}, "prompt"),
+        ({"prompt": ""}, "prompt"),
+        ({"prompt": "Folk music", "seed": 0, "sample_count": 1}, "seed"),
+        ({"prompt": "Folk music", "sample_count": 0}, "sample_count"),
+        ({"prompt": "Folk music", "sample_count": 5}, "sample_count"),
+        ({"prompt": "Folk music", "sample_count": 1.5}, "sample_count"),
+        ({"prompt": "Folk music", "sample_count": "2"}, "sample_count"),
+        ({"prompt": "Folk music", "sample_count": True}, "sample_count"),
+        ({"prompt": "Folk music", "seed": 1.5}, "seed"),
+        ({"prompt": "Folk music", "seed": True}, "seed"),
+        ({"prompt": "Folk music", "negative_prompt": 123}, "negative_prompt"),
+        ({"prompt": "Folk music", "instances": []}, "instances"),
+    ],
+)
+def test_vertex_lyria_rejects_invalid_music_jobs_before_authentication_or_submission(
+    tmp_path, write_job, adc, operation, parameters, field
+):
+    """Invalid Lyria fields and seed with sample_count fail before ADC or HTTP access."""
+    from gevanni.cli import create_app
+
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(500)
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["vertex-ai", operation, "-c", str(write_job("lyria-002", parameters))],
+    )
+    assert result.exit_code == 1
+    assert "Unknown model" not in result.stderr
+    assert field in result.stderr
+    assert requests == []
+    assert adc[1] == []
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-6")
+@pytest.mark.req("SP-GEVANNI-30")
+def test_vertex_lyria_validate_works_without_adc_or_project(write_job, adc, monkeypatch):
+    """A Lyria music job validates locally without project configuration or ADC."""
+    from gevanni.cli import create_app
+
+    monkeypatch.delenv("GOOGLE_CLOUD_PROJECT")
+
+    def respond(request):
+        raise AssertionError("Validation must not call the API")
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["vertex-ai", "validate", "-c", str(write_job("lyria-002", {"prompt": "Folk music"}))],
+    )
+    assert result.exit_code == 0, result.output
+    assert "lyria-002" in result.stdout
+    assert adc[1] == []
+
+
+@pytest.mark.req("SP-GEVANNI-5")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize(
+    "audio_field,mime_type,extension",
+    [
+        ("bytesBase64Encoded", None, ".wav"),
+        ("audioContent", None, ".wav"),
+        ("bytesBase64Encoded", "audio/mpeg", ".mp3"),
+    ],
+)
+def test_vertex_lyria_saves_observed_audio_field_and_defaults_missing_mime_to_wav(
+    tmp_path, write_job, adc, lyria_response, audio_field, mime_type, extension
+):
+    """Lyria saves either audio field as WAV by default, or uses the supplied MIME."""
+    from gevanni.cli import create_app
+
+    audio = lyria_response[0] if extension == ".wav" else b"ID3 synthetic music"
+    prediction = {audio_field: base64.b64encode(audio).decode()}
+    if mime_type is not None:
+        prediction["mimeType"] = mime_type
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json={"predictions": [prediction]})
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["vertex-ai", "run", "-c", str(write_job("lyria-002", slug="music"))],
+    )
+    assert result.exit_code == 0, result.output
+    assert len(requests) == 1
+    payload = YAML(typ="safe").load(result.stdout)
+    output = tmp_path / f"output/v1-1/music_v1-1-1{extension}"
+    assert payload == {
+        "request_id": None,
+        "status": "completed",
+        "takes": [
+            {
+                "take": 1,
+                "request_id": None,
+                "batches": [{"batch": 1, "file_path": str(output)}],
+            }
+        ],
+    }
+    assert output.read_bytes() == audio
+    assert list(output.parent.iterdir()) == [output]
+
+
+@pytest.mark.req("SP-GEVANNI-5")
+@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.parametrize("include_valid_prediction", [False, True])
+def test_vertex_lyria_rejects_predictions_without_audio_with_a_clear_diagnostic(
+    tmp_path, write_job, adc, lyria_response, include_valid_prediction
+):
+    """A prediction without audio fails the whole response with an audio-field diagnostic."""
+    from gevanni.cli import create_app
+
+    predictions = [{"mimeType": "audio/wav"}]
+    if include_valid_prediction:
+        predictions.insert(0, {"bytesBase64Encoded": base64.b64encode(lyria_response[0]).decode()})
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json={"predictions": predictions})
+
+    result = CliRunner().invoke(
+        create_app(transport=httpx.MockTransport(respond)),
+        ["vertex-ai", "run", "-c", str(write_job("lyria-002"))],
+    )
+    assert result.exit_code == 1
+    assert len(requests) == 1
+    assert result.stdout == ""
+    assert "Lyria" in result.stderr
+    assert "audio" in result.stderr
+    assert "bytesBase64Encoded" in result.stderr
+    assert "audioContent" in result.stderr
+    assert not (tmp_path / "output").exists()

@@ -8,6 +8,8 @@ from pathlib import Path
 
 from gevanni.jobs import OutputJob
 
+_AUDIO_EXTENSIONS = {"audio/wav": ".wav", "audio/mp3": ".mp3", "audio/mpeg": ".mp3"}
+
 
 @dataclass(frozen=True)
 class Media:
@@ -21,7 +23,8 @@ class Media:
 
     @property
     def extension(self) -> str:
-        extension = mimetypes.guess_extension(self.mime_type.split(";", 1)[0])
+        mime_type = self.mime_type.split(";", 1)[0]
+        extension = _AUDIO_EXTENSIONS.get(mime_type) or mimetypes.guess_extension(mime_type)
         if extension is None:
             raise ValueError(f"Unknown media MIME type: {self.mime_type}")
         return ".jpg" if self.mime_type == "image/jpeg" else extension

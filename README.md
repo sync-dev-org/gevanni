@@ -2,13 +2,21 @@
 
 gevanni は、画像と動画などの生成 API を YAML の job から呼び、生成物を file に保存する CLI `gev` である。provider の API ごとに subcommand を持ち、Gemini API は `gev gemini`、Google Cloud の Agent Platform (旧 Vertex AI) は `gev vertex-ai` で呼ぶ。
 
-両方の subcommand は、同じ画像と動画の job を受け付ける。`gev gemini` は API キー、
+両方の subcommand は、共通の構造を持つ画像と動画の job を受け付ける。`gev gemini` は API キー、
 `gev vertex-ai` は Google の ADC (Application Default Credentials) で認証する。
+`gev vertex-ai` は Gemini の TTS による音声と、Lyria 2 による音楽の生成にも対応する。
 
 | model | `gev gemini` | `gev vertex-ai` |
 |---|---|---|
 | `gemini-nano-banana-2.1` (画像) | Interactions API | `generateContent` (同期) |
 | `gemini-omni-1.2-flash` (動画) | Interactions API | Interactions API |
+| `gemini-3-pro-image` (画像) | — | `generateContent` (同期) |
+| `gemini-3.1-flash-image` (画像) | — | `generateContent` (同期) |
+| `gemini-3.1-flash-lite-image` (画像) | — | `generateContent` (同期) |
+| `gemini-2.5-flash-image` (画像) | — | `generateContent` (同期) |
+| `gemini-3.8-flash-tts` (音声) | — | `generateContent` (同期) |
+| `gemini-3.8-flash-lite-tts` (音声) | — | `generateContent` (同期) |
+| `lyria-002` (音楽) | — | `predict` (同期) |
 
 Python 3.12 以上と uv を使う。
 
@@ -54,9 +62,84 @@ slug: workshop
 入力の `images` と `videos` は local の file の path の配列であり、inline の data として
 送る。入力と `output_dir` の相対 path は、job の YAML の directory から解決する。
 `version` は省略時 1。Interactions API では、`seed` を指定すると `generation_config.seed` に渡す。
-`gev vertex-ai` の `gemini-nano-banana-2.1` は `seed` に対応せず、指定すると API を呼ぶ前に
+`gev vertex-ai` の画像の model は `seed` に対応せず、指定すると API を呼ぶ前に
 検証のエラーになる。`gev gemini` の画像の `seed` は引き続き指定できる。
 動画は `background: true`、`store: true` で要求する。
+
+`gev vertex-ai` の画像の指定:
+
+| model | `aspect_ratio` | `image_size` | 動画の入力 (`videos`) |
+|---|---|---|---|
+| `gemini-nano-banana-2.1` | 14 種 | `1K`、`2K`、`4K` | 対応 |
+| `gemini-3-pro-image` | 14 種 | `1K`、`2K`、`4K` | 非対応 |
+| `gemini-3.1-flash-image` | 14 種 | `"512"`、`1K`、`2K`、`4K` | 対応 |
+| `gemini-3.1-flash-lite-image` | 14 種 | `1K` | 対応 |
+| `gemini-2.5-flash-image` | 10 種 | 指定できない | 非対応 |
+
+10 種の縦横比は `1:1`、`2:3`、`3:2`、`3:4`、`4:3`、`4:5`、`5:4`、`9:16`、`16:9`、`21:9`。
+14 種の model は、これらに `1:4`、`4:1`、`1:8`、`8:1` を加えて指定できる。
+`aspect_ratio` と `image_size` は省略できる。`image_size: "512"` は YAML で文字列として指定する。
+画像の要求は `responseModalities: ["IMAGE"]` を使う。
+
+`gev vertex-ai` の TTS で一人の読み上げを生成する job の例:
+
+```yaml
+app_id: gemini-3.8-flash-tts
+parameters:
+  prompt: こんにちは。今日は良い天気ですね。
+  voice: Kore  # 任意
+  style: cheerful and friendly  # 任意
+output_dir: ./output
+slug: greeting
+```
+
+二人の話者による会話を生成する job の例:
+
+```yaml
+app_id: gemini-3.8-flash-tts
+parameters:
+  speakers:
+    - name: Joe
+      voice: Puck
+    - name: Jane
+      voice: Kore
+  turns:
+    - speaker: Joe
+      text: How was your weekend?
+    - speaker: Jane
+      text: It was great, thanks.
+      style: excited  # 任意
+output_dir: ./output
+slug: dialogue
+```
+
+両方の例で `app_id` を `gemini-3.8-flash-lite-tts` に替えることもできる。
+`prompt` と (`speakers`、`turns`) はどちらか一方を指定する。
+`speakers` は名前が重ならないちょうど二人とし、それぞれの `voice` を指定する。
+`turns` には発話を順に並べ、`speaker` は `speakers` の名前に合わせる。
+一人の `style` と発話ごとの `style` は `speechMetadata` に渡し、読み上げる本文に連結しない。
+TTS は、API が返す header 付きの WAV を変換せずに保存する。
+欄の対応と音声の形式は [Google の TTS 文書](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/text-to-speech/overview) に従う。
+
+`gev vertex-ai` の Lyria 2 で音楽を生成する job の例:
+
+```yaml
+app_id: lyria-002
+parameters:
+  prompt: A calm acoustic folk song with a gentle guitar melody and soft strings.
+  negative_prompt: drums, electric guitar  # 任意
+  sample_count: 2  # 任意、1 から 4
+output_dir: ./output
+slug: music
+```
+
+`prompt` は US English で記述する。`seed` も任意で指定できるが、`sample_count` と同時には指定できない。
+例えば、上の例の `sample_count: 2` を `seed: 98765` に置き換えると、seed を使った生成になる。
+`seed` を指定した時は、gevanni は `sample_count` を自動で足さない。
+`predict` の `instances` に `prompt`、`negative_prompt`、`seed` を、`parameters` に `sample_count` を渡す。
+Lyria 2 は、`predictions` に返った本数の WAV を変換せずに保存する。
+欄の対応は [Google の Lyria API reference](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/lyria-music-generation)、
+本数の上限と prompt の言語は [Lyria 2 の model の文書](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/lyria/lyria-002) に従う。
 
 `run` は生成から保存までを行い、`fetch` は指定した interaction を一回取得する。
 未完了の `fetch` は file を作らず `status: in_progress` を返す。
@@ -65,8 +148,8 @@ slug: workshop
 `validate` は API や認証情報を使わずに job と model の値を検証する。
 `run` と `fetch` は model が出力した media だけを保存し、stdout に block style の YAML を返す。
 
-`gev vertex-ai` の画像の `run` は、同期の応答から生成物を保存する。この応答には
-`fetch` と `cancel` に使える interaction ID が無いため、同期の画像は両 command の対象にならない。
+`gev vertex-ai` の画像・TTS・Lyria 2 の `run` は、同期の応答から生成物を保存する。この応答には
+`fetch` と `cancel` に使える interaction ID が無いため、同期の画像・TTS・Lyria 2 は両 command の対象にならない。
 stdout の `request_id` は、top level と `takes` の中で `null` になる。
 API の `responseId` は interaction ID ではないため、`request_id` に使わない。
 
@@ -89,8 +172,8 @@ CLI は job を書き換えず、interaction の state を保存しない。呼�
 `run` の受付後に状態の取得や保存が失敗した場合も、stdout の YAML に `request_id`、
 最後に確認できた API の `status`、空の `takes` を返す。終了 code 1 と stderr が処理の失敗を示す。
 保存に失敗した時は API の `status` が `completed` の場合もあるため、呼び出す側は終了 code も確認する。
-同期の画像の保存失敗でも `request_id: null`、`status: completed`、`takes: []` を返す。
-同期の画像は `fetch` で取り直せない。もう一度 `run` を実行すると新しい生成になる。
+同期の画像・TTS・Lyria 2 の保存失敗でも `request_id: null`、`status: completed`、`takes: []` を返す。
+同期の画像・TTS・Lyria 2 は `fetch` で取り直せない。もう一度 `run` を実行すると新しい生成になる。
 CLI は、保存失敗や通信のエラーで生成の POST を自動で繰り返さない。
 検証や通信のエラーは終了 code 1、生成の `failed` や `cancelled` などは終了 code 2 で返す。
 `cancel` は API が返した状態を報告し、取り消しが完了した場合は終了 code 0 で返す。
