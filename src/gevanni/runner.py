@@ -3,6 +3,7 @@
 import asyncio
 import random
 from dataclasses import replace
+from datetime import UTC, datetime
 
 from gevanni.errors import (
     AcceptedInteractionError,
@@ -14,6 +15,7 @@ from gevanni.jobs import Job, Output, OutputJob, StoredJob
 from gevanni.matrix import (
     _Cell,
     _cell_completed,
+    _cell_job,
     _matrix_lock,
     _matrix_take,
     _validated_cells,
@@ -160,16 +162,20 @@ class Runner:
         skipped_numbers = {item.cell for item in skipped}
         pending = tuple(cell for cell in cells if cell.cell not in skipped_numbers)
         parameters = _generation_parameters([(cell.job, cell.parameters) for cell in pending])
+        jobs = tuple(
+            _cell_job(cell, model, output, take)
+            for cell, model in zip(pending, parameters, strict=True)
+        )
         if output is not None:
-            for cell, model in zip(pending, parameters, strict=True):
-                _write_child(cell, output, take, model)
+            for cell, child in zip(pending, jobs, strict=True):
+                _write_child(cell, output, take, child)
 
         def matrix_result(results: tuple[Result | None, ...]) -> MatrixResult:
             return _redact_matrix_result(
                 MatrixResult(
                     tuple(
-                        CellResult(cell.cell, cell.coords, result)
-                        for cell, result in zip(pending, results, strict=True)
+                        CellResult(cell.cell, cell.coords, result, child)
+                        for cell, result, child in zip(pending, results, jobs, strict=True)
                     ),
                     skipped,
                 ),
@@ -251,6 +257,7 @@ class Runner:
         )
         interaction = None
         try:
+            submitted_at = datetime.now(UTC).isoformat()
             interaction = _continue_interaction(
                 await self.provider.create(job, parameters), model=job.app_id
             )
@@ -283,7 +290,10 @@ class Runner:
                 raise TimeoutError(
                     "Timed out waiting for the interaction; use fetch to resume"
                 ) from None
-            return await self._result(output, interaction, cell=cell, take=take)
+            result = await self._result(output, interaction, cell=cell, take=take)
+            if result.status == "completed":
+                result = replace(result, metadata={**result.metadata, "submitted_at": submitted_at})
+            return result
         except AcceptedInteractionError as error:
             if metadata:
                 error.result = replace(error.result, metadata={**error.result.metadata, **metadata})
@@ -348,6 +358,9 @@ class Runner:
         result = self._public_result(interaction)
         if interaction.status != "completed":
             return result
+        result = replace(
+            result, metadata={**result.metadata, "completed_at": datetime.now(UTC).isoformat()}
+        )
         if not interaction.media and interaction.receipt is None:
             raise ValueError(
                 f"Interaction {interaction.request_id} completed without model media output"

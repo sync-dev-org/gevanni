@@ -202,6 +202,8 @@ WIDE_IMAGE_ASPECT_RATIOS = ("1:4", "4:1", "1:8", "8:1")
         *[(app_id, {}, False) for app_id in IMAGE_MODELS],
     ],
 )
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-58")
 def test_added_vertex_image_models_submit_parameters_and_save_inline_images(
     tmp_path, write_job, adc, generate_content_response, app_id, image_config, video_input
 ):
@@ -280,7 +282,9 @@ def test_added_vertex_image_models_submit_parameters_and_save_inline_images(
         b"second image",
         b"third image",
     ]
-    assert sorted(expected[0].parent.iterdir()) == sorted(expected)
+    assert sorted(expected[0].parent.iterdir()) == sorted(
+        [*expected, expected[0].parent / "robot.yaml"]
+    )
     assert path.read_bytes() == original
 
 
@@ -380,6 +384,8 @@ def test_added_vertex_image_models_reject_unsupported_parameters_before_adc(
 @pytest.mark.req("SP-GEVANNI-5")
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-58")
 def test_vertex_image_sends_all_inputs_and_saves_candidates_without_interaction_id(
     tmp_path, write_job, adc, generate_content_response, monkeypatch
 ):
@@ -470,7 +476,9 @@ def test_vertex_image_sends_all_inputs_and_saves_candidates_without_interaction_
         b"second image",
         b"third image",
     ]
-    assert sorted(expected[0].parent.iterdir()) == sorted(expected)
+    assert sorted(expected[0].parent.iterdir()) == sorted(
+        [*expected, expected[0].parent / "robot.yaml"]
+    )
     assert path.read_bytes() == original
 
 
@@ -836,6 +844,8 @@ def speech_response():
 @pytest.mark.parametrize("model", TTS_MODELS)
 @pytest.mark.parametrize("voice", [None, "Kore"])
 @pytest.mark.parametrize("style", [None, "cheerful and friendly"])
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-58")
 def test_vertex_tts_speaks_verbatim_with_optional_voice_and_style_and_saves_wav(
     tmp_path, write_job, adc, speech_response, model, voice, style
 ):
@@ -893,7 +903,7 @@ def test_vertex_tts_speaks_verbatim_with_optional_voice_and_style_and_saves_wav(
         ],
     }
     assert output.read_bytes() == data
-    assert list(output.parent.iterdir()) == [output]
+    assert set(output.parent.iterdir()) == {output, output.parent / "greeting.yaml"}
     assert path.read_bytes() == original
 
 
@@ -1092,6 +1102,8 @@ def lyria_response():
         ({"sample_count": 4}, {}, {"sample_count": 4}, 2),
     ],
 )
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-58")
 def test_vertex_lyria_submits_predict_fields_and_saves_every_returned_wav(
     tmp_path,
     write_job,
@@ -1164,7 +1176,7 @@ def test_vertex_lyria_submits_predict_fields_and_saves_every_returned_wav(
         ],
     }
     assert [output.read_bytes() for output in outputs] == clips
-    assert set(outputs[0].parent.iterdir()) == set(outputs)
+    assert set(outputs[0].parent.iterdir()) == {*outputs, outputs[0].parent / "music.yaml"}
     assert path.read_bytes() == original
 
 
@@ -1244,6 +1256,8 @@ def test_vertex_lyria_validate_works_without_adc_or_project(write_job, adc, monk
         ("bytesBase64Encoded", "audio/mpeg", ".mp3"),
     ],
 )
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-58")
 def test_vertex_lyria_saves_observed_audio_field_and_defaults_missing_mime_to_wav(
     tmp_path, write_job, adc, lyria_response, audio_field, mime_type, extension
 ):
@@ -1280,7 +1294,7 @@ def test_vertex_lyria_saves_observed_audio_field_and_defaults_missing_mime_to_wa
         ],
     }
     assert output.read_bytes() == audio
-    assert list(output.parent.iterdir()) == [output]
+    assert set(output.parent.iterdir()) == {output, output.parent / "music.yaml"}
 
 
 @pytest.mark.req("SP-GEVANNI-5")
@@ -1408,6 +1422,8 @@ def lyria3_transport(tmp_path):
 @pytest.mark.req("SP-GEVANNI-31")
 @pytest.mark.parametrize("app_id", LYRIA3_MODELS)
 @pytest.mark.parametrize("with_images,mime_type", [(False, "audio/mpeg"), (True, "audio/mp3")])
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-58")
 def test_vertex_lyria3_streams_music_and_text_then_saves_without_recovery_id(
     tmp_path,
     write_job,
@@ -1480,7 +1496,7 @@ def test_vertex_lyria3_streams_music_and_text_then_saves_without_recovery_id(
     }
     assert text.read_bytes() == "[0.0:] 朝の歌\nCaption: A folk song.".encode()
     assert audio.read_bytes() == b"ID3 music ending"
-    assert set(text.parent.iterdir()) == {text, audio}
+    assert set(text.parent.iterdir()) == {text, audio, text.parent / "music.yaml"}
     assert path.read_bytes() == original
     assert streams[0].closed
 

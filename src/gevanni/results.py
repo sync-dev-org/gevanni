@@ -1,11 +1,16 @@
 """Typed outcomes shared by Python callers and user interfaces."""
 
+from __future__ import annotations
+
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from gevanni.auth import redact
+
+if TYPE_CHECKING:
+    from gevanni.jobs import Job
 
 
 @dataclass(frozen=True)
@@ -71,6 +76,7 @@ class CellResult:
     cell: int
     coords: dict[str, Any]
     result: Result | None
+    job: Job | None = None
 
 
 @dataclass(frozen=True)
@@ -97,6 +103,9 @@ def _redact_matrix_result(result: MatrixResult, secrets: Iterable[str]) -> Matri
                 cell,
                 coords=_redact_value(cell.coords, secrets),
                 result=_redact_result(cell.result, secrets) if cell.result is not None else None,
+                job=cell.job.model_copy(update=_redact_value(cell.job.model_dump(), secrets))
+                if cell.job is not None
+                else None,
             )
             for cell in result.cells
         ),

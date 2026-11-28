@@ -86,6 +86,7 @@ take の選択から保存の終わりまで順番に処理する。別の `Sess
 後続の呼び出しは、先行の全 cell が済んでいれば次の take を使い、一部だけ済んでいれば
 同じ take の残りの cell を送る。別の保存先、別の version、保存先を持たない呼び出しは待たせない。
 この調停は同じ event loop の task の間に適用し、別の event loop や process の間には適用しない。
+`MatrixResult.cells` の各 `CellResult.job` は、cell の YAML と同じ parameter と保存先を持つ単独実行用の job で、既知の秘密値を伏せる。保存先を省く呼び出しでは保存先を持たない job を返す。
 
 `Session("gemini", config=GeminiConfig(...))` と
 `Session("vertex-ai", config=VertexAIConfig(...))` に明示の設定を渡せる。
@@ -103,6 +104,71 @@ HTTP の失敗は `APIError` の `status_code`、provider の `code` と `messag
 これらと認証・local 処理の失敗は `GevanniError` でまとめて捕捉できる。
 例外の message と構造化した詳細は、その session の API キーと取得した token を伏せる。
 provider が返す `failed` や `cancelled` は例外にせず `Result.status` で返す。
+
+## 保存した結果の helper
+
+ライブラリの `run`、`run_all`、`run_matrix`、`fetch` は helper を呼ばずに生成物を保存する。
+保存した結果に補助の画像と結果の YAML を加える時は、公開関数 `write_result_helpers` を呼ぶ。
+CLI の `run` と `fetch` は保存の後にこの関数を呼ぶ。
+matrix の `run` も、新たに保存した成功の cell ごとに helper を呼ぶ。一部の cell が失敗しても成功の cell に helper を使い、再開で送らなかった cell の補助 file は書き直さない。
+
+```python
+from gevanni import Session, write_result_helpers
+
+
+async def generate_with_helpers(job, output):
+    async with Session("gemini") as session:
+        result = await session.run(job, output=output)
+        report = write_result_helpers(
+            job,
+            result,
+            output=output,
+            folder=result.artifacts[0].file_path.parent,
+            secrets=session.secrets,
+        )
+        return result, report
+```
+
+`folder` は保存済みの一つの take の folder を指定する。cell ごとに保存する呼び出し側も、
+その cell の folder と結果を渡せる。helper は生成物と入力を変更しない。
+用途を選ぶ時は、次の三つの関数を個別に呼べる。
+
+| 関数 | 書く file |
+|---|---|
+| `write_contact_sheet(result, folder=...)` | 生成物が二つ以上の静止画だけの時、末尾の batch 番号を除いた stem の `_contact.jpg`。各画像を半分の寸法にし、格子に並べる |
+| `write_thumbnails(result, source_image=..., folder=...)` | local の入力の静止画と、各生成物の `_source_thumb.jpg`、`_thumb.jpg`、`_diff.jpg`。thumbnail の長辺は最大 1024px。比較は入力と生成物の中央を正方形に切り抜き、1024px 四方で左右に並べる |
+| `write_result_yaml(job, result, output=..., folder=..., secrets=...)` | `<identity>.yaml`。一回分の job と `results` の記録 |
+
+静止画は JPEG、PNG、WebP、TIFF (`.tif` / `.tiff`) などを対象にする。
+生成物の MIME、または入力や MIME の無い生成物の拡張子から画像を判定する。
+OpenCV で読めない画像の形式は、補助 file を書かずに警告を返す。JPEG の品質は 90 とする。
+`write_result_helpers` は job の画像・file・path・URL の入力欄に local の静止画が一つある時、
+その画像を比較の入力に選ぶ。ほかの名前の入力欄を使う呼び出し側は `source_image=Path(...)` を渡す。
+入力の thumbnail も生成物と同じ folder に書き、入力の directory には書かない。
+生成物が動画や音声を含む時は contact sheet を書かない。
+
+`identity` は、`output_dir` の親が `G-0001_demo` のような名前ならその名前、それ以外は `slug`。
+結果の YAML は元の job の parameter を使い、local 入力を絶対 path にし、使った seed を反映する。
+`iterations` は 1 とし、matrix の設定を含めない。`results` は `request_id`、seed、
+`submitted_at`、`completed_at`、metadata を持ち、同じ file に書く時は記録を追記する。
+`write_result_yaml` と `write_result_helpers` の任意の引数 `identity_output` は、
+結果の YAML の名前だけを決めるために使う。省略時は `output` の identity を使う。
+CLI の matrix は元の job を `identity_output` に渡し、cell の job を `output` に渡す。
+YAML の中の保存先、slug、version と parameter は cell の内容を保ち、その cell の folder に再実行できる。
+`gev gemini run -c output/v1-1/robot.yaml` のように、その YAML を直接再実行できる。
+再実行には、記録した入力の file が要る。`fetch` の config が元の `parameters` の欄を欠く時は、
+再実行できる job の内容を作る入力が無いため、結果の YAML を書かずに警告を返す。
+`parameters: {}` を明示した config は結果の YAML を書く。
+生成ごとの送信と完了の時刻は `Result.metadata` に UTC の時差付き ISO 8601 で入る。
+`fetch` で元の送信時刻を得られない時、YAML の `submitted_at` は `null` とする。
+`write_result_yaml` と `write_result_helpers` は、時刻を明示する `submitted_at` と `completed_at` も受け付ける。
+helper は認証情報を読み込まない。呼び出し側は既知の秘密値を `secrets` に渡し、YAML から伏せる。
+
+各関数は `HelperReport` を返す。`paths` は書いた補助 file の Path の tuple、
+`warnings` は書けなかった file の `HelperWarning(file_path, message)` の tuple。
+元の `Result` と生成の状態は変えず、CLI は警告を stderr に示す。
+画像の helper には `uv sync --extra media` で入る OpenCV が要る。
+`media` extra が無い時も import と生成・保存、結果の YAML は使え、画像の helper は警告を返す。
 
 ## CLI から使う
 
@@ -280,7 +346,8 @@ text の content ごとに一つの `.txt` を作り、同じ content に届い�
 `fetch` は model の登録と保存先の欄を検証し、生成時の入力 file が移動・削除されても取得できる。
 `cancel` は interaction ID だけで呼べる。`-c` は省略可能で、job の存在や内容に依存しない。
 `validate` は API や認証情報を使わずに job と model の値を検証する。
-`run` と `fetch` は model が出力した media だけを保存し、stdout に block style の YAML を返す。
+`run` と `fetch` は model の media を保存した後に、結果の YAML と、条件に合う補助の画像を作る。
+stdout は model の生成物の path と状態を block style の YAML で返す。
 
 `gev vertex-ai` の画像・TTS・Lyria 2 の `run` は、同期の応答から生成物を保存する。この応答には
 `fetch` と `cancel` に使える interaction ID が無いため、同期の画像・TTS・Lyria 2 は両 command の対象にならない。

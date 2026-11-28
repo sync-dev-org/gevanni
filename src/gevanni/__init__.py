@@ -12,6 +12,14 @@ from gevanni.errors import (
     TransportError,
     ValidationIssue,
 )
+from gevanni.helpers import (
+    HelperReport,
+    HelperWarning,
+    write_contact_sheet,
+    write_result_helpers,
+    write_result_yaml,
+    write_thumbnails,
+)
 from gevanni.jobs import Job, Output
 from gevanni.results import (
     Artifact,
@@ -35,6 +43,8 @@ __all__ = [
     "GeminiConfig",
     "GenerationBatchError",
     "GevanniError",
+    "HelperReport",
+    "HelperWarning",
     "InteractionReference",
     "InteractionReferenceRequiredError",
     "Job",
@@ -50,4 +60,8 @@ __all__ = [
     "ValidationIssue",
     "ValidationResult",
     "VertexAIConfig",
+    "write_contact_sheet",
+    "write_result_helpers",
+    "write_result_yaml",
+    "write_thumbnails",
 ]

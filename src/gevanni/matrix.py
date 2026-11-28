@@ -12,7 +12,7 @@ from weakref import WeakValueDictionary
 from ruamel.yaml import YAML
 
 from gevanni.errors import JobValidationError, ValidationIssue, validation_error
-from gevanni.jobs import Job, Output
+from gevanni.jobs import Job, Output, StoredJob
 from gevanni.media import _output_entry_id, _output_stem, _saved_output_exists
 from gevanni.models import Model
 from gevanni.providers.base import Provider
@@ -121,21 +121,32 @@ def _matrix_take(output: Output, cells: tuple[_Cell, ...]) -> int:
     )
 
 
-def _write_child(cell: _Cell, output: Output, take: int, parameters: Model) -> None:
-    folder = _cell_dir(output, cell.cell, take)
-    folder.mkdir(parents=True, exist_ok=True)
-    entry = _output_entry_id(output)
-    prefix = f"{entry}_" if entry is not None else ""
+def _cell_job(cell: _Cell, parameters: Model, output: Output | None, take: int | None) -> Job:
     payload = {
         "app_id": cell.job.app_id,
         "parameters": parameters.model_dump(mode="json", exclude_unset=True),
         "iterations": 1,
         "max_concurrency": cell.job.max_concurrency,
-        "output_dir": str(folder.resolve()),
-        "slug": output.slug,
-        "version": output.version,
     }
+    if output is None:
+        return Job.from_mapping(payload, base_dir=cell.job.base_dir)
+    return StoredJob.from_mapping(
+        {
+            **payload,
+            "output_dir": str(_cell_dir(output, cell.cell, take).resolve()),
+            "slug": output.slug,
+            "version": output.version,
+        },
+        base_dir=cell.job.base_dir,
+    )
+
+
+def _write_child(cell: _Cell, output: Output, take: int, job: Job) -> None:
+    folder = _cell_dir(output, cell.cell, take)
+    folder.mkdir(parents=True, exist_ok=True)
+    entry = _output_entry_id(output)
+    prefix = f"{entry}_" if entry is not None else ""
     yaml = YAML(typ="safe")
     yaml.default_flow_style = False
     with (folder / f"{prefix}{folder.name}-job.yaml").open("w", encoding="utf-8") as file:
-        yaml.dump(payload, file)
+        yaml.dump(job.model_dump(mode="json", exclude_unset=True), file)

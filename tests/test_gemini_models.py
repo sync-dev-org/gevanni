@@ -87,7 +87,7 @@ def saved(result):
     take = payload["takes"][0]
     assert take["request_id"] == "generated-001"
     paths = [Path(batch["file_path"]) for batch in take["batches"]]
-    assert sorted(paths[0].parent.iterdir()) == sorted(paths)
+    assert sorted(paths[0].parent.iterdir()) == sorted([*paths, paths[0].parent / "robot.yaml"])
     return [(path.suffix, path.read_bytes()) for path in paths]
 
 
@@ -97,6 +97,8 @@ def saved(result):
 @pytest.mark.req("SP-GEVANNI-32")
 @pytest.mark.parametrize("model,settings,video", IMAGE_SETTINGS)
 @pytest.mark.parametrize("seed", [None, 0, 42])
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-58")
 def test_gemini_images_send_geometry_media_and_seed_and_save_only_images(
     tmp_path, write_job, gemini_cli, model, settings, video, seed
 ):
@@ -142,6 +144,8 @@ def test_gemini_images_send_geometry_media_and_seed_and_save_only_images(
 @pytest.mark.parametrize("model", TTS_MODELS)
 @pytest.mark.parametrize("voice", [None, "Kore"])
 @pytest.mark.parametrize("style", [None, "cheerful"])
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-58")
 def test_gemini_tts_maps_optional_voice_and_style_and_saves_the_returned_wav(
     write_job, gemini_cli, wav, model, voice, style
 ):
@@ -172,6 +176,8 @@ def test_gemini_tts_maps_optional_voice_and_style_and_saves_the_returned_wav(
 @pytest.mark.req("SP-GEVANNI-25")
 @pytest.mark.req("SP-GEVANNI-32")
 @pytest.mark.parametrize("model", TTS_MODELS)
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-58")
 def test_gemini_tts_maps_two_speakers_and_keeps_turns_and_styles_in_order(
     write_job, gemini_cli, wav, model
 ):
@@ -216,6 +222,8 @@ def test_gemini_tts_maps_two_speakers_and_keeps_turns_and_styles_in_order(
 @pytest.mark.req("SP-GEVANNI-33")
 @pytest.mark.parametrize("model", MUSIC_MODELS)
 @pytest.mark.parametrize("images", [False, True])
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-58")
 def test_gemini_music_sends_prompt_and_optional_images_and_saves_mp3_and_all_text(
     tmp_path, write_job, gemini_cli, model, images
 ):
@@ -251,6 +259,8 @@ def test_gemini_music_sends_prompt_and_optional_images_and_saves_mp3_and_all_tex
 @pytest.mark.req("SP-GEVANNI-32")
 @pytest.mark.req("SP-GEVANNI-33")
 @pytest.mark.parametrize("model", [*IMAGE_MODELS, *TTS_MODELS, *MUSIC_MODELS])
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-58")
 def test_fetch_uses_response_media_policy_without_validating_generation_inputs(
     write_job, gemini_cli, wav, model
 ):

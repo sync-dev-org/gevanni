@@ -486,7 +486,7 @@ def test_external_receipt_is_returned_or_saved_without_media(tmp_path, stored):
             assert isinstance(result.receipt, ExternalReceipt)
             assert result.receipt.destination == "s3://bucket/output"
             assert result.receipt.metadata == {"etag": "etag-1", "credential": "[REDACTED]"}
-            assert result.metadata == {"seed": 42}
+            assert result.metadata["seed"] == 42
             assert result.take == (index if stored else None)
             if stored:
                 path = tmp_path / f"out/v2-{index}/result_v2-{index}.external.yaml"
@@ -629,7 +629,7 @@ def test_google_results_preserve_response_metadata_without_media_payloads(api):
             provider, config=config, transport=httpx.MockTransport(respond)
         ) as session:
             result = await session.run(Job(app_id=model, parameters={"prompt": "Create"}))
-        assert result.metadata == metadata
+        assert {key: result.metadata[key] for key in metadata} == metadata
         assert result.reference.model == model
         assert result.artifacts[0].data in (b"audio", b"image")
 

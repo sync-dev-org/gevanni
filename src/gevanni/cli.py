@@ -21,9 +21,10 @@ from gevanni import (
     Result,
     Session,
     TransportError,
+    write_result_helpers,
 )
 from gevanni.auth import redact
-from gevanni.jobs import ModelJobFields, load_job, load_output_job
+from gevanni.jobs import ModelJobFields, Output, OutputJob, load_job, load_output_job
 from gevanni.providers import ProviderRegistry, default_registry
 from gevanni.providers.base import Provider
 
@@ -44,6 +45,39 @@ def _emit(payload: dict[str, Any], secrets: set[str]) -> None:
     stream = StringIO()
     yaml.dump(payload, stream)
     typer.echo(redact(stream.getvalue(), secrets), nl=False)
+
+
+def _write_helpers(
+    job: OutputJob,
+    results: tuple[Result, ...],
+    secrets: set[str],
+    *,
+    identity_output: Output | None = None,
+) -> None:
+    for result in results:
+        if result.status != "completed":
+            continue
+        paths = [item.file_path for item in result.artifacts if item.file_path is not None]
+        if result.receipt is not None and result.receipt.file_path is not None:
+            paths.append(result.receipt.file_path)
+        if not paths:
+            continue
+        report = write_result_helpers(
+            job,
+            result,
+            output=job,
+            folder=paths[0].parent,
+            secrets=secrets,
+            identity_output=identity_output,
+        )
+        for warning in report.warnings:
+            typer.echo(redact(f"{warning.file_path}: {warning.message}", secrets), err=True)
+
+
+def _write_matrix_helpers(matrix: MatrixResult, output: Output, secrets: set[str]) -> None:
+    for cell in matrix.cells:
+        if isinstance(cell.job, OutputJob) and cell.result is not None:
+            _write_helpers(cell.job, (cell.result,), secrets, identity_output=output)
 
 
 async def _execute(
@@ -107,16 +141,30 @@ async def _execute(
             assert config is not None
             if operation == "fetch":
                 assert request_id is not None
-                return await session.fetch(request_id, output=load_output_job(config))
+                output_job = load_output_job(config)
+                result = await session.fetch(request_id, output=output_job)
+                _write_helpers(output_job, (result,), session.secrets)
+                return result
             assert job is not None
             if job.matrix_axes is not None:
-                return await session.run_matrix(job, output=job)
+                try:
+                    matrix = await session.run_matrix(job, output=job)
+                except GenerationBatchError as error:
+                    if error.matrix_result is not None:
+                        _write_matrix_helpers(error.matrix_result, job, session.secrets)
+                    raise
+                _write_matrix_helpers(matrix, job, session.secrets)
+                return matrix
             try:
                 results = await session.run_all(job, output=job)
             except GenerationBatchError as error:
+                _write_helpers(
+                    job, tuple(item for item in error.results if item is not None), session.secrets
+                )
                 if len(error.errors) == 1:
                     raise error.errors[0] from None
                 raise
+            _write_helpers(job, results, session.secrets)
             return results[0] if len(results) == 1 else results
         finally:
             secrets.update(session.secrets)

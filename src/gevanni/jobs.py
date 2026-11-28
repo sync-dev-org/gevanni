@@ -153,6 +153,8 @@ class Job(ModelJobFields):
 
     @classmethod
     def from_mapping(cls, payload: Mapping[str, Any], *, base_dir: Path) -> Self:
+        if isinstance(payload, Mapping):
+            payload = {name: value for name, value in payload.items() if name != "results"}
         if (
             cls is Job
             and isinstance(payload, Mapping)
