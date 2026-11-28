@@ -13,6 +13,16 @@ The REST API returns `steps[].content`; SDK convenience properties such as
 metadata is read locally with the `media` extra. The jobs use `TOPAZ_API_KEY` and
 the optional `TOPAZ_BASE_URL`; they contain no credentials or captured responses.
 
+`topaz-models-d1ef1fe.json` records the parameter schemas and request mappings of
+the nine other models in `topazx` at commit `d1ef1fe`. The common image and video
+schemas are stored once; each model records its added or overridden properties.
+The `app_id` field belongs to gevanni's job wrapper and is excluded from these
+parameter schemas. Each model has one request with defaults and one with all its
+optional model fields configured. The data was produced locally from topazx's
+`model_json_schema()`, `to_form_fields()` and `to_create_request_payload()` methods,
+using explicit video metadata and synthetic storage and webhook URLs. Capturing
+or testing these contracts sends no API requests and needs no credentials.
+
 The `fal/` YAML files are runnable example jobs for the three supported fal models.
 They are validated without credentials or network access by the tests. The reference
 image URL is the public sample from the Qwen editing API documentation, read on

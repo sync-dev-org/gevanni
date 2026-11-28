@@ -129,3 +129,54 @@ def test_local_reference_inputs_resolve_from_the_job_directory(tmp_path, monkeyp
     assert parameters.elements[0].video_url == str(tmp_path / "video.mp4")
     assert parameters.elements[1].reference_image_urls == [str(tmp_path / "image.png")]
     assert Path(parameters.elements[1].frontal_image_url).is_file()
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-38")
+@pytest.mark.parametrize("app_id", ["fal-ai/nano-banana-pro", "fal-ai/nano-banana-2"])
+def test_native_conversation_local_media_resolve_from_the_job_directory(
+    tmp_path, monkeypatch, app_id
+):
+    """Nested conversation media resolve locally while text and signatures stay unchanged."""
+    image = tmp_path / "image.png"
+    image.write_bytes(b"PNG")
+    document = tmp_path / "reference.txt"
+    document.write_text("A reference document")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    job = Job.from_mapping(
+        {
+            "app_id": app_id,
+            "parameters": {
+                "prompt": "Replay the conversation.",
+                "context": [
+                    {"type": "image", "image_url": image.name},
+                    {"type": "document", "file_url": document.name, "mime_type": "text/plain"},
+                ],
+                "history": [
+                    {
+                        "role": "model",
+                        "parts": [
+                            {"type": "image", "image_url": image.name},
+                            {"type": "text", "text": image.name},
+                            {"type": "signature", "thought_signature": "original-signature"},
+                        ],
+                    }
+                ],
+            },
+        },
+        base_dir=tmp_path,
+    )
+    parameters = FalProvider.validate(job).model_dump(exclude_none=True)
+    assert parameters["context"][0]["image_url"] == str(image)
+    assert parameters["context"][1]["file_url"] == str(document)
+    assert parameters["history"][0]["parts"] == [
+        {"type": "image", "image_url": str(image)},
+        {"type": "text", "text": image.name},
+        {"type": "signature", "thought_signature": "original-signature"},
+    ]
+    assert job.parameters["context"][0]["image_url"] == image.name
+    image.unlink()
+    with pytest.raises(JobValidationError):
+        Session("fal").validate(job)

@@ -29,7 +29,30 @@ class MediaParameters(Model):
         return resolved
 
 
+class GoogleSearchTool(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    type: Literal["google_search"]
+    search_types: list[Literal["web_search", "image_search"]] | None = None
+
+
+class SafetySetting(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    type: Literal[
+        "hate_speech", "dangerous_content", "harassment", "sexually_explicit", "jailbreak"
+    ]
+    threshold: Literal["block_low_and_above", "block_medium_and_above", "block_only_high", "off"]
+    method: Literal["severity", "probability"] | None = None
+
+
 class ImageParameters(MediaParameters):
+    thinking_level: Literal["minimal", "medium", "high"] | None = None
+    tools: list[GoogleSearchTool] = Field(default_factory=list)
+    system_instruction: str | None = None
+    documents: list[Path] = Field(default_factory=list)
+    safety_settings: list[SafetySetting] | None = None
+
     aspect_ratio: (
         Literal[
             "1:1",
@@ -51,18 +74,41 @@ class ImageParameters(MediaParameters):
     ) = None
     image_size: Literal["1K", "2K", "4K"] | None = None
 
+    @field_validator("documents")
+    @classmethod
+    def local_pdfs(cls, paths: list[Path], info: ValidationInfo) -> list[Path]:
+        base_dir = (info.context or {}).get("base_dir", Path.cwd())
+        resolved = [(base_dir / path).resolve() for path in paths]
+        for path in resolved:
+            if not path.is_file():
+                raise ValueError(f"Local input file does not exist: {path}")
+            if mimetypes.guess_type(path.name)[0] != "application/pdf":
+                raise ValueError(f"Input file must have application/pdf MIME type: {path}")
+        return resolved
+
 
 class ProImageParameters(ImageParameters):
     # The model card contradicts itself about video input, so do not accept it.
     videos: list[Path] = Field(default_factory=list, max_length=0)
+    thinking_level: Literal["high"] | None = None
+
+    @field_validator("tools")
+    @classmethod
+    def web_search_only(cls, tools: list[GoogleSearchTool]) -> list[GoogleSearchTool]:
+        if any("image_search" in (tool.search_types or []) for tool in tools):
+            raise ValueError("Image Search is not supported for gemini-3-pro-image")
+        return tools
 
 
 class FlashImageParameters(ImageParameters):
     image_size: Literal["512", "1K", "2K", "4K"] | None = None
+    thinking_level: Literal["minimal", "high"] | None = None
 
 
 class FlashLiteImageParameters(ImageParameters):
     image_size: Literal["1K"] | None = None
+    thinking_level: Literal["minimal", "high"] | None = None
+    tools: list[GoogleSearchTool] = Field(default_factory=list, max_length=0)
 
 
 class Flash25ImageParameters(ImageParameters):
@@ -71,6 +117,8 @@ class Flash25ImageParameters(ImageParameters):
     ) = None
     image_size: None = None
     videos: list[Path] = Field(default_factory=list, max_length=0)
+    thinking_level: None = None
+    tools: list[GoogleSearchTool] = Field(default_factory=list, max_length=0)
 
 
 class TTSSpeaker(BaseModel):

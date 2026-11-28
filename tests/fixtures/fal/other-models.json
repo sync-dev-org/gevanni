@@ -1,0 +1,1427 @@
+{
+  "source": "falx 00425e8a8a3ea1d9fbb9dd9c0cb928700c2d80a6; src/falx/models and tests/models",
+  "models": {
+    "HappyHorseImageToVideoConfig": {
+      "app_ids": [
+        "alibaba/happy-horse/image-to-video"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "image_url": "https://input.test/reference.png",
+        "prompt": null,
+        "resolution": "1080p",
+        "duration": 5,
+        "seed": null,
+        "enable_safety_checker": true
+      },
+      "seed_field": "seed"
+    },
+    "HappyHorseReferenceToVideoConfig": {
+      "app_ids": [
+        "alibaba/happy-horse/reference-to-video"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox.",
+        "image_urls": [
+          "https://input.test/reference.png"
+        ]
+      },
+      "expected": {
+        "prompt": "A small wooden fox.",
+        "image_urls": [
+          "https://input.test/reference.png"
+        ],
+        "aspect_ratio": "16:9",
+        "resolution": "1080p",
+        "duration": 5,
+        "seed": null,
+        "enable_safety_checker": true
+      },
+      "seed_field": "seed"
+    },
+    "HappyHorseTextToVideoConfig": {
+      "app_ids": [
+        "alibaba/happy-horse/text-to-video"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox."
+      },
+      "expected": {
+        "prompt": "A small wooden fox.",
+        "aspect_ratio": "16:9",
+        "resolution": "1080p",
+        "duration": 5,
+        "seed": null,
+        "enable_safety_checker": true
+      },
+      "seed_field": "seed"
+    },
+    "HappyHorseVideoEditConfig": {
+      "app_ids": [
+        "alibaba/happy-horse/video-edit"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png",
+        "prompt": "A small wooden fox."
+      },
+      "expected": {
+        "video_url": "https://input.test/reference.png",
+        "prompt": "A small wooden fox.",
+        "reference_image_urls": null,
+        "resolution": "1080p",
+        "audio_setting": "auto",
+        "seed": null,
+        "enable_safety_checker": true
+      },
+      "seed_field": "seed"
+    },
+    "ElevenLabsSoundEffectsV3Config": {
+      "app_ids": [
+        "elevenlabs/sound-effects/v3"
+      ],
+      "parameters": {
+        "text": "A small wooden fox."
+      },
+      "expected": {
+        "text": "A small wooden fox.",
+        "enable_safety_checker": true,
+        "duration_seconds": null,
+        "prompt_influence": 0.3,
+        "output_format": "mp3_44100_128",
+        "loop": false
+      },
+      "seed_field": null
+    },
+    "MarigoldV2Config": {
+      "app_ids": [
+        "fal-ai/marigold-v2"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "prediction_type": "depth",
+        "image_url": "https://input.test/reference.png",
+        "image_size": null,
+        "seed": null,
+        "enable_safety_checker": true
+      },
+      "seed_field": "seed"
+    },
+    "MossImageConfig": {
+      "app_ids": [
+        "fal-ai/moss-image"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox."
+      },
+      "expected": {
+        "prompt": "A small wooden fox.",
+        "negative_prompt": "",
+        "enable_prompt_expansion": true,
+        "image_size": "square_hd",
+        "num_inference_steps": 50,
+        "guidance_scale": 3.0,
+        "seed": null,
+        "num_images": 1,
+        "enable_safety_checker": true,
+        "output_format": "jpeg",
+        "sync_mode": false
+      },
+      "seed_field": "seed"
+    },
+    "MotionToCodeGlslConfig": {
+      "app_ids": [
+        "fal-ai/motion-to-code/glsl"
+      ],
+      "parameters": {
+        "prompt": "A blob squashes, hops and lands; the word LOOP pops in letter by letter."
+      },
+      "expected": {
+        "prompt": "A blob squashes, hops and lands; the word LOOP pops in letter by letter.",
+        "video_url": null,
+        "image_url": null,
+        "audio_url": null,
+        "duration": 6.0,
+        "aspect_ratio": "16:9",
+        "refine_rounds": 1,
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "MotionToCodeGsapConfig": {
+      "app_ids": [
+        "fal-ai/motion-to-code/gsap"
+      ],
+      "parameters": {
+        "prompt": "A blob squashes, hops and lands; the word LOOP pops in letter by letter."
+      },
+      "expected": {
+        "prompt": "A blob squashes, hops and lands; the word LOOP pops in letter by letter.",
+        "video_url": null,
+        "image_url": null,
+        "audio_url": null,
+        "duration": 6.0,
+        "aspect_ratio": "16:9",
+        "refine_rounds": 1,
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "Sam31ImageConfig": {
+      "app_ids": [
+        "fal-ai/sam-3-1/image"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "image_url": "https://input.test/reference.png",
+        "prompt": "wheel",
+        "point_prompts": [],
+        "box_prompts": [],
+        "apply_mask": true,
+        "sync_mode": false,
+        "output_format": "png",
+        "return_multiple_masks": false,
+        "max_masks": 3,
+        "include_scores": false,
+        "include_boxes": false
+      },
+      "seed_field": null
+    },
+    "Sam31VideoConfig": {
+      "app_ids": [
+        "fal-ai/sam-3-1/video"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "video_url": "https://input.test/reference.png",
+        "prompt": "",
+        "point_prompts": [],
+        "box_prompts": [],
+        "apply_mask": true,
+        "video_output_type": "X264 (.mp4)",
+        "detection_threshold": 0.5,
+        "max_num_objects": 16
+      },
+      "seed_field": null
+    },
+    "Vggt1bConfig": {
+      "app_ids": [
+        "fal-ai/vggt-1b"
+      ],
+      "parameters": {
+        "image_urls": [
+          "https://input.test/frame.png"
+        ]
+      },
+      "expected": {
+        "image_urls": [
+          "https://input.test/frame.png"
+        ],
+        "video_url": null,
+        "frame_sampling_rate": 24,
+        "alpha_blend_onto": "white",
+        "export_prediction_data": true,
+        "export_depth_maps": true,
+        "export_point_cloud": true,
+        "array_encoding": "base64",
+        "exclude_keys": [],
+        "confidence_percentile": 50.0,
+        "max_points": 250000,
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "VirtualTryOnConfig": {
+      "app_ids": [
+        "google/virtual-try-on"
+      ],
+      "parameters": {
+        "person_image_url": "https://input.test/reference.png",
+        "product_image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "person_image_url": "https://input.test/reference.png",
+        "product_image_url": "https://input.test/reference.png",
+        "num_images": 1,
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "HeygenVideoImageToVideoConfig": {
+      "app_ids": [
+        "heygen/heygen-video/image-to-video"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox.",
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "prompt": "A small wooden fox.",
+        "duration": 5,
+        "resolution": "768p",
+        "prompt_enhancement": "turbo",
+        "enable_safety_checker": true,
+        "seed": null,
+        "image_url": "https://input.test/reference.png"
+      },
+      "seed_field": "seed"
+    },
+    "HeygenVideoReferenceToVideoConfig": {
+      "app_ids": [
+        "heygen/heygen-video/reference-to-video"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox."
+      },
+      "expected": {
+        "prompt": "A small wooden fox.",
+        "duration": 5,
+        "resolution": "768p",
+        "prompt_enhancement": "turbo",
+        "enable_safety_checker": true,
+        "seed": null,
+        "reference_image_urls": [],
+        "reference_video_urls": [],
+        "reference_audio_urls": [],
+        "aspect_ratio": "adaptive"
+      },
+      "seed_field": "seed"
+    },
+    "HeygenVideoTextToVideoConfig": {
+      "app_ids": [
+        "heygen/heygen-video/text-to-video"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox."
+      },
+      "expected": {
+        "prompt": "A small wooden fox.",
+        "duration": 5,
+        "resolution": "768p",
+        "prompt_enhancement": "turbo",
+        "enable_safety_checker": true,
+        "seed": null,
+        "aspect_ratio": "16:9"
+      },
+      "seed_field": "seed"
+    },
+    "HeygenVoiceConfig": {
+      "app_ids": [
+        "heygen/heygen-voice",
+        "heygen/heygen-voice/turbo"
+      ],
+      "parameters": {
+        "text": "A small wooden fox."
+      },
+      "expected": {
+        "text": "A small wooden fox.",
+        "voice": "Jonah",
+        "reference_audio_url": null,
+        "language": null,
+        "expressiveness_boost": 1.0,
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "Hyper3dLowpolyImageTo3dConfig": {
+      "app_ids": [
+        "hyper3d/lowpoly/image-to-3d"
+      ],
+      "parameters": {
+        "image_urls": [
+          "https://input.test/reference.png"
+        ]
+      },
+      "expected": {
+        "face_count": 4000,
+        "geometry_file_format": "glb",
+        "rigging": false,
+        "rigging_bone_template": "auto",
+        "resolution": "Basic",
+        "mesh_mode": "Quad",
+        "rigging_skinning_method": "shell",
+        "texture_mode": "medium",
+        "uhd_texture": false,
+        "material": "Shaded",
+        "image_urls": [
+          "https://input.test/reference.png"
+        ],
+        "prompt": "",
+        "image_labels": null
+      },
+      "seed_field": null
+    },
+    "Hyper3dLowpolyMeshTo3dConfig": {
+      "app_ids": [
+        "hyper3d/lowpoly/mesh-to-3d"
+      ],
+      "parameters": {
+        "model_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "face_count": 4000,
+        "geometry_file_format": "glb",
+        "rigging": false,
+        "rigging_bone_template": "auto",
+        "resolution": "Basic",
+        "mesh_mode": "Quad",
+        "rigging_skinning_method": "shell",
+        "model_url": "https://input.test/reference.png",
+        "transfer_texture": true
+      },
+      "seed_field": null
+    },
+    "Hyper3dLowpolyTextTo3dConfig": {
+      "app_ids": [
+        "hyper3d/lowpoly/text-to-3d"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox."
+      },
+      "expected": {
+        "face_count": 4000,
+        "geometry_file_format": "glb",
+        "rigging": false,
+        "rigging_bone_template": "auto",
+        "resolution": "Basic",
+        "mesh_mode": "Quad",
+        "rigging_skinning_method": "shell",
+        "texture_mode": "medium",
+        "uhd_texture": false,
+        "material": "Shaded",
+        "prompt": "A small wooden fox."
+      },
+      "seed_field": null
+    },
+    "Hyper3dRiggingConfig": {
+      "app_ids": [
+        "hyper3d/rigging"
+      ],
+      "parameters": {
+        "model_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "model_url": "https://input.test/reference.png",
+        "skeleton_description": null,
+        "bone_template": "auto",
+        "geometry_file_format": "fbx",
+        "animation_presets": null,
+        "hierarchy": null,
+        "image_url": null,
+        "animation_urls": null,
+        "skinning_method": "shell",
+        "in_place": false
+      },
+      "seed_field": null
+    },
+    "MeshyN1RetextureConfig": {
+      "app_ids": [
+        "meshy/n1/retexture"
+      ],
+      "parameters": {
+        "model_url": "https://input.test/reference.png",
+        "image_style_url": "https://example.com/input"
+      },
+      "expected": {
+        "model_url": "https://input.test/reference.png",
+        "image_style_url": "https://example.com/input",
+        "multiview_image_urls": null,
+        "enable_original_uv": true,
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "MeshyReliefConfig": {
+      "app_ids": [
+        "meshy/relief"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "image_url": "https://input.test/reference.png",
+        "variant": "low",
+        "should_generate_model": true,
+        "size_mm": 60.0,
+        "carving_mode": "emboss",
+        "carving_depth_mm": null,
+        "remove_base": false,
+        "removal_threshold": null,
+        "base_thickness_mm": null,
+        "bend_mode": "off",
+        "bend_axis": "xz",
+        "bend_angle": 60.0,
+        "mesh_resolution": 1024,
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "MeshyRiggingConfig": {
+      "app_ids": [
+        "meshy/rigging"
+      ],
+      "parameters": {
+        "model_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "height_meters": 1.7,
+        "skeleton_template": null,
+        "include_fingers": false,
+        "enable_safety_checker": true,
+        "model_url": "https://input.test/reference.png",
+        "enable_animation": false,
+        "animation_action_id": 92
+      },
+      "seed_field": null
+    },
+    "MeshyRiggingMultiAnimationConfig": {
+      "app_ids": [
+        "meshy/rigging/multi-animation"
+      ],
+      "parameters": {
+        "model_url": "https://input.test/reference.png",
+        "animation_action_ids": [
+          36,
+          92
+        ]
+      },
+      "expected": {
+        "height_meters": 1.7,
+        "skeleton_template": null,
+        "include_fingers": false,
+        "enable_safety_checker": true,
+        "model_url": "https://input.test/reference.png",
+        "animation_action_ids": [
+          36,
+          92
+        ]
+      },
+      "seed_field": null
+    },
+    "MeshyT25ImageTo3dConfig": {
+      "app_ids": [
+        "meshy/t2.5/image-to-3d"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "target_polycount": 15000,
+        "pose_mode": "",
+        "enable_rigging": false,
+        "rigging_height_meters": 1.7,
+        "skeleton_template": null,
+        "include_fingers": false,
+        "enable_animation": false,
+        "animation_action_id": 92,
+        "enable_safety_checker": true,
+        "image_url": "https://input.test/reference.png",
+        "should_texture": true,
+        "texture_model": "default",
+        "enable_pbr": false,
+        "texture_prompt": null,
+        "texture_image_url": null
+      },
+      "seed_field": null
+    },
+    "MeshyT25TextTo3dConfig": {
+      "app_ids": [
+        "meshy/t2.5/text-to-3d"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox."
+      },
+      "expected": {
+        "target_polycount": 15000,
+        "pose_mode": "",
+        "enable_rigging": false,
+        "rigging_height_meters": 1.7,
+        "skeleton_template": null,
+        "include_fingers": false,
+        "enable_animation": false,
+        "animation_action_id": 92,
+        "enable_safety_checker": true,
+        "prompt": "A small wooden fox.",
+        "mode": "full",
+        "seed": null,
+        "enable_pbr": false,
+        "enable_prompt_expansion": false,
+        "texture_prompt": null,
+        "texture_image_url": null,
+        "texture_model": "meshy-7.1"
+      },
+      "seed_field": "seed"
+    },
+    "MeshyT2ImageTo3dConfig": {
+      "app_ids": [
+        "meshy/t2/image-to-3d"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "target_polycount": 4000,
+        "pose_mode": "",
+        "enable_rigging": false,
+        "rigging_height_meters": 1.7,
+        "skeleton_template": null,
+        "include_fingers": false,
+        "enable_animation": false,
+        "animation_action_id": 92,
+        "enable_safety_checker": true,
+        "image_url": "https://input.test/reference.png",
+        "should_texture": true,
+        "texture_model": "default",
+        "enable_pbr": false,
+        "texture_prompt": null,
+        "texture_image_url": null
+      },
+      "seed_field": null
+    },
+    "MeshyT2TextTo3dConfig": {
+      "app_ids": [
+        "meshy/t2/text-to-3d"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox."
+      },
+      "expected": {
+        "target_polycount": 4000,
+        "pose_mode": "",
+        "enable_rigging": false,
+        "rigging_height_meters": 1.7,
+        "skeleton_template": null,
+        "include_fingers": false,
+        "enable_animation": false,
+        "animation_action_id": 92,
+        "enable_safety_checker": true,
+        "prompt": "A small wooden fox.",
+        "mode": "full",
+        "seed": null,
+        "enable_pbr": false,
+        "enable_prompt_expansion": false,
+        "texture_prompt": null,
+        "texture_image_url": null,
+        "texture_model": "meshy-7.1"
+      },
+      "seed_field": "seed"
+    },
+    "MeshyV6LiteRetextureConfig": {
+      "app_ids": [
+        "meshy/v6-lite/retexture"
+      ],
+      "parameters": {
+        "model_url": "https://input.test/reference.png",
+        "text_style_prompt": "<your prompt here>"
+      },
+      "expected": {
+        "model_url": "https://input.test/reference.png",
+        "text_style_prompt": "<your prompt here>",
+        "image_style_url": null,
+        "texture_resolution": "2k",
+        "enable_original_uv": true,
+        "enable_pbr": false,
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "MeshyV6RetextureConfig": {
+      "app_ids": [
+        "meshy/v6/retexture"
+      ],
+      "parameters": {
+        "model_url": "https://input.test/reference.png",
+        "text_style_prompt": "<your prompt here>"
+      },
+      "expected": {
+        "model_url": "https://input.test/reference.png",
+        "text_style_prompt": "<your prompt here>",
+        "image_style_url": null,
+        "texture_resolution": "2k",
+        "enable_original_uv": true,
+        "enable_pbr": false,
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "MeshyV7ImageTo3dConfig": {
+      "app_ids": [
+        "meshy/v7/image-to-3d"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "image_url": "https://input.test/reference.png",
+        "model_type": "standard",
+        "topology": "triangle",
+        "target_polycount": 30000,
+        "symmetry_mode": "auto",
+        "should_remesh": true,
+        "should_texture": true,
+        "texture_model": null,
+        "enable_pbr": false,
+        "is_a_t_pose": false,
+        "pose_mode": "",
+        "texture_prompt": null,
+        "texture_image_url": null,
+        "enable_rigging": false,
+        "rigging_height_meters": 1.7,
+        "skeleton_template": null,
+        "include_fingers": false,
+        "enable_animation": false,
+        "animation_action_id": 92,
+        "enable_safety_checker": true,
+        "geometry_resolution": null,
+        "ultra_mode": false
+      },
+      "seed_field": null
+    },
+    "MeshyV7RetextureConfig": {
+      "app_ids": [
+        "meshy/v7/retexture"
+      ],
+      "parameters": {
+        "model_url": "https://input.test/reference.png",
+        "text_style_prompt": "<your prompt here>"
+      },
+      "expected": {
+        "model_url": "https://input.test/reference.png",
+        "text_style_prompt": "<your prompt here>",
+        "image_style_url": null,
+        "texture_resolution": "2k",
+        "enable_original_uv": true,
+        "enable_pbr": false,
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "MeshyV7TextTo3dConfig": {
+      "app_ids": [
+        "meshy/v7/text-to-3d"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox."
+      },
+      "expected": {
+        "prompt": "A small wooden fox.",
+        "mode": "full",
+        "seed": null,
+        "model_type": "standard",
+        "topology": "triangle",
+        "target_polycount": 30000,
+        "should_remesh": true,
+        "symmetry_mode": "auto",
+        "enable_pbr": false,
+        "is_a_t_pose": false,
+        "pose_mode": "",
+        "enable_prompt_expansion": false,
+        "texture_prompt": null,
+        "texture_image_url": null,
+        "texture_model": null,
+        "enable_rigging": false,
+        "rigging_height_meters": 1.7,
+        "skeleton_template": null,
+        "include_fingers": false,
+        "enable_animation": false,
+        "animation_action_id": 92,
+        "enable_safety_checker": true,
+        "geometry_resolution": null,
+        "ultra_mode": false
+      },
+      "seed_field": "seed"
+    },
+    "MuseImageEditConfig": {
+      "app_ids": [
+        "meta/muse-image/edit"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox.",
+        "image_urls": [
+          "https://input.test/reference.png"
+        ]
+      },
+      "expected": {
+        "prompt": "A small wooden fox.",
+        "aspect_ratio": null,
+        "num_images": 1,
+        "output_format": "webp",
+        "sync_mode": false,
+        "image_urls": [
+          "https://input.test/reference.png"
+        ]
+      },
+      "seed_field": null
+    },
+    "MuseImageTextToImageConfig": {
+      "app_ids": [
+        "meta/muse-image/text-to-image"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox."
+      },
+      "expected": {
+        "prompt": "A small wooden fox.",
+        "aspect_ratio": null,
+        "num_images": 1,
+        "output_format": "webp",
+        "sync_mode": false
+      },
+      "seed_field": null
+    },
+    "Moge2Config": {
+      "app_ids": [
+        "microsoft/moge-2"
+      ],
+      "parameters": {},
+      "expected": {
+        "image_url": "https://storage.googleapis.com/falserverless/example_inputs/dog.png",
+        "resolution_level": 9,
+        "fov_x": null,
+        "edge_threshold": 0.04,
+        "export_glb": true,
+        "export_ply": true,
+        "enable_safety_checker": true,
+        "model": "vitl-normal",
+        "apply_mask": true
+      },
+      "seed_field": null
+    },
+    "Moge3Config": {
+      "app_ids": [
+        "microsoft/moge-3"
+      ],
+      "parameters": {},
+      "expected": {
+        "image_url": "https://storage.googleapis.com/falserverless/example_inputs/dog.png",
+        "resolution_level": 9,
+        "fov_x": null,
+        "edge_threshold": 0.04,
+        "export_glb": true,
+        "export_ply": true,
+        "enable_safety_checker": true,
+        "num_refinement_steps": 3,
+        "apply_mask": true
+      },
+      "seed_field": null
+    },
+    "MireloSfx20TextToAudioConfig": {
+      "app_ids": [
+        "mirelo-ai/sfx2.0/text-to-audio"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox."
+      },
+      "expected": {
+        "num_samples": 2,
+        "upload_audio_format": "wav",
+        "upload_audio_bitrate_kbps": null,
+        "prompt": "A small wooden fox.",
+        "negative_prompt": null,
+        "duration": 30.0,
+        "seed": null
+      },
+      "seed_field": "seed"
+    },
+    "MireloSfx20VideoToAudioConfig": {
+      "app_ids": [
+        "mirelo-ai/sfx2.0/video-to-audio"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "num_samples": 2,
+        "upload_audio_format": "wav",
+        "upload_audio_bitrate_kbps": null,
+        "video_url": "https://input.test/reference.png",
+        "text_prompt": null,
+        "negative_prompt": null,
+        "preserve_speech": true,
+        "duration": 10.0,
+        "seed": null,
+        "return_speech": false
+      },
+      "seed_field": "seed"
+    },
+    "MireloSfx20VideoToVideoConfig": {
+      "app_ids": [
+        "mirelo-ai/sfx2.0/video-to-video"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "num_samples": 2,
+        "video_url": "https://input.test/reference.png",
+        "text_prompt": null,
+        "negative_prompt": null,
+        "preserve_speech": true,
+        "duration": 10.0,
+        "seed": null
+      },
+      "seed_field": "seed"
+    },
+    "MurekaInstrumentalConfig": {
+      "app_ids": [
+        "mureka/v8/generate/instrumental",
+        "mureka/v9/generate/instrumental"
+      ],
+      "parameters": {
+        "prompt": "<your prompt here>"
+      },
+      "expected": {
+        "enable_safety_checker": true,
+        "prompt": "<your prompt here>",
+        "instrumental_id": null
+      },
+      "seed_field": null
+    },
+    "MurekaSongConfig": {
+      "app_ids": [
+        "mureka/v8/generate/song",
+        "mureka/v9/generate/song"
+      ],
+      "parameters": {
+        "prompt": "<your prompt here>"
+      },
+      "expected": {
+        "enable_safety_checker": true,
+        "lyrics": null,
+        "melody_id": null,
+        "vocal_id": null,
+        "styles": null,
+        "reference_id": null,
+        "prompt": "<your prompt here>",
+        "gender": null
+      },
+      "seed_field": null
+    },
+    "MurekaSoundtrackConfig": {
+      "app_ids": [
+        "mureka/v8/generate/soundtrack",
+        "mureka/v9/generate/soundtrack"
+      ],
+      "parameters": {
+        "image_id": "<uploaded-image-id>"
+      },
+      "expected": {
+        "enable_safety_checker": true,
+        "video_id": null,
+        "audio_start": null,
+        "prompt": null,
+        "image_id": "<uploaded-image-id>",
+        "audio_end": null
+      },
+      "seed_field": null
+    },
+    "MurekaTrackConfig": {
+      "app_ids": [
+        "mureka/v8/generate/track"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox.",
+        "generate_type": "Vocals",
+        "song_id": "<generated-song-id>"
+      },
+      "expected": {
+        "enable_safety_checker": true,
+        "song_id": "<generated-song-id>",
+        "upload_audio_id": null,
+        "lyrics": null,
+        "generate_start": null,
+        "generate_end": null,
+        "vocal_gender": null,
+        "prompt": "A small wooden fox.",
+        "generate_type": "Vocals"
+      },
+      "seed_field": null
+    },
+    "MurekaSongExtendConfig": {
+      "app_ids": [
+        "mureka/v8/song/extend"
+      ],
+      "parameters": {
+        "lyrics": "A small wooden fox.",
+        "extend_at": 0,
+        "song_id": "<generated-song-id>"
+      },
+      "expected": {
+        "enable_safety_checker": true,
+        "song_id": "<generated-song-id>",
+        "upload_audio_id": null,
+        "lyrics": "A small wooden fox.",
+        "extend_type": "tail",
+        "extend_at": 0
+      },
+      "seed_field": null
+    },
+    "MurekaSongRemixConfig": {
+      "app_ids": [
+        "mureka/v8/song/remix"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox.",
+        "lyrics": "A small wooden fox.",
+        "song_id": "<generated-song-id>"
+      },
+      "expected": {
+        "enable_safety_checker": true,
+        "song_id": "<generated-song-id>",
+        "upload_audio_id": null,
+        "prompt": "A small wooden fox.",
+        "lyrics": "A small wooden fox."
+      },
+      "seed_field": null
+    },
+    "FlashvsrPlusConfig": {
+      "app_ids": [
+        "openimaginglab/flashvsr-plus"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "video_url": "https://input.test/reference.png",
+        "upscale_factor": 2.0,
+        "model": "turbo",
+        "temporal_compression": 4,
+        "color_fix": false,
+        "preserve_audio": true,
+        "seed": null,
+        "video_output_type": "X264 (.mp4)",
+        "video_quality": "high",
+        "video_write_mode": "balanced",
+        "sync_mode": false,
+        "enable_safety_checker": true
+      },
+      "seed_field": "seed"
+    },
+    "SoniloV11TextToMusicConfig": {
+      "app_ids": [
+        "sonilo/v1.1/text-to-music"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox."
+      },
+      "expected": {
+        "prompt": "A small wooden fox.",
+        "duration": 90,
+        "num_samples": 1
+      },
+      "seed_field": null
+    },
+    "SoniloV11TextToSoundEffectsConfig": {
+      "app_ids": [
+        "sonilo/v1.1/text-to-sound-effects"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox."
+      },
+      "expected": {
+        "prompt": "A small wooden fox.",
+        "duration": 8.0,
+        "audio_format": "aac"
+      },
+      "seed_field": null
+    },
+    "SoniloV11VideoToMusicConfig": {
+      "app_ids": [
+        "sonilo/v1.1/video-to-music"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "video_url": "https://input.test/reference.png",
+        "num_samples": 1,
+        "prompt": null,
+        "prompt_influence": 0.5,
+        "start_offset": null,
+        "duration": null
+      },
+      "seed_field": null
+    },
+    "SoniloV11VideoToSoundEffectsConfig": {
+      "app_ids": [
+        "sonilo/v1.1/video-to-sound-effects"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "video_url": "https://input.test/reference.png",
+        "prompt": null,
+        "segments": null,
+        "audio_format": "aac",
+        "keep_speech_vocal": false
+      },
+      "seed_field": null
+    },
+    "SoniloV11VideoToVideoMusicConfig": {
+      "app_ids": [
+        "sonilo/v1.1/video-to-video-music"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "video_url": "https://input.test/reference.png",
+        "num_samples": 1,
+        "prompt": null,
+        "prompt_influence": 0.5,
+        "start_offset": null,
+        "duration": null,
+        "keep_speech_vocal": false
+      },
+      "seed_field": null
+    },
+    "SoniloV11VideoToVideoSoundEffectsConfig": {
+      "app_ids": [
+        "sonilo/v1.1/video-to-video-sound-effects"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "video_url": "https://input.test/reference.png",
+        "prompt": null,
+        "segments": null,
+        "audio_format": "aac",
+        "keep_speech_vocal": false
+      },
+      "seed_field": null
+    },
+    "Mischief1ImageToVideoConfig": {
+      "app_ids": [
+        "tbc/mischief-1/image-to-video"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox.",
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "prompt": "A small wooden fox.",
+        "image_url": "https://input.test/reference.png",
+        "resolution": "720p",
+        "duration": 5,
+        "seed": null,
+        "prompt_processing": "enhanced",
+        "image_transform": "center_crop"
+      },
+      "seed_field": "seed"
+    },
+    "TopazAdjustImageConfig": {
+      "app_ids": [
+        "topaz/adjust/image"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "image_url": "https://input.test/reference.png",
+        "output_format": "jpeg",
+        "enable_safety_checker": true,
+        "model": "Adjust V2"
+      },
+      "seed_field": null
+    },
+    "TopazDeblurVideoConfig": {
+      "app_ids": [
+        "topaz/deblur/video"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "video_url": "https://input.test/reference.png",
+        "H264_output": false,
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "TopazDenoiseImageConfig": {
+      "app_ids": [
+        "topaz/denoise/image"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "image_url": "https://input.test/reference.png",
+        "output_format": "jpeg",
+        "enable_safety_checker": true,
+        "model": "Normal"
+      },
+      "seed_field": null
+    },
+    "TopazDenoiseVideoConfig": {
+      "app_ids": [
+        "topaz/denoise/video"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "enable_safety_checker": true,
+        "video_url": "https://input.test/reference.png",
+        "model": "Nyx",
+        "upscale_factor": 1.0,
+        "noise": null,
+        "compression": null,
+        "halo": null,
+        "H264_output": false
+      },
+      "seed_field": null
+    },
+    "TopazInterpolateVideoConfig": {
+      "app_ids": [
+        "topaz/interpolate/video"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "video_url": "https://input.test/reference.png",
+        "model": "Apollo",
+        "target_fps": 60,
+        "slowdown_factor": 1,
+        "H264_output": false,
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "TopazRestoreImageConfig": {
+      "app_ids": [
+        "topaz/restore/image"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "image_url": "https://input.test/reference.png",
+        "output_format": "jpeg",
+        "enable_safety_checker": true,
+        "model": "Recover 3"
+      },
+      "seed_field": null
+    },
+    "TopazSdrToHdrVideoConfig": {
+      "app_ids": [
+        "topaz/sdr-to-hdr/video"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "enable_safety_checker": true,
+        "video_url": "https://input.test/reference.png",
+        "output_format": "mp4"
+      },
+      "seed_field": null
+    },
+    "TopazSharpenImageConfig": {
+      "app_ids": [
+        "topaz/sharpen/image"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "image_url": "https://input.test/reference.png",
+        "output_format": "jpeg",
+        "enable_safety_checker": true,
+        "model": "Standard"
+      },
+      "seed_field": null
+    },
+    "TopazUpscaleImageCreativeConfig": {
+      "app_ids": [
+        "topaz/upscale/image/creative"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "image_url": "https://input.test/reference.png",
+        "model": "Bloom 2",
+        "upscale_factor": 2.0,
+        "autoprompt": null,
+        "creativity": null,
+        "color_preservation": null,
+        "crop_to_fill": false,
+        "output_format": "jpeg",
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "TopazUpscaleImageGenerativeConfig": {
+      "app_ids": [
+        "topaz/upscale/image/generative"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "image_url": "https://input.test/reference.png",
+        "model": "Wonder 3",
+        "upscale_factor": 2.0,
+        "crop_to_fill": false,
+        "output_format": "jpeg",
+        "subject_detection": "All",
+        "face_enhancement": true,
+        "face_enhancement_creativity": 0.0,
+        "face_enhancement_strength": 0.8,
+        "enhancement_strength": null,
+        "creativity": null,
+        "texture": null,
+        "prompt": null,
+        "autoprompt": null,
+        "sharpen": null,
+        "denoise": null,
+        "detail": null,
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "TopazUpscaleImagePrecisionConfig": {
+      "app_ids": [
+        "topaz/upscale/image/precision"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "image_url": "https://input.test/reference.png",
+        "model": "Standard V2",
+        "upscale_factor": 2.0,
+        "crop_to_fill": false,
+        "output_format": "jpeg",
+        "subject_detection": "All",
+        "face_enhancement": true,
+        "face_enhancement_creativity": 0.0,
+        "face_enhancement_strength": 0.8,
+        "sharpen": null,
+        "denoise": null,
+        "fix_compression": null,
+        "strength": null,
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "TopazUpscaleImageTransparentConfig": {
+      "app_ids": [
+        "topaz/upscale/image/transparent"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "image_url": "https://input.test/reference.png",
+        "output_format": "png",
+        "enable_safety_checker": true
+      },
+      "seed_field": null
+    },
+    "TopazUpscaleVideoCreativeConfig": {
+      "app_ids": [
+        "topaz/upscale/video/creative"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "enable_safety_checker": true,
+        "video_url": "https://input.test/reference.png",
+        "prompt": null,
+        "creativity": 0.5,
+        "realism": null,
+        "sharp": null,
+        "upscale_factor": 2.0,
+        "target_fps": null,
+        "H264_output": false
+      },
+      "seed_field": null
+    },
+    "TopazUpscaleVideoGenerativeConfig": {
+      "app_ids": [
+        "topaz/upscale/video/generative"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "enable_safety_checker": true,
+        "video_url": "https://input.test/reference.png",
+        "model": "Starlight Precise 2.6",
+        "upscale_factor": 2.0,
+        "target_fps": null,
+        "softness": null,
+        "H264_output": false
+      },
+      "seed_field": null
+    },
+    "TopazUpscaleVideoPrecisionConfig": {
+      "app_ids": [
+        "topaz/upscale/video/precision"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "enable_safety_checker": true,
+        "video_url": "https://input.test/reference.png",
+        "model": "Proteus",
+        "upscale_factor": 2.0,
+        "target_fps": null,
+        "compression": null,
+        "noise": null,
+        "halo": null,
+        "grain": null,
+        "recover_detail": null,
+        "H264_output": false
+      },
+      "seed_field": null
+    },
+    "VeedDubbingConfig": {
+      "app_ids": [
+        "veed/dubbing"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png",
+        "target_language": "af"
+      },
+      "expected": {
+        "video_url": "https://input.test/reference.png",
+        "target_language": "af",
+        "source_language": "auto",
+        "keyterms": []
+      },
+      "seed_field": null
+    },
+    "VeedDubbingProConfig": {
+      "app_ids": [
+        "veed/dubbing/pro"
+      ],
+      "parameters": {
+        "video_url": "https://input.test/reference.png",
+        "target_language": "af"
+      },
+      "expected": {
+        "video_url": "https://input.test/reference.png",
+        "target_language": "af",
+        "source_language": "auto",
+        "keyterms": [],
+        "voice_cloning_strength": 7
+      },
+      "seed_field": null
+    }
+  }
+}

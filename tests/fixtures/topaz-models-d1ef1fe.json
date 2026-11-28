@@ -1,0 +1,2689 @@
+{
+  "source_revision": "d1ef1fe",
+  "common": {
+    "image": {
+      "properties": {
+        "source_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Local image path to upload as multipart form-data image.",
+          "title": "Source Path"
+        },
+        "source_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Public URL of the source image.",
+          "title": "Source Url"
+        },
+        "source_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Topaz source image identifier.",
+          "title": "Source Id"
+        },
+        "output_height": {
+          "anyOf": [
+            {
+              "maximum": 32000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Height"
+        },
+        "output_width": {
+          "anyOf": [
+            {
+              "maximum": 32000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Width"
+        },
+        "crop_to_fill": {
+          "default": false,
+          "title": "Crop To Fill",
+          "type": "boolean"
+        },
+        "output_format": {
+          "default": "jpeg",
+          "enum": [
+            "jpeg",
+            "jpg",
+            "png",
+            "tiff",
+            "tif"
+          ],
+          "title": "Output Format",
+          "type": "string"
+        },
+        "webhook_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Webhook Url"
+        }
+      },
+      "required": [],
+      "$defs": {},
+      "additionalProperties": false
+    },
+    "video": {
+      "properties": {
+        "express": {
+          "default": false,
+          "title": "Express",
+          "type": "boolean"
+        },
+        "source_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Path"
+        },
+        "source_external": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExternalStorage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "destination_external": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExternalStorage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "source_container": {
+          "anyOf": [
+            {
+              "enum": [
+                "3gp",
+                "avi",
+                "dv",
+                "flv",
+                "m1v",
+                "m2t",
+                "m2ts",
+                "m2v",
+                "m4v",
+                "mkv",
+                "mov",
+                "mp4",
+                "mpeg",
+                "mpg",
+                "mts",
+                "mxf",
+                "ser",
+                "ts",
+                "vob",
+                "webm",
+                "wmv"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Container"
+        },
+        "source_size": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Size"
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration"
+        },
+        "frame_count": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame Count"
+        },
+        "frame_rate": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame Rate"
+        },
+        "input_width": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Width"
+        },
+        "input_height": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Height"
+        },
+        "output_width": {
+          "minimum": 1,
+          "title": "Output Width",
+          "type": "integer"
+        },
+        "output_height": {
+          "minimum": 1,
+          "title": "Output Height",
+          "type": "integer"
+        },
+        "output_container": {
+          "anyOf": [
+            {
+              "enum": [
+                "mp4",
+                "mov",
+                "mkv",
+                "avi",
+                "webm"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Container"
+        },
+        "audio_codec": {
+          "default": "AAC",
+          "enum": [
+            "AAC",
+            "AC3",
+            "PCM"
+          ],
+          "title": "Audio Codec",
+          "type": "string"
+        },
+        "audio_transfer": {
+          "default": "Copy",
+          "enum": [
+            "Copy",
+            "Convert",
+            "None"
+          ],
+          "title": "Audio Transfer",
+          "type": "string"
+        },
+        "audio_bitrate": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Audio Bitrate"
+        },
+        "output_frame_rate": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Frame Rate"
+        },
+        "dynamic_compression_level": {
+          "anyOf": [
+            {
+              "enum": [
+                "Low",
+                "Mid",
+                "High"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "High",
+          "title": "Dynamic Compression Level"
+        },
+        "video_bitrate": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Video Bitrate"
+        },
+        "video_encoder": {
+          "anyOf": [
+            {
+              "enum": [
+                "AV1",
+                "H264",
+                "H265",
+                "ProRes",
+                "VP9"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Video Encoder"
+        },
+        "video_profile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Video Profile"
+        },
+        "codec_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Codec Id"
+        },
+        "crop_to_fit": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Crop To Fit"
+        },
+        "webhook_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Webhook Url"
+        }
+      },
+      "required": [
+        "output_width",
+        "output_height"
+      ],
+      "$defs": {
+        "ExternalStorage": {
+          "additionalProperties": false,
+          "properties": {
+            "provider": {
+              "const": "s3",
+              "default": "s3",
+              "title": "Provider",
+              "type": "string"
+            },
+            "presigned_url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Presigned Url"
+            },
+            "bucket_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Bucket Name"
+            },
+            "key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Key"
+            },
+            "aws_credentials": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/S3Credentials"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "title": "ExternalStorage",
+          "type": "object"
+        },
+        "S3Credentials": {
+          "additionalProperties": false,
+          "properties": {
+            "role_arn": {
+              "title": "Role Arn",
+              "type": "string"
+            },
+            "external_id": {
+              "title": "External Id",
+              "type": "string"
+            },
+            "duration": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Duration"
+            }
+          },
+          "required": [
+            "role_arn",
+            "external_id"
+          ],
+          "title": "S3Credentials",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "models": {
+    "topaz/astra-2": {
+      "family": "video",
+      "properties": {
+        "input_frame_count": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Frame Count"
+        },
+        "input_frame_rate": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Frame Rate"
+        },
+        "video_bit_depth": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Video Bit Depth"
+        },
+        "video_codec": {
+          "anyOf": [
+            {
+              "enum": [
+                "ffv1",
+                "prores",
+                "vp9"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Video Codec"
+        },
+        "astra_video_profile": {
+          "anyOf": [
+            {
+              "enum": [
+                "420",
+                "422",
+                "444"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Astra Video Profile"
+        },
+        "watermark": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Watermark"
+        },
+        "creativity": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Creativity"
+        },
+        "realism": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Realism"
+        },
+        "sharp": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sharp"
+        },
+        "prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt"
+        }
+      },
+      "cases": [
+        {
+          "name": "defaults",
+          "parameters": {
+            "source_path": "input.mp4",
+            "source_container": "mp4",
+            "source_size": 477010,
+            "duration": 4,
+            "frame_count": 97,
+            "frame_rate": 24,
+            "input_width": 800,
+            "input_height": 448,
+            "output_width": 1600,
+            "output_height": 896
+          },
+          "payload": {
+            "source": {
+              "container": "mp4",
+              "size": 477010,
+              "duration": 4.0,
+              "frameCount": 97,
+              "frameRate": 24.0,
+              "resolution": {
+                "width": 800,
+                "height": 448
+              }
+            },
+            "filters": [
+              {
+                "model": "ast-2",
+                "input_height": 448,
+                "input_width": 800,
+                "output_height": 896,
+                "output_width": 1600
+              }
+            ],
+            "output": {
+              "resolution": {
+                "width": 1600,
+                "height": 896
+              },
+              "frameRate": 24.0,
+              "audioCodec": "AAC",
+              "audioTransfer": "Copy",
+              "container": "mp4",
+              "dynamicCompressionLevel": "High"
+            }
+          }
+        },
+        {
+          "name": "configured",
+          "parameters": {
+            "source_path": "input.mp4",
+            "source_container": "mp4",
+            "source_size": 477010,
+            "duration": 4,
+            "frame_count": 97,
+            "frame_rate": 24,
+            "input_width": 800,
+            "input_height": 448,
+            "output_width": 1600,
+            "output_height": 896,
+            "input_frame_count": 97,
+            "input_frame_rate": 24,
+            "video_bit_depth": 10,
+            "video_codec": "prores",
+            "astra_video_profile": "422",
+            "watermark": false,
+            "creativity": 0,
+            "realism": 0.75,
+            "sharp": 0.5,
+            "prompt": "retain the subject",
+            "webhook_url": "https://callback.test/hook",
+            "video_encoder": "H265",
+            "video_profile": "Main10",
+            "output_frame_rate": 60,
+            "audio_bitrate": "320",
+            "video_bitrate": "900m",
+            "codec_id": "hvc1",
+            "crop_to_fit": true,
+            "destination_external": {
+              "presigned_url": "https://storage.test/output?sig=synthetic"
+            }
+          },
+          "payload": {
+            "source": {
+              "container": "mp4",
+              "size": 477010,
+              "duration": 4.0,
+              "frameCount": 97,
+              "frameRate": 24.0,
+              "resolution": {
+                "width": 800,
+                "height": 448
+              }
+            },
+            "filters": [
+              {
+                "model": "ast-2",
+                "input_frame_count": 97,
+                "input_frame_rate": 24.0,
+                "input_height": 448,
+                "input_width": 800,
+                "output_height": 896,
+                "output_width": 1600,
+                "video_bit_depth": 10,
+                "video_codec": "prores",
+                "video_profile": "422",
+                "watermark": false,
+                "creativity": 0.0,
+                "realism": 0.75,
+                "sharp": 0.5,
+                "prompt": "retain the subject"
+              }
+            ],
+            "output": {
+              "resolution": {
+                "width": 1600,
+                "height": 896
+              },
+              "frameRate": 60.0,
+              "audioCodec": "AAC",
+              "audioTransfer": "Copy",
+              "container": "mp4",
+              "audioBitrate": "320",
+              "videoBitrate": "900m",
+              "videoEncoder": "H265",
+              "videoProfile": "Main10",
+              "codecId": "hvc1",
+              "cropToFit": true
+            },
+            "notifications": {
+              "webhookUrl": "https://callback.test/hook"
+            },
+            "destination": {
+              "external": {
+                "provider": "s3",
+                "presignedUrl": "https://storage.test/output?sig=synthetic"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "topaz/bloom-creative": {
+      "family": "image",
+      "properties": {
+        "face_enhancement": {
+          "default": false,
+          "title": "Face Enhancement",
+          "type": "boolean"
+        },
+        "face_enhancement_strength": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Face Enhancement Strength"
+        },
+        "face_enhancement_creativity": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Face Enhancement Creativity"
+        },
+        "subject_detection": {
+          "anyOf": [
+            {
+              "enum": [
+                "foreground",
+                "background",
+                "all"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subject Detection"
+        },
+        "prompt": {
+          "default": "",
+          "maxLength": 1024,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "autoprompt": {
+          "default": false,
+          "title": "Autoprompt",
+          "type": "boolean"
+        },
+        "creativity": {
+          "default": 3,
+          "maximum": 9,
+          "minimum": 1,
+          "title": "Creativity",
+          "type": "integer"
+        },
+        "texture": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Texture"
+        },
+        "sharpen": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sharpen"
+        },
+        "denoise": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Denoise"
+        },
+        "detail": {
+          "default": false,
+          "title": "Detail",
+          "type": "boolean"
+        },
+        "detail_strength": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail Strength"
+        },
+        "seed": {
+          "default": 1,
+          "maximum": 2000,
+          "minimum": 1,
+          "title": "Seed",
+          "type": "integer"
+        },
+        "face_preservation": {
+          "default": true,
+          "title": "Face Preservation",
+          "type": "boolean"
+        },
+        "color_preservation": {
+          "default": true,
+          "title": "Color Preservation",
+          "type": "boolean"
+        },
+        "creativity_boost": {
+          "default": false,
+          "title": "Creativity Boost",
+          "type": "boolean"
+        },
+        "grain": {
+          "default": false,
+          "title": "Grain",
+          "type": "boolean"
+        },
+        "grain_model": {
+          "anyOf": [
+            {
+              "enum": [
+                "silver rich",
+                "gaussian",
+                "grey"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grain Model"
+        },
+        "grain_strength": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grain Strength"
+        },
+        "grain_density": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grain Density"
+        },
+        "grain_size": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grain Size"
+        },
+        "mask_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mask Uri"
+        }
+      },
+      "cases": [
+        {
+          "name": "defaults",
+          "parameters": {
+            "source_id": "source"
+          },
+          "payload": {
+            "model": "Bloom",
+            "source_id": "source",
+            "crop_to_fill": "false",
+            "output_format": "jpeg",
+            "face_enhancement": "false",
+            "prompt": "",
+            "autoprompt": "false",
+            "creativity": "3",
+            "detail": "false",
+            "seed": "1",
+            "face_preservation": "true",
+            "color_preservation": "true",
+            "creativity_boost": "false",
+            "grain": "false"
+          }
+        },
+        {
+          "name": "configured",
+          "parameters": {
+            "source_id": "source",
+            "face_enhancement": true,
+            "face_enhancement_strength": 0.5,
+            "face_enhancement_creativity": 0.25,
+            "subject_detection": "foreground",
+            "prompt": "retain the subject",
+            "autoprompt": true,
+            "texture": 5,
+            "sharpen": 0,
+            "denoise": 1,
+            "detail": true,
+            "detail_strength": 10,
+            "seed": 2000,
+            "creativity": 9,
+            "face_preservation": false,
+            "color_preservation": false,
+            "creativity_boost": true,
+            "grain": true,
+            "grain_model": "silver rich",
+            "grain_strength": 0,
+            "grain_density": 1,
+            "grain_size": 5,
+            "mask_uri": "mask.png",
+            "webhook_url": "https://callback.test/hook",
+            "output_width": 3840,
+            "output_height": 2160,
+            "output_format": "png",
+            "crop_to_fill": true
+          },
+          "payload": {
+            "model": "Bloom",
+            "source_id": "source",
+            "output_height": "2160",
+            "output_width": "3840",
+            "crop_to_fill": "true",
+            "output_format": "png",
+            "webhook_url": "https://callback.test/hook",
+            "face_enhancement": "true",
+            "face_enhancement_strength": "0.5",
+            "face_enhancement_creativity": "0.25",
+            "subject_detection": "foreground",
+            "prompt": "retain the subject",
+            "autoprompt": "true",
+            "creativity": "9",
+            "texture": "5",
+            "sharpen": "0.0",
+            "denoise": "1.0",
+            "detail": "true",
+            "detail_strength": "10.0",
+            "seed": "2000",
+            "face_preservation": "false",
+            "color_preservation": "false",
+            "creativity_boost": "true",
+            "grain": "true",
+            "grain_model": "silver rich",
+            "grain_strength": "0.0",
+            "grain_density": "1.0",
+            "grain_size": "5.0",
+            "mask_uri": "mask.png"
+          }
+        }
+      ]
+    },
+    "topaz/bloom-realism": {
+      "family": "image",
+      "properties": {
+        "face_enhancement": {
+          "default": false,
+          "title": "Face Enhancement",
+          "type": "boolean"
+        },
+        "face_enhancement_strength": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Face Enhancement Strength"
+        },
+        "face_enhancement_creativity": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Face Enhancement Creativity"
+        },
+        "subject_detection": {
+          "anyOf": [
+            {
+              "enum": [
+                "foreground",
+                "background",
+                "all"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subject Detection"
+        },
+        "prompt": {
+          "default": "",
+          "maxLength": 1024,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "autoprompt": {
+          "default": false,
+          "title": "Autoprompt",
+          "type": "boolean"
+        },
+        "creativity": {
+          "default": 2,
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Creativity",
+          "type": "integer"
+        },
+        "texture": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Texture"
+        },
+        "sharpen": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sharpen"
+        },
+        "denoise": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Denoise"
+        },
+        "detail": {
+          "default": false,
+          "title": "Detail",
+          "type": "boolean"
+        },
+        "detail_strength": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail Strength"
+        },
+        "seed": {
+          "default": 1,
+          "maximum": 2000,
+          "minimum": 1,
+          "title": "Seed",
+          "type": "integer"
+        }
+      },
+      "cases": [
+        {
+          "name": "defaults",
+          "parameters": {
+            "source_id": "source"
+          },
+          "payload": {
+            "model": "Bloom Realism",
+            "source_id": "source",
+            "crop_to_fill": "false",
+            "output_format": "jpeg",
+            "face_enhancement": "false",
+            "prompt": "",
+            "autoprompt": "false",
+            "creativity": "2",
+            "detail": "false",
+            "seed": "1"
+          }
+        },
+        {
+          "name": "configured",
+          "parameters": {
+            "source_id": "source",
+            "face_enhancement": true,
+            "face_enhancement_strength": 0.5,
+            "face_enhancement_creativity": 0.25,
+            "subject_detection": "foreground",
+            "prompt": "retain the subject",
+            "autoprompt": true,
+            "texture": 5,
+            "sharpen": 0,
+            "denoise": 1,
+            "detail": true,
+            "detail_strength": 10,
+            "seed": 2000,
+            "creativity": 4,
+            "webhook_url": "https://callback.test/hook",
+            "output_width": 3840,
+            "output_height": 2160,
+            "output_format": "png",
+            "crop_to_fill": true
+          },
+          "payload": {
+            "model": "Bloom Realism",
+            "source_id": "source",
+            "output_height": "2160",
+            "output_width": "3840",
+            "crop_to_fill": "true",
+            "output_format": "png",
+            "webhook_url": "https://callback.test/hook",
+            "face_enhancement": "true",
+            "face_enhancement_strength": "0.5",
+            "face_enhancement_creativity": "0.25",
+            "subject_detection": "foreground",
+            "prompt": "retain the subject",
+            "autoprompt": "true",
+            "creativity": "4",
+            "texture": "5",
+            "sharpen": "0.0",
+            "denoise": "1.0",
+            "detail": "true",
+            "detail_strength": "10.0",
+            "seed": "2000"
+          }
+        }
+      ]
+    },
+    "topaz/starlight-fast-2": {
+      "family": "video",
+      "properties": {
+        "start_idx": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Start Idx",
+          "type": "integer"
+        },
+        "end_idx": {
+          "default": 1000000.0,
+          "minimum": 0,
+          "title": "End Idx",
+          "type": "number"
+        },
+        "upscaling_factor": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "title": "Upscaling Factor",
+          "type": "number"
+        },
+        "ffmpeg_encoding": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ffmpeg Encoding"
+        },
+        "ffmpeg_preproc_filters": {
+          "default": "",
+          "title": "Ffmpeg Preproc Filters",
+          "type": "string"
+        },
+        "input_frame_count": {
+          "anyOf": [
+            {
+              "maximum": 9000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Frame Count"
+        },
+        "low_sharpness": {
+          "default": false,
+          "title": "Low Sharpness",
+          "type": "boolean"
+        },
+        "keep_original": {
+          "default": false,
+          "title": "Keep Original",
+          "type": "boolean"
+        },
+        "wm_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wm Path"
+        }
+      },
+      "cases": [
+        {
+          "name": "defaults",
+          "parameters": {
+            "source_path": "input.mp4",
+            "source_container": "mp4",
+            "source_size": 477010,
+            "duration": 4,
+            "frame_count": 97,
+            "frame_rate": 24,
+            "input_width": 800,
+            "input_height": 448,
+            "output_width": 1600,
+            "output_height": 896
+          },
+          "payload": {
+            "source": {
+              "container": "mp4",
+              "size": 477010,
+              "duration": 4.0,
+              "frameCount": 97,
+              "frameRate": 24.0,
+              "resolution": {
+                "width": 800,
+                "height": 448
+              }
+            },
+            "filters": [
+              {
+                "model": "slf-2",
+                "start_idx": 0,
+                "end_idx": 1000000.0,
+                "upscaling_factor": 1.0,
+                "low_sharpness": false,
+                "keep_original": false,
+                "ffmpeg_preproc_filters": ""
+              }
+            ],
+            "output": {
+              "resolution": {
+                "width": 1600,
+                "height": 896
+              },
+              "frameRate": 24.0,
+              "audioCodec": "AAC",
+              "audioTransfer": "Copy",
+              "container": "mp4",
+              "dynamicCompressionLevel": "High"
+            }
+          }
+        },
+        {
+          "name": "configured",
+          "parameters": {
+            "source_path": "input.mp4",
+            "source_container": "mp4",
+            "source_size": 477010,
+            "duration": 4,
+            "frame_count": 97,
+            "frame_rate": 24,
+            "input_width": 800,
+            "input_height": 448,
+            "output_width": 1600,
+            "output_height": 896,
+            "start_idx": 1,
+            "end_idx": 96.5,
+            "upscaling_factor": 2,
+            "ffmpeg_encoding": "-c:v prores",
+            "ffmpeg_preproc_filters": "eq=gamma=1.1",
+            "input_frame_count": 9000,
+            "low_sharpness": true,
+            "keep_original": true,
+            "wm_path": "watermark.png",
+            "webhook_url": "https://callback.test/hook",
+            "video_encoder": "H265",
+            "video_profile": "Main10",
+            "output_frame_rate": 60,
+            "audio_bitrate": "320",
+            "video_bitrate": "900m",
+            "codec_id": "hvc1",
+            "crop_to_fit": true,
+            "destination_external": {
+              "presigned_url": "https://storage.test/output?sig=synthetic"
+            }
+          },
+          "payload": {
+            "source": {
+              "container": "mp4",
+              "size": 477010,
+              "duration": 4.0,
+              "frameCount": 97,
+              "frameRate": 24.0,
+              "resolution": {
+                "width": 800,
+                "height": 448
+              }
+            },
+            "filters": [
+              {
+                "model": "slf-2",
+                "input_frame_count": 9000,
+                "start_idx": 1,
+                "end_idx": 96.5,
+                "upscaling_factor": 2.0,
+                "low_sharpness": true,
+                "keep_original": true,
+                "ffmpeg_encoding": "-c:v prores",
+                "wm_path": "watermark.png",
+                "ffmpeg_preproc_filters": "eq=gamma=1.1"
+              }
+            ],
+            "output": {
+              "resolution": {
+                "width": 1600,
+                "height": 896
+              },
+              "frameRate": 60.0,
+              "audioCodec": "AAC",
+              "audioTransfer": "Copy",
+              "container": "mp4",
+              "audioBitrate": "320",
+              "videoBitrate": "900m",
+              "videoEncoder": "H265",
+              "videoProfile": "Main10",
+              "codecId": "hvc1",
+              "cropToFit": true
+            },
+            "notifications": {
+              "webhookUrl": "https://callback.test/hook"
+            },
+            "destination": {
+              "external": {
+                "provider": "s3",
+                "presignedUrl": "https://storage.test/output?sig=synthetic"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "topaz/starlight-hq": {
+      "family": "video",
+      "properties": {
+        "start_idx": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Start Idx",
+          "type": "integer"
+        },
+        "end_idx": {
+          "default": 1000000.0,
+          "minimum": 0,
+          "title": "End Idx",
+          "type": "number"
+        },
+        "upscaling_factor": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "title": "Upscaling Factor",
+          "type": "number"
+        },
+        "ffmpeg_encoding": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ffmpeg Encoding"
+        },
+        "ffmpeg_preproc_filters": {
+          "default": "",
+          "title": "Ffmpeg Preproc Filters",
+          "type": "string"
+        },
+        "low_sharpness": {
+          "default": false,
+          "title": "Low Sharpness",
+          "type": "boolean"
+        },
+        "keep_original": {
+          "default": false,
+          "title": "Keep Original",
+          "type": "boolean"
+        }
+      },
+      "cases": [
+        {
+          "name": "defaults",
+          "parameters": {
+            "source_path": "input.mp4",
+            "source_container": "mp4",
+            "source_size": 477010,
+            "duration": 4,
+            "frame_count": 97,
+            "frame_rate": 24,
+            "input_width": 800,
+            "input_height": 448,
+            "output_width": 1600,
+            "output_height": 896
+          },
+          "payload": {
+            "source": {
+              "container": "mp4",
+              "size": 477010,
+              "duration": 4.0,
+              "frameCount": 97,
+              "frameRate": 24.0,
+              "resolution": {
+                "width": 800,
+                "height": 448
+              }
+            },
+            "filters": [
+              {
+                "model": "slhq-1",
+                "start_idx": 0,
+                "end_idx": 1000000.0,
+                "upscaling_factor": 1.0,
+                "low_sharpness": false,
+                "keep_original": false,
+                "ffmpeg_preproc_filters": ""
+              }
+            ],
+            "output": {
+              "resolution": {
+                "width": 1600,
+                "height": 896
+              },
+              "frameRate": 24.0,
+              "audioCodec": "AAC",
+              "audioTransfer": "Copy",
+              "container": "mp4",
+              "dynamicCompressionLevel": "High"
+            }
+          }
+        },
+        {
+          "name": "configured",
+          "parameters": {
+            "source_path": "input.mp4",
+            "source_container": "mp4",
+            "source_size": 477010,
+            "duration": 4,
+            "frame_count": 97,
+            "frame_rate": 24,
+            "input_width": 800,
+            "input_height": 448,
+            "output_width": 1600,
+            "output_height": 896,
+            "start_idx": 1,
+            "end_idx": 96.5,
+            "upscaling_factor": 2,
+            "ffmpeg_encoding": "-c:v prores",
+            "ffmpeg_preproc_filters": "eq=gamma=1.1",
+            "low_sharpness": true,
+            "keep_original": true,
+            "webhook_url": "https://callback.test/hook",
+            "video_encoder": "H265",
+            "video_profile": "Main10",
+            "output_frame_rate": 60,
+            "audio_bitrate": "320",
+            "video_bitrate": "900m",
+            "codec_id": "hvc1",
+            "crop_to_fit": true,
+            "destination_external": {
+              "presigned_url": "https://storage.test/output?sig=synthetic"
+            }
+          },
+          "payload": {
+            "source": {
+              "container": "mp4",
+              "size": 477010,
+              "duration": 4.0,
+              "frameCount": 97,
+              "frameRate": 24.0,
+              "resolution": {
+                "width": 800,
+                "height": 448
+              }
+            },
+            "filters": [
+              {
+                "model": "slhq-1",
+                "start_idx": 1,
+                "end_idx": 96.5,
+                "upscaling_factor": 2.0,
+                "low_sharpness": true,
+                "keep_original": true,
+                "ffmpeg_encoding": "-c:v prores",
+                "ffmpeg_preproc_filters": "eq=gamma=1.1"
+              }
+            ],
+            "output": {
+              "resolution": {
+                "width": 1600,
+                "height": 896
+              },
+              "frameRate": 60.0,
+              "audioCodec": "AAC",
+              "audioTransfer": "Copy",
+              "container": "mp4",
+              "audioBitrate": "320",
+              "videoBitrate": "900m",
+              "videoEncoder": "H265",
+              "videoProfile": "Main10",
+              "codecId": "hvc1",
+              "cropToFit": true
+            },
+            "notifications": {
+              "webhookUrl": "https://callback.test/hook"
+            },
+            "destination": {
+              "external": {
+                "provider": "s3",
+                "presignedUrl": "https://storage.test/output?sig=synthetic"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "topaz/starlight-mini": {
+      "family": "video",
+      "properties": {
+        "start_idx": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Start Idx",
+          "type": "integer"
+        },
+        "end_idx": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Idx"
+        },
+        "upscaling_factor": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "title": "Upscaling Factor",
+          "type": "number"
+        },
+        "ffmpeg_encoding": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ffmpeg Encoding"
+        },
+        "ffmpeg_preproc_filters": {
+          "default": "",
+          "title": "Ffmpeg Preproc Filters",
+          "type": "string"
+        }
+      },
+      "cases": [
+        {
+          "name": "defaults",
+          "parameters": {
+            "source_path": "input.mp4",
+            "source_container": "mp4",
+            "source_size": 477010,
+            "duration": 4,
+            "frame_count": 97,
+            "frame_rate": 24,
+            "input_width": 800,
+            "input_height": 448,
+            "output_width": 1600,
+            "output_height": 896
+          },
+          "payload": {
+            "source": {
+              "container": "mp4",
+              "size": 477010,
+              "duration": 4.0,
+              "frameCount": 97,
+              "frameRate": 24.0,
+              "resolution": {
+                "width": 800,
+                "height": 448
+              }
+            },
+            "filters": [
+              {
+                "model": "slm-1",
+                "start_idx": 0,
+                "upscaling_factor": 1.0,
+                "ffmpeg_preproc_filters": ""
+              }
+            ],
+            "output": {
+              "resolution": {
+                "width": 1600,
+                "height": 896
+              },
+              "frameRate": 24.0,
+              "audioCodec": "AAC",
+              "audioTransfer": "Copy",
+              "container": "mp4",
+              "dynamicCompressionLevel": "High"
+            }
+          }
+        },
+        {
+          "name": "configured",
+          "parameters": {
+            "source_path": "input.mp4",
+            "source_container": "mp4",
+            "source_size": 477010,
+            "duration": 4,
+            "frame_count": 97,
+            "frame_rate": 24,
+            "input_width": 800,
+            "input_height": 448,
+            "output_width": 1600,
+            "output_height": 896,
+            "start_idx": 1,
+            "end_idx": 96.5,
+            "upscaling_factor": 2,
+            "ffmpeg_encoding": "-c:v prores",
+            "ffmpeg_preproc_filters": "eq=gamma=1.1",
+            "webhook_url": "https://callback.test/hook",
+            "video_encoder": "H265",
+            "video_profile": "Main10",
+            "output_frame_rate": 60,
+            "audio_bitrate": "320",
+            "video_bitrate": "900m",
+            "codec_id": "hvc1",
+            "crop_to_fit": true,
+            "destination_external": {
+              "presigned_url": "https://storage.test/output?sig=synthetic"
+            }
+          },
+          "payload": {
+            "source": {
+              "container": "mp4",
+              "size": 477010,
+              "duration": 4.0,
+              "frameCount": 97,
+              "frameRate": 24.0,
+              "resolution": {
+                "width": 800,
+                "height": 448
+              }
+            },
+            "filters": [
+              {
+                "model": "slm-1",
+                "start_idx": 1,
+                "end_idx": 96.5,
+                "upscaling_factor": 2.0,
+                "ffmpeg_encoding": "-c:v prores",
+                "ffmpeg_preproc_filters": "eq=gamma=1.1"
+              }
+            ],
+            "output": {
+              "resolution": {
+                "width": 1600,
+                "height": 896
+              },
+              "frameRate": 60.0,
+              "audioCodec": "AAC",
+              "audioTransfer": "Copy",
+              "container": "mp4",
+              "audioBitrate": "320",
+              "videoBitrate": "900m",
+              "videoEncoder": "H265",
+              "videoProfile": "Main10",
+              "codecId": "hvc1",
+              "cropToFit": true
+            },
+            "notifications": {
+              "webhookUrl": "https://callback.test/hook"
+            },
+            "destination": {
+              "external": {
+                "provider": "s3",
+                "presignedUrl": "https://storage.test/output?sig=synthetic"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "topaz/starlight-precise-2.5": {
+      "family": "video",
+      "properties": {
+        "start_idx": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Idx"
+        },
+        "end_idx": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Idx"
+        },
+        "upscaling_factor": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upscaling Factor"
+        },
+        "ffmpeg_encoding": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ffmpeg Encoding"
+        },
+        "ffmpeg_preproc_filters": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ffmpeg Preproc Filters"
+        },
+        "input_frame_count": {
+          "anyOf": [
+            {
+              "maximum": 9000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Frame Count"
+        },
+        "input_frame_rate": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Frame Rate"
+        },
+        "video_bit_depth": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Video Bit Depth"
+        },
+        "precise_video_profile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Precise Video Profile"
+        },
+        "video_codec": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Video Codec"
+        }
+      },
+      "cases": [
+        {
+          "name": "defaults",
+          "parameters": {
+            "source_path": "input.mp4",
+            "source_container": "mp4",
+            "source_size": 477010,
+            "duration": 4,
+            "frame_count": 97,
+            "frame_rate": 24,
+            "input_width": 800,
+            "input_height": 448,
+            "output_width": 1600,
+            "output_height": 896
+          },
+          "payload": {
+            "source": {
+              "container": "mp4",
+              "size": 477010,
+              "duration": 4.0,
+              "frameCount": 97,
+              "frameRate": 24.0,
+              "resolution": {
+                "width": 800,
+                "height": 448
+              }
+            },
+            "filters": [
+              {
+                "model": "slp-2.5",
+                "input_height": 448,
+                "input_width": 800,
+                "output_height": 896,
+                "output_width": 1600
+              }
+            ],
+            "output": {
+              "resolution": {
+                "width": 1600,
+                "height": 896
+              },
+              "frameRate": 24.0,
+              "audioCodec": "AAC",
+              "audioTransfer": "Copy",
+              "container": "mp4",
+              "dynamicCompressionLevel": "High"
+            }
+          }
+        },
+        {
+          "name": "configured",
+          "parameters": {
+            "source_path": "input.mp4",
+            "source_container": "mp4",
+            "source_size": 477010,
+            "duration": 4,
+            "frame_count": 97,
+            "frame_rate": 24,
+            "input_width": 800,
+            "input_height": 448,
+            "output_width": 1600,
+            "output_height": 896,
+            "start_idx": 1,
+            "end_idx": 96.5,
+            "upscaling_factor": 2,
+            "ffmpeg_encoding": "-c:v prores",
+            "ffmpeg_preproc_filters": "eq=gamma=1.1",
+            "input_frame_count": 9000,
+            "input_frame_rate": 24,
+            "video_bit_depth": 10,
+            "precise_video_profile": "422",
+            "video_codec": "prores",
+            "webhook_url": "https://callback.test/hook",
+            "video_encoder": "H265",
+            "video_profile": "Main10",
+            "output_frame_rate": 60,
+            "audio_bitrate": "320",
+            "video_bitrate": "900m",
+            "codec_id": "hvc1",
+            "crop_to_fit": true,
+            "destination_external": {
+              "presigned_url": "https://storage.test/output?sig=synthetic"
+            }
+          },
+          "payload": {
+            "source": {
+              "container": "mp4",
+              "size": 477010,
+              "duration": 4.0,
+              "frameCount": 97,
+              "frameRate": 24.0,
+              "resolution": {
+                "width": 800,
+                "height": 448
+              }
+            },
+            "filters": [
+              {
+                "model": "slp-2.5",
+                "start_idx": 1,
+                "end_idx": 96.5,
+                "upscaling_factor": 2.0,
+                "ffmpeg_encoding": "-c:v prores",
+                "ffmpeg_preproc_filters": "eq=gamma=1.1",
+                "input_frame_count": 9000,
+                "input_frame_rate": 24.0,
+                "input_height": 448,
+                "input_width": 800,
+                "output_height": 896,
+                "output_width": 1600,
+                "video_bit_depth": 10,
+                "video_profile": "422",
+                "video_codec": "prores"
+              }
+            ],
+            "output": {
+              "resolution": {
+                "width": 1600,
+                "height": 896
+              },
+              "frameRate": 60.0,
+              "audioCodec": "AAC",
+              "audioTransfer": "Copy",
+              "container": "mp4",
+              "audioBitrate": "320",
+              "videoBitrate": "900m",
+              "videoEncoder": "H265",
+              "videoProfile": "Main10",
+              "codecId": "hvc1",
+              "cropToFit": true
+            },
+            "notifications": {
+              "webhookUrl": "https://callback.test/hook"
+            },
+            "destination": {
+              "external": {
+                "provider": "s3",
+                "presignedUrl": "https://storage.test/output?sig=synthetic"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "topaz/starlight-precise-2.6": {
+      "family": "video",
+      "properties": {
+        "start_idx": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Idx"
+        },
+        "end_idx": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Idx"
+        },
+        "upscaling_factor": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upscaling Factor"
+        },
+        "ffmpeg_encoding": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ffmpeg Encoding"
+        },
+        "ffmpeg_preproc_filters": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ffmpeg Preproc Filters"
+        },
+        "input_frame_count": {
+          "anyOf": [
+            {
+              "maximum": 9000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Frame Count"
+        },
+        "input_frame_rate": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Frame Rate"
+        },
+        "video_bit_depth": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Video Bit Depth"
+        },
+        "precise_video_profile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Precise Video Profile"
+        },
+        "video_codec": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Video Codec"
+        },
+        "sharpness": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sharpness"
+        }
+      },
+      "cases": [
+        {
+          "name": "defaults",
+          "parameters": {
+            "source_path": "input.mp4",
+            "source_container": "mp4",
+            "source_size": 477010,
+            "duration": 4,
+            "frame_count": 97,
+            "frame_rate": 24,
+            "input_width": 800,
+            "input_height": 448,
+            "output_width": 1600,
+            "output_height": 896
+          },
+          "payload": {
+            "source": {
+              "container": "mp4",
+              "size": 477010,
+              "duration": 4.0,
+              "frameCount": 97,
+              "frameRate": 24.0,
+              "resolution": {
+                "width": 800,
+                "height": 448
+              }
+            },
+            "filters": [
+              {
+                "model": "slp-2.6",
+                "input_height": 448,
+                "input_width": 800,
+                "output_height": 896,
+                "output_width": 1600
+              }
+            ],
+            "output": {
+              "resolution": {
+                "width": 1600,
+                "height": 896
+              },
+              "frameRate": 24.0,
+              "audioCodec": "AAC",
+              "audioTransfer": "Copy",
+              "container": "mp4",
+              "dynamicCompressionLevel": "High"
+            }
+          }
+        },
+        {
+          "name": "configured",
+          "parameters": {
+            "source_path": "input.mp4",
+            "source_container": "mp4",
+            "source_size": 477010,
+            "duration": 4,
+            "frame_count": 97,
+            "frame_rate": 24,
+            "input_width": 800,
+            "input_height": 448,
+            "output_width": 1600,
+            "output_height": 896,
+            "start_idx": 1,
+            "end_idx": 96.5,
+            "upscaling_factor": 2,
+            "ffmpeg_encoding": "-c:v prores",
+            "ffmpeg_preproc_filters": "eq=gamma=1.1",
+            "input_frame_count": 9000,
+            "input_frame_rate": 24,
+            "video_bit_depth": 10,
+            "precise_video_profile": "422",
+            "video_codec": "prores",
+            "sharpness": 4.25,
+            "webhook_url": "https://callback.test/hook",
+            "video_encoder": "H265",
+            "video_profile": "Main10",
+            "output_frame_rate": 60,
+            "audio_bitrate": "320",
+            "video_bitrate": "900m",
+            "codec_id": "hvc1",
+            "crop_to_fit": true,
+            "destination_external": {
+              "presigned_url": "https://storage.test/output?sig=synthetic"
+            }
+          },
+          "payload": {
+            "source": {
+              "container": "mp4",
+              "size": 477010,
+              "duration": 4.0,
+              "frameCount": 97,
+              "frameRate": 24.0,
+              "resolution": {
+                "width": 800,
+                "height": 448
+              }
+            },
+            "filters": [
+              {
+                "model": "slp-2.6",
+                "start_idx": 1,
+                "end_idx": 96.5,
+                "upscaling_factor": 2.0,
+                "ffmpeg_encoding": "-c:v prores",
+                "ffmpeg_preproc_filters": "eq=gamma=1.1",
+                "input_frame_count": 9000,
+                "input_frame_rate": 24.0,
+                "input_height": 448,
+                "input_width": 800,
+                "output_height": 896,
+                "output_width": 1600,
+                "video_bit_depth": 10,
+                "video_profile": "422",
+                "video_codec": "prores",
+                "sharpness": 4.25
+              }
+            ],
+            "output": {
+              "resolution": {
+                "width": 1600,
+                "height": 896
+              },
+              "frameRate": 60.0,
+              "audioCodec": "AAC",
+              "audioTransfer": "Copy",
+              "container": "mp4",
+              "audioBitrate": "320",
+              "videoBitrate": "900m",
+              "videoEncoder": "H265",
+              "videoProfile": "Main10",
+              "codecId": "hvc1",
+              "cropToFit": true
+            },
+            "notifications": {
+              "webhookUrl": "https://callback.test/hook"
+            },
+            "destination": {
+              "external": {
+                "provider": "s3",
+                "presignedUrl": "https://storage.test/output?sig=synthetic"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "topaz/starlight-sharp": {
+      "family": "video",
+      "properties": {
+        "start_idx": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Start Idx",
+          "type": "integer"
+        },
+        "end_idx": {
+          "default": 1000000.0,
+          "minimum": 0,
+          "title": "End Idx",
+          "type": "number"
+        },
+        "upscaling_factor": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "title": "Upscaling Factor",
+          "type": "number"
+        },
+        "ffmpeg_encoding": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ffmpeg Encoding"
+        },
+        "ffmpeg_preproc_filters": {
+          "default": "",
+          "title": "Ffmpeg Preproc Filters",
+          "type": "string"
+        },
+        "low_sharpness": {
+          "default": false,
+          "title": "Low Sharpness",
+          "type": "boolean"
+        },
+        "keep_original": {
+          "default": false,
+          "title": "Keep Original",
+          "type": "boolean"
+        },
+        "wm_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wm Path"
+        }
+      },
+      "cases": [
+        {
+          "name": "defaults",
+          "parameters": {
+            "source_path": "input.mp4",
+            "source_container": "mp4",
+            "source_size": 477010,
+            "duration": 4,
+            "frame_count": 97,
+            "frame_rate": 24,
+            "input_width": 800,
+            "input_height": 448,
+            "output_width": 1600,
+            "output_height": 896
+          },
+          "payload": {
+            "source": {
+              "container": "mp4",
+              "size": 477010,
+              "duration": 4.0,
+              "frameCount": 97,
+              "frameRate": 24.0,
+              "resolution": {
+                "width": 800,
+                "height": 448
+              }
+            },
+            "filters": [
+              {
+                "model": "wonder-1",
+                "start_idx": 0,
+                "end_idx": 1000000.0,
+                "upscaling_factor": 1.0,
+                "low_sharpness": false,
+                "keep_original": false,
+                "ffmpeg_preproc_filters": ""
+              }
+            ],
+            "output": {
+              "resolution": {
+                "width": 1600,
+                "height": 896
+              },
+              "frameRate": 24.0,
+              "audioCodec": "AAC",
+              "audioTransfer": "Copy",
+              "container": "mp4",
+              "dynamicCompressionLevel": "High"
+            }
+          }
+        },
+        {
+          "name": "configured",
+          "parameters": {
+            "source_path": "input.mp4",
+            "source_container": "mp4",
+            "source_size": 477010,
+            "duration": 4,
+            "frame_count": 97,
+            "frame_rate": 24,
+            "input_width": 800,
+            "input_height": 448,
+            "output_width": 1600,
+            "output_height": 896,
+            "start_idx": 1,
+            "end_idx": 96.5,
+            "upscaling_factor": 2,
+            "ffmpeg_encoding": "-c:v prores",
+            "ffmpeg_preproc_filters": "eq=gamma=1.1",
+            "low_sharpness": true,
+            "keep_original": true,
+            "wm_path": "watermark.png",
+            "webhook_url": "https://callback.test/hook",
+            "video_encoder": "H265",
+            "video_profile": "Main10",
+            "output_frame_rate": 60,
+            "audio_bitrate": "320",
+            "video_bitrate": "900m",
+            "codec_id": "hvc1",
+            "crop_to_fit": true,
+            "destination_external": {
+              "presigned_url": "https://storage.test/output?sig=synthetic"
+            }
+          },
+          "payload": {
+            "source": {
+              "container": "mp4",
+              "size": 477010,
+              "duration": 4.0,
+              "frameCount": 97,
+              "frameRate": 24.0,
+              "resolution": {
+                "width": 800,
+                "height": 448
+              }
+            },
+            "filters": [
+              {
+                "model": "wonder-1",
+                "start_idx": 1,
+                "end_idx": 96.5,
+                "upscaling_factor": 2.0,
+                "low_sharpness": true,
+                "keep_original": true,
+                "ffmpeg_encoding": "-c:v prores",
+                "wm_path": "watermark.png",
+                "ffmpeg_preproc_filters": "eq=gamma=1.1"
+              }
+            ],
+            "output": {
+              "resolution": {
+                "width": 1600,
+                "height": 896
+              },
+              "frameRate": 60.0,
+              "audioCodec": "AAC",
+              "audioTransfer": "Copy",
+              "container": "mp4",
+              "audioBitrate": "320",
+              "videoBitrate": "900m",
+              "videoEncoder": "H265",
+              "videoProfile": "Main10",
+              "codecId": "hvc1",
+              "cropToFit": true
+            },
+            "notifications": {
+              "webhookUrl": "https://callback.test/hook"
+            },
+            "destination": {
+              "external": {
+                "provider": "s3",
+                "presignedUrl": "https://storage.test/output?sig=synthetic"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

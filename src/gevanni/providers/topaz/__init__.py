@@ -17,7 +17,22 @@ from gevanni.http import RestClient
 from gevanni.jobs import Job
 from gevanni.media import Media
 from gevanni.providers.base import Interaction, Provider
-from gevanni.providers.topaz.models import Bloom2, ImageJobConfig, Proteus, VideoJobConfig, _opencv
+from gevanni.providers.topaz.models import (
+    Astra2,
+    Bloom2,
+    BloomCreative,
+    BloomRealism,
+    ImageJobConfig,
+    Proteus,
+    StarlightFast2,
+    StarlightHQ,
+    StarlightMini,
+    StarlightPrecise25,
+    StarlightPrecise26,
+    StarlightSharp,
+    VideoJobConfig,
+    _opencv,
+)
 from gevanni.results import ExternalReceipt, InteractionReference
 
 
@@ -43,7 +58,22 @@ class TopazConfig:
 class TopazProvider(Provider):
     name = "topaz"
     config_type = TopazConfig
-    models = {Bloom2.app_id: Bloom2, Proteus.app_id: Proteus}
+    models = {
+        model.app_id: model
+        for model in (
+            Bloom2,
+            Proteus,
+            Astra2,
+            BloomCreative,
+            BloomRealism,
+            StarlightPrecise25,
+            StarlightPrecise26,
+            StarlightFast2,
+            StarlightHQ,
+            StarlightMini,
+            StarlightSharp,
+        )
+    }
     status_map = {
         "Pending": "in_progress",
         "Queued": "in_progress",

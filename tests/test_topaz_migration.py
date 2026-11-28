@@ -1,0 +1,300 @@
+"""Topaz model contracts captured from topazx d1ef1fe, using gevanni's job wrapper."""
+
+import asyncio
+import json
+from pathlib import Path
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+from pydantic import ValidationError
+from ruamel.yaml import YAML
+from typer.testing import CliRunner
+
+from gevanni import Job, JobValidationError, Session, TopazConfig
+from gevanni.cli import create_app
+from gevanni.providers.topaz import TopazProvider
+
+REFERENCE = json.loads(
+    (Path(__file__).parent / "fixtures" / "topaz-models-d1ef1fe.json").read_text()
+)
+MODELS = REFERENCE["models"]
+VIDEO_MODELS = [app_id for app_id, contract in MODELS.items() if contract["family"] == "video"]
+CASES = [
+    pytest.param(app_id, case, id=f"{app_id}-{case['name']}")
+    for app_id, contract in MODELS.items()
+    for case in contract["cases"]
+]
+
+
+def parameters_for(app_id, **updates):
+    return {**MODELS[app_id]["cases"][0]["parameters"], **updates}
+
+
+def schema_properties(app_id):
+    contract = MODELS[app_id]
+    return {
+        **REFERENCE["common"][contract["family"]]["properties"],
+        **contract["properties"],
+    }
+
+
+def range_violations():
+    for app_id in MODELS:
+        for field, schema in schema_properties(app_id).items():
+            for shape in schema.get("anyOf", [schema]):
+                for bound, delta in (
+                    ("minimum", -1),
+                    ("exclusiveMinimum", 0),
+                    ("maximum", 1),
+                ):
+                    if bound in shape:
+                        yield pytest.param(
+                            app_id, field, shape[bound] + delta, id=f"{app_id}-{field}-{bound}"
+                        )
+                if "enum" in shape:
+                    yield pytest.param(app_id, field, "unsupported", id=f"{app_id}-{field}-enum")
+                if "maxLength" in shape:
+                    yield pytest.param(
+                        app_id,
+                        field,
+                        "x" * (shape["maxLength"] + 1),
+                        id=f"{app_id}-{field}-length",
+                    )
+
+
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.parametrize("app_id", MODELS)
+def test_migrated_model_schema_preserves_topazx_fields_defaults_and_limits(app_id):
+    """Every migrated model exposes the original parameters, defaults, limits and storage schema."""
+    contract = MODELS[app_id]
+    common = REFERENCE["common"][contract["family"]]
+    schema = TopazProvider.model_for(app_id).model_json_schema()
+    assert schema["properties"] == schema_properties(app_id)
+    assert schema.get("required", []) == common["required"]
+    assert schema.get("$defs", {}) == common["$defs"]
+    assert schema["additionalProperties"] is False
+
+
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.parametrize("app_id,case", CASES)
+def test_migrated_model_preserves_default_and_configured_api_requests(app_id, case):
+    """The original model codes, optional fields and output settings reach the same API payload."""
+    model = TopazProvider.validate(Job(app_id=app_id, parameters=case["parameters"]))
+    payload = (
+        model.to_form_fields()
+        if MODELS[app_id]["family"] == "image"
+        else model.to_create_request_payload()
+    )
+    assert payload == case["payload"]
+
+
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.parametrize("app_id,field,value", list(range_violations()))
+def test_migrated_models_reject_values_outside_topazx_parameter_limits(app_id, field, value):
+    """Each range, enum and prompt length restriction rejects a violation in that field."""
+    with pytest.raises(ValidationError) as caught:
+        TopazProvider.validate(
+            Job(app_id=app_id, parameters=parameters_for(app_id, **{field: value}))
+        )
+    assert any(error["loc"][0] == field for error in caught.value.errors())
+
+
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.parametrize("app_id", ["topaz/bloom-creative", "topaz/bloom-realism"])
+@pytest.mark.parametrize(
+    "updates",
+    [
+        {"source_id": None},
+        {"source_url": "https://input.test/image.png"},
+        {"face_enhancement": True},
+        {"face_enhancement": True, "face_enhancement_strength": 0.5},
+        {"face_enhancement": True, "face_enhancement_creativity": 0.5},
+        {"detail": True},
+    ],
+)
+def test_bloom_variants_require_one_source_and_complete_enhancement_settings(app_id, updates):
+    """Bloom variants reject ambiguous sources and incomplete face or detail enhancement."""
+    with pytest.raises(ValidationError):
+        TopazProvider.validate(Job(app_id=app_id, parameters=parameters_for(app_id, **updates)))
+
+
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.parametrize(
+    "missing", ["grain_model", "grain_strength", "grain_density", "grain_size"]
+)
+def test_bloom_creative_requires_every_grain_setting(missing):
+    """Enabling Creative grain requires the model, strength, density and size together."""
+    parameters = parameters_for(
+        "topaz/bloom-creative",
+        grain=True,
+        grain_model="gaussian",
+        grain_strength=0.5,
+        grain_density=0.5,
+        grain_size=1,
+    )
+    parameters.pop(missing)
+    with pytest.raises(ValidationError, match="when grain=true"):
+        TopazProvider.validate(Job(app_id="topaz/bloom-creative", parameters=parameters))
+
+
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.parametrize(
+    "app_id,updates",
+    [
+        ("topaz/bloom-realism", {"face_preservation": True}),
+        ("topaz/starlight-hq", {"wm_path": "watermark.png"}),
+        ("topaz/starlight-mini", {"keep_original": False}),
+    ],
+)
+def test_model_variants_reject_parameters_belonging_to_other_models(app_id, updates):
+    """Realism, HQ and Mini reject options supported only by sibling models."""
+    with pytest.raises(ValidationError) as caught:
+        TopazProvider.validate(Job(app_id=app_id, parameters=parameters_for(app_id, **updates)))
+    assert caught.value.errors()[0]["type"] == "extra_forbidden"
+
+
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.parametrize("app_id", VIDEO_MODELS)
+@pytest.mark.parametrize(
+    "updates",
+    [
+        {"video_encoder": "H264", "video_profile": "Main10"},
+        {"video_encoder": "ProRes", "output_container": "mp4"},
+        {"video_encoder": "ProRes", "dynamic_compression_level": "High"},
+        {"video_bitrate": "10m", "dynamic_compression_level": "Low"},
+        {"video_encoder": "VP9"},
+        {"video_encoder": "H264", "output_width": 4097},
+        {"video_encoder": "AV1", "video_bitrate": "801m"},
+        {"video_encoder": "H265", "video_bitrate": "2001m"},
+        {"video_bitrate": "1.5m"},
+        {"audio_transfer": "None", "audio_bitrate": "128k"},
+        {"destination_external": {"bucket_name": "missing-credentials"}},
+        {"source_external": {"presigned_url": "https://storage.test/source.mp4"}},
+    ],
+)
+def test_video_models_preserve_shared_output_and_external_storage_validation(app_id, updates):
+    """New video models retain codec, bitrate, resolution, audio and storage dependencies."""
+    with pytest.raises(ValidationError):
+        TopazProvider.validate(Job(app_id=app_id, parameters=parameters_for(app_id, **updates)))
+
+
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.parametrize("app_id", VIDEO_MODELS)
+def test_express_video_preserves_model_filters_and_explicit_frame_rate(app_id, tmp_path):
+    """Express video accepts a local file without decoding it and omits source metadata."""
+    source = tmp_path / "input.mp4"
+    source.write_bytes(b"not-a-real-video")
+    model = TopazProvider.validate(
+        Job(
+            app_id=app_id,
+            parameters={
+                "source_path": str(source),
+                "express": True,
+                "output_width": 1600,
+                "output_height": 896,
+                "output_frame_rate": 60,
+            },
+        )
+    )
+    payload = model.to_create_express_request_payload()
+    assert payload["source"] == {"container": "mp4"}
+    assert payload["output"]["frameRate"] == 60
+    assert (
+        payload["filters"][0]["model"]
+        == MODELS[app_id]["cases"][0]["payload"]["filters"][0]["model"]
+    )
+    assert "input_width" not in payload["filters"][0]
+    assert "input_height" not in payload["filters"][0]
+
+
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.parametrize("app_id", MODELS)
+def test_session_and_cli_validate_migrated_models_offline(app_id, tmp_path, monkeypatch):
+    """Library and CLI validation accept each model and reject its invalid range without a key."""
+    monkeypatch.delenv("TOPAZ_API_KEY", raising=False)
+    parameters = parameters_for(app_id)
+    session = Session(TopazProvider)
+    assert session.validate(Job(app_id=app_id, parameters=parameters)).app_id == app_id
+    path = tmp_path / "job.yaml"
+    job_data = {
+        "app_id": app_id,
+        "parameters": parameters,
+        "output_dir": "output",
+        "slug": "validated",
+    }
+    YAML(typ="safe").dump(job_data, path)
+    app = create_app()
+    result = CliRunner().invoke(app, ["topaz", "validate", "-c", str(path)])
+    assert result.exit_code == 0, result.output
+    assert app_id in result.output
+    field = "creativity" if MODELS[app_id]["family"] == "image" else "output_width"
+    parameters[field] = 0
+    with pytest.raises(JobValidationError):
+        session.validate(Job(app_id=app_id, parameters=parameters))
+    YAML(typ="safe").dump(job_data, path)
+    result = CliRunner().invoke(app, ["topaz", "validate", "-c", str(path)])
+    assert result.exit_code != 0
+    assert field in result.output
+
+
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.parametrize("app_id", MODELS)
+def test_new_models_send_original_payloads_through_the_shared_transport(app_id):
+    """Each model sends its configured fields through gevanni's shared HTTP client."""
+    contract = MODELS[app_id]
+    case = contract["cases"][1]
+    parameters = dict(case["parameters"])
+    image = contract["family"] == "image"
+    if not image:
+        parameters.update(
+            express=True,
+            source_external={"presigned_url": "https://storage.test/source.mp4"},
+        )
+        parameters.pop("source_path")
+    posts = []
+
+    def respond(request):
+        assert request.headers.get("X-API-Key") == "synthetic-key"
+        if request.method == "POST":
+            posts.append(request)
+            if image:
+                assert request.url.path == "/image/v1/enhance-gen/async"
+                assert parse_qs(request.content.decode(), keep_blank_values=True) == {
+                    key: [value] for key, value in case["payload"].items()
+                }
+                return httpx.Response(200, json={"process_id": "image"})
+            assert request.url.path == "/video/express"
+            payload = json.loads(request.content)
+            expected = case["payload"]
+            assert payload["filters"] == [
+                {
+                    key: value
+                    for key, value in expected["filters"][0].items()
+                    if key not in {"input_width", "input_height"}
+                }
+            ]
+            assert payload["source"] == {
+                "container": "mp4",
+                "external": {"provider": "s3", "presignedUrl": "https://storage.test/source.mp4"},
+            }
+            assert payload["output"] == expected["output"]
+            assert payload["destination"] == expected["destination"]
+            assert payload["notifications"] == expected["notifications"]
+            return httpx.Response(200, json={"requestId": "video"})
+        assert request.method == "GET"
+        assert request.url.path == ("/image/v1/status/image" if image else "/video/video/status")
+        return httpx.Response(200, json={"status": "Failed" if image else "failed"})
+
+    async def exercise():
+        async with Session(
+            TopazProvider,
+            config=TopazConfig("synthetic-key", "https://topaz.test"),
+            transport=httpx.MockTransport(respond),
+            poll_interval=0,
+        ) as session:
+            result = await session.run(Job(app_id=app_id, parameters=parameters))
+        assert result.status == "failed"
+
+    asyncio.run(exercise())
+    assert len(posts) == 1

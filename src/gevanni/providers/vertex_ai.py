@@ -215,7 +215,7 @@ class VertexAIProvider(GoogleInteractionsProvider):
         if isinstance(parameters, VertexFlashTTS):
             return VertexAIProvider._generate_speech_body(parameters)
         parts = [{"text": parameters.prompt}]
-        for path in (*parameters.images, *parameters.videos):
+        for path in (*parameters.images, *parameters.videos, *parameters.documents):
             parts.append(
                 {
                     "inlineData": {
@@ -235,10 +235,34 @@ class VertexAIProvider(GoogleInteractionsProvider):
         }
         if image_config:
             config["imageConfig"] = image_config
-        return {
+        if parameters.thinking_level is not None:
+            config["thinkingConfig"] = {"thinkingLevel": parameters.thinking_level.upper()}
+        body = {
             "contents": [{"role": "user", "parts": parts}],
             "generationConfig": config,
         }
+        if parameters.tools:
+            body["tools"] = []
+            for tool in parameters.tools:
+                search = {}
+                if tool.search_types is not None:
+                    search["searchTypes"] = {
+                        {"web_search": "webSearch", "image_search": "imageSearch"}[kind]: {}
+                        for kind in tool.search_types
+                    }
+                body["tools"].append({"googleSearch": search})
+        if parameters.system_instruction is not None:
+            body["systemInstruction"] = {"parts": [{"text": parameters.system_instruction}]}
+        if parameters.safety_settings is not None:
+            body["safetySettings"] = [
+                {
+                    "category": "HARM_CATEGORY_" + setting.type.upper(),
+                    "threshold": setting.threshold.upper(),
+                    **({"method": setting.method.upper()} if setting.method is not None else {}),
+                }
+                for setting in parameters.safety_settings
+            ]
+        return body
 
     @staticmethod
     def _interpret_generate_content(payload: Any) -> Interaction:

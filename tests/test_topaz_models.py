@@ -184,7 +184,7 @@ sys.modules["cv2"] = None
 import gevanni
 from gevanni.providers.topaz import TopazProvider
 from gevanni.providers.topaz.models import Proteus
-assert set(TopazProvider.models) == {"topaz/bloom-2", "topaz/proteus"}
+assert {"topaz/bloom-2", "topaz/proteus"} <= set(TopazProvider.models)
 assert Proteus.model_json_schema()["properties"]["output_width"]
 job = gevanni.Job(app_id="topaz/bloom-2", parameters={"source_id": "x"})
 gevanni.Session(TopazProvider).validate(job)

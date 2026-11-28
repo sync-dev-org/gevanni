@@ -1,7 +1,8 @@
 """Typed image and video parameters for fal's representative model endpoints."""
 
 from pathlib import Path
-from typing import Any, ClassVar, Literal, Self
+from types import UnionType
+from typing import Annotated, Any, ClassVar, Literal, Self, Union, get_args, get_origin
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
@@ -13,23 +14,43 @@ ImageSizePreset = Literal[
 ]
 
 
-def _resolve_inputs(value: Any, base_dir: Path, *, url_field: bool = False) -> Any:
-    if isinstance(value, dict):
-        return {
-            key: _resolve_inputs(item, base_dir, url_field=key.lower().endswith(("url", "urls")))
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_resolve_inputs(item, base_dir, url_field=url_field) for item in value]
-    if not url_field or value is None:
+def _resolve_inputs(value: Any, base_dir: Path, annotation: Any, *, url_field: bool = False) -> Any:
+    """Resolve media references through the model's declared string fields."""
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return _resolve_inputs(value, base_dir, get_args(annotation)[0], url_field=url_field)
+    if origin in (Union, UnionType):
+        for member in get_args(annotation):
+            value = _resolve_inputs(value, base_dir, member, url_field=url_field)
         return value
-    if isinstance(value, str):
-        parsed = urlparse(value)
-        if parsed.scheme in {"http", "https"} and parsed.netloc:
-            return value
-        path = (base_dir / Path(value).expanduser()).resolve()
-        if path.is_file():
-            return str(path)
+    if (
+        isinstance(value, dict)
+        and isinstance(annotation, type)
+        and issubclass(annotation, BaseModel)
+    ):
+        resolved = value.copy()
+        for name, field in annotation.model_fields.items():
+            if name in value:
+                resolved[name] = _resolve_inputs(
+                    value[name],
+                    base_dir,
+                    field.annotation,
+                    url_field=name.lower().endswith(("url", "urls")),
+                )
+        return resolved
+    if isinstance(value, list) and origin is list:
+        return [
+            _resolve_inputs(item, base_dir, get_args(annotation)[0], url_field=url_field)
+            for item in value
+        ]
+    if not url_field or annotation is not str or not isinstance(value, str):
+        return value
+    parsed = urlparse(value)
+    if value.startswith("data:") or (parsed.scheme in {"http", "https"} and parsed.netloc):
+        return value
+    path = (base_dir / Path(value).expanduser()).resolve()
+    if path.is_file():
+        return str(path)
     raise ValueError(f"Input must be a public URL or local file path: {value}")
 
 
@@ -37,7 +58,7 @@ class FalModel(Model):
     @model_validator(mode="before")
     @classmethod
     def resolve_local_inputs(cls, value: Any, info: ValidationInfo) -> Any:
-        return _resolve_inputs(value, (info.context or {}).get("base_dir", Path.cwd()))
+        return _resolve_inputs(value, (info.context or {}).get("base_dir", Path.cwd()), cls)
 
 
 class ImageSize(BaseModel):

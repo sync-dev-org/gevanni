@@ -1,0 +1,1323 @@
+{
+  "alibaba/qwen-audio-3-tts": {
+    "parameters": {
+      "text": "A scene"
+    },
+    "expected": {
+      "text": "A scene",
+      "voice": "Cherry",
+      "language": "Auto",
+      "enable_safety_checker": true
+    },
+    "seed_field": null,
+    "canonical_app_id": "alibaba/qwen-audio-3-tts"
+  },
+  "blackforestlabs/flux-3-max/image-to-video": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "duration": 5,
+      "resolution": "720p",
+      "reasoning_level": "high",
+      "aspect_ratio": "auto",
+      "generate_audio": true,
+      "seed": null,
+      "image_url": "https://input.test/source.png",
+      "end_image_url": null
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "blackforestlabs/flux-3-max/image-to-video"
+  },
+  "blackforestlabs/flux-3-max/keyframes-to-video": {
+    "parameters": {
+      "prompt": "A scene",
+      "keyframes": [
+        {
+          "image_url": "https://input.test/source.png",
+          "frame_index": 0
+        }
+      ]
+    },
+    "expected": {
+      "prompt": "A scene",
+      "duration": 5,
+      "resolution": "720p",
+      "reasoning_level": "high",
+      "aspect_ratio": "auto",
+      "generate_audio": true,
+      "seed": null,
+      "keyframes": [
+        {
+          "image_url": "https://input.test/source.png",
+          "frame_index": 0
+        }
+      ]
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "blackforestlabs/flux-3-max/keyframes-to-video"
+  },
+  "blackforestlabs/flux-3-max/text-to-video": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "duration": 5,
+      "resolution": "720p",
+      "reasoning_level": "high",
+      "aspect_ratio": "auto",
+      "generate_audio": true,
+      "seed": null
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "blackforestlabs/flux-3-max/text-to-video"
+  },
+  "blackforestlabs/flux-3/draft-enhance": {
+    "parameters": {
+      "draft_cache_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "draft_cache_url": "https://input.test/source.png",
+      "safety_tolerance": 2
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-3/draft-enhance"
+  },
+  "blackforestlabs/flux-3/edit-image": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_urls": [
+        "https://input.test/source.png"
+      ]
+    },
+    "expected": {
+      "prompt": "A scene",
+      "aspect_ratio": "auto",
+      "resolution": "1k",
+      "enable_prompt_expansion": false,
+      "safety_tolerance": 2,
+      "output_format": "jpeg",
+      "sync_mode": false,
+      "version": "latest",
+      "bounding_boxes": null,
+      "image_urls": [
+        "https://input.test/source.png"
+      ]
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-3/edit-image"
+  },
+  "blackforestlabs/flux-3/edit-video": {
+    "parameters": {
+      "prompt": "A scene",
+      "video_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "video_url": "https://input.test/source.png",
+      "safety_tolerance": 2
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-3/edit-video"
+  },
+  "blackforestlabs/flux-3/extend-video": {
+    "parameters": {
+      "prompt": "A scene",
+      "video_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "resolution": "720p",
+      "safety_tolerance": 2,
+      "generate_audio": true,
+      "aspect_ratio": "auto",
+      "duration": "auto",
+      "video_url": "https://input.test/source.png"
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-3/extend-video"
+  },
+  "blackforestlabs/flux-3/extend-video/draft": {
+    "parameters": {
+      "prompt": "A scene",
+      "video_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "aspect_ratio": "auto",
+      "duration": "auto",
+      "generate_audio": true,
+      "safety_tolerance": 2,
+      "video_url": "https://input.test/source.png"
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-3/extend-video/draft"
+  },
+  "blackforestlabs/flux-3/first-last-frame-to-video": {
+    "parameters": {
+      "prompt": "A scene",
+      "start_image_url": "https://input.test/source.png",
+      "end_image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "resolution": "720p",
+      "safety_tolerance": 2,
+      "generate_audio": true,
+      "aspect_ratio": "auto",
+      "duration": 5,
+      "start_image_url": "https://input.test/source.png",
+      "end_image_url": "https://input.test/source.png"
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-3/first-last-frame-to-video"
+  },
+  "blackforestlabs/flux-3/first-last-frame-to-video/draft": {
+    "parameters": {
+      "prompt": "A scene",
+      "start_image_url": "https://input.test/source.png",
+      "end_image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "aspect_ratio": "auto",
+      "duration": 5,
+      "generate_audio": true,
+      "safety_tolerance": 2,
+      "start_image_url": "https://input.test/source.png",
+      "end_image_url": "https://input.test/source.png"
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-3/first-last-frame-to-video/draft"
+  },
+  "blackforestlabs/flux-3/image-to-video": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "resolution": "720p",
+      "safety_tolerance": 2,
+      "generate_audio": true,
+      "aspect_ratio": "auto",
+      "duration": "auto",
+      "image_url": "https://input.test/source.png"
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-3/image-to-video"
+  },
+  "blackforestlabs/flux-3/image-to-video/draft": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "aspect_ratio": "auto",
+      "duration": "auto",
+      "generate_audio": true,
+      "safety_tolerance": 2,
+      "image_url": "https://input.test/source.png"
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-3/image-to-video/draft"
+  },
+  "blackforestlabs/flux-3/keyframes-to-video": {
+    "parameters": {
+      "prompt": "A scene",
+      "keyframes": [
+        {
+          "image_url": "https://input.test/source.png",
+          "frame_index": 0
+        }
+      ]
+    },
+    "expected": {
+      "prompt": "A scene",
+      "resolution": "720p",
+      "safety_tolerance": 2,
+      "generate_audio": true,
+      "aspect_ratio": "auto",
+      "duration": 5,
+      "keyframes": [
+        {
+          "image_url": "https://input.test/source.png",
+          "frame_index": 0
+        }
+      ]
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-3/keyframes-to-video"
+  },
+  "blackforestlabs/flux-3/keyframes-to-video/draft": {
+    "parameters": {
+      "prompt": "A scene",
+      "keyframes": [
+        {
+          "image_url": "https://input.test/source.png",
+          "frame_index": 0
+        }
+      ]
+    },
+    "expected": {
+      "prompt": "A scene",
+      "aspect_ratio": "auto",
+      "duration": 5,
+      "generate_audio": true,
+      "safety_tolerance": 2,
+      "keyframes": [
+        {
+          "image_url": "https://input.test/source.png",
+          "frame_index": 0
+        }
+      ]
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-3/keyframes-to-video/draft"
+  },
+  "blackforestlabs/flux-3/klein/base/edit-image/lora": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_urls": [
+        "https://input.test/source.png"
+      ]
+    },
+    "expected": {
+      "loras": [],
+      "negative_prompt": "",
+      "num_inference_steps": 50,
+      "guidance_scale": 3.5,
+      "prompt": "A scene",
+      "enable_prompt_expansion": true,
+      "seed": null,
+      "num_images": 1,
+      "enable_safety_checker": true,
+      "output_format": "png",
+      "sync_mode": false,
+      "image_urls": [
+        "https://input.test/source.png"
+      ],
+      "image_size": null,
+      "bounding_boxes": null
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "blackforestlabs/flux-3/klein/base/edit-image/lora"
+  },
+  "blackforestlabs/flux-3/klein/base/text-to-image/lora": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "loras": [],
+      "negative_prompt": "",
+      "num_inference_steps": 50,
+      "guidance_scale": 3.5,
+      "prompt": "A scene",
+      "enable_prompt_expansion": true,
+      "seed": null,
+      "num_images": 1,
+      "enable_safety_checker": true,
+      "output_format": "png",
+      "sync_mode": false,
+      "image_size": "square_hd",
+      "bounding_boxes": null
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "blackforestlabs/flux-3/klein/base/text-to-image/lora"
+  },
+  "blackforestlabs/flux-3/klein/edit-image": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_urls": [
+        "https://input.test/source.png"
+      ]
+    },
+    "expected": {
+      "prompt": "A scene",
+      "enable_prompt_expansion": true,
+      "seed": null,
+      "num_images": 1,
+      "enable_safety_checker": true,
+      "output_format": "png",
+      "sync_mode": false,
+      "image_urls": [
+        "https://input.test/source.png"
+      ],
+      "image_size": null,
+      "bounding_boxes": null
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "blackforestlabs/flux-3/klein/edit-image"
+  },
+  "blackforestlabs/flux-3/klein/edit-image/lora": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_urls": [
+        "https://input.test/source.png"
+      ]
+    },
+    "expected": {
+      "loras": [],
+      "prompt": "A scene",
+      "enable_prompt_expansion": true,
+      "seed": null,
+      "num_images": 1,
+      "enable_safety_checker": true,
+      "output_format": "png",
+      "sync_mode": false,
+      "image_urls": [
+        "https://input.test/source.png"
+      ],
+      "image_size": null,
+      "bounding_boxes": null
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "blackforestlabs/flux-3/klein/edit-image/lora"
+  },
+  "blackforestlabs/flux-3/klein/text-to-image": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "enable_prompt_expansion": true,
+      "seed": null,
+      "num_images": 1,
+      "enable_safety_checker": true,
+      "output_format": "png",
+      "sync_mode": false,
+      "image_size": "square_hd",
+      "bounding_boxes": null
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "blackforestlabs/flux-3/klein/text-to-image"
+  },
+  "blackforestlabs/flux-3/klein/text-to-image/lora": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "loras": [],
+      "prompt": "A scene",
+      "enable_prompt_expansion": true,
+      "seed": null,
+      "num_images": 1,
+      "enable_safety_checker": true,
+      "output_format": "png",
+      "sync_mode": false,
+      "image_size": "square_hd",
+      "bounding_boxes": null
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "blackforestlabs/flux-3/klein/text-to-image/lora"
+  },
+  "blackforestlabs/flux-3/text-to-image": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "aspect_ratio": "auto",
+      "resolution": "1k",
+      "enable_prompt_expansion": false,
+      "safety_tolerance": 2,
+      "output_format": "jpeg",
+      "sync_mode": false,
+      "version": "latest",
+      "bounding_boxes": null
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-3/text-to-image"
+  },
+  "blackforestlabs/flux-3/text-to-video": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "resolution": "720p",
+      "safety_tolerance": 2,
+      "generate_audio": true,
+      "aspect_ratio": "auto",
+      "duration": "auto"
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-3/text-to-video"
+  },
+  "blackforestlabs/flux-3/text-to-video/draft": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "aspect_ratio": "auto",
+      "duration": "auto",
+      "generate_audio": true,
+      "safety_tolerance": 2
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-3/text-to-video/draft"
+  },
+  "blackforestlabs/flux-video-upscale": {
+    "parameters": {
+      "video_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "video_url": "https://input.test/source.png",
+      "upscale_factor": 2,
+      "creativity": 1,
+      "prompt": null,
+      "safety_tolerance": 2
+    },
+    "seed_field": null,
+    "canonical_app_id": "blackforestlabs/flux-video-upscale"
+  },
+  "bria/fibo-2/edit": {
+    "parameters": {
+      "image_urls": [
+        "https://input.test/source.png"
+      ]
+    },
+    "expected": {
+      "seed": 5555,
+      "sync_mode": false,
+      "image_urls": [
+        "https://input.test/source.png"
+      ],
+      "instruction": null,
+      "aspect_ratio": null,
+      "mask_url": null,
+      "vgl": null
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "bria/fibo-2/edit"
+  },
+  "bria/fibo-2/generate": {
+    "parameters": {},
+    "expected": {
+      "seed": 5555,
+      "sync_mode": false,
+      "prompt": null,
+      "style": null,
+      "image_url": null,
+      "vgl": null,
+      "aspect_ratio": "1:1",
+      "resolution": null
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "bria/fibo-2/generate"
+  },
+  "bria/fibo-edit-1.5/expand": {
+    "parameters": {
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "image_url": "https://input.test/source.png",
+      "canvas_size": null,
+      "aspect_ratio": null,
+      "original_image_size": null,
+      "original_image_location": null,
+      "prompt": null,
+      "seed": null,
+      "negative_prompt": null,
+      "sync_mode": false,
+      "retain_original_quality": true,
+      "preserve_alpha": true,
+      "return_model_output": false
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "bria/fibo-edit-1.5/expand"
+  },
+  "bria/guided-remove-background": {
+    "parameters": {},
+    "expected": {
+      "image_url": "https://labs-assets.bria.ai/api-examples/guided-remove-background/yoga_studio_input.jpg",
+      "prompt": null,
+      "autocrop": false,
+      "sync_mode": false
+    },
+    "seed_field": null,
+    "canonical_app_id": "bria/guided-remove-background"
+  },
+  "bria/increase-resolution": {
+    "parameters": {
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "image_url": "https://input.test/source.png",
+      "desired_increase": 2,
+      "output_type": "png",
+      "preserve_alpha": true,
+      "preserve_color": false,
+      "sync_mode": false
+    },
+    "seed_field": null,
+    "canonical_app_id": "bria/increase-resolution"
+  },
+  "bria/rmbg-3": {
+    "parameters": {
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "image_url": "https://input.test/source.png",
+      "prompt": null,
+      "sync_mode": false
+    },
+    "seed_field": null,
+    "canonical_app_id": "bria/rmbg-3"
+  },
+  "bria/video/background-removal": {
+    "parameters": {
+      "video_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "video_url": "https://input.test/source.png",
+      "background_color": "Black",
+      "preserve_audio": true,
+      "output_container_and_codec": "webm_vp9"
+    },
+    "seed_field": null,
+    "canonical_app_id": "bria/video/background-removal"
+  },
+  "bria/video/background-removal/green-screen-despill": {
+    "parameters": {
+      "video_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "video_url": "https://input.test/source.png",
+      "spill_suppression": 1.0,
+      "preserve_audio": true,
+      "output_container_and_codec": "webm_vp9"
+    },
+    "seed_field": null,
+    "canonical_app_id": "bria/video/background-removal/green-screen-despill"
+  },
+  "bria/video/background-removal/v3": {
+    "parameters": {
+      "video_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "video_url": "https://input.test/source.png",
+      "background_color": "Black",
+      "preserve_audio": true,
+      "output_container_and_codec": "webm_vp9",
+      "auto_zoom": false
+    },
+    "seed_field": null,
+    "canonical_app_id": "bria/video/background-removal/v3"
+  },
+  "bria/video/erase/keypoints": {
+    "parameters": {
+      "video_url": "https://input.test/source.png",
+      "keypoints": [
+        "A scene"
+      ]
+    },
+    "expected": {
+      "video_url": "https://input.test/source.png",
+      "auto_trim": true,
+      "preserve_audio": true,
+      "output_container_and_codec": "mp4_h264",
+      "keypoints": [
+        "A scene"
+      ]
+    },
+    "seed_field": null,
+    "canonical_app_id": "bria/video/erase/keypoints"
+  },
+  "bria/video/erase/mask": {
+    "parameters": {
+      "video_url": "https://input.test/source.png",
+      "mask_video_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "video_url": "https://input.test/source.png",
+      "auto_trim": true,
+      "preserve_audio": true,
+      "output_container_and_codec": "mp4_h264",
+      "mask_video_url": "https://input.test/source.png"
+    },
+    "seed_field": null,
+    "canonical_app_id": "bria/video/erase/mask"
+  },
+  "bria/video/erase/prompt": {
+    "parameters": {
+      "video_url": "https://input.test/source.png",
+      "prompt": "A scene"
+    },
+    "expected": {
+      "video_url": "https://input.test/source.png",
+      "auto_trim": true,
+      "preserve_audio": true,
+      "output_container_and_codec": "mp4_h264",
+      "prompt": "A scene"
+    },
+    "seed_field": null,
+    "canonical_app_id": "bria/video/erase/prompt"
+  },
+  "bria/video/increase-resolution": {
+    "parameters": {
+      "video_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "video_url": "https://input.test/source.png",
+      "desired_increase": "2",
+      "preserve_audio": true,
+      "output_container_and_codec": "webm_vp9"
+    },
+    "seed_field": null,
+    "canonical_app_id": "bria/video/increase-resolution"
+  },
+  "fal-ai/kandinsky6-pro/image-to-video": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "negative_prompt": null,
+      "generate_audio": true,
+      "enable_prompt_expansion": false,
+      "upscale_factor": null,
+      "seed": null,
+      "sync_mode": false,
+      "num_inference_steps": 50,
+      "guidance_scale": 5,
+      "enable_safety_checker": true,
+      "image_url": "https://input.test/source.png",
+      "aspect_ratio": "auto"
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "fal-ai/kandinsky6-pro/image-to-video"
+  },
+  "fal-ai/kandinsky6-pro/text-to-video": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "negative_prompt": null,
+      "generate_audio": true,
+      "enable_prompt_expansion": false,
+      "upscale_factor": null,
+      "seed": null,
+      "sync_mode": false,
+      "num_inference_steps": 50,
+      "guidance_scale": 5,
+      "enable_safety_checker": true,
+      "aspect_ratio": "16:9"
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "fal-ai/kandinsky6-pro/text-to-video"
+  },
+  "ideogram/v4": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "expansion_model": "Medium",
+      "image_size": "square_hd",
+      "rendering_speed": "BALANCED",
+      "acceleration": "none",
+      "num_images": 1,
+      "seed": null,
+      "sync_mode": false,
+      "enable_safety_checker": true,
+      "output_format": "jpeg"
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "ideogram/v4"
+  },
+  "ideogram/v4.6": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "image_size": "auto",
+      "quality": "medium",
+      "background": null,
+      "num_images": 1,
+      "seed": null,
+      "sync_mode": false,
+      "enable_safety_checker": true,
+      "enable_prompt_expansion": true
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "ideogram/v4.6"
+  },
+  "ideogram/v4.6/edit": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "image_size": "auto",
+      "quality": "medium",
+      "background": null,
+      "num_images": 1,
+      "seed": null,
+      "sync_mode": false,
+      "enable_safety_checker": true,
+      "image_url": "https://input.test/source.png",
+      "reference_image_urls": null,
+      "mask_url": null,
+      "edit_precision": "regular",
+      "context_window": "none",
+      "context_window_box": null
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "ideogram/v4.6/edit"
+  },
+  "ideogram/v4/fast": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "expansion_model": "Medium",
+      "image_size": "square_hd",
+      "num_images": 1,
+      "seed": null,
+      "sync_mode": false,
+      "enable_safety_checker": true,
+      "output_format": "jpeg",
+      "rendering_speed": "BALANCED"
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "ideogram/v4/fast"
+  },
+  "ideogram/v4/image-to-image": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "expansion_model": "Medium",
+      "image_size": "auto",
+      "rendering_speed": "BALANCED",
+      "acceleration": "none",
+      "num_images": 1,
+      "seed": null,
+      "sync_mode": false,
+      "enable_safety_checker": true,
+      "output_format": "jpeg",
+      "image_url": "https://input.test/source.png",
+      "strength": 0.8
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "ideogram/v4/image-to-image"
+  },
+  "ideogram/v4/image-to-image/lora": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "expansion_model": "Medium",
+      "image_size": "auto",
+      "rendering_speed": "BALANCED",
+      "acceleration": "none",
+      "num_images": 1,
+      "seed": null,
+      "sync_mode": false,
+      "enable_safety_checker": true,
+      "output_format": "jpeg",
+      "image_url": "https://input.test/source.png",
+      "strength": 0.8,
+      "loras": []
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "ideogram/v4/image-to-image/lora"
+  },
+  "ideogram/v4/instant": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "expansion_model": "Medium",
+      "image_size": "square_hd",
+      "num_images": 1,
+      "seed": null,
+      "sync_mode": false,
+      "enable_safety_checker": true,
+      "output_format": "jpeg"
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "ideogram/v4/instant"
+  },
+  "ideogram/v4/lora": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "expansion_model": "Medium",
+      "image_size": "square_hd",
+      "rendering_speed": "BALANCED",
+      "acceleration": "none",
+      "num_images": 1,
+      "seed": null,
+      "sync_mode": false,
+      "enable_safety_checker": true,
+      "output_format": "jpeg",
+      "loras": []
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "ideogram/v4/lora"
+  },
+  "ideogram/v4/tiling": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "expansion_model": "Medium",
+      "image_size": "square_hd",
+      "rendering_speed": "BALANCED",
+      "acceleration": "none",
+      "num_images": 1,
+      "seed": null,
+      "sync_mode": false,
+      "enable_safety_checker": true,
+      "output_format": "jpeg",
+      "image_url": null,
+      "mask_url": null,
+      "strength": 0.8,
+      "tiling_mode": "both"
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "ideogram/v4/tiling"
+  },
+  "ideogram/v4/tiling/lora": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "expansion_model": "Medium",
+      "image_size": "square_hd",
+      "rendering_speed": "BALANCED",
+      "acceleration": "none",
+      "num_images": 1,
+      "seed": null,
+      "sync_mode": false,
+      "enable_safety_checker": true,
+      "output_format": "jpeg",
+      "image_url": null,
+      "mask_url": null,
+      "strength": 0.8,
+      "tiling_mode": "both",
+      "loras": []
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "ideogram/v4/tiling/lora"
+  },
+  "ideogram/vector/image-to-vector": {
+    "parameters": {
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "image_url": "https://input.test/source.png",
+      "mode": "default"
+    },
+    "seed_field": null,
+    "canonical_app_id": "ideogram/vector/image-to-vector"
+  },
+  "ideogram/vector/text-to-vector": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "quality": "medium",
+      "num_images": 1,
+      "aspect_ratio": "auto",
+      "seed": null,
+      "image_urls": null
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "ideogram/vector/text-to-vector"
+  },
+  "krea/v3/edit": {
+    "parameters": {
+      "image_urls": [
+        "https://input.test/source.png"
+      ],
+      "prompt": "<your prompt here>"
+    },
+    "expected": {
+      "negative_prompt": "",
+      "output_format": "png",
+      "enable_safety_checker": true,
+      "sync_mode": false,
+      "seed": null,
+      "image_size": "auto",
+      "prompt": "<your prompt here>",
+      "reasoning_level": "medium",
+      "image_urls": [
+        "https://input.test/source.png"
+      ],
+      "regions": null,
+      "regional_edit": null
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "krea/v3/edit"
+  },
+  "krea/v3/edit/lora": {
+    "parameters": {
+      "image_urls": [
+        "https://input.test/source.png"
+      ],
+      "prompt": "<your prompt here>"
+    },
+    "expected": {
+      "loras": [],
+      "negative_prompt": "",
+      "output_format": "png",
+      "enable_safety_checker": true,
+      "sync_mode": false,
+      "seed": null,
+      "image_size": "auto",
+      "prompt": "<your prompt here>",
+      "reasoning_level": "medium",
+      "image_urls": [
+        "https://input.test/source.png"
+      ],
+      "regions": null,
+      "regional_edit": null
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "krea/v3/edit/lora"
+  },
+  "krea/v3/text-to-image": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "negative_prompt": "",
+      "output_format": "png",
+      "enable_safety_checker": true,
+      "sync_mode": false,
+      "seed": null,
+      "image_size": "auto",
+      "prompt": "A scene",
+      "reasoning_level": "medium"
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "krea/v3/text-to-image"
+  },
+  "krea/v3/text-to-image/lora": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "loras": [],
+      "negative_prompt": "",
+      "output_format": "png",
+      "enable_safety_checker": true,
+      "sync_mode": false,
+      "seed": null,
+      "image_size": "auto",
+      "prompt": "A scene",
+      "reasoning_level": "medium"
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "krea/v3/text-to-image/lora"
+  },
+  "microsoft/mai-image-2.7/edit": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_urls": [
+        "https://input.test/source.png"
+      ]
+    },
+    "expected": {
+      "prompt": "A scene",
+      "background": "opaque",
+      "image_size": null,
+      "output_format": "png",
+      "sync_mode": false,
+      "resolution": "1K",
+      "image_urls": [
+        "https://input.test/source.png"
+      ]
+    },
+    "seed_field": null,
+    "canonical_app_id": "microsoft/mai-image-2.7/edit"
+  },
+  "microsoft/mai-image-2.7/flash/edit": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_urls": [
+        "https://input.test/source.png"
+      ]
+    },
+    "expected": {
+      "prompt": "A scene",
+      "background": "opaque",
+      "image_size": null,
+      "output_format": "png",
+      "sync_mode": false,
+      "resolution": "1K",
+      "image_urls": [
+        "https://input.test/source.png"
+      ]
+    },
+    "seed_field": null,
+    "canonical_app_id": "microsoft/mai-image-2.7/flash/edit"
+  },
+  "microsoft/mai-image-2.7/flash/text-to-image": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "background": "opaque",
+      "image_size": "square_hd",
+      "output_format": "png",
+      "sync_mode": false,
+      "resolution": "1K"
+    },
+    "seed_field": null,
+    "canonical_app_id": "microsoft/mai-image-2.7/flash/text-to-image"
+  },
+  "microsoft/mai-image-2.7/text-to-image": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "background": "opaque",
+      "image_size": "square_hd",
+      "output_format": "png",
+      "sync_mode": false,
+      "resolution": "1K"
+    },
+    "seed_field": null,
+    "canonical_app_id": "microsoft/mai-image-2.7/text-to-image"
+  },
+  "recraft/v4.1/flash/v2/text-to-image": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "prompt": "A scene",
+      "image_size": "square_hd",
+      "colors": [],
+      "background_color": null,
+      "enable_safety_checker": true
+    },
+    "seed_field": null,
+    "canonical_app_id": "recraft/v4.1/flash/v2/text-to-image"
+  },
+  "recraft/vectorize/pro": {
+    "parameters": {
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "image_url": "https://input.test/source.png",
+      "enable_safety_checker": true,
+      "shape_stacking": "hierarchical"
+    },
+    "seed_field": null,
+    "canonical_app_id": "recraft/vectorize/pro"
+  },
+  "speridlabs/idol": {
+    "parameters": {
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "image_url": "https://input.test/source.png",
+      "image_type": "synthetic",
+      "num_gaussians": 262144,
+      "num_inference_steps": 50,
+      "guidance_scale": 3,
+      "seed": null,
+      "enable_safety_checker": true
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "speridlabs/idol"
+  },
+  "speridlabs/idol/max": {
+    "parameters": {
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "image_url": "https://input.test/source.png",
+      "image_type": "synthetic",
+      "num_gaussians": 262144,
+      "num_inference_steps": 50,
+      "guidance_scale": 3,
+      "seed": null,
+      "enable_safety_checker": true,
+      "enable_pbr": false,
+      "rig": false,
+      "animations": [],
+      "mesh_resolution": 1024,
+      "enable_usdz": false
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "speridlabs/idol/max"
+  },
+  "speridlabs/idol/max/turbo": {
+    "parameters": {
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "image_url": "https://input.test/source.png",
+      "image_type": "synthetic",
+      "num_gaussians": 262144,
+      "num_inference_steps": 50,
+      "guidance_scale": 3,
+      "seed": null,
+      "enable_safety_checker": true,
+      "enable_pbr": false,
+      "rig": false,
+      "animations": [],
+      "mesh_resolution": 1024,
+      "enable_usdz": false
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "speridlabs/idol/max"
+  },
+  "speridlabs/iris-z": {
+    "parameters": {
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "image_url": "https://input.test/source.png",
+      "resolution": "auto",
+      "num_inference_steps": 4,
+      "ensemble_size": 1,
+      "seed": null,
+      "enable_safety_checker": true
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "speridlabs/iris-z"
+  },
+  "speridlabs/iris-z/depth-to-image": {
+    "parameters": {
+      "depth_image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "num_inference_steps": 50,
+      "guidance_scale": null,
+      "seed": null,
+      "output_format": "png",
+      "enable_safety_checker": true,
+      "depth_image_url": "https://input.test/source.png",
+      "depth_format": "colorized",
+      "prompt": "",
+      "resolution": "1024"
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "speridlabs/iris-z/depth-to-image"
+  },
+  "speridlabs/iris-z/small": {
+    "parameters": {
+      "image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "image_url": "https://input.test/source.png",
+      "resolution": "auto",
+      "num_inference_steps": 4,
+      "ensemble_size": 1,
+      "seed": null,
+      "enable_safety_checker": true
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "speridlabs/iris-z/small"
+  },
+  "speridlabs/iris-z/small/depth-to-image": {
+    "parameters": {
+      "depth_image_url": "https://input.test/source.png"
+    },
+    "expected": {
+      "num_inference_steps": 50,
+      "guidance_scale": null,
+      "seed": null,
+      "output_format": "png",
+      "enable_safety_checker": true,
+      "depth_image_url": "https://input.test/source.png",
+      "depth_format": "colorized",
+      "prompt": "",
+      "resolution": "1024"
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "speridlabs/iris-z/small/depth-to-image"
+  },
+  "speridlabs/iris-z/small/text-to-image": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "num_inference_steps": 50,
+      "guidance_scale": null,
+      "seed": null,
+      "output_format": "png",
+      "enable_safety_checker": true,
+      "prompt": "A scene",
+      "image_size": "square_hd"
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "speridlabs/iris-z/small/text-to-image"
+  },
+  "speridlabs/iris-z/small/text-to-rgbd": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "num_inference_steps": 50,
+      "guidance_scale": null,
+      "seed": null,
+      "output_format": "png",
+      "enable_safety_checker": true,
+      "prompt": "A scene",
+      "image_size": "square_hd"
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "speridlabs/iris-z/small/text-to-rgbd"
+  },
+  "speridlabs/iris-z/text-to-image": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "num_inference_steps": 50,
+      "guidance_scale": null,
+      "seed": null,
+      "output_format": "png",
+      "enable_safety_checker": true,
+      "prompt": "A scene",
+      "image_size": "square_hd"
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "speridlabs/iris-z/text-to-image"
+  },
+  "speridlabs/iris-z/text-to-rgbd": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "num_inference_steps": 50,
+      "guidance_scale": null,
+      "seed": null,
+      "output_format": "png",
+      "enable_safety_checker": true,
+      "prompt": "A scene",
+      "image_size": "square_hd"
+    },
+    "seed_field": "seed",
+    "canonical_app_id": "speridlabs/iris-z/text-to-rgbd"
+  }
+}

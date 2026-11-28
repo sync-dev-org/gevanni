@@ -12,7 +12,7 @@ from gevanni.errors import HTTPErrorDetails
 from gevanni.jobs import Job
 from gevanni.media import Media
 from gevanni.models import Model
-from gevanni.parameters import MediaParameters, MusicParameters, TTSParameters
+from gevanni.parameters import ImageParameters, MediaParameters, MusicParameters, TTSParameters
 from gevanni.providers.base import Interaction, Provider
 from gevanni.results import InteractionReference
 
@@ -119,6 +119,8 @@ class GoogleInteractionsProvider(Provider):
         inputs = [("image", parameters.images)]
         if isinstance(parameters, MediaParameters):
             inputs.append(("video", parameters.videos))
+        if isinstance(parameters, ImageParameters):
+            inputs.append(("document", parameters.documents))
         for kind, paths in inputs:
             content.extend(
                 {
@@ -144,8 +146,22 @@ class GoogleInteractionsProvider(Provider):
             }
         )
         body["response_format"] = output
+        config = {}
         if parameters.seed is not None:
-            body["generation_config"] = {"seed": parameters.seed}
+            config["seed"] = parameters.seed
+        if isinstance(parameters, ImageParameters):
+            if parameters.thinking_level is not None:
+                config["thinking_level"] = parameters.thinking_level
+            if parameters.tools:
+                body["tools"] = [tool.model_dump(exclude_none=True) for tool in parameters.tools]
+            if parameters.system_instruction is not None:
+                body["system_instruction"] = parameters.system_instruction
+            if parameters.safety_settings is not None:
+                body["safety_settings"] = [
+                    setting.model_dump(exclude_none=True) for setting in parameters.safety_settings
+                ]
+        if config:
+            body["generation_config"] = config
         if parameters.background:
             body.update(background=True, store=True)
         return body

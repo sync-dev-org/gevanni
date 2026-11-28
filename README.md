@@ -418,9 +418,16 @@ CLI は API キーと、その command が取得した access token を出力か
 
 ## Topaz の画像と動画を加工する
 
-`gev topaz` は画像の `topaz/bloom-2` と動画の `topaz/proteus` を使える。
+`gev topaz` は次の model を使える。
+
+| 入力 | app_id |
+|---|---|
+| 画像 | `topaz/bloom-2`、`topaz/bloom-creative`、`topaz/bloom-realism` |
+| 動画 | `topaz/proteus`、`topaz/astra-2` |
+| 動画 (Starlight) | `topaz/starlight-precise-2.5`、`topaz/starlight-precise-2.6`、`topaz/starlight-fast-2`、`topaz/starlight-hq`、`topaz/starlight-mini`、`topaz/starlight-sharp` |
+
 画像の job は、入力を `source_path`、`source_url`、`source_id` のいずれか一つで指定する。
-Bloom 2 の `seed` は省略時 2 である。
+Bloom 2 の `seed` は省略時 2、Bloom Creative と Bloom Realism の `seed` は省略時 1 である。
 
 ```yaml
 app_id: topaz/bloom-2

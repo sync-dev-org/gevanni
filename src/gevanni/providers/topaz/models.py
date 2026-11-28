@@ -647,3 +647,374 @@ def _opencv():
     except ModuleNotFoundError:
         raise ValueError("Install gevanni[media] to read local media metadata") from None
     return cv2
+
+
+# Model parameters and mappings migrated from topazx d1ef1fe.
+
+
+class BloomCommon(ImageJobConfig):
+    """Shared Bloom generative image enhancement parameters."""
+
+    model_name: ClassVar[str]
+    form_parameter_names: ClassVar[tuple[str, ...]] = (
+        "face_enhancement",
+        "face_enhancement_strength",
+        "face_enhancement_creativity",
+        "subject_detection",
+        "prompt",
+        "autoprompt",
+        "creativity",
+        "texture",
+        "sharpen",
+        "denoise",
+        "detail",
+        "detail_strength",
+        "seed",
+    )
+
+    face_enhancement: bool = False
+    face_enhancement_strength: float | None = Field(default=None, ge=0, le=1)
+    face_enhancement_creativity: float | None = Field(default=None, ge=0, le=1)
+    subject_detection: Literal["foreground", "background", "all"] | None = None
+    prompt: str = Field(default="", max_length=1024)
+    autoprompt: bool = False
+    creativity: int
+    texture: int | None = Field(default=None, ge=1, le=5)
+    sharpen: float | None = Field(default=None, ge=0, le=1)
+    denoise: float | None = Field(default=None, ge=0, le=1)
+    detail: bool = False
+    detail_strength: float | None = Field(default=None, ge=0, le=10)
+
+    seed: int = Field(default=1, ge=1, le=2000)
+
+    @model_validator(mode="after")
+    def validate_dependent_fields(self) -> BloomCommon:
+        if self.face_enhancement and (
+            self.face_enhancement_strength is None or self.face_enhancement_creativity is None
+        ):
+            raise ValueError(
+                "face_enhancement_strength and face_enhancement_creativity are required "
+                "when face_enhancement=true"
+            )
+        if self.detail and self.detail_strength is None:
+            raise ValueError("detail_strength is required when detail=true")
+        return self
+
+    def to_form_fields(self) -> dict[str, str]:
+        fields = self._base_form_fields()
+        for name in self.form_parameter_names:
+            value: Any = getattr(self, name)
+            if value is not None:
+                fields[name] = self._stringify(value)
+        return fields
+
+
+class BloomCreative(BloomCommon):
+    """Bloom Creative image enhancement config.
+
+    Raw source: developer.topazlabs.com/image-models/bloom/bloom-creative.md
+    """
+
+    app_id: ClassVar[str] = "topaz/bloom-creative"
+    model_name: ClassVar[str] = "Bloom"
+    form_parameter_names: ClassVar[tuple[str, ...]] = BloomCommon.form_parameter_names + (
+        "face_preservation",
+        "color_preservation",
+        "creativity_boost",
+        "grain",
+        "grain_model",
+        "grain_strength",
+        "grain_density",
+        "grain_size",
+        "mask_uri",
+    )
+
+    creativity: int = Field(default=3, ge=1, le=9)
+    face_preservation: bool = True
+    color_preservation: bool = True
+    creativity_boost: bool = False
+    grain: bool = False
+    grain_model: Literal["silver rich", "gaussian", "grey"] | None = None
+    grain_strength: float | None = Field(default=None, ge=0, le=1)
+    grain_density: float | None = Field(default=None, ge=0, le=1)
+    grain_size: float | None = Field(default=None, ge=1, le=5)
+    mask_uri: str | None = None
+
+    @model_validator(mode="after")
+    def validate_bloom_creative_dependent_fields(self) -> BloomCreative:
+        if self.grain and (
+            self.grain_model is None
+            or self.grain_strength is None
+            or self.grain_density is None
+            or self.grain_size is None
+        ):
+            raise ValueError(
+                "grain_model, grain_strength, grain_density, and grain_size are required "
+                "when grain=true"
+            )
+        return self
+
+
+class BloomRealism(BloomCommon):
+    """Bloom Realism image enhancement config.
+
+    Raw source: developer.topazlabs.com/image-models/bloom/bloom-realism.md
+    """
+
+    app_id: ClassVar[str] = "topaz/bloom-realism"
+    model_name: ClassVar[str] = "Bloom Realism"
+    creativity: int = Field(default=2, ge=1, le=4)
+
+
+class Astra2(VideoJobConfig):
+    """Astra 2 creative video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/astra/astra-2.md
+    """
+
+    app_id: ClassVar[str] = "topaz/astra-2"
+    model_code: ClassVar[str] = "ast-2"
+
+    input_frame_count: int | None = Field(default=None, ge=1)
+    input_frame_rate: float | None = Field(default=None, gt=0)
+    video_bit_depth: int | None = Field(default=None, ge=1)
+    video_codec: Literal["ffv1", "prores", "vp9"] | None = None
+    astra_video_profile: Literal["420", "422", "444"] | None = None
+    watermark: bool | None = None
+    creativity: float | None = Field(default=None, ge=0, le=1)
+    realism: float | None = Field(default=None, ge=0, le=1)
+    sharp: float | None = Field(default=None, ge=0, le=1)
+    prompt: str | None = None
+
+    def to_create_request_payload(self) -> dict[str, Any]:
+        filter_payload: dict[str, Any] = {"model": self.model_code}
+        for name in (
+            "input_frame_count",
+            "input_frame_rate",
+            "input_height",
+            "input_width",
+            "output_height",
+            "output_width",
+            "video_bit_depth",
+            "video_codec",
+            "astra_video_profile",
+            "watermark",
+            "creativity",
+            "realism",
+            "sharp",
+            "prompt",
+        ):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            api_name = "video_profile" if name == "astra_video_profile" else name
+            filter_payload[api_name] = value
+
+        payload: dict[str, Any] = {
+            "source": self._source_payload(),
+            "filters": [filter_payload],
+            "output": self._output_payload(),
+        }
+        if self.webhook_url is not None:
+            payload["notifications"] = {"webhookUrl": self.webhook_url}
+        return self._with_destination(payload)
+
+
+class StarlightCommon(VideoJobConfig):
+    """Shared Starlight generative video enhancement parameters."""
+
+    model_code: ClassVar[str]
+    filter_parameter_names: ClassVar[tuple[str, ...]] = (
+        "start_idx",
+        "end_idx",
+        "upscaling_factor",
+        "ffmpeg_encoding",
+        "ffmpeg_preproc_filters",
+    )
+
+    start_idx: int | None = Field(default=None, ge=0)
+    end_idx: float | None = Field(default=None, ge=0)
+    upscaling_factor: float | None = Field(default=None, gt=0)
+    ffmpeg_encoding: str | None = None
+    ffmpeg_preproc_filters: str | None = None
+
+    def _filter_payload(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {"model": self.model_code}
+        for name in self.filter_parameter_names:
+            value = getattr(self, name)
+            if value is not None:
+                payload[name] = value
+        return payload
+
+    def to_create_request_payload(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "source": self._source_payload(),
+            "filters": [self._filter_payload()],
+            "output": self._output_payload(),
+        }
+        if self.webhook_url is not None:
+            payload["notifications"] = {"webhookUrl": self.webhook_url}
+        return self._with_destination(payload)
+
+
+class StarlightPrecise25(StarlightCommon):
+    """Starlight Precise 2.5 video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/starlight/starlight-precise-2.5.md
+    """
+
+    app_id: ClassVar[str] = "topaz/starlight-precise-2.5"
+    model_code: ClassVar[str] = "slp-2.5"
+
+    input_frame_count: int | None = Field(default=None, ge=1, le=9000)
+    input_frame_rate: float | None = Field(default=None, gt=0)
+    video_bit_depth: int | None = Field(default=None, ge=1)
+    precise_video_profile: str | None = None
+    video_codec: str | None = None
+
+    def to_create_request_payload(self) -> dict[str, Any]:
+        filter_payload = self._filter_payload()
+        for name in (
+            "input_frame_count",
+            "input_frame_rate",
+            "input_height",
+            "input_width",
+            "output_height",
+            "output_width",
+            "video_bit_depth",
+            "precise_video_profile",
+            "video_codec",
+        ):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            api_name = "video_profile" if name == "precise_video_profile" else name
+            filter_payload[api_name] = value
+
+        payload: dict[str, Any] = {
+            "source": self._source_payload(),
+            "filters": [filter_payload],
+            "output": self._output_payload(),
+        }
+        if self.webhook_url is not None:
+            payload["notifications"] = {"webhookUrl": self.webhook_url}
+        return self._with_destination(payload)
+
+
+class StarlightPrecise26(StarlightPrecise25):
+    """Starlight Precise 2.6 video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/starlight/starlight-precise-2.6.md
+    """
+
+    app_id: ClassVar[str] = "topaz/starlight-precise-2.6"
+    model_code: ClassVar[str] = "slp-2.6"
+
+    sharpness: float | None = Field(default=None, ge=1, le=5)
+
+    def to_create_request_payload(self) -> dict[str, Any]:
+        payload = super().to_create_request_payload()
+        if self.sharpness is not None:
+            payload["filters"][0]["sharpness"] = self.sharpness
+        return payload
+
+
+class StarlightFast2(StarlightCommon):
+    """Starlight Fast 2 video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/starlight/starlight-fast-2.md
+    """
+
+    app_id: ClassVar[str] = "topaz/starlight-fast-2"
+    model_code: ClassVar[str] = "slf-2"
+    filter_parameter_names: ClassVar[tuple[str, ...]] = (
+        "input_frame_count",
+        "start_idx",
+        "end_idx",
+        "upscaling_factor",
+        "low_sharpness",
+        "keep_original",
+        "ffmpeg_encoding",
+        "wm_path",
+        "ffmpeg_preproc_filters",
+    )
+
+    input_frame_count: int | None = Field(default=None, ge=1, le=9000)
+    start_idx: int = Field(default=0, ge=0)
+    end_idx: float = Field(default=1000000.0, ge=0)
+    upscaling_factor: float = Field(default=1.0, gt=0)
+    low_sharpness: bool = False
+    keep_original: bool = False
+    ffmpeg_preproc_filters: str = ""
+    wm_path: str | None = None
+
+
+class StarlightHQ(StarlightCommon):
+    """Starlight HQ video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/starlight/starlight-hq.md
+    """
+
+    app_id: ClassVar[str] = "topaz/starlight-hq"
+    model_code: ClassVar[str] = "slhq-1"
+    filter_parameter_names: ClassVar[tuple[str, ...]] = (
+        "start_idx",
+        "end_idx",
+        "upscaling_factor",
+        "low_sharpness",
+        "keep_original",
+        "ffmpeg_encoding",
+        "ffmpeg_preproc_filters",
+    )
+
+    start_idx: int = Field(default=0, ge=0)
+    end_idx: float = Field(default=1000000.0, ge=0)
+    upscaling_factor: float = Field(default=1.0, gt=0)
+    low_sharpness: bool = False
+    keep_original: bool = False
+    ffmpeg_preproc_filters: str = ""
+
+
+class StarlightMini(StarlightCommon):
+    """Starlight Mini video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/starlight/starlight-mini.md
+    """
+
+    app_id: ClassVar[str] = "topaz/starlight-mini"
+    model_code: ClassVar[str] = "slm-1"
+
+    start_idx: int = Field(default=0, ge=0)
+    # The Topaz docs describe the API default as infinity. Omitting it lets the
+    # API apply that default without serializing a non-finite JSON number.
+    end_idx: float | None = Field(default=None, ge=0)
+    upscaling_factor: float = Field(default=1.0, gt=0)
+    ffmpeg_preproc_filters: str = ""
+
+
+class StarlightSharp(StarlightCommon):
+    """Starlight Sharp video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/starlight/starlight-sharp.md
+    """
+
+    app_id: ClassVar[str] = "topaz/starlight-sharp"
+    model_code: ClassVar[str] = "wonder-1"
+    filter_parameter_names: ClassVar[tuple[str, ...]] = (
+        "start_idx",
+        "end_idx",
+        "upscaling_factor",
+        "low_sharpness",
+        "keep_original",
+        "ffmpeg_encoding",
+        "wm_path",
+        "ffmpeg_preproc_filters",
+    )
+
+    start_idx: int = Field(default=0, ge=0)
+    end_idx: float = Field(default=1000000.0, ge=0)
+    upscaling_factor: float = Field(default=1.0, gt=0)
+    low_sharpness: bool = False
+    keep_original: bool = False
+    ffmpeg_preproc_filters: str = ""
+    wm_path: str | None = None

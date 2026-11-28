@@ -1,0 +1,314 @@
+from __future__ import annotations
+
+import pytest
+from _fal_video_support import (
+    SUPPORTED_APP_IDS,
+    parameter_values,
+    validate_parameters,
+    validate_payload,
+)
+from pydantic import ValidationError
+
+from gevanni.providers._fal_minimax import MinimaxH3MaxReferenceToVideoConfig
+
+APP_ID = "minimax/h3-max/reference-to-video"
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+def test_minimax_h3_max_reference_to_video_accepts_schema_defaults() -> None:
+    """Minimax h3 max reference to video accepts schema defaults."""
+    config = MinimaxH3MaxReferenceToVideoConfig(
+        prompt="Keep the woman and dog consistent while they walk through a garden.",
+        prompt_expansion_mode="balanced",
+    )
+    assert config.model_dump() == parameter_values(
+        {
+            "target_audio_url": None,
+            "image_url": None,
+            "end_image_url": None,
+            "middle_image_url": None,
+            "middle_frame_time": None,
+            "reference_conditions": [],
+            "app_id": APP_ID,
+            "prompt": "Keep the woman and dog consistent while they walk through a garden.",
+            "duration": 5,
+            "resolution": "768P",
+            "seed": None,
+            "enable_safety_checker": True,
+            "sync_mode": False,
+            "prompt_expansion_mode": "balanced",
+            "aspect_ratio": "adaptive",
+            "reference_image_urls": [],
+            "reference_video_urls": [],
+            "reference_audio_urls": [],
+        }
+    )
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+def test_minimax_h3_max_reference_to_video_accepts_all_fields() -> None:
+    """Minimax h3 max reference to video accepts all fields."""
+    config = MinimaxH3MaxReferenceToVideoConfig(
+        prompt="Use Image 1, Video 1, and Audio 1 to guide the scene.",
+        duration=15,
+        resolution="1080P",
+        seed=42,
+        enable_safety_checker=False,
+        sync_mode=True,
+        prompt_expansion_mode="quality",
+        aspect_ratio="21:9",
+        reference_image_urls=["https://example.com/subject.png"],
+        reference_video_urls=["https://example.com/motion.mp4"],
+        reference_audio_urls=["https://example.com/dialogue.wav"],
+    )
+    assert config.model_dump() == parameter_values(
+        {
+            "target_audio_url": None,
+            "image_url": None,
+            "end_image_url": None,
+            "middle_image_url": None,
+            "middle_frame_time": None,
+            "reference_conditions": [],
+            "app_id": APP_ID,
+            "prompt": "Use Image 1, Video 1, and Audio 1 to guide the scene.",
+            "duration": 15,
+            "resolution": "1080P",
+            "seed": 42,
+            "enable_safety_checker": False,
+            "sync_mode": True,
+            "prompt_expansion_mode": "quality",
+            "aspect_ratio": "21:9",
+            "reference_image_urls": ["https://example.com/subject.png"],
+            "reference_video_urls": ["https://example.com/motion.mp4"],
+            "reference_audio_urls": ["https://example.com/dialogue.wav"],
+        }
+    )
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+def test_minimax_h3_max_reference_to_video_preserves_required_default_in_schema() -> None:
+    """Minimax h3 max reference to video preserves required default in schema."""
+    schema = MinimaxH3MaxReferenceToVideoConfig.model_json_schema()
+    assert set(schema.get("required", [])) == {"prompt", "prompt_expansion_mode"}
+    assert schema["properties"]["prompt_expansion_mode"]["default"] == "balanced"
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize(
+    ("field_name", "max_items"),
+    [("reference_image_urls", 9), ("reference_video_urls", 3), ("reference_audio_urls", 3)],
+)
+def test_minimax_h3_max_reference_to_video_declares_optional_array_only_reference_fields(
+    field_name: str, max_items: int
+) -> None:
+    """Minimax h3 max reference to video declares optional array only reference fields."""
+    schema = MinimaxH3MaxReferenceToVideoConfig.model_json_schema()
+    property_schema = schema["properties"][field_name]
+    assert field_name not in schema.get("required", [])
+    assert property_schema["type"] == "array"
+    assert property_schema["maxItems"] == max_items
+    assert "anyOf" not in property_schema
+    assert "default" not in property_schema
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize("resolution", ["480P", "768P", "1080P"])
+def test_minimax_h3_max_reference_to_video_accepts_resolution_enum(resolution: str) -> None:
+    """Minimax h3 max reference to video accepts resolution enum."""
+    config = MinimaxH3MaxReferenceToVideoConfig(
+        prompt="Use Image 1 as the visual reference.",
+        prompt_expansion_mode="balanced",
+        resolution=resolution,
+    )
+    assert config.resolution == resolution
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize("aspect_ratio", ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"])
+def test_minimax_h3_max_reference_to_video_accepts_aspect_ratio_enum(aspect_ratio: str) -> None:
+    """Minimax h3 max reference to video accepts aspect ratio enum."""
+    config = MinimaxH3MaxReferenceToVideoConfig(
+        prompt="Use Image 1 as the visual reference.",
+        prompt_expansion_mode="balanced",
+        aspect_ratio=aspect_ratio,
+    )
+    assert config.aspect_ratio == aspect_ratio
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize("duration", [0.92, 1.5, 15])
+def test_minimax_h3_max_reference_to_video_accepts_duration_boundaries(duration: float) -> None:
+    """Minimax h3 max reference to video accepts duration boundaries."""
+    config = MinimaxH3MaxReferenceToVideoConfig(
+        prompt="Use Image 1 as the visual reference.",
+        prompt_expansion_mode="balanced",
+        duration=duration,
+    )
+    assert config.duration == duration
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+def test_minimax_h3_max_reference_to_video_does_not_invent_prompt_expansion_enum() -> None:
+    """Minimax h3 max reference to video does not invent prompt expansion enum."""
+    config = MinimaxH3MaxReferenceToVideoConfig(
+        prompt="Use Image 1 as the visual reference.", prompt_expansion_mode="provider-defined-mode"
+    )
+    assert config.prompt_expansion_mode == "provider-defined-mode"
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize(
+    "field_name", ["reference_image_urls", "reference_video_urls", "reference_audio_urls"]
+)
+def test_minimax_h3_max_reference_to_video_rejects_explicit_null_reference_fields(
+    field_name: str,
+) -> None:
+    """Minimax h3 max reference to video rejects explicit null reference fields."""
+    with pytest.raises(ValidationError, match=field_name):
+        MinimaxH3MaxReferenceToVideoConfig.model_validate(
+            parameter_values(
+                {
+                    "app_id": APP_ID,
+                    "prompt": "Use Image 1 as the visual reference.",
+                    "prompt_expansion_mode": "balanced",
+                    field_name: None,
+                }
+            )
+        )
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize(
+    ("field_name", "count"),
+    [("reference_image_urls", 10), ("reference_video_urls", 4), ("reference_audio_urls", 4)],
+)
+def test_minimax_h3_max_reference_to_video_rejects_too_many_files_per_modality(
+    field_name: str, count: int
+) -> None:
+    """Minimax h3 max reference to video rejects too many files per modality."""
+    payload: dict[str, object] = {
+        "app_id": APP_ID,
+        "prompt": "Use Image 1 as the visual reference.",
+        "prompt_expansion_mode": "balanced",
+        "reference_image_urls": ["https://example.com/visual.png"],
+        field_name: [f"https://example.com/reference-{index}" for index in range(count)],
+    }
+    with pytest.raises(ValidationError, match=field_name):
+        MinimaxH3MaxReferenceToVideoConfig.model_validate(parameter_values(payload))
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+def test_minimax_h3_max_reference_to_video_accepts_full_twelve_file_budget() -> None:
+    """Minimax h3 max reference to video accepts full twelve file budget."""
+    config = MinimaxH3MaxReferenceToVideoConfig(
+        prompt="Use the full multimodal reference budget.",
+        prompt_expansion_mode="balanced",
+        reference_image_urls=[f"https://example.com/image-{index}.png" for index in range(9)],
+        reference_video_urls=[f"https://example.com/video-{index}.mp4" for index in range(3)],
+    )
+    assert len(config.reference_image_urls) + len(config.reference_video_urls) == 12
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+def test_minimax_h3_max_reference_to_video_rejects_more_than_twelve_files() -> None:
+    """Minimax h3 max reference to video rejects more than twelve files."""
+    with pytest.raises(ValidationError, match="must be <= 12"):
+        MinimaxH3MaxReferenceToVideoConfig(
+            prompt="Use the supplied references.",
+            prompt_expansion_mode="balanced",
+            reference_image_urls=[f"https://example.com/image-{index}.png" for index in range(9)],
+            reference_video_urls=[f"https://example.com/video-{index}.mp4" for index in range(3)],
+            reference_audio_urls=["https://example.com/audio.wav"],
+        )
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+def test_minimax_h3_max_reference_to_video_accepts_audio_without_visual_reference() -> None:
+    """Minimax h3 max reference to video accepts audio without visual reference."""
+    config = MinimaxH3MaxReferenceToVideoConfig(
+        prompt="Use Audio 1 to guide the scene.",
+        prompt_expansion_mode="balanced",
+        reference_audio_urls=["https://example.com/dialogue.wav"],
+    )
+    assert config.model_dump()["reference_audio_urls"] == ["https://example.com/dialogue.wav"]
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize(
+    ("payload", "needle"),
+    [
+        ({"app_id": APP_ID, "prompt_expansion_mode": "balanced"}, "prompt"),
+        ({"app_id": APP_ID, "prompt": "Use Image 1 as the reference."}, "prompt_expansion_mode"),
+        ({"app_id": APP_ID, "prompt": "", "prompt_expansion_mode": "balanced"}, "prompt"),
+        ({"app_id": APP_ID, "prompt": "x" * 50001, "prompt_expansion_mode": "balanced"}, "prompt"),
+        (
+            {
+                "app_id": APP_ID,
+                "prompt": "Use Image 1 as the reference.",
+                "prompt_expansion_mode": "balanced",
+                "resolution": "4K",
+            },
+            "resolution",
+        ),
+        (
+            {
+                "app_id": APP_ID,
+                "prompt": "Use Image 1 as the reference.",
+                "prompt_expansion_mode": "balanced",
+                "aspect_ratio": "2:1",
+            },
+            "aspect_ratio",
+        ),
+        (
+            {
+                "app_id": APP_ID,
+                "prompt": "Use Image 1 as the reference.",
+                "prompt_expansion_mode": "balanced",
+                "duration": 0.91,
+            },
+            "duration",
+        ),
+        (
+            {
+                "app_id": APP_ID,
+                "prompt": "Use Image 1 as the reference.",
+                "prompt_expansion_mode": "balanced",
+                "duration": 16,
+            },
+            "duration",
+        ),
+        (
+            {
+                "app_id": APP_ID,
+                "prompt": "Use Image 1 as the reference.",
+                "prompt_expansion_mode": "balanced",
+                "unexpected": True,
+            },
+            "unexpected",
+        ),
+    ],
+)
+def test_minimax_h3_max_reference_to_video_rejects_invalid_payloads(
+    payload: dict[str, object], needle: str
+) -> None:
+    """Minimax h3 max reference to video rejects invalid payloads."""
+    with pytest.raises(ValidationError, match=needle):
+        MinimaxH3MaxReferenceToVideoConfig.model_validate(parameter_values(payload))
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+def test_minimax_h3_max_reference_to_video_routes_through_registry() -> None:
+    """Minimax h3 max reference to video routes through registry."""
+    payload = {
+        "app_id": APP_ID,
+        "prompt": "Use Image 1 as the visual reference.",
+        "prompt_expansion_mode": "balanced",
+    }
+    parsed = validate_payload(payload)
+    validated = validate_parameters(
+        APP_ID, {key: value for (key, value) in payload.items() if key != "app_id"}
+    )
+    assert APP_ID in SUPPORTED_APP_IDS
+    assert isinstance(parsed, MinimaxH3MaxReferenceToVideoConfig)
+    assert isinstance(validated, MinimaxH3MaxReferenceToVideoConfig)
+    assert MinimaxH3MaxReferenceToVideoConfig.seed_field == "seed"
