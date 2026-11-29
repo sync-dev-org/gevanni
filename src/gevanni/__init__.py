@@ -1,6 +1,6 @@
 """Generate media from Python or YAML, with async sessions and typed outcomes."""
 
-from gevanni.config import FalConfig, GeminiConfig, TopazConfig, VertexAIConfig
+from gevanni.config import FalConfig, GeminiConfig, OpenAIConfig, TopazConfig, VertexAIConfig
 from gevanni.errors import (
     AcceptedInteractionError,
     APIError,
@@ -54,6 +54,7 @@ __all__ = [
     "Job",
     "JobValidationError",
     "MatrixResult",
+    "OpenAIConfig",
     "Output",
     "OperationNotSupportedError",
     "Result",

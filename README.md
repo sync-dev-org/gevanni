@@ -211,7 +211,8 @@ uv run --extra server gev serve --root ./workspace
 `--host` の既定は `127.0.0.1`、`--port` の既定は `8000`。
 `gev serve --root ./workspace --host 127.0.0.1 --port 8080` のように変えられる。
 service は一つの process で動き、`WEB_CONCURRENCY` の指定があっても process を増やさない。
-終了時に service が持つ各 provider の `Session` と HTTP client を閉じる。
+終了時に service は動いている生成の task を止めて待ち、各 provider の `Session` と HTTP client を閉じる。
+task を止めることは、provider の生成を取り消すことではない。
 
 service は、その host の利用者と WebUI が使う local の API であり、利用者の認証を持たない。
 provider の資格情報は CLI と同じ環境変数から読む。開発では、例えば
@@ -225,6 +226,10 @@ provider の資格情報は CLI と同じ環境変数から読む。開発では
 | model の一覧 | `GET /api/providers/{provider}/models` | `{"models": ["app_id", ...]}` |
 | parameter の schema | `GET /api/providers/{provider}/schema?model=<app_id>` | model の定義から得た JSON Schema |
 | job の検証 | `POST /api/providers/{provider}/jobs/validate` | `{"status": "valid", "app_id": "..."}` |
+| 生成の受け付け | `POST /api/providers/{provider}/jobs` | HTTP 202 と `{"id": "...", "status_url": "/api/jobs/..."}` |
+| 状態と結果の取得 | `GET /api/jobs/{id}` | 全体の状態と、生成ごとの位置、job、結果、例外、helper の警告 |
+| 取り消し | `POST /api/jobs/{id}/cancel` | 更新した状態と、生成ごとの取り消しの結果または例外 |
+| 再起動の後の取得 | `POST /api/jobs/{id}/fetch` | 記録済みの未完了の生成を一度ずつ取得し、保存した結果 |
 | 入力の upload | `POST /api/uploads` | HTTP 201 と `{"path": "uploads/<生成した名前>.png"}` |
 | file の取得 | `GET /api/files/{path}` | file の bytes と `Content-Type` |
 
@@ -243,6 +248,69 @@ JSON の job は YAML の job と同じ構造で、`output_dir` と `slug` も�
 service はすべての matrix の cell を送信前に検証する。job の相対 path は root を基準に解決し、
 local の入力と保存先が symlink を解いた後に root の外を指す時は job を拒む。
 ライブラリを直接呼ぶ時の保存先や入力には、この REST の制限を加えない。
+
+生成は、検証が通った時点で HTTP 202 と受け付けの `id` を返す。これは provider の
+`request_id` とは別の ID である。例えば、上の検証の例の URL を
+`/api/providers/gemini/jobs` に変えて送ると、生成を受け付ける。返った `status_url` を
+GET すると、ほかの生成の完了を待たずに、完了した生成や失敗した生成の結果を取得できる。
+`iterations`、`max_concurrency`、`matrix_axes`、自動の seed、保存の名前と take は
+ライブラリと同じ規則で扱う。
+
+状態の応答の `generations` は iteration または matrix の cell の順に並ぶ。
+各項目の `iteration` または `cell` が生成の位置を、`coords` が matrix の値の組を示す。
+`job` はその生成の job で、自動の seed と保存先を含む。
+`result` は参照が分かる前は `null` であり、分かった後は次の値を持つ。
+
+| 欄 | 内容 |
+|---|---|
+| `request_id`、`status`、`provider_status` | provider の ID、共通の状態、provider が返した状態の語 |
+| `reference` | `request_id`、model、取得と取り消しの URL、`can_fetch`、`can_cancel`、外部の出力先 |
+| `metadata`、`take` | 自動の seed、送信と完了の時刻など、保存した take |
+| `artifacts` | `path` (root からの相対 path) と `mime_type`。中身は `/api/files/{path}` で取得する |
+| `receipt` | 外部への出力の受領の記録 (`destination`、`metadata`、保存した記録の `path`) |
+
+生成の `finished` は、その実行から結果または例外を受け取ったことを示す。
+生成の終了の判定には provider の終端の状態と、`completed` の時は生成物または受領の記録の
+保存が済んだことも要る。`requires_action`、`requires_continuation` や、provider の
+完了の後に download または保存に失敗した生成は、明示の取得と取り消しの対象に残る。
+`error` は例外を表し、provider が返した `failed`、`rejected`、`cancelled` は
+例外ではなく `result.status` に残る。HTTP の失敗は `api_error` と HTTP の status、
+code、message などを持ち、受理の後の失敗は `accepted_interaction` と `cause` を持つ。
+受け付けの実行前の失敗は応答の先頭の `error` に残る。
+matrix の実行が終わると、保存済みで送らなかった cell は `skipped: true` と `take` を持つ。
+保存の後に helper を呼び、書かなかった file の警告を `helper_warnings` に返す。
+helper の警告は生成の状態を変えない。
+
+全体の `status` は、生成の task が動いている間は `running`、すべて成功または
+保存済みなら `completed`、例外や失敗があり成功もある時は `partial_failure`、
+成功が無い失敗は `failed` とする。task が動いておらず未確定の生成が残る時は
+`interrupted` とする。それ以外は生成の共通の状態 (`cancelled` など) を返し、
+複数の状態が混在する時は `finished` を返す。
+
+取り消しは未送信の生成を送らずに終え (`not_submitted`)、受理済みの生成には
+provider の取り消しを使う。各生成の `cancellation` に、その操作の `result` と
+`error` を返す。取り消しを受け付けたという応答だけでは `cancelled` にしない。
+保存済みの結果は保ち、同期の結果の取り消しが使えない時や provider が取り消しを
+拒んだ時も、その事実を生成ごとに返す。
+
+service は root の `.gevanni/jobs/{id}.json` に、受け付けと各生成の参照、job、
+保存先、既知の metadata、結果を、秘密値を伏せて記録する。再起動しただけでは
+送信や upload の続き、状態の取得を始めない。GET は記録した状態を返す。
+明示の `fetch` は記録にある未完了の生成を一度ずつ取得し、元の入力の file が無くても
+記録した保存先に保存できる。matrix の回復では、その cell の folder の下に
+ライブラリの `fetch` と同じ `v{V}-{T}/` を作って保存する。
+取り消しも記録した参照を使う。受理の応答を記録する前に process が終わった生成は
+回復の対象にしない。動いている job に `fetch` を呼ぶと HTTP 409 を返すので、
+通常の実行中は `status_url` を GET する。
+JSON として読めない記録は、起動時の警告と log に path を出し、その file を残して
+ほかの記録を読む。正常な受け付けは取得と取り消しを続けられる。
+
+```bash
+gev_job_id=... # 受け付けの id に置き換える
+curl "http://127.0.0.1:8000/api/jobs/${gev_job_id}"
+curl -X POST "http://127.0.0.1:8000/api/jobs/${gev_job_id}/cancel"
+curl -X POST "http://127.0.0.1:8000/api/jobs/${gev_job_id}/fetch"
+```
 
 画像、動画、PDF は multipart の `file` 欄で upload できる。
 service は root の `uploads/` に、file の拡張子と生成した一意の名前で保存する。

@@ -19,6 +19,7 @@ from gevanni import JobValidationError, Session
 from gevanni.auth import redact
 from gevanni.providers import ProviderRegistry, default_registry
 from gevanni.providers.base import Provider
+from gevanni.server.jobs import JobService
 from gevanni.server.validation import resolve_path, validate_job
 
 
@@ -76,7 +77,11 @@ def create_app(
                 name: await stack.enter_async_context(Session(provider, transport=transport))
                 for name, provider in providers.items()
             }
-            yield
+            app.state.jobs = JobService(app.state.root, app.state.sessions)
+            try:
+                yield
+            finally:
+                await app.state.jobs.close()
 
     app = FastAPI(title="gevanni", lifespan=lifespan)
     app.state.root = Path(root).resolve()
@@ -164,6 +169,24 @@ def create_app(
         return json_response(
             app, {"path": path.relative_to(app.state.root).as_posix()}, status_code=201
         )
+
+    @app.post("/api/providers/{provider}/jobs", status_code=202)
+    async def submit(provider: str, payload: Annotated[dict[str, Any], Body()]):
+        provider_type = get_provider(provider)
+        job = validate_job(provider_type, payload, root=app.state.root)
+        return json_response(app, app.state.jobs.submit(provider_type, job), status_code=202)
+
+    @app.get("/api/jobs/{identifier}")
+    async def job_status(identifier: str):
+        return json_response(app, app.state.jobs.snapshot(identifier))
+
+    @app.post("/api/jobs/{identifier}/cancel")
+    async def cancel_job(identifier: str):
+        return json_response(app, await app.state.jobs.cancel(identifier))
+
+    @app.post("/api/jobs/{identifier}/fetch")
+    async def fetch_job(identifier: str):
+        return json_response(app, await app.state.jobs.fetch(identifier))
 
     @app.get("/api/files/{path:path}")
     async def download(path: str):
