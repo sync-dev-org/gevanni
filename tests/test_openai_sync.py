@@ -1,0 +1,556 @@
+import asyncio
+import base64
+import json
+from email import policy
+from email.parser import BytesParser
+
+import httpx
+import pytest
+
+from gevanni import APIError, Job, JobValidationError, OperationNotSupportedError, Output, Session
+
+IMAGE_MODELS = (
+    "gpt-image-2.6-sunburst",
+    "gpt-image-2.6-flare",
+    "gpt-image-2.5-sunburst",
+    "gpt-image-2.5-flare",
+    "gpt-image-2.5-sunburst-2026-09-08",
+    "gpt-image-2.5-flare-2026-09-08",
+    "gpt-image-2",
+    "gpt-image-2-2026-04-21",
+)
+QUESTIONS = [
+    {"type": "predicate", "name": "damaged", "instructions": "Does it report damage?"},
+    {
+        "type": "choice",
+        "instructions": "Choose the route",
+        "choices": [{"value": "refund", "description": "Return funds"}, {"value": False}],
+    },
+    {
+        "type": "score",
+        "name": "urgency",
+        "instructions": "Rate urgency",
+        "levels": [{"label": "normal"}, {"label": "urgent", "description": "Handle today"}],
+    },
+]
+
+
+@pytest.fixture(autouse=True)
+def openai_environment(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-test-secret")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://openai.test/v1/")
+
+
+def image_response(fmt="png"):
+    return {
+        "created": 123,
+        "output_format": fmt,
+        "data": [{"b64_json": base64.b64encode(data).decode()} for data in (b"first", b"second")],
+        "usage": {"total_tokens": 30},
+    }
+
+
+def form_parts(request):
+    message = BytesParser(policy=policy.default).parsebytes(
+        f"Content-Type: {request.headers['content-type']}\r\nMIME-Version: 1.0\r\n\r\n".encode()
+        + request.content
+    )
+    assert message.is_multipart()
+    return [
+        (part.get_param("name", header="content-disposition"), part)
+        for part in message.iter_parts()
+    ]
+
+
+@pytest.mark.req("SP-GEVANNI-78")
+@pytest.mark.req("SP-GEVANNI-35")
+@pytest.mark.parametrize("model", IMAGE_MODELS)
+def test_image_models_accept_generation_and_url_edit_without_credentials(monkeypatch, model):
+    """Each image model validates both API inputs without authentication or HTTP."""
+    monkeypatch.delenv("OPENAI_API_KEY")
+    session = Session("openai", transport=httpx.MockTransport(lambda request: pytest.fail()))
+    for inputs in ({}, {"images": [{"image_url": "https://images.test/input.png"}]}):
+        result = session.validate(Job(app_id=model, parameters={"prompt": "A bird", **inputs}))
+        assert result.app_id == model
+
+
+@pytest.mark.req("SP-GEVANNI-78")
+@pytest.mark.req("SP-GEVANNI-45")
+@pytest.mark.req("SP-GEVANNI-42")
+@pytest.mark.req("SP-GEVANNI-36")
+@pytest.mark.req("SP-GEVANNI-49")
+@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize(
+    "fmt,mime,suffix",
+    [("png", "image/png", "png"), ("jpeg", "image/jpeg", "jpg"), ("webp", "image/webp", "webp")],
+)
+def test_image_batch_is_saved_or_returned_separately_from_iterations(
+    tmp_path, stored, fmt, mime, suffix
+):
+    """Two iterations send n=2 twice and each returns both decoded images in order."""
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json=image_response(fmt), headers={"X-Request-ID": "image-http"})
+
+    async def exercise():
+        async with Session("openai", transport=httpx.MockTransport(respond)) as session:
+            return await session.run_all(
+                Job(
+                    app_id=IMAGE_MODELS[0],
+                    parameters={"prompt": "A bird", "n": 2, "output_format": fmt},
+                    iterations=2,
+                ),
+                output=Output(output_dir=tmp_path / "G-0001_bird/output", slug="bird")
+                if stored
+                else None,
+            )
+
+    results = asyncio.run(exercise())
+    assert len(requests) == 2
+    for request in requests:
+        assert (request.method, request.url.path) == ("POST", "/v1/images/generations")
+        assert json.loads(request.content) == {
+            "model": IMAGE_MODELS[0],
+            "prompt": "A bird",
+            "n": 2,
+            "output_format": fmt,
+        }
+    for take, result in enumerate(results, 1):
+        assert result.status == "completed"
+        assert result.request_id is None
+        assert result.reference.model == IMAGE_MODELS[0]
+        assert not result.reference.can_fetch and not result.reference.can_cancel
+        assert result.metadata["request_id"] == "image-http"
+        assert result.metadata["usage"] == {"total_tokens": 30}
+        assert len(result.artifacts) == 2
+        for batch, (artifact, expected) in enumerate(
+            zip(result.artifacts, (b"first", b"second"), strict=True), 1
+        ):
+            assert artifact.mime_type == mime
+            if stored:
+                assert (
+                    artifact.file_path
+                    == tmp_path
+                    / f"G-0001_bird/output/v1-{take}/G-0001_bird_v1-{take}-{batch}.{suffix}"
+                )
+                assert artifact.file_path.read_bytes() == expected
+            else:
+                assert artifact.data == expected
+                assert artifact.file_path is None
+    if not stored:
+        assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.req("SP-GEVANNI-78")
+@pytest.mark.req("SP-GEVANNI-38")
+@pytest.mark.parametrize("source", ["local", "url"])
+def test_image_edits_send_local_files_as_multipart_and_public_urls_as_json(tmp_path, source):
+    """The edit endpoint receives original file bytes or URL references without downloading URLs."""
+    (tmp_path / "input.png").write_bytes(b"source-image")
+    (tmp_path / "other.webp").write_bytes(b"other-image")
+    inputs = (
+        {"image": ["input.png", "other.webp"]}
+        if source == "local"
+        else {"images": [{"image_url": "https://images.test/input.png"}]}
+    )
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json=image_response())
+
+    async def exercise():
+        async with Session("openai", transport=httpx.MockTransport(respond)) as session:
+            return await session.run(
+                Job.from_mapping(
+                    {
+                        "app_id": IMAGE_MODELS[1],
+                        "parameters": {"prompt": "Paint it blue", "n": 2, **inputs},
+                    },
+                    base_dir=tmp_path,
+                ),
+                output=Output(output_dir=tmp_path / "out", slug="edit"),
+            )
+
+    result = asyncio.run(exercise())
+    assert len(requests) == 1
+    request = requests[0]
+    assert (request.method, request.url.path) == ("POST", "/v1/images/edits")
+    if source == "local":
+        parts = form_parts(request)
+        files = [p for name, p in parts if name == "image[]"]
+        assert [
+            (p.get_filename(), p.get_content_type(), p.get_payload(decode=True)) for p in files
+        ] == [
+            ("input.png", "image/png", b"source-image"),
+            ("other.webp", "image/webp", b"other-image"),
+        ]
+        assert {
+            name: p.get_payload(decode=True).decode() for name, p in parts if name != "image[]"
+        } == {"model": IMAGE_MODELS[1], "prompt": "Paint it blue", "n": "2", "output_format": "png"}
+    else:
+        assert json.loads(request.content) == {
+            "model": IMAGE_MODELS[1],
+            "prompt": "Paint it blue",
+            "n": 2,
+            "output_format": "png",
+            **inputs,
+        }
+    assert [a.file_path.name for a in result.artifacts] == ["edit_v1-1-1.png", "edit_v1-1-2.png"]
+    assert [a.file_path.read_bytes() for a in result.artifacts] == [b"first", b"second"]
+
+
+@pytest.mark.req("SP-GEVANNI-78")
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {},
+        {"prompt": "x", "n": 0},
+        {"prompt": "x", "n": 11},
+        {"prompt": "x", "n": True},
+        {"prompt": "x", "response_format": "url"},
+        {"prompt": "x", "images": []},
+        {"prompt": "x", "images": None},
+        {"prompt": "x", "image": []},
+        {"prompt": "x", "image": "missing.png"},
+        {
+            "prompt": "x",
+            "image": ["missing.png"],
+            "images": [{"image_url": "https://images.test/i.png"}],
+        },
+        {"prompt": "x", "images": [{"image_url": "file:///etc/hosts"}]},
+        {"prompt": "x", "images": [{"image_url": "https://images.test/i.png"}] * 17},
+        {"prompt": "x", "output_format": "svg", "n": 2},
+        {"prompt": "x", "output_format": "gif"},
+        {"prompt": "x", "output_format": "jpeg", "background": "transparent"},
+        {"prompt": "x", "output_format": "png", "output_compression": 40},
+    ],
+)
+def test_invalid_image_jobs_fail_before_http(parameters):
+    """Invalid counts, ambiguous edit sources and unsupported format combinations never submit."""
+    session = Session("openai", transport=httpx.MockTransport(lambda request: pytest.fail()))
+    with pytest.raises(JobValidationError) as caught:
+        session.validate(Job(app_id=IMAGE_MODELS[0], parameters=parameters))
+    assert "Unknown model" not in repr(caught.value.issues)
+
+
+@pytest.mark.req("SP-GEVANNI-79")
+@pytest.mark.req("SP-GEVANNI-75")
+@pytest.mark.parametrize("explicit_format", [False, True])
+def test_transcription_uploads_audio_and_saves_the_entire_json_value(tmp_path, explicit_format):
+    """STT sends the local audio with its filename and MIME and preserves text and metadata."""
+    (tmp_path / "speech.wav").write_bytes(b"RIFF-audio")
+    parameters = {"file": "speech.wav"}
+    if explicit_format:
+        parameters["response_format"] = "json"
+    payload = {
+        "text": "こんにちは。\n全文です。",
+        "languages": [{"code": "ja"}],
+        "usage": {"seconds": 3},
+        "extra": [1, False],
+    }
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json=payload)
+
+    async def exercise():
+        async with Session("openai", transport=httpx.MockTransport(respond)) as session:
+            return await session.run(
+                Job.from_mapping(
+                    {"app_id": "gpt-transcribe", "parameters": parameters}, base_dir=tmp_path
+                ),
+                output=Output(output_dir=tmp_path / "out", slug="speech"),
+            )
+
+    result = asyncio.run(exercise())
+    assert len(requests) == 1
+    assert (requests[0].method, requests[0].url.path) == ("POST", "/v1/audio/transcriptions")
+    parts = dict(form_parts(requests[0]))
+    assert parts["model"].get_payload(decode=True) == b"gpt-transcribe"
+    assert parts["file"].get_payload(decode=True) == b"RIFF-audio"
+    assert parts["file"].get_filename() == "speech.wav"
+    assert parts["file"].get_content_type() in {"audio/wav", "audio/x-wav"}
+    assert ("response_format" in parts) is explicit_format
+    if explicit_format:
+        assert parts["response_format"].get_payload(decode=True) == b"json"
+    assert result.status == "completed" and result.request_id is None
+    (artifact,) = result.artifacts
+    assert artifact.mime_type == "application/json"
+    assert artifact.file_path == tmp_path / "out/v1-1/speech_v1-1-1.json"
+    assert json.loads(artifact.file_path.read_bytes()) == payload
+
+
+@pytest.mark.req("SP-GEVANNI-79")
+@pytest.mark.parametrize(
+    "fmt", ["text", "srt", "verbose_json", "vtt", "diarized_json", "unknown", None]
+)
+def test_unverified_transcription_formats_are_rejected_before_http(tmp_path, fmt):
+    """A generic transcription format enum does not enable unsupported gpt-transcribe formats."""
+    (tmp_path / "speech.wav").write_bytes(b"RIFF-audio")
+    session = Session("openai", transport=httpx.MockTransport(lambda request: pytest.fail()))
+    with pytest.raises(JobValidationError) as caught:
+        session.validate(
+            Job(
+                app_id="gpt-transcribe",
+                parameters={"file": tmp_path / "speech.wav", "response_format": fmt},
+            )
+        )
+    assert "Unknown model" not in repr(caught.value.issues)
+
+
+@pytest.mark.req("SP-GEVANNI-80")
+@pytest.mark.req("SP-GEVANNI-77")
+@pytest.mark.req("SP-GEVANNI-75")
+@pytest.mark.parametrize("stored", [False, True])
+def test_luna_routes_questions_to_decisions_and_keeps_refusals_and_usage(tmp_path, stored):
+    """Luna accepts either API and a Decisions refusal remains part of the completed JSON value."""
+    payload = {
+        "model": "gpt-6-luna",
+        "answers": [
+            {"type": "predicate", "name": "damaged", "probability": 0.95},
+            {"type": "refusal", "name": None},
+            {"type": "score", "name": "urgency", "score": 1.5, "confidence": 0.8},
+        ],
+        "usage": {"input_tokens": 42, "output_tokens": 0},
+        "extra": {"kept": True},
+    }
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        value = (
+            payload
+            if request.url.path.endswith("decisions")
+            else {"id": "resp-luna", "status": "completed", "model": "gpt-6-luna", "output": []}
+        )
+        return httpx.Response(200, json=value, headers={"X-Request-ID": "decision-http"})
+
+    async def exercise():
+        async with Session("openai", transport=httpx.MockTransport(respond)) as session:
+            session.validate(Job(app_id="gpt-6-luna", parameters={"input": "Question"}))
+            result = await session.run(
+                Job(
+                    app_id="gpt-6-luna",
+                    parameters={"input": "Broken screen", "questions": QUESTIONS},
+                ),
+                output=Output(output_dir=tmp_path / "out", slug="decision") if stored else None,
+            )
+            answer = await session.run(Job(app_id="gpt-6-luna", parameters={"input": "Question"}))
+            return result, answer
+
+    result, answer = asyncio.run(exercise())
+    assert [r.url.path for r in requests] == ["/v1/decisions", "/v1/responses"]
+    assert json.loads(requests[0].content) == {
+        "model": "gpt-6-luna",
+        "input": "Broken screen",
+        "questions": QUESTIONS,
+    }
+    assert json.loads(requests[1].content) == {
+        "model": "gpt-6-luna",
+        "input": "Question",
+        "background": True,
+    }
+    assert answer.request_id == "resp-luna"
+    assert result.status == "completed" and result.request_id is None
+    assert result.metadata["request_id"] == "decision-http"
+    assert result.metadata["usage"] == payload["usage"]
+    (artifact,) = result.artifacts
+    assert artifact.mime_type == "application/json"
+    assert json.loads(artifact.file_path.read_bytes() if stored else artifact.data) == payload
+
+
+@pytest.mark.req("SP-GEVANNI-80")
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {"questions": QUESTIONS},
+        {"input": "x", "questions": []},
+        {"input": "x", "questions": None},
+        {"input": "x", "questions": QUESTIONS * 134},
+        {"input": "x", "questions": [{"type": "refusal", "instructions": "x"}]},
+        {"input": "x", "questions": [{"type": "choice", "instructions": "x"}]},
+        {
+            "input": "x",
+            "questions": [
+                {"type": "choice", "instructions": "x", "choices": [{"value": "a"}, {"value": "a"}]}
+            ],
+        },
+        {
+            "input": "x",
+            "questions": [{"type": "score", "instructions": "x", "levels": [{"label": "only"}]}],
+        },
+        {"input": "x", "questions": QUESTIONS, "background": True},
+    ],
+)
+def test_invalid_decision_questions_never_submit(parameters):
+    """Missing or malformed decision questions and conflicting background fields fail validation."""
+    session = Session("openai", transport=httpx.MockTransport(lambda request: pytest.fail()))
+    with pytest.raises(JobValidationError):
+        session.validate(Job(app_id="gpt-6-luna", parameters=parameters))
+
+
+@pytest.mark.req("SP-GEVANNI-48")
+@pytest.mark.parametrize("api", ["image", "transcription", "decisions"])
+def test_sync_results_cannot_be_fetched_or_cancelled(tmp_path, api):
+    """HTTP request IDs never become accepted generation IDs for synchronous APIs."""
+    (tmp_path / "speech.wav").write_bytes(b"RIFF-audio")
+    jobs = {
+        "image": Job(app_id=IMAGE_MODELS[0], parameters={"prompt": "x"}),
+        "transcription": Job(app_id="gpt-transcribe", parameters={"file": tmp_path / "speech.wav"}),
+        "decisions": Job(app_id="gpt-6-luna", parameters={"input": "x", "questions": QUESTIONS}),
+    }
+    payloads = {
+        "image": image_response(),
+        "transcription": {"text": "hello"},
+        "decisions": {"model": "gpt-6-luna", "answers": [], "usage": {}},
+    }
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json=payloads[api], headers={"X-Request-ID": "http-only"})
+
+    async def exercise():
+        async with Session("openai", transport=httpx.MockTransport(respond)) as session:
+            result = await session.run(jobs[api])
+            for operation in (session.fetch, session.cancel):
+                with pytest.raises(OperationNotSupportedError):
+                    await operation(result.reference)
+
+    asyncio.run(exercise())
+    assert len(requests) == 1
+
+
+@pytest.mark.req("SP-GEVANNI-81")
+@pytest.mark.req("SP-GEVANNI-53")
+@pytest.mark.parametrize("api", ["image", "edit", "transcription", "decisions"])
+def test_sync_creation_errors_are_parsed_without_retrying(tmp_path, api):
+    """All synchronous creation paths preserve error details and submit only once on overload."""
+    (tmp_path / "speech.wav").write_bytes(b"RIFF-audio")
+    (tmp_path / "image.png").write_bytes(b"image")
+    jobs = {
+        "image": Job(app_id=IMAGE_MODELS[0], parameters={"prompt": "x"}),
+        "edit": Job(
+            app_id=IMAGE_MODELS[0], parameters={"prompt": "x", "image": tmp_path / "image.png"}
+        ),
+        "transcription": Job(app_id="gpt-transcribe", parameters={"file": tmp_path / "speech.wav"}),
+        "decisions": Job(app_id="gpt-6-luna", parameters={"input": "x", "questions": QUESTIONS}),
+    }
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(
+            503,
+            json={"error": {"code": "server_is_overloaded", "message": "busy openai-test-secret"}},
+            headers={"X-Request-ID": "failed-http"},
+        )
+
+    async def exercise():
+        async with Session("openai", transport=httpx.MockTransport(respond)) as session:
+            with pytest.raises(APIError) as caught:
+                await session.run(jobs[api])
+            error = caught.value
+            assert (error.status_code, error.code, error.request_id, error.retryable) == (
+                503,
+                "server_is_overloaded",
+                "failed-http",
+                True,
+            )
+            assert "openai-test-secret" not in error.message
+
+    asyncio.run(exercise())
+    assert len(requests) == 1
+
+
+@pytest.mark.req("SP-GEVANNI-64")
+@pytest.mark.req("SP-GEVANNI-70")
+@pytest.mark.parametrize("api", ["image", "transcription"])
+@pytest.mark.parametrize("outside", ["relative", "absolute", "symlink", "matrix"])
+def test_rest_rejects_local_sync_inputs_outside_root(tmp_path, api, outside):
+    """Image edits and STT confine local inputs, including symlinks and matrix values, to root."""
+    TestClient = pytest.importorskip("fastapi.testclient").TestClient
+    from gevanni.server import create_app
+
+    root = tmp_path / "root"
+    root.mkdir()
+    suffix, field, model = (
+        ("png", "image", IMAGE_MODELS[0]) if api == "image" else ("wav", "file", "gpt-transcribe")
+    )
+    external = tmp_path / f"outside.{suffix}"
+    external.write_bytes(b"input")
+    inside = root / f"inside.{suffix}"
+    inside.write_bytes(b"inside")
+    link = root / f"link.{suffix}"
+    link.symlink_to(external)
+    path = {
+        "relative": f"../outside.{suffix}",
+        "absolute": str(external),
+        "symlink": link.name,
+        "matrix": inside.name,
+    }[outside]
+    parameters = {field: path, **({"prompt": "Edit it"} if api == "image" else {})}
+    payload = {"app_id": model, "parameters": parameters, "output_dir": "out", "slug": "test"}
+    if outside == "matrix":
+        payload["matrix_axes"] = {
+            "mode": "cartesian",
+            "axes": [{"field": field, "values": [str(external)]}],
+        }
+    with TestClient(create_app(root)) as client:
+        result = client.post("/api/providers/openai/jobs/validate", json=payload)
+        assert result.status_code == 422, result.text
+        assert "root" in result.text
+        payload.pop("matrix_axes", None)
+        parameters[field] = inside.name
+        assert client.post("/api/providers/openai/jobs/validate", json=payload).status_code == 200
+
+
+@pytest.mark.req("SP-GEVANNI-64")
+def test_rest_discovers_sync_models_and_both_luna_input_schemas(tmp_path, monkeypatch):
+    """REST exposes image, STT and Decisions fields from the same registered model definitions."""
+    TestClient = pytest.importorskip("fastapi.testclient").TestClient
+    from gevanni.providers.openai import OpenAIProvider
+    from gevanni.server import create_app
+
+    monkeypatch.delenv("OPENAI_API_KEY")
+    with TestClient(create_app(tmp_path)) as client:
+        models = client.get("/api/providers/openai/models").json()["models"]
+        assert set((*IMAGE_MODELS, "gpt-transcribe", "gpt-6-luna")) <= set(models)
+        assert len(models) == len(set(models))
+        for model in (*IMAGE_MODELS, "gpt-transcribe", "gpt-6-luna"):
+            res = client.get("/api/providers/openai/schema", params={"model": model})
+            assert res.status_code == 200
+            schema = res.json()
+            assert schema == OpenAIProvider.model_for(model).model_json_schema()
+            fields = schema["properties"]
+            if model in IMAGE_MODELS:
+                assert {"prompt", "image", "images", "n"} <= fields.keys()
+                assert fields["n"]["minimum"] == 1 and fields["n"]["maximum"] == 10
+            elif model == "gpt-transcribe":
+                assert "file" in schema["required"]
+                assert fields["response_format"]["const"] == "json"
+            else:
+                assert {"input", "questions"} <= fields.keys()
+
+
+@pytest.mark.req("SP-GEVANNI-79")
+@pytest.mark.req("SP-GEVANNI-35")
+def test_transcription_requires_an_existing_local_audio_file(tmp_path, monkeypatch):
+    """Missing, remote and nonaudio inputs fail while local audio validates without credentials."""
+    monkeypatch.delenv("OPENAI_API_KEY")
+    (tmp_path / "speech.wav").write_bytes(b"RIFF-audio")
+    (tmp_path / "image.png").write_bytes(b"image")
+    session = Session("openai", transport=httpx.MockTransport(lambda request: pytest.fail()))
+    session.validate(Job(app_id="gpt-transcribe", parameters={"file": tmp_path / "speech.wav"}))
+    for parameters in (
+        {},
+        {"file": tmp_path / "missing.wav"},
+        {"file": tmp_path / "image.png"},
+        {"file": "https://audio.test/speech.wav"},
+    ):
+        with pytest.raises(JobValidationError):
+            session.validate(Job(app_id="gpt-transcribe", parameters=parameters))

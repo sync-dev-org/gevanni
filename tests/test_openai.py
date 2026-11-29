@@ -504,7 +504,8 @@ def test_rest_discovery_exposes_openai_models_and_parameter_schemas(tmp_path, mo
     monkeypatch.delenv("OPENAI_API_KEY")
     with TestClient(create_server(tmp_path)) as client:
         assert "openai" in client.get("/api/providers").json()["providers"]
-        assert client.get("/api/providers/openai/models").json() == {"models": list(MODELS)}
+        models = client.get("/api/providers/openai/models").json()["models"]
+        assert models[: len(MODELS)] == list(MODELS)
         provider = next(p for p in default_registry().all() if p.name == "openai")
         for model in MODELS:
             res = client.get("/api/providers/openai/schema", params={"model": model})
