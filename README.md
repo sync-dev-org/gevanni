@@ -80,6 +80,11 @@ CLI の保存先を含む YAML も読める。保存先は `Output.from_yaml(...
 local に保存した時だけの `take` を持つ。各 `Artifact` は `mime_type` と、
 保存しない時の `data` (bytes)、または保存した時の `file_path` (Path) を持つ。
 歌詞と説明も `text/plain` の bytes として、音声と同じ並びに入る。
+provider が file も外部への出力も返さずに値だけを返して完了した時は、text だけの値も含め、
+完了の応答の値を JSON の生成物 (`application/json`) として返す。保存する時は、
+ほかの生成物と同じ名前の規則で `.json` の file に残す (例 `robot_v1-1-1.json`)。
+JSON の生成物も matrix の再実行で済みの証拠になり、既知の秘密値は伏せる。
+file も値も外部への出力も無い完了は、受理の後の失敗として知らせる。
 同じ event loop の task が同じ保存先を並行に使う時も、各生成物を保存する。
 `run_matrix` は、同じ event loop で実体の保存先と version が同じ呼び出しを、
 take の選択から保存の終わりまで順番に処理する。別の `Session` からの呼び出しも同じ順番に従う。
@@ -104,6 +109,28 @@ HTTP の失敗は `APIError` の `status_code`、provider の `code` と `messag
 これらと認証・local 処理の失敗は `GevanniError` でまとめて捕捉できる。
 例外の message と構造化した詳細は、その session の API キーと取得した token を伏せる。
 provider が返す `failed` や `cancelled` は例外にせず `Result.status` で返す。
+
+`run`、`run_all`、`run_matrix` の任意の `on_event` は、`GenerationEvent` を受け取る
+同期または非同期の callable である。`kind == "accepted"` は provider の受理の ID が
+分かった時点、`kind == "finished"` は一つの生成の結果または例外が確定した時点で呼ばれる。
+Topaz の動画も、accept と upload の前に受理を知らせる。同期の API が ID を返さない時は
+`finished` だけを知らせる。兄弟の生成が動いている間も、終わった生成の通知が届く。
+
+`GenerationEvent.iteration` は 1 から数える生成の番号 (`run` では 1)、matrix では
+`GenerationEvent.cell` が元の cell の番号で、もう一方は `None` になる。
+`event.job` は自動の seed を含む単独実行用の job で、matrix では `CellResult.job` と同じ形を持つ。
+`event.result` は既知の `Result`、`event.error` は確定した型付きの例外 (それ以外は `None`) である。
+受理の後の例外では、`result` に最後の状態と参照も入る。受理の結果の metadata には
+自動の seed と `submitted_at` も入る。通知には既知の秘密値を伏せた値を渡す。
+非同期の通知は待ってから処理を続ける。通知先の例外は生成の結果と参照を変えない。
+
+`run_all` と `run_matrix` の任意の `stop` には `asyncio.Event` を渡せる。
+呼び出し側が `stop.set()` を呼ぶと、実行枠を得た後の未送信の生成は provider へ送られず、
+`status == "not_submitted"`、`request_id is None` の `Result` と `finished` の通知になる。
+返り値の順序は変わらず、呼び出し全体は送信済みの生成の終了を待つ。
+受理済みの生成はそのまま動き、呼び出し側が通知の `event.result.reference` を
+`Session.cancel` に渡して取り消せる。Python の task の取り消しは provider を取り消さず、
+`cancelled` の結果も作らない。`cancelled` は provider が確かめた状態にだけ使う。
 
 ## 保存した結果の helper
 
@@ -169,6 +196,80 @@ helper は認証情報を読み込まない。呼び出し側は既知の秘密�
 元の `Result` と生成の状態は変えず、CLI は警告を stderr に示す。
 画像の helper には `uv sync --extra media` で入る OpenCV が要る。
 `media` extra が無い時も import と生成・保存、結果の YAML は使え、画像の helper は警告を返す。
+
+## REST の API を使う
+
+server の依存は optional の extra `server` で入れる。
+
+```bash
+uv sync --extra server
+uv run --extra server gev serve --root ./workspace
+```
+
+配布 package から使う時は `pip install 'gevanni[server]'` で入れ、
+`gev serve --root ./workspace` で起動する。`--root` の既定は現在の directory、
+`--host` の既定は `127.0.0.1`、`--port` の既定は `8000`。
+`gev serve --root ./workspace --host 127.0.0.1 --port 8080` のように変えられる。
+service は一つの process で動き、`WEB_CONCURRENCY` の指定があっても process を増やさない。
+終了時に service が持つ各 provider の `Session` と HTTP client を閉じる。
+
+service は、その host の利用者と WebUI が使う local の API であり、利用者の認証を持たない。
+provider の資格情報は CLI と同じ環境変数から読む。開発では、例えば
+`nf secret exec --key GEMINI_API_KEY -- uv run --extra server gev serve --root ./workspace`
+で child process にだけ渡す。一覧、schema と job の検証には資格情報も接続先も要らない。
+`server` extra を省いた環境でも、ライブラリと既存の CLI の command は使える。
+
+| 操作 | HTTP | 応答 |
+|---|---|---|
+| provider の一覧 | `GET /api/providers` | `{"providers": ["gemini", "vertex-ai", "topaz", "fal"]}` |
+| model の一覧 | `GET /api/providers/{provider}/models` | `{"models": ["app_id", ...]}` |
+| parameter の schema | `GET /api/providers/{provider}/schema?model=<app_id>` | model の定義から得た JSON Schema |
+| job の検証 | `POST /api/providers/{provider}/jobs/validate` | `{"status": "valid", "app_id": "..."}` |
+| 入力の upload | `POST /api/uploads` | HTTP 201 と `{"path": "uploads/<生成した名前>.png"}` |
+| file の取得 | `GET /api/files/{path}` | file の bytes と `Content-Type` |
+
+`{provider}` は CLI の subcommand と同じ名前を使う。fal.ai など `/` を含む app_id は
+schema の query parameter で渡す。次は schema の取得と job の検証の例である。
+
+```bash
+curl --get http://127.0.0.1:8000/api/providers/fal/schema \
+  --data-urlencode 'model=alibaba/qwen-image-3/edit'
+curl http://127.0.0.1:8000/api/providers/gemini/jobs/validate \
+  -H 'Content-Type: application/json' \
+  -d '{"app_id":"gemini-nano-banana-2.1","parameters":{"prompt":"A bird"},"output_dir":"output","slug":"bird"}'
+```
+
+JSON の job は YAML の job と同じ構造で、`output_dir` と `slug` も指定する。
+service はすべての matrix の cell を送信前に検証する。job の相対 path は root を基準に解決し、
+local の入力と保存先が symlink を解いた後に root の外を指す時は job を拒む。
+ライブラリを直接呼ぶ時の保存先や入力には、この REST の制限を加えない。
+
+画像、動画、PDF は multipart の `file` 欄で upload できる。
+service は root の `uploads/` に、file の拡張子と生成した一意の名前で保存する。
+同じ名前の upload も別々に残り、利用者が付けた file 名を保存先の path に使わない。
+返った `path` は、そのまま job の `images`、`videos`、`documents`、
+fal.ai の入力の URL 欄、Topaz の `source_path` などに指定できる。
+
+```bash
+curl http://127.0.0.1:8000/api/uploads -F 'file=@reference.png'
+curl 'http://127.0.0.1:8000/api/files/uploads/<返った名前>.png' -o downloaded.png
+```
+
+存在しない provider、model、file は HTTP 404、root の外の file の取得は HTTP 403 を返す。
+job の検証の失敗は HTTP 422 と `error.type: job_validation`、JSON、query、multipart の
+形式の不正は HTTP 422 と `error.type: request_validation` で区別する。
+両方の検証の失敗は `error.issues` に `location` と `message` を持つ。
+応答は既知の資格情報を伏せ、request の検証の失敗に元の入力や例外の context を写さない。
+`/docs` では API の OpenAPI の画面を開ける。
+
+Python から app を組み立てる時は、server の依存を入れた環境で次を使う。
+
+```python
+from pathlib import Path
+from gevanni.server import create_app
+
+app = create_app(Path("workspace"))
+```
 
 ## CLI から使う
 

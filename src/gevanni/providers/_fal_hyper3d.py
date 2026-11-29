@@ -271,3 +271,24 @@ class Hyper3dRiggingConfig(FalModel):
         if self.in_place and self.animation_urls:
             raise ValueError("in_place cannot be enabled with animation_urls")
         return self
+
+
+class Hyper3dRiggingAnimationsConfig(FalModel):
+    app_id: ClassVar[str] = "hyper3d/rigging/animations"
+    category: (
+        Literal[
+            "human",
+            "canine",
+            "bird",
+            "fish",
+            "heavyhooved",
+            "leanhooved",
+            "lizard",
+            "rodentia",
+            "seaturtle",
+        ]
+        | None
+    ) = Field(
+        default=None,
+        description="Filter stock animations by category. Omit to list all categories.",
+    )

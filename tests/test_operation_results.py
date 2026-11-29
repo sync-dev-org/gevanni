@@ -1,6 +1,7 @@
 import asyncio
 import base64
-from dataclasses import asdict
+import json
+from dataclasses import asdict, replace
 
 import httpx
 import pytest
@@ -71,7 +72,7 @@ class ContractProvider(Provider):
             can_cancel=payload.get("can_cancel", True),
         )
         status = payload["status"]
-        return Interaction(
+        interaction = Interaction(
             request_id,
             cls.normalize_status(status),
             media=tuple(
@@ -88,6 +89,7 @@ class ContractProvider(Provider):
             metadata=payload.get("metadata", {}),
             receipt=ExternalReceipt(**payload["receipt"]) if "receipt" in payload else None,
         )
+        return replace(interaction, value=payload["value"]) if "value" in payload else interaction
 
     async def create(self, job, parameters):
         from gevanni import AcceptedInteractionError
@@ -505,9 +507,9 @@ def test_external_receipt_is_returned_or_saved_without_media(tmp_path, stored):
     asyncio.run(exercise())
 
 
-@pytest.mark.req("SP-GEVANNI-50")
+@pytest.mark.req("SP-GEVANNI-75")
 def test_completed_without_media_or_receipt_is_an_accepted_failure():
-    """An ordinary completion without outputs retains its accepted reference in the exception."""
+    """Completion without files, values or external delivery retains its accepted reference."""
     from gevanni import AcceptedInteractionError
 
     async def exercise():
@@ -521,6 +523,96 @@ def test_completed_without_media_or_receipt_is_an_accepted_failure():
                 await session.run(Job(app_id=TestModel.app_id, parameters={}))
         assert (caught.value.request_id, caught.value.status) == ("accepted-1", "completed")
         assert caught.value.reference.model == TestModel.app_id
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-75")
+@pytest.mark.req("SP-GEVANNI-36")
+@pytest.mark.req("SP-GEVANNI-45")
+@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (
+            {
+                "text": "日本語\ntranscript",
+                "words": [{"start": 0, "end": 1.25}],
+                "synthetic-private-key": "prefix:synthetic-private-key",
+                "empty": None,
+            },
+            {
+                "text": "日本語\ntranscript",
+                "words": [{"start": 0, "end": 1.25}],
+                "[REDACTED]": "prefix:[REDACTED]",
+                "empty": None,
+            },
+        ),
+        ("日本語\nanswer synthetic-private-key", "日本語\nanswer [REDACTED]"),
+        *[(value, value) for value in (False, 0, "", [], {}, None)],
+    ],
+)
+def test_value_only_completion_returns_lossless_redacted_json(tmp_path, stored, value, expected):
+    """Any present JSON value becomes one artifact, preserving structure and hiding secrets."""
+
+    async def exercise():
+        async with Session(
+            ContractProvider,
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(200, json=completed(media=[], value=value))
+            ),
+        ) as session:
+            output = (
+                Output(output_dir=tmp_path / "G-0001_demo/out", slug="result") if stored else None
+            )
+            result = await session.run(Job(app_id=TestModel.app_id, parameters={}), output=output)
+        assert result.status == "completed"
+        assert len(result.artifacts) == 1
+        artifact = result.artifacts[0]
+        assert artifact.mime_type == "application/json"
+        if stored:
+            assert artifact.data is None
+            assert artifact.file_path == tmp_path / "G-0001_demo/out/v1-1/G-0001_demo_v1-1-1.json"
+            content = artifact.file_path.read_bytes()
+            assert result.take == 1
+        else:
+            content = artifact.data
+            assert artifact.file_path is None
+            assert result.take is None
+            assert list(tmp_path.iterdir()) == []
+        assert json.loads(content) == expected
+        assert b"synthetic-private-key" not in content
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-75")
+@pytest.mark.parametrize("kind", ["file", "receipt", "unfinished"])
+def test_values_do_not_replace_files_receipts_or_unfinished_states(kind):
+    """A value is materialized only for a completion without files or external delivery."""
+    payload = completed(value={"text": "incidental metadata"})
+    if kind == "receipt":
+        payload.update(media=[], receipt={"destination": "s3://bucket/output"})
+    elif kind == "unfinished":
+        payload.update(media=[], status="requires_action")
+
+    async def exercise():
+        async with Session(
+            ContractProvider,
+            transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload)),
+        ) as session:
+            result = await session.run(Job(app_id=TestModel.app_id, parameters={}))
+        if kind == "file":
+            assert [(item.mime_type, item.data) for item in result.artifacts] == [
+                ("image/png", b"image")
+            ]
+        else:
+            assert result.artifacts == ()
+            assert (
+                result.receipt is not None
+                if kind == "receipt"
+                else result.status == "requires_action"
+            )
 
     asyncio.run(exercise())
 

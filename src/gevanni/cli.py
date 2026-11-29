@@ -399,6 +399,30 @@ def create_app(
         no_args_is_help=True,
         pretty_exceptions_enable=False,
     )
+
+    @app.command()
+    def serve(
+        root: Annotated[Path, typer.Option("--root", help="Service working directory")] = Path("."),
+        host: Annotated[str, typer.Option("--host", help="Listening address")] = "127.0.0.1",
+        port: Annotated[int, typer.Option("--port", min=1, max=65535)] = 8000,
+    ) -> None:
+        """Start the REST API with the optional server extra."""
+        try:
+            from gevanni.server import serve as run_server
+
+            run_server(root, host=host, port=port)
+        except ModuleNotFoundError as error:
+            if (error.name or "").split(".")[0] not in {
+                "fastapi",
+                "starlette",
+                "uvicorn",
+                "python_multipart",
+                "multipart",
+            }:
+                raise
+            typer.echo("gev serve requires the server extra: install gevanni[server]", err=True)
+            raise typer.Exit(1) from None
+
     for provider in (registry or default_registry()).all():
         app.add_typer(_provider_app(provider, transport), name=provider.name)
     return app

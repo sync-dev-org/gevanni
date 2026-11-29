@@ -14,6 +14,30 @@ ImageSizePreset = Literal[
 ]
 
 
+def _is_url_field(name: str) -> bool:
+    return name.lower().endswith(("url", "urls"))
+
+
+def _is_local_input(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and not value.startswith("data:")
+        and urlparse(value).scheme not in {"http", "https"}
+    )
+
+
+def _local_input_paths(value: Any, *, url_field: bool = False):
+    """Use the same media field and URL rules as resolution and upload."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from _local_input_paths(item, url_field=_is_url_field(key))
+    elif isinstance(value, list):
+        for item in value:
+            yield from _local_input_paths(item, url_field=url_field)
+    elif url_field and _is_local_input(value):
+        yield Path(value)
+
+
 def _resolve_inputs(value: Any, base_dir: Path, annotation: Any, *, url_field: bool = False) -> Any:
     """Resolve media references through the model's declared string fields."""
     origin = get_origin(annotation)
@@ -35,7 +59,7 @@ def _resolve_inputs(value: Any, base_dir: Path, annotation: Any, *, url_field: b
                     value[name],
                     base_dir,
                     field.annotation,
-                    url_field=name.lower().endswith(("url", "urls")),
+                    url_field=_is_url_field(name),
                 )
         return resolved
     if isinstance(value, list) and origin is list:

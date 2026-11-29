@@ -1,9 +1,12 @@
 """Provider contract for API operations, model validation and interpreted results."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
+
+from pydantic import BaseModel
 
 from gevanni.errors import (
     HTTPErrorDetails,
@@ -22,8 +25,17 @@ if TYPE_CHECKING:
     import typer
 
 
+_NO_VALUE = object()
+
+
 @dataclass(frozen=True)
 class Interaction:
+    """Interpreted response, with an optional complete JSON-compatible output value.
+
+    Providers set value from their completion response. The sentinel distinguishes
+    absent output from JSON null, false and empty containers.
+    """
+
     request_id: str | None
     status: str
     media: tuple[Media, ...] = ()
@@ -31,6 +43,10 @@ class Interaction:
     provider_status: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
     receipt: ExternalReceipt | None = None
+    value: Any = _NO_VALUE
+
+
+AcceptanceObserver = Callable[[Interaction], Awaitable[None]]
 
 
 class Provider(ABC):
@@ -105,6 +121,25 @@ class Provider(ABC):
         return model.model_validate(job.parameters, context={"base_dir": job.base_dir})
 
     @classmethod
+    def _local_inputs(cls, parameters: Model) -> tuple[Path, ...]:
+        """Enumerate validated local inputs for UI path restrictions."""
+
+        def paths(value: Any):
+            if isinstance(value, Path):
+                yield value
+            elif isinstance(value, BaseModel):
+                for name in type(value).model_fields:
+                    yield from paths(getattr(value, name))
+            elif isinstance(value, Mapping):
+                for item in value.values():
+                    yield from paths(item)
+            elif isinstance(value, list | tuple):
+                for item in value:
+                    yield from paths(item)
+
+        return tuple(paths(parameters))
+
+    @classmethod
     def resolve_reference(
         cls, request: InteractionReference | str, *, model: str | None = None
     ) -> InteractionReference:
@@ -146,6 +181,20 @@ class Provider(ABC):
         After obtaining an accepted ID, raise AcceptedInteractionError with its
         reference and last known state if any subsequent submission step fails.
         """
+
+    async def create_with_notifications(
+        self, job: Job, parameters: Model, *, on_accepted: AcceptanceObserver
+    ) -> Interaction:
+        """Notify once an accepted ID is known, without changing existing create overrides.
+
+        Providers with follow-up submission requests override this method to await
+        on_accepted immediately after obtaining the ID, before those requests.
+        """
+        interaction = await self.create(job, parameters)
+        reference = interaction.reference
+        if (reference.request_id if reference is not None else interaction.request_id) is not None:
+            await on_accepted(interaction)
+        return interaction
 
     @abstractmethod
     async def fetch(self, request_id: InteractionReference | str) -> Interaction:

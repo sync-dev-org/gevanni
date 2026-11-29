@@ -1,7 +1,10 @@
 """Common generation, polling and storage across provider APIs."""
 
 import asyncio
+import inspect
+import json
 import random
+from collections.abc import Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -21,18 +24,21 @@ from gevanni.matrix import (
     _validated_cells,
     _write_child,
 )
-from gevanni.media import next_take, save_outputs
+from gevanni.media import Media, next_take, save_outputs
 from gevanni.models import Model
-from gevanni.providers.base import Interaction, Provider
+from gevanni.providers.base import _NO_VALUE, Interaction, Provider
 from gevanni.results import (
     Artifact,
     CellResult,
+    GenerationEvent,
+    GenerationObserver,
     InteractionReference,
     MatrixResult,
     Result,
     SkippedCell,
     _redact_matrix_result,
     _redact_result,
+    _redact_value,
 )
 
 
@@ -110,6 +116,37 @@ def _accepted_error(interaction: Interaction, cause: Exception) -> AcceptedInter
     )
 
 
+async def _notify(
+    observer: GenerationObserver | None, event: GenerationEvent, secrets: Iterable[str]
+) -> None:
+    if observer is None:
+        return
+    # Give observers secret-safe copies, so their mutations cannot affect the run.
+    event = replace(
+        event,
+        job=event.job.model_copy(update=_redact_value(event.job.model_dump(), secrets)),
+        result=_redact_result(event.result, secrets) if event.result is not None else None,
+        error=public_error(event.error, secrets) if event.error is not None else None,
+    )
+    try:
+        pending = observer(event)
+        if inspect.isawaitable(pending):
+            await pending
+    except asyncio.CancelledError:
+        if asyncio.current_task().cancelling():
+            raise
+    except Exception:
+        # Persistence/display failures belong to the caller, not to the generation.
+        pass
+
+
+def _event_job(job: Job, parameters: Model) -> Job:
+    values = dict(job.parameters)
+    if parameters.seed_field is not None:
+        values[parameters.seed_field] = getattr(parameters, parameters.seed_field)
+    return job.model_copy(update={"parameters": values, "iterations": 1})
+
+
 class Runner:
     def __init__(
         self,
@@ -123,35 +160,64 @@ class Runner:
         self.poll_timeout = poll_timeout
 
     async def run(
-        self, job: Job, *, output: Output | None = None, parameters: Model | None = None
+        self,
+        job: Job,
+        *,
+        output: Output | None = None,
+        parameters: Model | None = None,
+        on_event: GenerationObserver | None = None,
     ) -> Result:
         parameters = _validated_parameters(self.provider, job, parameters, single=True)
-        return await self._run_one(job, output, _generation_parameters([(job, parameters)])[0])
+        return await self._run_one(
+            job, output, _generation_parameters([(job, parameters)])[0], on_event=on_event
+        )
 
     async def run_all(
-        self, job: Job, *, output: Output | None = None, parameters: Model | None = None
+        self,
+        job: Job,
+        *,
+        output: Output | None = None,
+        parameters: Model | None = None,
+        on_event: GenerationObserver | None = None,
+        stop: asyncio.Event | None = None,
     ) -> tuple[Result, ...]:
         """Finish all generations within the limit, retaining each outcome in submission order."""
         parameters = _validated_parameters(self.provider, job, parameters)
         generations = _generation_parameters([(job, parameters)] * job.iterations)
         return await self._run_batch(
-            [(job, item, None) for item in generations], output, job.max_concurrency
+            [(job, item, None) for item in generations],
+            output,
+            job.max_concurrency,
+            on_event=on_event,
+            stop=stop,
         )
 
     async def run_matrix(
-        self, job: Job, *, output: Output | None = None, cells: tuple[_Cell, ...] | None = None
+        self,
+        job: Job,
+        *,
+        output: Output | None = None,
+        cells: tuple[_Cell, ...] | None = None,
+        on_event: GenerationObserver | None = None,
+        stop: asyncio.Event | None = None,
     ) -> MatrixResult:
         """Validate every cell, resume local output, and retain ordered cell outcomes."""
         cells = cells if cells is not None else _validated_cells(self.provider, job)
         if output is None and isinstance(job, StoredJob):
             output = job
         if output is None:
-            return await self._run_matrix(job, output, cells)
+            return await self._run_matrix(job, output, cells, on_event=on_event, stop=stop)
         async with _matrix_lock(output):
-            return await self._run_matrix(job, output, cells)
+            return await self._run_matrix(job, output, cells, on_event=on_event, stop=stop)
 
     async def _run_matrix(
-        self, job: Job, output: Output | None, cells: tuple[_Cell, ...]
+        self,
+        job: Job,
+        output: Output | None,
+        cells: tuple[_Cell, ...],
+        *,
+        on_event: GenerationObserver | None = None,
+        stop: asyncio.Event | None = None,
     ) -> MatrixResult:
         take = _matrix_take(output, cells) if output is not None else None
         skipped = tuple(
@@ -191,6 +257,9 @@ class Runner:
                 output,
                 job.max_concurrency,
                 take=take,
+                on_event=on_event,
+                stop=stop,
+                event_jobs=jobs,
             )
         except GenerationBatchError as error:
             error.matrix_result = matrix_result(error.results)
@@ -204,15 +273,44 @@ class Runner:
         max_concurrency: int,
         *,
         take: int | None = None,
+        on_event: GenerationObserver | None = None,
+        stop: asyncio.Event | None = None,
+        event_jobs: tuple[Job, ...] | None = None,
     ) -> tuple[Result, ...]:
         slots = asyncio.Semaphore(max_concurrency)
 
-        async def generate(job: Job, parameters: Model, cell: int | None) -> Result:
+        async def generate(index: int, job: Job, parameters: Model, cell: int | None) -> Result:
             async with slots:
-                return await self._run_one(job, output, parameters, cell=cell, take=take)
+                iteration = index + 1 if cell is None else None
+                event_job = (
+                    event_jobs[index] if event_jobs is not None else _event_job(job, parameters)
+                )
+                if stop is not None and stop.is_set():
+                    result = Result(
+                        None,
+                        "not_submitted",
+                        reference=InteractionReference(None, model=job.app_id),
+                    )
+                    await _notify(
+                        on_event,
+                        GenerationEvent("finished", event_job, iteration, cell, result),
+                        self.provider.secrets,
+                    )
+                    return result
+                return await self._run_one(
+                    job,
+                    output,
+                    parameters,
+                    cell=cell,
+                    take=take,
+                    on_event=on_event,
+                    iteration=iteration,
+                    event_job=event_job,
+                )
 
         outcomes = await asyncio.gather(
-            *(generate(*item) for item in generations), return_exceptions=True
+            *(generate(index, *item) for index, item in enumerate(generations)),
+            return_exceptions=True,
         )
         for item in outcomes:
             if isinstance(item, asyncio.CancelledError):
@@ -237,6 +335,9 @@ class Runner:
         *,
         cell: int | None = None,
         take: int | None = None,
+        on_event: GenerationObserver | None = None,
+        iteration: int | None = 1,
+        event_job: Job | None = None,
     ) -> Result:
         poll_interval = self.poll_interval
         if poll_interval is None:
@@ -256,10 +357,33 @@ class Runner:
             else {}
         )
         interaction = None
+        event_job = event_job if event_job is not None else _event_job(job, parameters)
+        submitted_at = datetime.now(UTC).isoformat()
+
+        async def accepted(current: Interaction) -> None:
+            nonlocal interaction
+            interaction = _continue_interaction(current, model=job.app_id)
+            interaction = replace(interaction, metadata={**interaction.metadata, **metadata})
+            result = self._public_result(interaction)
+            result = replace(result, metadata={**result.metadata, "submitted_at": submitted_at})
+            await _notify(
+                on_event,
+                GenerationEvent("accepted", event_job, iteration, cell, result),
+                self.provider.secrets,
+            )
+
         try:
-            submitted_at = datetime.now(UTC).isoformat()
+            created = (
+                await self.provider.create(job, parameters)
+                if on_event is None
+                else await self.provider.create_with_notifications(
+                    job, parameters, on_accepted=accepted
+                )
+            )
             interaction = _continue_interaction(
-                await self.provider.create(job, parameters), model=job.app_id
+                created,
+                previous=interaction,
+                model=job.app_id,
             )
             interaction = replace(interaction, metadata={**interaction.metadata, **metadata})
             try:
@@ -293,15 +417,44 @@ class Runner:
             result = await self._result(output, interaction, cell=cell, take=take)
             if result.status == "completed":
                 result = replace(result, metadata={**result.metadata, "submitted_at": submitted_at})
+            await _notify(
+                on_event,
+                GenerationEvent("finished", event_job, iteration, cell, result),
+                self.provider.secrets,
+            )
             return result
-        except AcceptedInteractionError as error:
-            if metadata:
-                error.result = replace(error.result, metadata={**error.result.metadata, **metadata})
-            raise
         except Exception as error:
-            if interaction is None:
-                raise
-            raise _accepted_error(interaction, error) from None
+            if isinstance(error, AcceptedInteractionError):
+                if metadata:
+                    error.result = replace(
+                        error.result, metadata={**error.result.metadata, **metadata}
+                    )
+                if interaction is None:
+                    await accepted(
+                        Interaction(
+                            error.request_id,
+                            error.status,
+                            reference=error.reference,
+                            provider_status=error.result.provider_status,
+                            metadata=error.result.metadata,
+                            receipt=error.result.receipt,
+                        )
+                    )
+            elif interaction is not None:
+                error = _accepted_error(interaction, error)
+            await _notify(
+                on_event,
+                GenerationEvent(
+                    "finished",
+                    event_job,
+                    iteration,
+                    cell,
+                    error.result if isinstance(error, AcceptedInteractionError) else None,
+                    error,
+                ),
+                self.provider.secrets,
+            )
+            raise error from None
 
     async def fetch(
         self,
@@ -361,11 +514,21 @@ class Runner:
         result = replace(
             result, metadata={**result.metadata, "completed_at": datetime.now(UTC).isoformat()}
         )
-        if not interaction.media and interaction.receipt is None:
-            raise ValueError(
-                f"Interaction {interaction.request_id} completed without model media output"
-            )
         media = () if result.receipt is not None else interaction.media
+        if not media and result.receipt is None:
+            if interaction.value is _NO_VALUE:
+                raise ValueError(
+                    f"Interaction {interaction.request_id} completed without model media output"
+                )
+            value = _redact_value(interaction.value, self.provider.secrets)
+            media = (
+                Media(
+                    "application/json",
+                    data=(
+                        json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+                    ).encode("utf-8"),
+                ),
+            )
         if output is None:
             artifacts = tuple(
                 [

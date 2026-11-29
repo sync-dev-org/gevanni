@@ -16,7 +16,8 @@ from gevanni.errors import AcceptedInteractionError, HTTPErrorDetails, public_er
 from gevanni.http import RestClient
 from gevanni.jobs import Job
 from gevanni.media import Media
-from gevanni.providers.base import Interaction, Provider
+from gevanni.models import Model
+from gevanni.providers.base import AcceptanceObserver, Interaction, Provider
 from gevanni.providers.topaz.models import (
     Astra2,
     Bloom2,
@@ -96,6 +97,12 @@ class TopazProvider(Provider):
         "canceled": "cancelled",
         "cancelled": "cancelled",
     }
+
+    @classmethod
+    def _local_inputs(cls, parameters: Model) -> tuple[Path, ...]:
+        paths = super()._local_inputs(parameters)
+        source = parameters.source_file
+        return (*paths, source) if source is not None else paths
 
     @classmethod
     def known_secrets(cls) -> set[str]:
@@ -180,7 +187,24 @@ class TopazProvider(Provider):
             )
         return await self._create_video(job, parameters)
 
-    async def _create_video(self, job: Job, parameters: VideoJobConfig) -> Interaction:
+    async def create_with_notifications(
+        self,
+        job: Job,
+        parameters: ImageJobConfig | VideoJobConfig,
+        *,
+        on_accepted: AcceptanceObserver,
+    ) -> Interaction:
+        if isinstance(parameters, VideoJobConfig):
+            return await self._create_video(job, parameters, on_accepted=on_accepted)
+        return await super().create_with_notifications(job, parameters, on_accepted=on_accepted)
+
+    async def _create_video(
+        self,
+        job: Job,
+        parameters: VideoJobConfig,
+        *,
+        on_accepted: AcceptanceObserver | None = None,
+    ) -> Interaction:
         for storage in (parameters.source_external, parameters.destination_external):
             if storage is not None:
                 self.secrets.update(storage.configured_secret_values())
@@ -200,6 +224,16 @@ class TopazProvider(Provider):
         raw = accepted.get("status", "requested")
         metadata = self._metadata(accepted)
         try:
+            if on_accepted is not None:
+                await on_accepted(
+                    Interaction(
+                        request_id,
+                        self.normalize_status(raw),
+                        reference=reference,
+                        provider_status=raw,
+                        metadata=metadata,
+                    )
+                )
             if parameters.express:
                 upload = accepted
                 urls = upload.get("uploadUrls", [])

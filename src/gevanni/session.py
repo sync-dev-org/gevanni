@@ -13,7 +13,13 @@ from gevanni.matrix import _Cell, _validated_cells
 from gevanni.models import Model
 from gevanni.providers import default_registry
 from gevanni.providers.base import Provider
-from gevanni.results import InteractionReference, MatrixResult, Result, ValidationResult
+from gevanni.results import (
+    GenerationObserver,
+    InteractionReference,
+    MatrixResult,
+    Result,
+    ValidationResult,
+)
 from gevanni.runner import Runner, _validated_parameters
 
 
@@ -121,30 +127,54 @@ class Session:
             )
             return self._runner
 
-    async def run(self, job: Job, *, output: Output | None = None) -> Result:
+    async def run(
+        self,
+        job: Job,
+        *,
+        output: Output | None = None,
+        on_event: GenerationObserver | None = None,
+    ) -> Result:
         """Generate through completion; omit output to receive bytes without saving."""
         parameters = self._parameters(job, single=True)
         try:
             runner = await self._get_runner()
-            return await runner.run(job, output=output, parameters=parameters)
+            return await runner.run(job, output=output, parameters=parameters, on_event=on_event)
         except Exception as error:
             raise public_error(error, self.secrets) from None
 
-    async def run_all(self, job: Job, *, output: Output | None = None) -> tuple[Result, ...]:
+    async def run_all(
+        self,
+        job: Job,
+        *,
+        output: Output | None = None,
+        on_event: GenerationObserver | None = None,
+        stop: asyncio.Event | None = None,
+    ) -> tuple[Result, ...]:
         """Generate every iteration and retain submission order, including partial failures."""
         parameters = self._parameters(job)
         try:
             runner = await self._get_runner()
-            return await runner.run_all(job, output=output, parameters=parameters)
+            return await runner.run_all(
+                job, output=output, parameters=parameters, on_event=on_event, stop=stop
+            )
         except Exception as error:
             raise public_error(error, self.secrets) from None
 
-    async def run_matrix(self, job: Job, *, output: Output | None = None) -> MatrixResult:
+    async def run_matrix(
+        self,
+        job: Job,
+        *,
+        output: Output | None = None,
+        on_event: GenerationObserver | None = None,
+        stop: asyncio.Event | None = None,
+    ) -> MatrixResult:
         """Generate validated Cartesian cells and resume cells already saved locally."""
         cells = self._matrix_cells(job)
         try:
             runner = await self._get_runner()
-            return await runner.run_matrix(job, output=output, cells=cells)
+            return await runner.run_matrix(
+                job, output=output, cells=cells, on_event=on_event, stop=stop
+            )
         except Exception as error:
             raise public_error(error, self.secrets) from None
 

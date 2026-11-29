@@ -1,0 +1,881 @@
+{
+  "source": "falx 00425e8",
+  "models": [
+    {
+      "app_id": "kotoba-technologies/kotoba-stt/v1/speech-to-text",
+      "parameters": {
+        "audio_url": "https://input.test/source.wav",
+        "language": "ja"
+      },
+      "expected": {
+        "audio_url": "https://input.test/source.wav",
+        "language": "ja",
+        "with_timestamps": false,
+        "diarization": false,
+        "keywords": null,
+        "kana": false
+      },
+      "populated": {
+        "audio_url": "https://input.test/source.wav",
+        "language": "ja",
+        "with_timestamps": true,
+        "diarization": true,
+        "keywords": [
+          "名前",
+          "model"
+        ],
+        "kana": true
+      },
+      "populated_expected": {
+        "audio_url": "https://input.test/source.wav",
+        "language": "ja",
+        "with_timestamps": true,
+        "diarization": true,
+        "keywords": [
+          "名前",
+          "model"
+        ],
+        "kana": true
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "audio_url": {
+            "description": "Speech to transcribe: an https:// URL on fal's CDN (Playground uploads and microphone recordings) or a base64 data: URI. Up to 2 minutes.",
+            "type": "string"
+          },
+          "language": {
+            "description": "Language spoken in the audio.",
+            "enum": [
+              "ja",
+              "en",
+              "ko",
+              "zh",
+              "es",
+              "zh-hk",
+              "zh-tw",
+              "auto"
+            ],
+            "type": "string"
+          },
+          "with_timestamps": {
+            "default": false,
+            "description": "Return `words` with start and end times for each word.",
+            "type": "boolean"
+          },
+          "diarization": {
+            "default": false,
+            "description": "Attribute words to speakers (`speaker_id` on each word; models with speaker tokens only). Word times are null unless `with_timestamps` is also set.",
+            "type": "boolean"
+          },
+          "keywords": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Up to 1000 terms of at most 64 characters, such as names or product words, whose spelling the transcript should prefer."
+          },
+          "kana": {
+            "default": false,
+            "description": "Write personal and place names in katakana (Japanese).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "audio_url",
+          "language"
+        ],
+        "type": "object"
+      },
+      "populated_payload": {
+        "audio_url": "https://input.test/source.wav",
+        "language": "ja",
+        "with_timestamps": true,
+        "diarization": true,
+        "keywords": [
+          "名前",
+          "model"
+        ],
+        "kana": true
+      }
+    },
+    {
+      "app_id": "hyper3d/rigging/animations",
+      "parameters": {},
+      "expected": {
+        "category": null
+      },
+      "populated": {
+        "category": "canine"
+      },
+      "populated_expected": {
+        "category": "canine"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "human",
+                  "canine",
+                  "bird",
+                  "fish",
+                  "heavyhooved",
+                  "leanhooved",
+                  "lizard",
+                  "rodentia",
+                  "seaturtle"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Filter stock animations by category. Omit to list all categories."
+          }
+        },
+        "type": "object"
+      },
+      "populated_payload": {
+        "category": "canine"
+      }
+    },
+    {
+      "app_id": "mureka/api/files/upload",
+      "parameters": {
+        "file_url": "https://input.test/source.wav",
+        "purpose": "reference"
+      },
+      "expected": {
+        "file_url": "https://input.test/source.wav",
+        "purpose": "reference"
+      },
+      "populated": {
+        "file_url": "https://input.test/source.wav",
+        "purpose": "soundtrack"
+      },
+      "populated_expected": {
+        "file_url": "https://input.test/source.wav",
+        "purpose": "soundtrack"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "file_url": {
+            "description": "Public HTTPS URL or data URI of the file to upload. Files must be 10 MB (10,485,760 bytes) or smaller, except for purpose='soundtrack', which accepts videos up to 100 MB (104,857,600 bytes) and images up to 50 MB (52,428,800 bytes).",
+            "type": "string"
+          },
+          "purpose": {
+            "description": "Intended use of the uploaded file. The returned ID can only be used in parameters that accept this purpose.",
+            "enum": [
+              "reference",
+              "melody",
+              "instrumental",
+              "voice",
+              "audio",
+              "remix",
+              "soundtrack",
+              "lyrics-video"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_url",
+          "purpose"
+        ],
+        "type": "object"
+      },
+      "populated_payload": {
+        "file_url": "https://input.test/source.wav",
+        "purpose": "soundtrack"
+      }
+    },
+    {
+      "app_id": "fal-ai/sam-3-1/image-rle",
+      "parameters": {
+        "image_url": "https://input.test/source.wav"
+      },
+      "expected": {
+        "image_url": "https://input.test/source.wav",
+        "prompt": "wheel",
+        "point_prompts": [],
+        "box_prompts": [],
+        "apply_mask": true,
+        "sync_mode": false,
+        "output_format": "png",
+        "return_multiple_masks": false,
+        "max_masks": 3,
+        "include_scores": false,
+        "include_boxes": false
+      },
+      "populated": {
+        "image_url": "https://input.test/source.wav",
+        "prompt": "person",
+        "point_prompts": [
+          {
+            "x": 1,
+            "y": 2,
+            "label": 1,
+            "object_id": 3,
+            "frame_index": 0
+          }
+        ],
+        "box_prompts": [
+          {
+            "x_min": 0,
+            "y_min": 0,
+            "x_max": 20,
+            "y_max": 30,
+            "object_id": 3,
+            "frame_index": 1
+          }
+        ],
+        "apply_mask": false,
+        "sync_mode": true,
+        "output_format": "webp",
+        "return_multiple_masks": true,
+        "max_masks": 32,
+        "include_scores": true,
+        "include_boxes": true
+      },
+      "populated_expected": {
+        "image_url": "https://input.test/source.wav",
+        "prompt": "person",
+        "point_prompts": [
+          {
+            "x": 1,
+            "y": 2,
+            "label": 1,
+            "object_id": 3,
+            "frame_index": 0
+          }
+        ],
+        "box_prompts": [
+          {
+            "x_min": 0,
+            "y_min": 0,
+            "x_max": 20,
+            "y_max": 30,
+            "object_id": 3,
+            "frame_index": 1
+          }
+        ],
+        "apply_mask": false,
+        "sync_mode": true,
+        "output_format": "webp",
+        "return_multiple_masks": true,
+        "max_masks": 32,
+        "include_scores": true,
+        "include_boxes": true
+      },
+      "schema": {
+        "$defs": {
+          "Sam31BoxPrompt": {
+            "additionalProperties": false,
+            "description": "Box prompt with frame index (image / image-rle / video-rle).",
+            "properties": {
+              "x_min": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "X min coordinate of the box."
+              },
+              "y_min": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Y min coordinate of the box."
+              },
+              "x_max": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "X max coordinate of the box."
+              },
+              "y_max": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Y max coordinate of the box."
+              },
+              "object_id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional object identifier. Boxes sharing an object id refine the same object."
+              },
+              "frame_index": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The frame index to interact with."
+              }
+            },
+            "type": "object"
+          },
+          "Sam31PointPrompt": {
+            "additionalProperties": false,
+            "description": "Point prompt with frame index (image / image-rle / video-rle).",
+            "properties": {
+              "x": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "X coordinate of the prompt."
+              },
+              "y": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Y coordinate of the prompt."
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      0,
+                      1
+                    ],
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "1 for foreground, 0 for background."
+              },
+              "object_id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional object identifier. Prompts sharing an object id refine the same object."
+              },
+              "frame_index": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The frame index to interact with."
+              }
+            },
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "image_url": {
+            "description": "URL of the image to be segmented.",
+            "type": "string"
+          },
+          "prompt": {
+            "default": "wheel",
+            "description": "Text prompt for segmentation.",
+            "type": "string"
+          },
+          "point_prompts": {
+            "description": "List of point prompts.",
+            "items": {
+              "$ref": "#/$defs/Sam31PointPrompt"
+            },
+            "type": "array"
+          },
+          "box_prompts": {
+            "description": "Box prompt coordinates (x_min, y_min, x_max, y_max). Multiple boxes supported; use object_id to group boxes for the same object or leave empty for separate objects.",
+            "items": {
+              "$ref": "#/$defs/Sam31BoxPrompt"
+            },
+            "type": "array"
+          },
+          "apply_mask": {
+            "default": true,
+            "description": "Apply the mask on the image.",
+            "type": "boolean"
+          },
+          "sync_mode": {
+            "default": false,
+            "description": "If True, the media will be returned as a data URI.",
+            "type": "boolean"
+          },
+          "output_format": {
+            "default": "png",
+            "description": "The format of the generated image.",
+            "enum": [
+              "jpeg",
+              "png",
+              "webp"
+            ],
+            "type": "string"
+          },
+          "return_multiple_masks": {
+            "default": false,
+            "description": "If True, return multiple generated masks as defined by `max_masks`.",
+            "type": "boolean"
+          },
+          "max_masks": {
+            "default": 3,
+            "description": "Maximum number of masks to return when `return_multiple_masks` is enabled.",
+            "maximum": 32,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "include_scores": {
+            "default": false,
+            "description": "Whether to include mask confidence scores.",
+            "type": "boolean"
+          },
+          "include_boxes": {
+            "default": false,
+            "description": "Whether to include bounding boxes for each mask (when available).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "image_url"
+        ],
+        "type": "object"
+      },
+      "populated_payload": {
+        "image_url": "https://input.test/source.wav",
+        "prompt": "person",
+        "point_prompts": [
+          {
+            "x": 1,
+            "y": 2,
+            "label": 1,
+            "object_id": 3,
+            "frame_index": 0
+          }
+        ],
+        "box_prompts": [
+          {
+            "x_min": 0,
+            "y_min": 0,
+            "x_max": 20,
+            "y_max": 30,
+            "object_id": 3,
+            "frame_index": 1
+          }
+        ],
+        "apply_mask": false,
+        "sync_mode": true,
+        "output_format": "webp",
+        "return_multiple_masks": true,
+        "max_masks": 32,
+        "include_scores": true,
+        "include_boxes": true
+      }
+    },
+    {
+      "app_id": "fal-ai/sam-3-1/video-rle",
+      "parameters": {
+        "video_url": "https://input.test/source.wav"
+      },
+      "expected": {
+        "video_url": "https://input.test/source.wav",
+        "prompt": "",
+        "point_prompts": [],
+        "box_prompts": [],
+        "apply_mask": false,
+        "detection_threshold": 0.5,
+        "max_num_objects": 16,
+        "mask_url": null,
+        "frame_index": 0,
+        "boundingbox_zip": false,
+        "return_object_rles": false
+      },
+      "populated": {
+        "video_url": "https://input.test/source.wav",
+        "prompt": "person, cloth",
+        "point_prompts": [
+          {
+            "x": 1,
+            "y": 2,
+            "label": 0,
+            "object_id": 1,
+            "frame_index": 4
+          }
+        ],
+        "box_prompts": [
+          {
+            "x_min": 0,
+            "y_min": 1,
+            "x_max": 20,
+            "y_max": 30,
+            "frame_index": 4
+          }
+        ],
+        "apply_mask": true,
+        "detection_threshold": 0.01,
+        "max_num_objects": 128,
+        "mask_url": "https://input.test/source.wav",
+        "frame_index": -1,
+        "boundingbox_zip": true,
+        "return_object_rles": true
+      },
+      "populated_expected": {
+        "video_url": "https://input.test/source.wav",
+        "prompt": "person, cloth",
+        "point_prompts": [
+          {
+            "x": 1,
+            "y": 2,
+            "label": 0,
+            "object_id": 1,
+            "frame_index": 4
+          }
+        ],
+        "box_prompts": [
+          {
+            "x_min": 0,
+            "y_min": 1,
+            "x_max": 20,
+            "y_max": 30,
+            "object_id": null,
+            "frame_index": 4
+          }
+        ],
+        "apply_mask": true,
+        "detection_threshold": 0.01,
+        "max_num_objects": 128,
+        "mask_url": "https://input.test/source.wav",
+        "frame_index": -1,
+        "boundingbox_zip": true,
+        "return_object_rles": true
+      },
+      "schema": {
+        "$defs": {
+          "Sam31BoxPrompt": {
+            "additionalProperties": false,
+            "description": "Box prompt with frame index (image / image-rle / video-rle).",
+            "properties": {
+              "x_min": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "X min coordinate of the box."
+              },
+              "y_min": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Y min coordinate of the box."
+              },
+              "x_max": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "X max coordinate of the box."
+              },
+              "y_max": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Y max coordinate of the box."
+              },
+              "object_id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional object identifier. Boxes sharing an object id refine the same object."
+              },
+              "frame_index": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The frame index to interact with."
+              }
+            },
+            "type": "object"
+          },
+          "Sam31PointPrompt": {
+            "additionalProperties": false,
+            "description": "Point prompt with frame index (image / image-rle / video-rle).",
+            "properties": {
+              "x": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "X coordinate of the prompt."
+              },
+              "y": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Y coordinate of the prompt."
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      0,
+                      1
+                    ],
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "1 for foreground, 0 for background."
+              },
+              "object_id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional object identifier. Prompts sharing an object id refine the same object."
+              },
+              "frame_index": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The frame index to interact with."
+              }
+            },
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "video_url": {
+            "description": "The URL of the video to be segmented.",
+            "type": "string"
+          },
+          "prompt": {
+            "default": "",
+            "description": "Text prompt for segmentation. Use commas to track multiple objects (e.g., 'person, cloth').",
+            "type": "string"
+          },
+          "point_prompts": {
+            "description": "List of point prompts with frame indices.",
+            "items": {
+              "$ref": "#/$defs/Sam31PointPrompt"
+            },
+            "type": "array"
+          },
+          "box_prompts": {
+            "description": "List of box prompts with optional frame_index.",
+            "items": {
+              "$ref": "#/$defs/Sam31BoxPrompt"
+            },
+            "type": "array"
+          },
+          "apply_mask": {
+            "default": false,
+            "description": "Apply the mask on the video.",
+            "type": "boolean"
+          },
+          "detection_threshold": {
+            "default": 0.5,
+            "description": "Detection confidence threshold (0.01-1.0). Lower = more detections but less precise. Defaults: 0.5 for existing, 0.7 for new objects. Try 0.2-0.3 if text prompts fail.",
+            "maximum": 1.0,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "max_num_objects": {
+            "default": 16,
+            "description": "Maximum number of objects to track in the video.",
+            "maximum": 128,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "mask_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional initial mask URL."
+          },
+          "frame_index": {
+            "default": 0,
+            "description": "Frame index used for initial interaction when mask_url is provided.",
+            "type": "integer"
+          },
+          "boundingbox_zip": {
+            "default": false,
+            "description": "Return per-frame bounding box overlays as a zip archive.",
+            "type": "boolean"
+          },
+          "return_object_rles": {
+            "default": false,
+            "description": "Also return every tracked object's own mask in each frame, with an id the object keeps for the whole video. The merged rle is returned as before.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "video_url"
+        ],
+        "type": "object"
+      },
+      "populated_payload": {
+        "video_url": "https://input.test/source.wav",
+        "prompt": "person, cloth",
+        "point_prompts": [
+          {
+            "x": 1,
+            "y": 2,
+            "label": 0,
+            "object_id": 1,
+            "frame_index": 4
+          }
+        ],
+        "box_prompts": [
+          {
+            "x_min": 0,
+            "y_min": 1,
+            "x_max": 20,
+            "y_max": 30,
+            "frame_index": 4
+          }
+        ],
+        "apply_mask": true,
+        "detection_threshold": 0.01,
+        "max_num_objects": 128,
+        "mask_url": "https://input.test/source.wav",
+        "frame_index": -1,
+        "boundingbox_zip": true,
+        "return_object_rles": true
+      }
+    }
+  ]
+}

@@ -328,3 +328,33 @@ class MurekaSongRemixConfig(_MurekaSongSourceConfig):
         max_length=5000,
         description="Complete lyrics for the remixed song, up to 5,000 characters.",
     )
+
+
+class MurekaFilesUploadConfig(FalModel):
+    seed_field: ClassVar[str | None] = None
+
+    app_id: ClassVar[str] = "mureka/api/files/upload"
+    file_url: str = Field(
+        ...,
+        description=(
+            "Public HTTPS URL or data URI of the file to upload. Files must be 10 MB "
+            "(10,485,760 bytes) or smaller, except for purpose='soundtrack', which accepts "
+            "videos up to 100 MB (104,857,600 bytes) and images up to 50 MB (52,428,800 bytes)."
+        ),
+    )
+    purpose: Literal[
+        "reference",
+        "melody",
+        "instrumental",
+        "voice",
+        "audio",
+        "remix",
+        "soundtrack",
+        "lyrics-video",
+    ] = Field(
+        ...,
+        description=(
+            "Intended use of the uploaded file. "
+            "The returned ID can only be used in parameters that accept this purpose."
+        ),
+    )

@@ -19,6 +19,11 @@ gev = "gevanni.cli:app"
 media = [
     "opencv-python-headless>=4.13.0.92",
 ]
+server = [
+    "fastapi>=0.165.0",
+    "uvicorn>=0.55.0",
+    "python-multipart>=0.0.34",
+]
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-xdist>=3", "ruff>=0.5"]

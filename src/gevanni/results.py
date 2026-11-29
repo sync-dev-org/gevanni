@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from gevanni.auth import redact
 
 if TYPE_CHECKING:
+    from gevanni.errors import GevanniError
     from gevanni.jobs import Job
 
 
@@ -67,6 +68,27 @@ class Result:
     def __post_init__(self) -> None:
         if self.reference is None:
             object.__setattr__(self, "reference", InteractionReference(self.request_id))
+
+
+@dataclass(frozen=True)
+class GenerationEvent:
+    """Acceptance or final outcome of one generation, independently of its siblings.
+
+    Iterations are numbered from one, including run's single generation. Matrix
+    events use the original cell number instead and include its standalone job.
+    The job includes any automatically assigned seed. A finished event may carry
+    an error, with its last known result when acceptance was already established.
+    """
+
+    kind: Literal["accepted", "finished"]
+    job: Job
+    iteration: int | None = None
+    cell: int | None = None
+    result: Result | None = None
+    error: GevanniError | None = None
+
+
+GenerationObserver = Callable[[GenerationEvent], Awaitable[None] | None]
 
 
 @dataclass(frozen=True)

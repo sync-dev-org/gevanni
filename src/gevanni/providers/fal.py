@@ -129,6 +129,7 @@ from gevanni.providers._fal_hyper3d import (
     Hyper3dLowpolyImageTo3dConfig,
     Hyper3dLowpolyMeshTo3dConfig,
     Hyper3dLowpolyTextTo3dConfig,
+    Hyper3dRiggingAnimationsConfig,
     Hyper3dRiggingConfig,
 )
 from gevanni.providers._fal_ideogram import (
@@ -205,6 +206,7 @@ from gevanni.providers._fal_kling_v4_image import (
     KlingV4LongImageConfig,
     KlingV4TextToImageConfig,
 )
+from gevanni.providers._fal_kotoba import KotobaSttV1SpeechToTextConfig
 from gevanni.providers._fal_krea import (
     Krea3EditConfig,
     Krea3EditLoraConfig,
@@ -282,8 +284,12 @@ from gevanni.providers._fal_models import (
     KlingV4FlashReferenceToVideo,
     QwenImage3Edit,
     QwenImage3TextToImage,
+    _is_local_input,
+    _is_url_field,
+    _local_input_paths,
 )
 from gevanni.providers._fal_mureka import (
+    MurekaFilesUploadConfig,
     MurekaInstrumentalConfig,
     MurekaSongConfig,
     MurekaSongExtendConfig,
@@ -338,7 +344,9 @@ from gevanni.providers._fal_recraft import (
 )
 from gevanni.providers._fal_sam import (
     Sam31ImageConfig,
+    Sam31ImageRleConfig,
     Sam31VideoConfig,
+    Sam31VideoRleConfig,
 )
 from gevanni.providers._fal_seed_tts import (
     SeedTtsV3Config,
@@ -540,6 +548,11 @@ class FalProvider(Provider):
         **{
             model.app_id: model
             for model in (
+                KotobaSttV1SpeechToTextConfig,
+                Hyper3dRiggingAnimationsConfig,
+                MurekaFilesUploadConfig,
+                Sam31ImageRleConfig,
+                Sam31VideoRleConfig,
                 Gemini31FlashTtsConfig,
                 Gemini38FlashLiteTtsConfig,
                 Gemini38FlashTtsConfig,
@@ -924,6 +937,10 @@ class FalProvider(Provider):
     def config_secrets(cls, config: Any) -> set[str]:
         return {config.api_key} if isinstance(config, FalConfig) and config.api_key else set()
 
+    @classmethod
+    def _local_inputs(cls, parameters: Model) -> tuple[Path, ...]:
+        return (*super()._local_inputs(parameters), *_local_input_paths(parameters.model_dump()))
+
     async def headers(self, method: str, url: str) -> dict[str, str]:
         config = self._config if self._config is not None else FalConfig().resolved()
         return {"Authorization": f"Key {config.api_key}"}
@@ -1098,19 +1115,12 @@ class FalProvider(Provider):
     async def _upload_inputs(self, value: Any, *, url_field: bool = False) -> Any:
         if isinstance(value, dict):
             return {
-                key: await self._upload_inputs(
-                    item, url_field=key.lower().endswith(("url", "urls"))
-                )
+                key: await self._upload_inputs(item, url_field=_is_url_field(key))
                 for key, item in value.items()
             }
         if isinstance(value, list):
             return [await self._upload_inputs(item, url_field=url_field) for item in value]
-        if (
-            url_field
-            and isinstance(value, str)
-            and not value.startswith("data:")
-            and urlparse(value).scheme not in {"http", "https"}
-        ):
+        if url_field and _is_local_input(value):
             return await self.upload_file(Path(value))
         return value
 
@@ -1160,7 +1170,10 @@ class FalProvider(Provider):
             return replace(
                 interaction,
                 media=tuple(_media(file) for file in _file_objects(result)),
-                metadata={**interaction.metadata, **result},
+                metadata={**interaction.metadata, **result}
+                if isinstance(result, dict)
+                else interaction.metadata,
+                value=result,
             )
         except Exception as error:
             if isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 499:
