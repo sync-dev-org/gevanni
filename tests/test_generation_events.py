@@ -125,9 +125,10 @@ def test_synchronous_completion_and_observer_failure_preserve_the_result(
 
         assert isinstance(events[0], GenerationEvent)
         assert [(event.kind, event.iteration, event.cell) for event in events] == [
-            ("finished", 1, None)
+            ("submitted", 1, None),
+            ("finished", 1, None),
         ]
-        assert events[0].result == result
+        assert events[-1].result == result
         assert result.status == "completed"
         assert result.request_id is None
         assert result.artifacts[0].data == b"image 1"
@@ -212,9 +213,11 @@ def test_topaz_notifies_before_followup_requests_and_retains_reference_on_failur
                     result = await asyncio.wait_for(task, 2)
                     assert result.status == "failed"
                     assert result.reference == accepted.result.reference
-                    assert events[1].result == result
-                    assert events[1].error is None
-                assert [event.kind for event in events] == ["accepted", "finished"]
+                    assert events[-1].result == result
+                    assert events[-1].error is None
+                assert [event.kind for event in events] == (
+                    ["accepted", "finished"] if failure else ["accepted", "submitted", "finished"]
+                )
             finally:
                 release.set()
                 if not task.done():
@@ -334,14 +337,14 @@ def test_matrix_notifications_keep_cell_numbers_jobs_and_saved_results_when_resu
                 output=output,
                 on_event=events.append,
             )
-        assert [event.cell for event in events] == [2, 2]
+        assert [event.cell for event in events] == [2, 2, 2]
         assert all(event.iteration is None for event in events)
         assert events[0].job.parameters["prompt"] == "B"
         assert events[0].job.matrix_axes is None
         assert events[0].job.output_dir == output.output_dir / "c2-v1-1"
-        assert events[1].result == result.cells[0].result
-        assert events[1].result.take == 1
-        assert events[1].result.artifacts[0].file_path.read_bytes() == b"image 2"
+        assert events[-1].result == result.cells[0].result
+        assert events[-1].result.take == 1
+        assert events[-1].result.artifacts[0].file_path.read_bytes() == b"image 2"
         assert result.skipped_cells[0].cell == 1
 
     asyncio.run(exercise())

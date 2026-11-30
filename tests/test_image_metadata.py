@@ -114,7 +114,7 @@ def test_saved_image_contains_runnable_redacted_record_without_changing_compress
     assert not list(path.parent.glob("*.json"))
     embedded = read_record(path)
     assert "secret-token" not in json.dumps(embedded)
-    assert embedded["schema"] == "gevanni.result" and embedded["schema_version"] == 1
+    assert embedded["schema"] == "gevanni.result" and embedded["schema_version"] == 2
     generator = {
         "name": "gevanni",
         "version": version("gevanni"),
@@ -134,7 +134,7 @@ def test_saved_image_contains_runnable_redacted_record_without_changing_compress
     assert embedded == {
         **sidecar_record,
         "schema": "gevanni.result",
-        "schema_version": 1,
+        "schema_version": 2,
         "generator": generator,
     }
     assert load_job(sidecar).parameters == embedded["parameters"]
@@ -360,7 +360,7 @@ def test_aggregate_helpers_embed_only_current_result_and_handle_blocked_json(tmp
         **sidecar_record,
         "results": sidecar_record["results"][-1:],
         "schema": "gevanni.result",
-        "schema_version": 1,
+        "schema_version": 2,
         "generator": generator,
     }
     assert len(sidecar_record["results"]) == 2
@@ -667,7 +667,7 @@ def test_rest_service_embeds_and_exposes_warnings_separately(tmp_path, monkeypat
                 assert any("metadata" in w["message"] for w in warnings)
             else:
                 embedded = read_record(path)
-                assert not warnings and embedded["schema_version"] == 1
+                assert not warnings and embedded["schema_version"] == 2
                 assert embedded["generator"] == {
                     "name": "gevanni",
                     "version": version("gevanni"),

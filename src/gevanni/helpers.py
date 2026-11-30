@@ -461,7 +461,7 @@ def embed_result_metadata(
 
     PNG uses UTF-8 iTXt ``gevanni``; JPEG uses Exif UserComment with an ASCII
     identifier and escaped JSON. Compressed image bytes are retained. The record
-    adds ``schema: gevanni.result``, ``schema_version: 1`` and ``generator`` to the
+    adds ``schema: gevanni.result``, ``schema_version: 2`` and ``generator`` to the
     result JSON structure. ``provider`` is the generating provider's CLI name,
     such as ``gemini`` or ``vertex-ai``. Generator hints include the installed
     package version and job model. This helper needs ``media`` but never needs a

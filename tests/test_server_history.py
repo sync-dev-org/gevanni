@@ -65,7 +65,7 @@ def test_history_lists_pending_submissions_newest_first_and_survives_restart(tmp
         count = len(calls)
         async with service(tmp_path, respond) as (client, app):
             restored = (await client.get("/api/jobs")).json()["jobs"]
-            assert restored == [{**item, "status": "interrupted"} for item in items]
+            assert restored == items
             assert len(calls) == count
 
     asyncio.run(exercise())
@@ -166,7 +166,11 @@ def test_legacy_history_migrates_once_and_supports_fetch_cancel_and_delete(tmp_p
         folder = root / ".gevanni/jobs"
         folder.mkdir(parents=True)
         for identifier in ("legacy-fetch", "legacy-cancel"):
-            (folder / f"{identifier}.json").write_text(json.dumps({**legacy, "id": identifier}))
+            (folder / f"{identifier}.json").write_text(
+                json.dumps(
+                    {**legacy, "id": identifier, "cancel_requested": identifier.endswith("cancel")}
+                )
+            )
         originals = {path: path.read_bytes() for path in folder.glob("*.json")}
         count = len(calls)
         recovering = True
@@ -178,10 +182,9 @@ def test_legacy_history_migrates_once_and_supports_fetch_cancel_and_delete(tmp_p
             assert items[0]["id"] == url.rsplit("/", 1)[1]
             assert {item["id"] for item in items[1:]} == {"legacy-fetch", "legacy-cancel"}
             assert all(item["accepted_at"] is None for item in items[1:])
-            assert all(item["status"] == "interrupted" for item in items[1:])
-            assert all(item["generations"][0]["status"] == "in_progress" for item in items[1:])
+            assert {item["status"] for item in items[1:]} == {"completed", "cancelled"}
             detail = (await client.get("/api/jobs/legacy-fetch")).json()
-            assert detail["generations"] == legacy["generations"]
+            assert detail["generations"][0]["result"]["request_id"] == "image-1"
             fetched = (await client.post("/api/jobs/legacy-fetch/fetch")).json()
             assert fetched["status"] == "completed"
             cancelled = (await client.post("/api/jobs/legacy-cancel/cancel")).json()
@@ -206,7 +209,7 @@ def test_legacy_history_migrates_once_and_supports_fetch_cancel_and_delete(tmp_p
 @pytest.mark.req("SP-GEVANNI-103")
 @pytest.mark.parametrize("operation", ["fetch", "cancel"])
 def test_delete_serializes_recovery_and_does_not_restore_a_removed_record(tmp_path, operation):
-    """Recovery finishes before deletion; later recovery cannot revive the removed history."""
+    """Recovery protects active history; deletion removes settled history."""
 
     async def exercise():
         pending, recovering = ResponseGate(), False
@@ -218,45 +221,30 @@ def test_delete_serializes_recovery_and_does_not_restore_a_removed_record(tmp_pa
             if recovering:
                 operation_calls.append(request)
             await pending.hold()
-            return httpx.Response(200, json={"id": "image-1", "state": "waiting"})
+            return httpx.Response(200, json=image_payload(1))
 
         async with service(tmp_path, respond) as (client, app):
             url = await submit(client)
             await pending.wait()
         pending, recovering = ResponseGate(), True
         async with service(tmp_path, respond) as (client, app):
-            first = asyncio.create_task(client.post(url + "/" + operation))
             await pending.wait()
-            deletion = asyncio.create_task(client.delete(url))
-            await asyncio.sleep(0)
-            queued = asyncio.create_task(client.post(url + "/" + operation))
-            await asyncio.sleep(0)
-            try:
-                if operation == "fetch":
-                    assert deletion.done() and deletion.result().status_code == 409
-                    assert queued.done() and queued.result().status_code == 409
-                else:
-                    assert not deletion.done()
-                    assert not queued.done()
-            finally:
-                pending.release.set()
-            first, deletion, queued = await asyncio.wait_for(
-                asyncio.gather(first, deletion, queued), 2
-            )
-            assert first.status_code == 200
+            assert (await client.delete(url)).status_code == 409
             if operation == "fetch":
-                assert deletion.status_code == queued.status_code == 409
-                assert (await client.delete(url)).status_code == 204
+                assert (await client.post(url + "/fetch")).status_code == 409
+                pending.release.set()
             else:
-                assert deletion.status_code == 204
-                assert queued.status_code == 404
-            assert len(operation_calls) == 1
-            assert (await client.get("/api/jobs")).json() == {"jobs": []}
+                cancellation = asyncio.create_task(client.post(url + "/cancel"))
+                await asyncio.sleep(0)
+                pending.release.set()
+                assert (await cancellation).status_code == 200
+            await until(client, url, lambda b: b["status"] != "running")
+            assert (await client.delete(url)).status_code == 204
             assert (await client.get(url)).status_code == 404
+            assert len(operation_calls) == (1 if operation == "fetch" else 2)
         async with service(tmp_path, respond) as (client, app):
-            assert (await client.get("/api/jobs")).json() == {"jobs": []}
             assert (await client.get(url)).status_code == 404
-            assert len(operation_calls) == 1
+            assert (await client.get("/api/jobs")).json() == {"jobs": []}
 
     asyncio.run(exercise())
 

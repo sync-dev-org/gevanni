@@ -145,6 +145,24 @@ class Session:
             )
             return self._runner
 
+    async def fetch_unit(
+        self,
+        unit: GenerationUnit,
+        reference: InteractionReference,
+        *,
+        wait: bool = True,
+        on_event: GenerationObserver | None = None,
+        stop: asyncio.Event | None = None,
+    ) -> Result:
+        """Retrieve an accepted unit using its original position, layout and poll settings."""
+        try:
+            runner = await self._get_runner()
+            return await runner.fetch_unit(unit, reference, wait=wait, on_event=on_event, stop=stop)
+        except Exception as error:
+            error = public_error(error, self.secrets)
+            error.iteration, error.cell = unit.iteration, unit.cell
+            raise error from None
+
     async def run(
         self,
         job: Job,

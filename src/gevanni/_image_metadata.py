@@ -96,7 +96,7 @@ def embed_metadata(data: bytes, record: dict[str, Any]) -> bytes:
     # Keep media optional, including for PNG's standard-library chunk writer.
     from PIL import Image  # noqa: F401
 
-    payload = {**record, "schema": "gevanni.result", "schema_version": 1}
+    payload = {**record, "schema": "gevanni.result", "schema_version": 2}
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return _png(data, json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8"))
     if data.startswith(b"\xff\xd8"):

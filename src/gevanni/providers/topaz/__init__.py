@@ -38,6 +38,8 @@ from gevanni.providers.topaz.models import (
 )
 from gevanni.results import ExternalReceipt, InteractionReference, _redact_value
 
+_VIDEO_PROCESSING = {"initializing", "preprocessing", "processing", "postprocessing"}
+
 
 @dataclass(frozen=True)
 class TopazConfig:
@@ -88,10 +90,7 @@ class TopazProvider(Provider):
         "Canceled": "cancelled",
         "requested": "in_progress",
         "accepted": "in_progress",
-        "initializing": "in_progress",
-        "preprocessing": "in_progress",
-        "processing": "in_progress",
-        "postprocessing": "in_progress",
+        **dict.fromkeys(_VIDEO_PROCESSING, "in_progress"),
         "queued": "in_progress",
         "canceling": "in_progress",
         "complete": "completed",
@@ -312,9 +311,19 @@ class TopazProvider(Provider):
         payload = response.json()
         raw = payload["status"]
         status = self.normalize_status(raw)
+        if model.api_family == "video" and ("uploadId" in payload or "urls" in payload):
+            status = "requires_continuation"
         metadata = self._metadata(payload)
         media = ()
         receipt = None
+        submission = None
+        if model.api_family == "video" and status != "requires_continuation":
+            if raw == "canceling":
+                submission = "canceling"
+            elif raw in _VIDEO_PROCESSING or raw == "complete":
+                submission = "complete"
+            else:
+                submission = "incomplete"
         if status == "completed":
             if reference.external_destination is not None:
                 destination = reference.external_destination
@@ -372,6 +381,7 @@ class TopazProvider(Provider):
             provider_status=raw,
             metadata=metadata,
             receipt=receipt,
+            submission=submission,
         )
 
     async def cancel(self, request_id: InteractionReference | str) -> None:

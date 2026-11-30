@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from pydantic import BaseModel
 
@@ -45,6 +45,7 @@ class Interaction:
     metadata: dict[str, Any] = field(default_factory=dict)
     receipt: ExternalReceipt | None = None
     value: Any = _NO_VALUE
+    submission: Literal["complete", "incomplete", "canceling"] | None = None
 
 
 AcceptanceObserver = Callable[[Interaction], Awaitable[None]]

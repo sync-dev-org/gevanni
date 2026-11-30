@@ -317,34 +317,31 @@ class Runner:
                 model=job.app_id,
             )
             interaction = replace(interaction, metadata={**interaction.metadata, **metadata})
-            try:
-                async with asyncio.timeout(poll_timeout):
-                    if (
-                        self.provider.idempotency_header is not None
-                        and interaction.status != "in_progress"
-                        and interaction.reference.request_id is not None
-                        and interaction.reference.can_fetch
-                    ):
-                        # Idempotent APIs can return an older state for the same key.
-                        # Waiting generations are already confirmed by the poll loop.
-                        reference = self.provider.operation_reference(
-                            interaction.reference, "fetch"
-                        )
-                        interaction = _continue_interaction(
-                            await self.provider.fetch(reference), previous=interaction
-                        )
-                    while interaction.status == "in_progress":
-                        reference = self.provider.operation_reference(
-                            interaction.reference, "fetch"
-                        )
-                        await asyncio.sleep(poll_interval)
-                        interaction = _continue_interaction(
-                            await self.provider.fetch(reference), previous=interaction
-                        )
-            except TimeoutError:
-                raise TimeoutError(
-                    "Timed out waiting for the interaction; use fetch to resume"
-                ) from None
+            await _notify(
+                on_event,
+                GenerationEvent(
+                    "submitted",
+                    event_job,
+                    iteration,
+                    cell,
+                    replace(
+                        self._public_result(interaction),
+                        metadata={**interaction.metadata, "submitted_at": submitted_at},
+                        iteration=iteration,
+                        cell=cell,
+                    ),
+                ),
+                self.provider.secrets,
+            )
+            refresh = (
+                self.provider.idempotency_header is not None
+                and interaction.status != "in_progress"
+                and interaction.reference.request_id is not None
+                and interaction.reference.can_fetch
+            )
+            interaction = await self._wait(
+                interaction, poll_interval, poll_timeout, refresh=refresh
+            )
             result = await self._result(output, interaction, cell=cell, take=take)
             result = replace(result, iteration=iteration, cell=cell)
             if result.status == "completed":
@@ -391,6 +388,79 @@ class Runner:
             )
             raise error from None
 
+    async def _wait(self, interaction, interval, timeout, stop=None, *, refresh=False, poll=True):
+        try:
+            async with asyncio.timeout(timeout):
+                if refresh:
+                    reference = self.provider.operation_reference(interaction.reference, "fetch")
+                    interaction = _continue_interaction(
+                        await self.provider.fetch(reference), previous=interaction
+                    )
+                while poll and interaction.status == "in_progress":
+                    if stop is not None and stop.is_set():
+                        break
+                    reference = self.provider.operation_reference(interaction.reference, "fetch")
+                    await asyncio.sleep(interval)
+                    interaction = _continue_interaction(
+                        await self.provider.fetch(reference), previous=interaction
+                    )
+        except TimeoutError:
+            raise _accepted_error(
+                interaction,
+                TimeoutError("Timed out waiting for the interaction; use fetch to resume"),
+            ) from None
+        except AcceptedInteractionError:
+            raise
+        except Exception as error:
+            raise _accepted_error(interaction, error) from None
+        return interaction
+
+    async def fetch_unit(self, unit, reference, *, wait=True, on_event=None, stop=None):
+        reference = self.provider.operation_reference(reference, "fetch", model=unit.job.app_id)
+        interaction = Interaction(reference.request_id, "in_progress", reference=reference)
+        try:
+            model = self.provider.model_for(unit.job.app_id)
+            interval = self.poll_interval if self.poll_interval is not None else model.poll_interval
+            timeout = self.poll_timeout if self.poll_timeout is not None else model.poll_timeout
+            interval = 2.0 if interval is None else interval
+            timeout = 1800.0 if timeout is None else timeout
+            interaction = await self._wait(
+                interaction, interval, timeout, stop, refresh=True, poll=wait
+            )
+            result = await self._result(unit.output, interaction, cell=unit.cell, take=unit.take)
+            result = replace(result, iteration=unit.iteration, cell=unit.cell)
+        except Exception as error:
+            if interaction is not None and not isinstance(error, AcceptedInteractionError):
+                error = _accepted_error(interaction, error)
+            error.iteration, error.cell = unit.iteration, unit.cell
+            if isinstance(error, AcceptedInteractionError):
+                error.result = replace(error.result, iteration=unit.iteration, cell=unit.cell)
+            await _notify(
+                on_event,
+                GenerationEvent(
+                    "finished",
+                    unit.job,
+                    unit.iteration,
+                    unit.cell,
+                    error.result if isinstance(error, AcceptedInteractionError) else None,
+                    error,
+                ),
+                self.provider.secrets,
+            )
+            raise error from None
+        await _notify(
+            on_event,
+            GenerationEvent(
+                "finished",
+                unit.job,
+                unit.iteration,
+                unit.cell,
+                result,
+            ),
+            self.provider.secrets,
+        )
+        return result
+
     async def fetch(
         self,
         job: OutputJob | None,
@@ -431,6 +501,7 @@ class Runner:
                 provider_status=interaction.provider_status,
                 metadata=interaction.metadata,
                 receipt=interaction.receipt,
+                submission=interaction.submission,
             ),
             self.provider.secrets,
         )
@@ -479,6 +550,7 @@ class Runner:
             return replace(result, artifacts=artifacts)
         # Scanning and save_outputs' exclusive mkdir have no await between them,
         # so tasks on this loop observe the reserved take before choosing their own.
+        reuse = take is not None
         take = next_take(output.output_dir) if take is None else take
         paths, receipt = await save_outputs(
             output,
@@ -488,6 +560,7 @@ class Runner:
             receipt=result.receipt,
             request_id=result.request_id,
             cell=cell,
+            reuse=reuse,
         )
         artifacts = tuple(
             Artifact(mime_type=item.mime_type, file_path=path)

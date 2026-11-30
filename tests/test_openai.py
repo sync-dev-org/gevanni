@@ -143,6 +143,7 @@ def test_background_response_polls_then_preserves_the_complete_answer(tmp_path, 
     assert result.metadata["request_id"] == "http-request-1"
     assert [(e.kind, e.result.provider_status) for e in events] == [
         ("accepted", "queued"),
+        ("submitted", "queued"),
         ("finished", "completed"),
     ]
     (artifact,) = result.artifacts

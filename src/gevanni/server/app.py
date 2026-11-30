@@ -84,6 +84,7 @@ def create_app(
                 max_concurrency=max_concurrency,
                 input_store=app.state.input_store,
             )
+            app.state.jobs.start()
             try:
                 yield
             finally:

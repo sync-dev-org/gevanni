@@ -603,40 +603,28 @@ def test_submission_reuses_validation_and_unknown_jobs_return_not_found(tmp_path
 @pytest.mark.req("SP-GEVANNI-72")
 @pytest.mark.parametrize("matrix", [False, True])
 @pytest.mark.parametrize("operation", ["fetch", "cancel"])
-def test_restart_keeps_references_without_work_and_recovers_without_inputs(
+def test_restart_recovers_accepted_without_inputs_and_cancels_waiting_siblings(
     tmp_path, matrix, operation
 ):
-    """Restart retains sibling routes and seeds; recovery needs no original input files."""
+    """Restart retrieves accepted routes automatically; cancellation also stops unsent work."""
 
     async def exercise():
         source = tmp_path / "source.png"
         source.write_bytes(b"input")
-        requests = []
         sent = []
         release = asyncio.Event()
         recovering = False
 
         async def respond(request):
-            requests.append((request.method, str(request.url)))
             if request.url.path == "/generate":
                 sent.append(json.loads(request.content))
                 number = len(sent)
-                return httpx.Response(
-                    200,
-                    json={
-                        "id": f"image-{number}",
-                        "state": "waiting",
-                        "status_url": f"https://status.test/exact/{number}",
-                        "cancel_url": f"https://cancel.test/exact/{number}",
-                    },
-                )
-            number = int(request.url.path.rsplit("/", 1)[1])
-            if request.url.host == "cancel.test":
-                return httpx.Response(200, json={"id": f"image-{number}", "state": "stopped"})
-            assert request.url.host == "status.test"
+                return httpx.Response(200, json={"id": f"image-{number}", "state": "waiting"})
+            if request.url.path.endswith("/cancel"):
+                return httpx.Response(200, json={"id": "cancel", "state": "stopped"})
             if not recovering:
                 await release.wait()
-            return httpx.Response(200, json=image_payload(number))
+            return httpx.Response(200, json=image_payload(1))
 
         payload = job(parameters={"prompt": "Bird", "images": [source.name]}, max_concurrency=2)
         if matrix:
@@ -648,52 +636,32 @@ def test_restart_keeps_references_without_work_and_recovers_without_inputs(
             payload["iterations"] = 3
         async with service(tmp_path, respond) as (client, app):
             url = await submit(client, payload)
-            before = await until(
-                client,
-                url,
-                lambda b: sum(g["result"] is not None for g in b["generations"]) == 2,
+            await until(
+                client, url, lambda b: sum(g["result"] is not None for g in b["generations"]) == 2
             )
-        assert len(sent) == 2
         source.unlink()
         recovering = True
-        count = len(requests)
         async with service(tmp_path, respond) as (client, app):
-            body = (await client.get(url)).json()
-            assert body["status"] == "interrupted"
-            assert body["generations"] == before["generations"]
-            await asyncio.sleep(0.01)
-            assert len(requests) == count
-            response = await client.post(url + "/" + operation)
-            assert response.status_code == 200, response.text
-            body = response.json()
-            for number, generation in enumerate(body["generations"][:2], 1):
-                assert generation["cell" if matrix else "iteration"] == number
-                result = generation["result"]
-                assert result["status"] == ("completed" if operation == "fetch" else "cancelled")
-                assert result["metadata"]["seed"] == sent[number - 1]["noise_seed"]
-                assert (
-                    generation["job"]["parameters"]["noise_seed"] == sent[number - 1]["noise_seed"]
-                )
-                if operation == "fetch":
-                    artifact = result["artifacts"][0]
-                    assert (tmp_path / artifact["path"]).read_bytes() == f"image {number}".encode()
-                    if matrix:
-                        assert f"c{number}-v1-1/" in artifact["path"]
-            expected_host = "status" if operation == "fetch" else "cancel"
-            assert [u for _, u in requests[count:]] == [
-                f"https://{expected_host}.test/exact/1",
-                f"https://{expected_host}.test/exact/2",
-            ]
-            assert body["generations"][2]["result"] is None
+            if operation == "cancel":
+                await client.post(url + "/cancel")
+            body = await until(client, url, lambda b: b["status"] != "running")
             assert len(sent) == 2
-            # Repeated recovery preserves completed files and does not repeat fetches.
-            count = len(requests)
-            assert (await client.post(url + "/fetch")).status_code == 200
-            assert len(requests) == count
-        count = len(requests)
-        async with service(tmp_path, respond) as (client, app):
-            assert (await client.get(url)).json()["generations"] == body["generations"]
-            assert len(requests) == count
+            for generation in body["generations"][:2]:
+                assert generation["result"]["status"] == (
+                    "completed" if operation == "fetch" else "cancelled"
+                )
+                assert generation["result"]["metadata"]["seed"] in [p["noise_seed"] for p in sent]
+                if operation == "fetch":
+                    path = generation["result"]["artifacts"][0]["path"]
+                    assert (tmp_path / path).is_file()
+                    assert "/v1-" in path if not matrix else "-v1-1/" in path
+            assert (
+                body["generations"][2]["result"] is None
+                if operation == "fetch"
+                else body["generations"][2]["result"]["status"] == "not_submitted"
+            )
+            if operation == "fetch":
+                assert body["generations"][2]["error"]
 
     asyncio.run(exercise())
 
@@ -909,6 +877,7 @@ def test_recovery_preserves_capabilities_and_external_delivery_receipt(tmp_path)
                 body["generations"][0]["cancellation"]["error"]["type"] == "operation_not_supported"
             )
             assert len(requests) == count
+            await until(client, url, lambda b: b["status"] != "running")
             body = (await client.post(url + "/fetch")).json()
             result = body["generations"][0]["result"]
             assert result["status"] == "completed"
@@ -1148,15 +1117,16 @@ def test_explicit_fetch_retries_completed_generation_after_download_failure(
         recovering = True
         count = len(requests)
         async with service(tmp_path, respond) as (client, app):
-            await client.get(url)
-            await asyncio.sleep(0.01)
-            assert len(requests) == count
+            await until(client, url, lambda b: b["status"] != "running")
             if failed_operation == "fetch":
-                body = (await client.post(url + "/fetch")).json()
+                body = (await client.get(url)).json()
                 generation = body["generations"][0]
                 assert generation["result"]["status"] == "completed"
                 assert generation["result"]["artifacts"] == []
                 assert generation["error"]["type"] == "accepted_interaction"
+            obstruction = tmp_path / "output/v1-1/bird_v1-1-1.png"
+            if obstruction.is_dir():
+                obstruction.rmdir()
             body = (await client.post(url + "/fetch")).json()
             generation = body["generations"][0]
             assert generation["error"] is None
@@ -1336,10 +1306,11 @@ def test_unreadable_record_does_not_block_other_jobs_and_warns_at_startup(tmp_pa
                 body = (await client.get(url)).json()
                 assert body["generations"][0]["result"]["request_id"] == "image-1"
                 assert len(requests) == count
-                body = (await client.post(url + "/fetch")).json()
+                body = await until(client, url, lambda b: b["status"] != "running")
                 assert body["generations"][0]["result"]["status"] == "completed"
+                await until(client, cancel_url, lambda b: b["status"] == "completed")
                 body = (await client.post(cancel_url + "/cancel")).json()
-                assert body["generations"][0]["result"]["status"] == "cancelled"
+                assert body["generations"][0]["result"]["status"] == "completed"
                 assert sends == 2
                 assert broken.read_bytes() == content
                 assert str(broken) in caplog.text

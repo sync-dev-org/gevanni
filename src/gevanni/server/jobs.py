@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import json
 from contextlib import suppress
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -11,15 +12,16 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from gevanni import Session, write_result_helpers
+from gevanni import GenerationPlan, GenerationUnit, Session, write_result_helpers
 from gevanni.errors import (
     AcceptedInteractionError,
     APIError,
     JobValidationError,
     OperationNotSupportedError,
     TransportError,
+    validation_error,
 )
-from gevanni.jobs import Job, OutputJob, StoredJob
+from gevanni.jobs import Job, Output, OutputJob, StoredJob
 from gevanni.providers.base import Provider
 from gevanni.results import GenerationEvent, InteractionReference, Result
 from gevanni.server.capacity import UnitCapacity
@@ -172,6 +174,8 @@ class JobService:
             self._generation(unit.iteration, unit.cell, unit.job, coords=unit.coords)
             for unit in plan.units
         ]
+        for generation, unit in zip(generations, plan.units, strict=True):
+            generation["unit"] = json.loads(unit.to_json(secrets=self.secrets))
         identifier = uuid4().hex
         record = {
             "id": identifier,
@@ -179,12 +183,13 @@ class JobService:
             "provider": provider.name,
             "job": self._job_payload(job),
             "error": None,
+            "cancel_requested": False,
             "generations": generations,
         }
         self._write(record)
         self.store.records[identifier] = record
         self.stops[identifier] = asyncio.Event()
-        self.tasks[identifier] = asyncio.create_task(self._run(record, job, plan))
+        self.tasks[identifier] = asyncio.create_task(self._run(record, plan))
         return {"id": identifier, "status_url": f"/api/jobs/{identifier}"}
 
     def _generation(self, iteration, cell, job, *, coords=None) -> dict[str, Any]:
@@ -199,6 +204,7 @@ class JobService:
             "error": None,
             "helper_warnings": [],
             "cancellation": None,
+            "attempts": [],
         }
 
     def _record(self, identifier: str) -> dict[str, Any]:
@@ -277,7 +283,78 @@ class JobService:
             self.tasks.pop(identifier, None)
             self.stops.pop(identifier, None)
 
-    async def _run(self, record, job, plan) -> None:
+    def start(self) -> None:
+        """Register recovery before serving reads, cancellation or deletion."""
+        for record in self.store.records.values():
+            if record["id"] in self.tasks:
+                continue
+            if any(not g["finished"] and not g["skipped"] for g in record["generations"]):
+                stop = self.stops.setdefault(record["id"], asyncio.Event())
+                if record["cancel_requested"]:
+                    stop.set()
+                self.tasks[record["id"]] = asyncio.create_task(self._recover(record))
+
+    def _stored_unit(self, generation, *, for_sending):
+        payload = generation["unit"]
+        if for_sending:
+            try:
+                return GenerationUnit.from_json(json.dumps(payload), base_dir=self.root)
+            except JobValidationError:
+                if "[REDACTED]" in json.dumps(payload):
+                    raise validation_error(
+                        ValueError(
+                            "Cannot recover generation: job credentials are unavailable "
+                            "after service restart"
+                        )
+                    ) from None
+                raise
+        # Retrieval and cancellation must not require the original inputs or credentials.
+        return GenerationUnit(
+            job=OutputJob.from_mapping(payload["job"], base_dir=self.root),
+            output=Output.from_mapping(payload["output"], base_dir=self.root),
+            iteration=payload["iteration"],
+            cell=payload["cell"],
+            coords=payload["coords"],
+            take=payload["take"],
+            skipped=payload["skipped"],
+        )
+
+    async def _recover(self, record):
+        units = []
+        try:
+            for generation in record["generations"]:
+                if generation["finished"] or generation["skipped"]:
+                    continue
+                attempt = generation["attempts"][-1] if generation["attempts"] else None
+                try:
+                    unit = self._stored_unit(
+                        generation,
+                        for_sending=(
+                            not record["cancel_requested"]
+                            and not (attempt and attempt["reference"])
+                        ),
+                    )
+                    if record["cancel_requested"]:
+                        await self._stop_generation(record, generation, unit)
+                    else:
+                        units.append(unit)
+                except Exception as error:
+                    await self._finish_generation(record, generation, None, None, error)
+            if units:
+                session = self.sessions[record["provider"]]
+                plan = GenerationPlan._from_units(
+                    session._provider_type, units, store=self.input_store
+                )
+                await self._run(
+                    record,
+                    plan,
+                    recovering=True,
+                )
+        except Exception as error:
+            record["error"] = error_payload(error)
+            self._write(record)
+
+    async def _run(self, record, plan, *, recovering=False) -> None:
         session = self.sessions[record["provider"]]
         stop = self.stops[record["id"]]
 
@@ -287,26 +364,75 @@ class JobService:
                 for g in record["generations"]
                 if (g["iteration"], g["cell"]) == (unit.iteration, unit.cell)
             )
-            generation["job"] = self._job_payload(unit.job)
+            if generation["finished"] or generation["skipped"]:
+                return
             if unit.skipped:
                 generation.update(skipped=True, finished=True, take=unit.take)
                 self._write(record)
                 return
 
             async def observe(event: GenerationEvent):
-                if event.kind != "accepted":
+                if event.kind not in {"accepted", "submitted"}:
                     return
+                attempt = generation["attempts"][-1]
+                if event.result.reference.request_id is not None:
+                    attempt["reference"] = asdict(event.result.reference)
+                if event.kind == "submitted":
+                    attempt["submitted_at"] = datetime.now(UTC).isoformat()
                 _apply_result(
                     generation, self._result_payload(event.result), from_notification=True
                 )
                 self._write(record)
-                if stop.is_set():
+                if stop.is_set() and event.kind == "accepted":
                     async with self._lock(record):
                         await self._cancel_generation(record, generation)
 
-            async with self.capacity.acquire(record["id"], job.max_concurrency, stop):
+            async with self.capacity.acquire(
+                record["id"], record["job"].get("max_concurrency", 8), stop
+            ):
                 try:
-                    result = await session.run_unit(unit, on_event=observe, stop=stop)
+                    attempt = generation["attempts"][-1] if generation["attempts"] else None
+                    if stop.is_set():
+                        await self._stop_generation(record, generation, unit)
+                        return
+                    if recovering and attempt and attempt["reference"]:
+                        reference = InteractionReference(**attempt["reference"])
+                        if attempt["submitted_at"]:
+                            result = await session.fetch_unit(unit, reference, stop=stop)
+                        else:
+                            result = await session.fetch_unit(
+                                unit, reference, wait=False, stop=stop
+                            )
+                            if stop.is_set():
+                                await self._stop_generation(record, generation, unit)
+                                return
+                            if result.status == "requires_continuation" or (
+                                result.status == "in_progress"
+                                and result.submission in {"incomplete", "canceling"}
+                            ):
+                                if result.submission == "canceling":
+                                    attempt["cancellation"] = {
+                                        "result": self._result_payload(result),
+                                        "error": None,
+                                    }
+                                    self._write(record)
+                                else:
+                                    await self._cancel_attempt(record, attempt, reference)
+                                if stop.is_set():
+                                    await self._stop_generation(record, generation, unit)
+                                    return
+                                unit = self._stored_unit(generation, for_sending=True)
+                                result = await self._send(record, generation, unit, observe, stop)
+                            elif result.status == "in_progress":
+                                result = await session.fetch_unit(unit, reference, stop=stop)
+                    else:
+                        result = await self._send(record, generation, unit, observe, stop)
+                    previous = generation["result"]
+                    if previous is not None:
+                        result = replace(
+                            result, metadata={**previous["metadata"], **result.metadata}
+                        )
+                    await self._finish_generation(record, generation, unit.job, result)
                 except Exception as error:
                     await self._finish_generation(
                         record,
@@ -315,11 +441,22 @@ class JobService:
                         error.result if isinstance(error, AcceptedInteractionError) else None,
                         error,
                     )
-                else:
-                    await self._finish_generation(record, generation, unit.job, result)
 
         try:
             async with plan as units:
+                if units and units[0].cell is None:
+                    units = plan._reserve_plain()
+                # Layout, fixed seeds and skipped siblings commit before any send starts.
+                for unit in units:
+                    generation = next(
+                        g
+                        for g in record["generations"]
+                        if (g["iteration"], g["cell"]) == (unit.iteration, unit.cell)
+                    )
+                    if not recovering or generation["unit"]["take"] is None:
+                        generation["unit"] = json.loads(unit.to_json(secrets=self.secrets))
+                    generation["job"] = self._job_payload(unit.job)
+                self._write(record)
                 outcomes = await asyncio.gather(
                     *(execute(unit) for unit in units), return_exceptions=True
                 )
@@ -330,6 +467,40 @@ class JobService:
             record["error"] = error_payload(error)
         finally:
             self._write(record)
+
+    async def _send(self, record, generation, unit, observe, stop):
+        generation.update(result=None, error=None, cancellation=None)
+        generation["attempts"].append(
+            {
+                "started_at": datetime.now(UTC).isoformat(),
+                "submitted_at": None,
+                "reference": None,
+                "cancellation": None,
+            }
+        )
+        self._write(record)
+        return await self.sessions[record["provider"]].run_unit(unit, on_event=observe, stop=stop)
+
+    async def _cancel_attempt(self, record, attempt, reference):
+        try:
+            result = await self.sessions[record["provider"]].cancel(reference)
+            attempt["cancellation"] = {"result": self._result_payload(result), "error": None}
+        except Exception as error:
+            attempt["cancellation"] = {"result": None, "error": error_payload(error)}
+        self._write(record)
+
+    async def _stop_generation(self, record, generation, unit):
+        if generation["result"] and generation["result"]["request_id"] is not None:
+            if generation["cancellation"] is None:
+                async with self._lock(record):
+                    await self._cancel_generation(record, generation)
+        else:
+            await self._finish_generation(
+                record,
+                generation,
+                unit.job,
+                Result(None, "not_submitted", iteration=unit.iteration, cell=unit.cell),
+            )
 
     async def _finish_generation(self, record, generation, job, result, error=None):
         if result is not None:
@@ -406,6 +577,13 @@ class JobService:
 
     async def cancel(self, identifier: str) -> dict[str, Any]:
         record = self._record(identifier)
+        previous_intent = record["cancel_requested"]
+        record["cancel_requested"] = True
+        try:
+            self._write(record)
+        except Exception:
+            record["cancel_requested"] = previous_intent
+            raise
         if identifier in self.stops:
             self.stops[identifier].set()
             await self.capacity.wake()
@@ -459,8 +637,9 @@ class JobService:
                             job = OutputJob.from_mapping(generation["job"], base_dir=self.root)
                             resolve_path(self.root, job.output_dir)
                             reference = InteractionReference(**previous["reference"])
-                            result = await self.sessions[record["provider"]].fetch(
-                                reference, output=job
+                            unit = self._stored_unit(generation, for_sending=False)
+                            result = await self.sessions[record["provider"]].fetch_unit(
+                                unit, reference, wait=False, stop=stop
                             )
                             result = replace(
                                 result, metadata={**previous["metadata"], **result.metadata}

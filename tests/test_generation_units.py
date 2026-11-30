@@ -199,3 +199,114 @@ def test_unit_errors_and_notifications_retain_original_position(tmp_path, accept
                 assert (caught.value.result.iteration, caught.value.result.cell) == (2, None)
 
     asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-63")
+@pytest.mark.req("SP-GEVANNI-102")
+def test_fetch_unit_waits_and_preserves_layout_position_and_existing_output(tmp_path):
+    """Retrieval polls an accepted unit and rejoins its saved file without changing the take."""
+    from gevanni import GenerationUnit, InteractionReference
+    from gevanni.media import _output_stem
+
+    states = iter(["waiting", "ready", "ready"])
+    events = []
+
+    def respond(request):
+        assert request.method == "GET"
+        state = next(states)
+        return httpx.Response(200, json={**image_payload(1), "state": state})
+
+    async def exercise():
+        async with example_session(respond) as session:
+            plan = session.expand(
+                Job(app_id="example-image", parameters={"prompt": "Bird"}),
+                output=Output(output_dir=tmp_path / "out", slug="bird"),
+            )
+            async with plan as units:
+                content = units[0].to_json()
+            from dataclasses import replace
+
+            loaded = replace(GenerationUnit.from_json(content, base_dir=tmp_path), take=1)
+            result = await session.fetch_unit(
+                loaded, InteractionReference("1"), on_event=events.append
+            )
+            assert result.iteration == 1
+            assert result.artifacts[0].file_path == _output_stem(
+                loaded.output, loaded.take
+            ).with_name("bird_v1-1-1.png")
+            result.artifacts[0].file_path.write_bytes(b"preserved")
+            again = await session.fetch_unit(loaded, result.reference)
+            assert again.artifacts[0].file_path == result.artifacts[0].file_path
+            assert again.artifacts[0].file_path.read_bytes() == b"preserved"
+            assert [e.kind for e in events] == ["finished"]
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-63")
+@pytest.mark.req("SP-GEVANNI-47")
+@pytest.mark.parametrize("wait", [False, True])
+def test_fetch_unit_deadline_includes_first_status_request(tmp_path, wait):
+    """A hung first recovery query times out with its retained reference and original position."""
+    from gevanni import AcceptedInteractionError, InteractionReference
+
+    async def respond(request):
+        await asyncio.Event().wait()
+
+    async def exercise():
+        async with example_session(respond, poll_timeout=0.005) as session:
+            units = session.expand(
+                Job(app_id="example-image", parameters={"prompt": "Bird"}, iterations=2)
+            ).units
+            with pytest.raises(AcceptedInteractionError) as caught:
+                await asyncio.wait_for(
+                    session.fetch_unit(units[1], InteractionReference("retained"), wait=wait), 0.2
+                )
+            assert caught.value.request_id == "retained"
+            assert (caught.value.iteration, caught.value.cell) == (2, None)
+            assert "Timed out waiting for the interaction" in str(caught.value.cause)
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-47")
+@pytest.mark.parametrize("operation", ["run", "fetch_unit"])
+def test_poll_failure_retains_last_observed_progress(operation):
+    """Polling failure retains the last known provider metadata for execution and recovery."""
+    from dataclasses import replace
+
+    from provider_example import ExampleProvider
+
+    from gevanni import AcceptedInteractionError, InteractionReference
+
+    class ProgressProvider(ExampleProvider):
+        def interpret(self, payload):
+            return replace(super().interpret(payload), metadata={"progress": payload["progress"]})
+
+    reads = 0
+
+    def respond(request):
+        nonlocal reads
+        if request.method == "POST":
+            return httpx.Response(200, json={"id": "known", "state": "waiting", "progress": 0})
+        reads += 1
+        return (
+            httpx.Response(200, json={"id": "known", "state": "waiting", "progress": 50})
+            if reads == 1
+            else httpx.Response(400)
+        )
+
+    async def exercise():
+        async with example_session(respond, ProgressProvider) as session:
+            job = Job(app_id="example-image", parameters={"prompt": "Bird"})
+            with pytest.raises(AcceptedInteractionError) as caught:
+                if operation == "run":
+                    await session.run(job)
+                else:
+                    await session.fetch_unit(
+                        session.expand(job).units[0], InteractionReference("known")
+                    )
+            assert caught.value.result.metadata["progress"] == 50
+            assert caught.value.request_id == "known"
+
+    asyncio.run(exercise())

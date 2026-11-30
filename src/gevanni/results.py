@@ -67,6 +67,9 @@ class Result:
     iteration: int | None = None
     cell: int | None = None
 
+    # Interpreted submission progress; excluded from provider metadata and helpers.
+    submission: Literal["complete", "incomplete", "canceling"] | None = None
+
     def __post_init__(self) -> None:
         if self.reference is None:
             object.__setattr__(self, "reference", InteractionReference(self.request_id))
@@ -74,15 +77,16 @@ class Result:
 
 @dataclass(frozen=True)
 class GenerationEvent:
-    """Acceptance or final outcome of one generation, independently of its siblings.
+    """Acceptance, completed submission or final outcome of one generation.
 
     Iterations are numbered from one, including run's single generation. Matrix
     events use the original cell number instead and include its standalone job.
-    The job includes any automatically assigned seed. A finished event may carry
+    The job includes any automatically assigned seed. A submitted event means all
+    creation requests, including uploads, succeeded. A finished event may carry
     an error, with its last known result when acceptance was already established.
     """
 
-    kind: Literal["accepted", "finished"]
+    kind: Literal["accepted", "submitted", "finished"]
     job: Job
     iteration: int | None = None
     cell: int | None = None

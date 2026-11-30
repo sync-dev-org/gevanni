@@ -286,7 +286,18 @@ take の folder にある結果の JSON をそのまま config に渡しても�
 helper は認証情報を読み込まない。呼び出し側は既知の秘密値を `secrets` に渡し、JSON から伏せる。
 
 画像に埋め込む JSON は、結果の JSON と同じ記録に `schema: "gevanni.result"`、
-`schema_version: 1`、`generator` の object を加えたもの。job の `version` (出力の version) とは別に識別する。
+`schema_version: 2`、`generator` の object を加えたもの。job の `version` (出力の version) とは別に識別する。
+`schema_version` の `2` では、`input_files` の要素は path の入力の `{"path", "sha256"}` と、
+保管庫の入力の記述の `{"input": {"digest", "filename", "mime_type"}, "sha256"}` の二つの形を取り、
+再実行できる job の local の入力の欄も入力の記述の object を取りうる。公開した版と埋め込みの形の対応は次のとおり。
+
+| 公開した版 | `schema_version` | `input_files` の要素の形 |
+|---|---|---|
+| v0.14.0 | `1` | `{"path", "sha256"}` だけ |
+| v0.15.0 | `1` | `{"path", "sha256"}` と `{"input", "sha256"}` |
+| v0.16.0 から | `2` | `{"path", "sha256"}` と `{"input", "sha256"}` |
+
+v0.15.0 の埋め込みは `schema_version` だけでは v0.14.0 の形と見分けられない。gevanni は保存済みの画像の埋め込みを書き直さない。
 `generator` は、生成した platform を推定する手がかりとして次の欄を持つ。
 
 | 欄 | 内容 |
@@ -441,13 +452,30 @@ provider の取り消しを使う。各生成の `cancellation` に、その操�
 service は root の SQLite の database `.gevanni/jobs.sqlite3` に、受け付けと
 各生成の参照、job、保存先、既知の metadata、結果を、秘密値を伏せて記録する。
 root に受け付けごとの JSON の file (`.gevanni/jobs/{id}.json`) の記録がある時は、
-起動の時にその記録を database へ一度だけ移す。再起動しただけでは
-送信や upload の続き、状態の取得を始めない。GET は記録した状態を返す。
+起動の時にその記録を database へ一度だけ移す。service は生成の単位ごとに、
+確定した parameter と seed、take と cell の配置、送信ごとの開始と送り終え、
+受理の参照、利用者の取り消しの意図も記録する。
+
+再起動すると、service は受理済みの生成の取得と保存を自動で再開し、
+確実に未送信の生成と、受理の参照を記録できなかった生成を送る。
+元の要求を provider が受理していた場合、送り直しは二重の生成と課金になる。
+Topaz の動画の upload の途中で止まった生成は、その参照で状態を調べ、
+処理が進んでいれば取得を続け、upload 待ちや進捗を決められない状態なら、
+前の送信の取り消しを試みてから送り直す。取り消し中なら取り消しを重ねない。
+利用者の取り消しの意図は、新しい送信より優先する。
+
+回復は記録した seed と元の take/cell の配置を保ち、保存済みの file を失わずに結果へ
+結び直す。完了済みの兄弟と skipped の生成は処理し直さない。回復も新しい job と
+明示の取得と同じ同時実行の上限に数え、一覧と状態は処理の途中でも取得できる。
+job に書いた署名付き URL などの秘密値は記録しないため、再送に必要な秘密値を
+再起動の後に用意できない生成は送らず、その理由を生成のエラーに残す。
+ほかの生成と、秘密値を要しない受理済みの生成の取得は続ける。
+
 明示の `fetch` は記録にある未完了の生成を一度ずつ取得し、元の入力の file が無くても
-記録した保存先に保存できる。matrix の回復では、その cell の folder の下に
-ライブラリの `fetch` と同じ `v{V}-{T}/` を作って保存する。
-取り消しも記録した参照を使う。受理の応答を記録する前に process が終わった生成は
-回復の対象にしない。動いている job に `fetch` を呼ぶと HTTP 409 を返すので、
+記録した保存先に保存できる。取り消しも記録した参照を使う。
+受け付けの記録の形式に互換は保たない。前の version の root は引き継がず、
+新しい root から始めてよい。
+動いている job に `fetch` を呼ぶと HTTP 409 を返すので、
 通常の実行中は `status_url` を GET する。
 JSON として読めない記録は、起動時の警告と log に path を出し、その file を残して
 ほかの記録を読む。正常な受け付けは取得と取り消しを続けられる。

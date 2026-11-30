@@ -12,7 +12,7 @@ from weakref import WeakValueDictionary
 
 from gevanni.errors import JobValidationError, ValidationIssue, validation_error
 from gevanni.jobs import Job, Output, StoredJob
-from gevanni.media import _output_entry_id, _output_stem, _saved_output_exists
+from gevanni.media import _make_output_dir, _output_entry_id, _output_stem, _saved_output_exists
 from gevanni.models import Model
 from gevanni.providers.base import Provider
 from gevanni.results import _redact_value
@@ -153,7 +153,7 @@ def _cell_job(cell: _Cell, parameters: Model, output: Output | None, take: int |
 
 def _write_child(cell: _Cell, output: Output, take: int, job: Job, *, secrets=()) -> None:
     folder = _cell_dir(output, cell.cell, take)
-    folder.mkdir(parents=True, exist_ok=True)
+    _make_output_dir(folder, exist_ok=True)
     entry = _output_entry_id(output)
     prefix = f"{entry}_" if entry is not None else ""
     # Compiled child files retain their standalone path resolution. The cell job

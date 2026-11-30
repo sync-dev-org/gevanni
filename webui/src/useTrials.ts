@@ -35,8 +35,16 @@ export function useTrials() {
 
   useEffect(() => {
     if (loading || !trials.some(trial => trial.status === 'running')) return
-    const timer = setTimeout(() => { void reload(false) }, 1500)
-    return () => clearTimeout(timer)
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    const schedule = () => {
+      timer = setTimeout(async () => {
+        await reload(false)
+        if (!stopped) schedule()
+      }, 1500)
+    }
+    schedule()
+    return () => { stopped = true; clearTimeout(timer) }
   }, [trials, loading, reload])
 
   async function action(id: string, operation: 'cancel' | 'fetch' | 'delete') {

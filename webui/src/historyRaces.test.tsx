@@ -320,3 +320,21 @@ test('[SP-GEVANNI-90] StrictMode cleanup prevents its earlier initial response f
   expect(ids()).toEqual(['current'])
   expect(screen.queryByRole('alert')).toBeNull()
 })
+
+test('[SP-GEVANNI-90] a running trial resumes polling across service downtime and shows recovered artifacts without reloading', async () => {
+  const record = trial('restarted', 'running')
+  let offline = false
+  const api = mockApi([record], url => offline && url.startsWith('/api/jobs') ? Promise.reject(new Error('Service unavailable')) : undefined)
+  await act(async () => { render(<App />) })
+  offline = true
+  await tick()
+  expect(screen.getByRole('alert').textContent).toBe('Service unavailable')
+  await tick()
+  const failedReads = getCount(api, '/api/jobs')
+  offline = false
+  replace(record, 'completed')
+  await tick()
+  expect(getCount(api, '/api/jobs')).toBeGreaterThan(failedReads)
+  expect(within(row('restarted')).getAllByRole('img')).toHaveLength(1)
+  expect(within(row('restarted')).getAllByText('完了', { exact: true })).toHaveLength(2)
+})

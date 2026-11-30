@@ -14,6 +14,7 @@ from gevanni.errors import validation_error
 from gevanni.inputs import InputFile
 from gevanni.jobs import Job, Output, StoredJob
 from gevanni.matrix import (
+    _Cell,
     _cell_completed,
     _cell_job,
     _matrix_lock,
@@ -21,6 +22,7 @@ from gevanni.matrix import (
     _validated_cells,
     _write_child,
 )
+from gevanni.media import _make_output_dir, _output_stem, next_take
 from gevanni.models import Model
 from gevanni.providers.base import Provider
 from gevanni.results import _redact_value
@@ -283,11 +285,51 @@ class GenerationPlan:
         self._lock = None
         self._entered = False
 
+    @classmethod
+    def _from_units(cls, provider, units, *, store=None):
+        """Reuse persisted units without expanding jobs or assigning seeds again."""
+        plan = object.__new__(cls)
+        plan.units = tuple(units)
+        plan.output = units[0].output if units else None
+        plan._cells = None
+        plan._lock = None
+        plan._entered = False
+        if units and units[0].cell is not None and any(u.take is None for u in units):
+            restored = []
+            for unit in units:
+                parameters = provider.validate(unit.job, store=store)
+                if unit._parameter_values is not None:
+                    paths = {str(path) for path in provider._local_inputs(parameters)}
+                    parameters = _replay_parameters(parameters, unit._parameter_values, paths)
+                restored.append(replace(unit, parameters=parameters))
+            plan.units = tuple(restored)
+            plan._cells = tuple(_Cell(u.cell, u.coords, u.job, u.parameters) for u in plan.units)
+        return plan
+
+    def _reserve_plain(self):
+        """Reserve durable service layouts before sending, using the normal take rule."""
+        units = []
+        for unit in self.units:
+            if unit.take is None:
+                take = next_take(unit.output.output_dir)
+                while True:
+                    try:
+                        _make_output_dir(_output_stem(unit.output, take).parent)
+                        break
+                    except FileExistsError:
+                        take += 1
+                unit = replace(unit, take=take)
+            units.append(unit)
+        self.units = tuple(units)
+        return self.units
+
     async def __aenter__(self) -> tuple[GenerationUnit, ...]:
         if self._entered:
             raise RuntimeError("The generation plan is already entered")
         self._entered = True
-        if self._cells is None or self.output is None:
+        if self.output is None:
+            return self.units
+        if self.units[0].cell is None:
             return self.units
         self._lock = _matrix_lock(self.output)
         try:
@@ -296,6 +338,8 @@ class GenerationPlan:
             self._lock = None
             raise
         try:
+            if self._cells is None:
+                return self.units
             take = _matrix_take(self.output, self._cells)
             units = []
             for cell, unit in zip(self._cells, self.units, strict=True):

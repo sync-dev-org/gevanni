@@ -1,8 +1,11 @@
 """Provider-independent media storage and take numbering."""
 
 import json
+import logging
 import mimetypes
+import os
 import re
+import tempfile
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -110,6 +113,7 @@ async def save_outputs(
     receipt: ExternalReceipt | None = None,
     request_id: str | None = None,
     cell: int | None = None,
+    reuse: bool = False,
 ) -> tuple[list[Path], ExternalReceipt | None]:
     """Reserve one take and store its media and external delivery receipt together."""
     stem = _output_stem(job, take, cell=cell)
@@ -117,26 +121,73 @@ async def save_outputs(
         stem.parent / f"{stem.name}-{batch}{item.extension}"
         for batch, item in enumerate(media, start=1)
     ]
-    stem.parent.mkdir(parents=True, exist_ok=cell is not None)
+    _make_output_dir(stem.parent, exist_ok=cell is not None or reuse)
     for item, path in zip(media, paths, strict=True):
+        if reuse and path.is_file():
+            continue
         data = item.data if item.data is not None else await download(item.url)
-        with path.open("xb") as file:
-            file.write(data)
+        _save_file(path, data)
     if receipt is not None:
         path = stem.parent / f"{stem.name}.external.json"
-        with path.open("x", encoding="utf-8") as file:
-            json.dump(
+        if not (reuse and path.is_file()):
+            content = json.dumps(
                 {
                     "request_id": request_id,
                     "status": "completed",
                     "destination": receipt.destination,
                     "metadata": receipt.metadata,
                 },
-                file,
                 ensure_ascii=False,
                 allow_nan=False,
                 indent=2,
             )
-            file.write("\n")
+            _save_file(path, (content + "\n").encode("utf-8"))
         receipt = replace(receipt, file_path=path)
     return paths, receipt
+
+
+def _sync_directory(path: Path) -> None:
+    """Sync directory entries on platforms that support opening directories."""
+    if os.name == "nt":
+        return
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _make_output_dir(path: Path, *, exist_ok: bool = False) -> None:
+    """Create output folders and sync each new entry in its parent directory."""
+    try:
+        path.mkdir()
+    except FileNotFoundError:
+        _make_output_dir(path.parent, exist_ok=True)
+        _make_output_dir(path, exist_ok=exist_ok)
+    except FileExistsError:
+        if not exist_ok or not path.is_dir():
+            raise
+    else:
+        _sync_directory(path.parent)
+
+
+def _save_file(path: Path, data: bytes) -> None:
+    """Expose a complete file atomically and never replace an existing output."""
+    file = tempfile.NamedTemporaryFile(  # noqa: SIM115 -- cleanup must follow the file context
+        dir=path.parent, prefix=".gevanni-", delete=False
+    )
+    temporary = Path(file.name)
+    try:
+        with file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        os.link(temporary, path)
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError as error:
+            logging.getLogger(__name__).warning(
+                "Unable to remove temporary output file %s: %s", temporary, error
+            )
+    _sync_directory(path.parent)

@@ -175,6 +175,7 @@ def test_result_helpers_keep_descriptors_and_hashes_and_read_the_borrowed_source
     record = json.loads((folder / "bird.json").read_text())
     assert record["parameters"]["images"] == [ref]
     assert record["input_files"] == [{"input": ref, "sha256": ref["digest"][7:]}]
+    assert "schema_version" not in record
     with Image.open(target) as image:
         image.load()
         embedded = json.loads(
@@ -182,6 +183,7 @@ def test_result_helpers_keep_descriptors_and_hashes_and_read_the_borrowed_source
             if format == "PNG"
             else image.getexif().get_ifd(0x8769)[0x9286][8:].decode("ascii")
         )
+    assert embedded["schema_version"] == 2
     assert embedded["parameters"]["images"] == [ref]
     assert embedded["input_files"] == record["input_files"]
     assert (folder / f"{target.stem}_diff.jpg").is_file()
