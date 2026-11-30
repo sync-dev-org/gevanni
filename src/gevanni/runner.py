@@ -3,7 +3,6 @@
 import asyncio
 import inspect
 import json
-import random
 from collections.abc import Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -15,15 +14,6 @@ from gevanni.errors import (
     validation_error,
 )
 from gevanni.jobs import Job, Output, OutputJob, StoredJob
-from gevanni.matrix import (
-    _Cell,
-    _cell_completed,
-    _cell_job,
-    _matrix_lock,
-    _matrix_take,
-    _validated_cells,
-    _write_child,
-)
 from gevanni.media import Media, next_take, save_outputs
 from gevanni.models import Model
 from gevanni.providers.base import _NO_VALUE, Interaction, Provider
@@ -40,42 +30,13 @@ from gevanni.results import (
     _redact_result,
     _redact_value,
 )
-
-
-def _validated_parameters(
-    provider: Provider | type[Provider],
-    job: Job,
-    parameters: Model | None = None,
-    *,
-    single: bool = False,
-) -> Model:
-    if job.matrix_axes is not None:
-        raise validation_error(ValueError("Use run_matrix for jobs with matrix_axes"))
-    if single and job.iterations != 1:
-        raise validation_error(ValueError("Use run_all for jobs with multiple iterations"))
-    parameters = parameters if parameters is not None else provider.validate(job)
-    if job.iterations > 1 and parameters.external_destination() is not None:
-        raise validation_error(
-            ValueError("Multiple generations target the same external destination")
-        )
-    return parameters
-
-
-def _generation_parameters(generations: list[tuple[Job, Model]]) -> list[Model]:
-    automatic = [
-        parameters.seed_field is not None and job.parameters.get(parameters.seed_field) is None
-        for job, parameters in generations
-    ]
-    seeds = iter(random.sample(range(2**31), sum(automatic)))
-    return [
-        type(parameters).model_validate(
-            {**job.parameters, parameters.seed_field: next(seeds)},
-            context={"base_dir": job.base_dir},
-        )
-        if assign
-        else parameters
-        for (job, parameters), assign in zip(generations, automatic, strict=True)
-    ]
+from gevanni.units import (
+    GenerationPlan,
+    GenerationUnit,
+    _parameter_secrets,
+    _replay_parameters,
+    _require_plain,
+)
 
 
 def _continue_interaction(
@@ -164,154 +125,75 @@ class Runner:
         job: Job,
         *,
         output: Output | None = None,
-        parameters: Model | None = None,
+        plan: GenerationPlan | None = None,
         on_event: GenerationObserver | None = None,
     ) -> Result:
-        parameters = _validated_parameters(self.provider, job, parameters, single=True)
-        return await self._run_one(
-            job, output, _generation_parameters([(job, parameters)])[0], on_event=on_event
-        )
+        _require_plain(job, single=True)
+        async with plan or GenerationPlan(
+            self.provider, job, output=output, secrets=self.provider.secrets
+        ) as units:
+            return await self.run_unit(units[0], on_event=on_event)
 
     async def run_all(
         self,
         job: Job,
         *,
         output: Output | None = None,
-        parameters: Model | None = None,
+        plan: GenerationPlan | None = None,
         on_event: GenerationObserver | None = None,
         stop: asyncio.Event | None = None,
     ) -> tuple[Result, ...]:
-        """Finish all generations within the limit, retaining each outcome in submission order."""
-        parameters = _validated_parameters(self.provider, job, parameters)
-        generations = _generation_parameters([(job, parameters)] * job.iterations)
-        return await self._run_batch(
-            [(job, item, None) for item in generations],
-            output,
-            job.max_concurrency,
-            on_event=on_event,
-            stop=stop,
-        )
+        _require_plain(job)
+        async with plan or GenerationPlan(
+            self.provider, job, output=output, secrets=self.provider.secrets
+        ) as units:
+            return await self._run_batch(units, job.max_concurrency, on_event=on_event, stop=stop)
 
     async def run_matrix(
         self,
         job: Job,
         *,
         output: Output | None = None,
-        cells: tuple[_Cell, ...] | None = None,
         on_event: GenerationObserver | None = None,
         stop: asyncio.Event | None = None,
+        plan: GenerationPlan | None = None,
     ) -> MatrixResult:
-        """Validate every cell, resume local output, and retain ordered cell outcomes."""
-        cells = cells if cells is not None else _validated_cells(self.provider, job)
-        if output is None and isinstance(job, StoredJob):
-            output = job
-        if output is None:
-            return await self._run_matrix(job, output, cells, on_event=on_event, stop=stop)
-        async with _matrix_lock(output):
-            return await self._run_matrix(job, output, cells, on_event=on_event, stop=stop)
+        if job.matrix_axes is None:
+            raise validation_error(ValueError("Use run_all for jobs without matrix_axes"))
+        async with plan or GenerationPlan(
+            self.provider, job, output=output, secrets=self.provider.secrets
+        ) as units:
+            pending = tuple(unit for unit in units if not unit.skipped)
 
-    async def _run_matrix(
-        self,
-        job: Job,
-        output: Output | None,
-        cells: tuple[_Cell, ...],
-        *,
-        on_event: GenerationObserver | None = None,
-        stop: asyncio.Event | None = None,
-    ) -> MatrixResult:
-        take = _matrix_take(output, cells) if output is not None else None
-        skipped = tuple(
-            SkippedCell(cell.cell, take)
-            for cell in cells
-            if output is not None and _cell_completed(output, cell.cell, take)
-        )
-        skipped_numbers = {item.cell for item in skipped}
-        pending = tuple(cell for cell in cells if cell.cell not in skipped_numbers)
-        parameters = _generation_parameters([(cell.job, cell.parameters) for cell in pending])
-        jobs = tuple(
-            _cell_job(cell, model, output, take)
-            for cell, model in zip(pending, parameters, strict=True)
-        )
-        if output is not None:
-            for cell, child in zip(pending, jobs, strict=True):
-                _write_child(cell, output, take, child)
-
-        def matrix_result(results: tuple[Result | None, ...]) -> MatrixResult:
-            return _redact_matrix_result(
-                MatrixResult(
-                    tuple(
-                        CellResult(cell.cell, cell.coords, result, child)
-                        for cell, result, child in zip(pending, results, jobs, strict=True)
+            def matrix_result(results):
+                return _redact_matrix_result(
+                    MatrixResult(
+                        tuple(
+                            CellResult(u.cell, u.coords, r, u.job)
+                            for u, r in zip(pending, results, strict=True)
+                        ),
+                        tuple(SkippedCell(u.cell, u.take) for u in units if u.skipped),
                     ),
-                    skipped,
-                ),
-                self.provider.secrets,
-            )
+                    self.provider.secrets,
+                )
 
-        try:
-            results = await self._run_batch(
-                [
-                    (cell.job, model, cell.cell)
-                    for cell, model in zip(pending, parameters, strict=True)
-                ],
-                output,
-                job.max_concurrency,
-                take=take,
-                on_event=on_event,
-                stop=stop,
-                event_jobs=jobs,
-            )
-        except GenerationBatchError as error:
-            error.matrix_result = matrix_result(error.results)
-            raise
-        return matrix_result(results)
+            try:
+                results = await self._run_batch(
+                    pending, job.max_concurrency, on_event=on_event, stop=stop
+                )
+            except GenerationBatchError as error:
+                error.matrix_result = matrix_result(error.results)
+                raise
+            return matrix_result(results)
 
-    async def _run_batch(
-        self,
-        generations: list[tuple[Job, Model, int | None]],
-        output: Output | None,
-        max_concurrency: int,
-        *,
-        take: int | None = None,
-        on_event: GenerationObserver | None = None,
-        stop: asyncio.Event | None = None,
-        event_jobs: tuple[Job, ...] | None = None,
-    ) -> tuple[Result, ...]:
+    async def _run_batch(self, units, max_concurrency, *, on_event=None, stop=None):
         slots = asyncio.Semaphore(max_concurrency)
 
-        async def generate(index: int, job: Job, parameters: Model, cell: int | None) -> Result:
+        async def generate(unit):
             async with slots:
-                iteration = index + 1 if cell is None else None
-                event_job = (
-                    event_jobs[index] if event_jobs is not None else _event_job(job, parameters)
-                )
-                if stop is not None and stop.is_set():
-                    result = Result(
-                        None,
-                        "not_submitted",
-                        reference=InteractionReference(None, model=job.app_id),
-                    )
-                    await _notify(
-                        on_event,
-                        GenerationEvent("finished", event_job, iteration, cell, result),
-                        self.provider.secrets,
-                    )
-                    return result
-                return await self._run_one(
-                    job,
-                    output,
-                    parameters,
-                    cell=cell,
-                    take=take,
-                    on_event=on_event,
-                    iteration=iteration,
-                    event_job=event_job,
-                )
+                return await self.run_unit(unit, on_event=on_event, stop=stop)
 
-        outcomes = await asyncio.gather(
-            *(generate(index, *item) for index, item in enumerate(generations)),
-            return_exceptions=True,
-        )
+        outcomes = await asyncio.gather(*(generate(u) for u in units), return_exceptions=True)
         for item in outcomes:
             if isinstance(item, asyncio.CancelledError):
                 raise item
@@ -326,6 +208,46 @@ class Runner:
                 ),
             )
         return tuple(outcomes)
+
+    async def run_unit(self, unit: GenerationUnit, *, on_event=None, stop=None) -> Result:
+        self.provider.secrets.update(unit._secrets)
+        parameters = (
+            unit.parameters if unit.parameters is not None else self.provider.validate(unit.job)
+        )
+        if unit._parameter_values is not None:
+            paths = {str(path) for path in self.provider._local_inputs(parameters)}
+            parameters = _replay_parameters(parameters, unit._parameter_values, paths)
+        self.provider.secrets.update(_parameter_secrets(parameters))
+        if unit.cell is not None and unit.output is not None and unit.take is None:
+            raise validation_error(
+                ValueError("Enter the generation plan before executing saved matrix units")
+            )
+        if unit.skipped:
+            raise validation_error(ValueError("A completed matrix cell is skipped, not executed"))
+        if stop is not None and stop.is_set():
+            result = Result(
+                None,
+                "not_submitted",
+                reference=InteractionReference(None, model=unit.job.app_id),
+                iteration=unit.iteration,
+                cell=unit.cell,
+            )
+            await _notify(
+                on_event,
+                GenerationEvent("finished", unit.job, unit.iteration, unit.cell, result),
+                self.provider.secrets,
+            )
+            return result
+        return await self._run_one(
+            unit.job,
+            unit.output,
+            parameters,
+            cell=unit.cell,
+            take=unit.take,
+            on_event=on_event,
+            iteration=unit.iteration,
+            event_job=unit.job,
+        )
 
     async def _run_one(
         self,
@@ -365,7 +287,12 @@ class Runner:
             interaction = _continue_interaction(current, model=job.app_id)
             interaction = replace(interaction, metadata={**interaction.metadata, **metadata})
             result = self._public_result(interaction)
-            result = replace(result, metadata={**result.metadata, "submitted_at": submitted_at})
+            result = replace(
+                result,
+                metadata={**result.metadata, "submitted_at": submitted_at},
+                iteration=iteration,
+                cell=cell,
+            )
             await _notify(
                 on_event,
                 GenerationEvent("accepted", event_job, iteration, cell, result),
@@ -415,6 +342,7 @@ class Runner:
                     "Timed out waiting for the interaction; use fetch to resume"
                 ) from None
             result = await self._result(output, interaction, cell=cell, take=take)
+            result = replace(result, iteration=iteration, cell=cell)
             if result.status == "completed":
                 result = replace(result, metadata={**result.metadata, "submitted_at": submitted_at})
             await _notify(
@@ -442,6 +370,9 @@ class Runner:
                     )
             elif interaction is not None:
                 error = _accepted_error(interaction, error)
+            error.iteration, error.cell = iteration, cell
+            if isinstance(error, AcceptedInteractionError):
+                error.result = replace(error.result, iteration=iteration, cell=cell)
             await _notify(
                 on_event,
                 GenerationEvent(

@@ -1,6 +1,8 @@
 """REST submissions, observed generation outcomes and explicit restart recovery."""
 
 import asyncio
+import hashlib
+from contextlib import suppress
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,19 +15,29 @@ from gevanni import Session, write_result_helpers
 from gevanni.errors import (
     AcceptedInteractionError,
     APIError,
-    GenerationBatchError,
     JobValidationError,
     OperationNotSupportedError,
     TransportError,
 )
 from gevanni.jobs import Job, OutputJob, StoredJob
-from gevanni.matrix import _validated_cells
 from gevanni.providers.base import Provider
-from gevanni.results import GenerationEvent, InteractionReference, MatrixResult, Result
+from gevanni.results import GenerationEvent, InteractionReference, Result
+from gevanni.server.capacity import UnitCapacity
 from gevanni.server.store import JobStore
 from gevanni.server.validation import resolve_path
 
 _PROVIDER_TERMINAL = {"completed", "failed", "rejected", "cancelled", "incomplete"}
+
+
+async def _to_thread(function, *args, **kwargs):
+    """Drain file work on cancellation before its unit relinquishes capacity and storage."""
+    task = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        with suppress(Exception):
+            await task
+        raise
 
 
 def error_payload(error: Exception) -> dict[str, Any]:
@@ -98,13 +110,17 @@ def _apply_result(generation, payload, *, from_notification: bool) -> None:
 
 
 class JobService:
-    def __init__(self, root: Path, sessions: dict[str, Session]) -> None:
+    def __init__(
+        self, root: Path, sessions: dict[str, Session], *, max_concurrency: int = 8
+    ) -> None:
         self.root = root
         self.sessions = sessions
         self.store = JobStore(root, secrets=self.secrets)
         self.tasks: dict[str, asyncio.Task] = {}
         self.stops: dict[str, asyncio.Event] = {}
         self.operations: dict[str, asyncio.Lock] = {}
+        self.capacity = UnitCapacity(max_concurrency)
+        self.fetching: set[str] = set()
 
     @property
     def secrets(self) -> set[str]:
@@ -145,16 +161,11 @@ class JobService:
         }
 
     def submit(self, provider: type[Provider], job: StoredJob) -> dict[str, Any]:
-        generations = (
-            [
-                self._generation(None, cell.cell, cell.job, coords=cell.coords)
-                for cell in _validated_cells(provider, job)
-            ]
-            if job.matrix_axes is not None
-            else [
-                self._generation(iteration, None, job) for iteration in range(1, job.iterations + 1)
-            ]
-        )
+        plan = self.sessions[provider.name].expand(job)
+        generations = [
+            self._generation(unit.iteration, unit.cell, unit.job, coords=unit.coords)
+            for unit in plan.units
+        ]
         identifier = uuid4().hex
         record = {
             "id": identifier,
@@ -167,7 +178,7 @@ class JobService:
         self._write(record)
         self.store.records[identifier] = record
         self.stops[identifier] = asyncio.Event()
-        self.tasks[identifier] = asyncio.create_task(self._run(record, job))
+        self.tasks[identifier] = asyncio.create_task(self._run(record, job, plan))
         return {"id": identifier, "status_url": f"/api/jobs/{identifier}"}
 
     def _generation(self, iteration, cell, job, *, coords=None) -> dict[str, Any]:
@@ -191,7 +202,7 @@ class JobService:
 
     def _running(self, identifier: str) -> bool:
         task = self.tasks.get(identifier)
-        return task is not None and not task.done()
+        return identifier in self.fetching or (task is not None and not task.done())
 
     def snapshot(self, identifier: str) -> dict[str, Any]:
         record = self._record(identifier)
@@ -260,47 +271,96 @@ class JobService:
             self.tasks.pop(identifier, None)
             self.stops.pop(identifier, None)
 
-    async def _run(self, record: dict[str, Any], job: StoredJob) -> None:
+    async def _run(self, record, job, plan) -> None:
         session = self.sessions[record["provider"]]
+        stop = self.stops[record["id"]]
 
-        async def observe(event: GenerationEvent) -> None:
+        async def execute(unit):
             generation = next(
                 g
                 for g in record["generations"]
-                if (g["iteration"], g["cell"]) == (event.iteration, event.cell)
+                if (g["iteration"], g["cell"]) == (unit.iteration, unit.cell)
             )
-            generation["job"] = self._job_payload(event.job)
-            if event.result is not None:
+            generation["job"] = self._job_payload(unit.job)
+            if unit.skipped:
+                generation.update(skipped=True, finished=True, take=unit.take)
+                self._write(record)
+                return
+
+            async def observe(event: GenerationEvent):
+                if event.kind != "accepted":
+                    return
                 _apply_result(
                     generation, self._result_payload(event.result), from_notification=True
                 )
-            generation["error"] = error_payload(event.error) if event.error is not None else None
-            generation["finished"] = event.kind == "finished"
-            self._write(record)
-            if event.kind == "finished" and event.result is not None:
-                await self._helpers(record, generation, event.job, event.result)
-            elif event.kind == "accepted" and self.stops[record["id"]].is_set():
-                # A submission already in flight may reveal its reference after cancel.
-                async with self._lock(record):
-                    await self._cancel_generation(record, generation)
+                self._write(record)
+                if stop.is_set():
+                    async with self._lock(record):
+                        await self._cancel_generation(record, generation)
+
+            async with self.capacity.acquire(record["id"], job.max_concurrency, stop):
+                try:
+                    result = await session.run_unit(unit, on_event=observe, stop=stop)
+                except Exception as error:
+                    await self._finish_generation(
+                        record,
+                        generation,
+                        unit.job,
+                        error.result if isinstance(error, AcceptedInteractionError) else None,
+                        error,
+                    )
+                else:
+                    await self._finish_generation(record, generation, unit.job, result)
 
         try:
-            operation = session.run_matrix if job.matrix_axes is not None else session.run_all
-            result = await operation(job, on_event=observe, stop=self.stops[record["id"]])
-            if isinstance(result, MatrixResult):
-                self._skipped(record, result)
-        except GenerationBatchError as error:
-            if error.matrix_result is not None:
-                self._skipped(record, error.matrix_result)
+            async with plan as units:
+                outcomes = await asyncio.gather(
+                    *(execute(unit) for unit in units), return_exceptions=True
+                )
+                for outcome in outcomes:
+                    if isinstance(outcome, BaseException):
+                        raise outcome
         except Exception as error:
             record["error"] = error_payload(error)
         finally:
             self._write(record)
 
-    def _skipped(self, record: dict[str, Any], result: MatrixResult) -> None:
-        for skipped in result.skipped_cells:
-            generation = next(g for g in record["generations"] if g["cell"] == skipped.cell)
-            generation.update(skipped=True, finished=True, take=skipped.take)
+    async def _finish_generation(self, record, generation, job, result, error=None):
+        if result is not None:
+            # Keep unconfirmed file paths out of the observable/persisted record
+            # until helpers and integrity calculation have both completed.
+            await self._helpers(record, generation, job, result)
+            payload = self._result_payload(result)
+            artifacts, failures = await _to_thread(self._integrity, payload["artifacts"])
+            payload["artifacts"] = artifacts
+            generation["artifact_errors"] = failures
+            _apply_result(generation, payload, from_notification=True)
+        generation["error"] = error_payload(error) if error is not None else None
+        generation["finished"] = (
+            error is not None or result is None or result.status != "in_progress"
+        )
+        self._write(record)
+
+    def _integrity(self, artifacts):
+        confirmed, failures = [], []
+        for artifact in artifacts:
+            try:
+                path = resolve_path(self.root, artifact["path"])
+                digest = hashlib.sha256()
+                size = 0
+                with path.open("rb") as file:
+                    while chunk := file.read(1024 * 1024):
+                        digest.update(chunk)
+                        size += len(chunk)
+                confirmed.append({**artifact, "sha256": digest.hexdigest(), "size_bytes": size})
+            except Exception as error:
+                failures.append(
+                    {
+                        "path": artifact["path"],
+                        "message": f"Could not confirm artifact integrity ({type(error).__name__})",
+                    }
+                )
+        return confirmed, failures
 
     async def _helpers(self, record, generation, job, result) -> None:
         """Add saved-result files and embedded metadata, reporting warnings separately."""
@@ -313,7 +373,7 @@ class JobService:
             return
         try:
             original = OutputJob.from_mapping(record["job"], base_dir=self.root)
-            report = await asyncio.to_thread(
+            report = await _to_thread(
                 write_result_helpers,
                 job,
                 result,
@@ -333,7 +393,6 @@ class JobService:
                     "message": f"Could not write result helpers ({type(error).__name__})",
                 }
             ]
-        self._write(record)
 
     def _lock(self, record) -> asyncio.Lock:
         return self.operations.setdefault(record["id"], asyncio.Lock())
@@ -342,6 +401,7 @@ class JobService:
         record = self._record(identifier)
         if identifier in self.stops:
             self.stops[identifier].set()
+            await self.capacity.wake()
         async with self._lock(record):
             record = self._record(identifier)
             for generation in record["generations"]:
@@ -364,38 +424,53 @@ class JobService:
             generation["cancellation"] = {"result": None, "error": error_payload(error)}
         self._write(record)
 
-    def _recovered(self, record, generation, result) -> Result:
-        previous = generation["result"]
-        result = replace(result, metadata={**previous["metadata"], **result.metadata})
-        generation.update(result=self._result_payload(result), error=None)
-        generation["finished"] = _generation_complete(generation)
-        self._write(record)
-        return result
-
     async def fetch(self, identifier: str) -> dict[str, Any]:
         record = self._record(identifier)
         if self._running(identifier):
             raise HTTPException(
                 409, "Job is running; retrieve its status while generation continues"
             )
-        async with self._lock(record):
-            record = self._record(identifier)
-            for generation in record["generations"]:
-                previous = generation["result"]
-                if previous is None or _generation_complete(generation):
-                    continue
-                try:
-                    job = OutputJob.from_mapping(generation["job"], base_dir=self.root)
-                    resolve_path(self.root, job.output_dir)
-                    reference = InteractionReference(**previous["reference"])
-                    result = await self.sessions[record["provider"]].fetch(reference, output=job)
-                    result = self._recovered(record, generation, result)
-                    await self._helpers(record, generation, job, result)
-                except Exception as error:
-                    if isinstance(error, AcceptedInteractionError):
-                        self._recovered(record, generation, error.result)
-                    generation["error"] = error_payload(error)
-                    self._write(record)
+        self.fetching.add(identifier)
+        # Reuse the submission's stop event for this explicit retrieval. A new
+        # fetch may follow an earlier cancellation, including after a restart.
+        stop = self.stops.setdefault(identifier, asyncio.Event())
+        stop.clear()
+        try:
+            async with self._lock(record):
+                record = self._record(identifier)
+                for generation in record["generations"]:
+                    previous = generation["result"]
+                    if previous is None or _generation_complete(generation):
+                        continue
+                    async with self.capacity.acquire(
+                        identifier, record["job"].get("max_concurrency", 8), stop
+                    ) as acquired:
+                        if not acquired:
+                            break
+                        job = None
+                        try:
+                            job = OutputJob.from_mapping(generation["job"], base_dir=self.root)
+                            resolve_path(self.root, job.output_dir)
+                            reference = InteractionReference(**previous["reference"])
+                            result = await self.sessions[record["provider"]].fetch(
+                                reference, output=job
+                            )
+                            result = replace(
+                                result, metadata={**previous["metadata"], **result.metadata}
+                            )
+                            await self._finish_generation(record, generation, job, result)
+                        except Exception as error:
+                            await self._finish_generation(
+                                record,
+                                generation,
+                                job,
+                                error.result
+                                if isinstance(error, AcceptedInteractionError)
+                                else None,
+                                error,
+                            )
+        finally:
+            self.fetching.discard(identifier)
         return self.snapshot(identifier)
 
     async def close(self) -> None:

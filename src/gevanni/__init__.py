@@ -35,6 +35,7 @@ from gevanni.results import (
     ValidationResult,
 )
 from gevanni.session import Session
+from gevanni.units import GenerationPlan, GenerationUnit
 
 __all__ = [
     "APIError",
@@ -47,6 +48,8 @@ __all__ = [
     "GenerationBatchError",
     "GenerationEvent",
     "GenerationObserver",
+    "GenerationPlan",
+    "GenerationUnit",
     "GevanniError",
     "HelperReport",
     "HelperWarning",

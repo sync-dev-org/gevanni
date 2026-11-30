@@ -414,12 +414,15 @@ def create_app(
         root: Annotated[Path, typer.Option("--root", help="Service working directory")] = Path("."),
         host: Annotated[str, typer.Option("--host", help="Listening address")] = "127.0.0.1",
         port: Annotated[int, typer.Option("--port", min=1, max=65535)] = 8000,
+        max_concurrency: Annotated[
+            int, typer.Option("--max-concurrency", min=1, help="Service generation limit")
+        ] = 8,
     ) -> None:
         """Start the Playground and REST API with the optional server extra."""
         try:
             from gevanni.server import serve as run_server
 
-            run_server(root, host=host, port=port)
+            run_server(root, host=host, port=port, max_concurrency=max_concurrency)
         except ModuleNotFoundError as error:
             if (error.name or "").split(".")[0] not in {
                 "fastapi",

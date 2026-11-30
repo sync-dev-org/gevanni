@@ -15,6 +15,7 @@ from gevanni.jobs import Job, Output, StoredJob
 from gevanni.media import _output_entry_id, _output_stem, _saved_output_exists
 from gevanni.models import Model
 from gevanni.providers.base import Provider
+from gevanni.results import _redact_value
 
 _output_locks: WeakValueDictionary[tuple[asyncio.AbstractEventLoop, Path, int], asyncio.Lock] = (
     WeakValueDictionary()
@@ -147,7 +148,7 @@ def _cell_job(cell: _Cell, parameters: Model, output: Output | None, take: int |
     return child
 
 
-def _write_child(cell: _Cell, output: Output, take: int, job: Job) -> None:
+def _write_child(cell: _Cell, output: Output, take: int, job: Job, *, secrets=()) -> None:
     folder = _cell_dir(output, cell.cell, take)
     folder.mkdir(parents=True, exist_ok=True)
     entry = _output_entry_id(output)
@@ -159,7 +160,10 @@ def _write_child(cell: _Cell, output: Output, take: int, job: Job) -> None:
         parameters[cell.parameters.seed_field] = job.parameters[cell.parameters.seed_field]
     with (folder / f"{prefix}{folder.name}-job.json").open("w", encoding="utf-8") as file:
         json.dump(
-            {**job.model_dump(mode="json", exclude_unset=True), "parameters": parameters},
+            _redact_value(
+                {**job.model_dump(mode="json", exclude_unset=True), "parameters": parameters},
+                secrets,
+            ),
             file,
             ensure_ascii=False,
             allow_nan=False,

@@ -203,6 +203,7 @@ def test_legacy_history_migrates_once_and_supports_fetch_cancel_and_delete(tmp_p
 
 
 @pytest.mark.req("SP-GEVANNI-86")
+@pytest.mark.req("SP-GEVANNI-103")
 @pytest.mark.parametrize("operation", ["fetch", "cancel"])
 def test_delete_serializes_recovery_and_does_not_restore_a_removed_record(tmp_path, operation):
     """Recovery finishes before deletion; later recovery cannot revive the removed history."""
@@ -231,16 +232,24 @@ def test_delete_serializes_recovery_and_does_not_restore_a_removed_record(tmp_pa
             queued = asyncio.create_task(client.post(url + "/" + operation))
             await asyncio.sleep(0)
             try:
-                assert not deletion.done()
-                assert not queued.done()
+                if operation == "fetch":
+                    assert deletion.done() and deletion.result().status_code == 409
+                    assert queued.done() and queued.result().status_code == 409
+                else:
+                    assert not deletion.done()
+                    assert not queued.done()
             finally:
                 pending.release.set()
             first, deletion, queued = await asyncio.wait_for(
                 asyncio.gather(first, deletion, queued), 2
             )
             assert first.status_code == 200
-            assert deletion.status_code == 204
-            assert queued.status_code == 404
+            if operation == "fetch":
+                assert deletion.status_code == queued.status_code == 409
+                assert (await client.delete(url)).status_code == 204
+            else:
+                assert deletion.status_code == 204
+                assert queued.status_code == 404
             assert len(operation_calls) == 1
             assert (await client.get("/api/jobs")).json() == {"jobs": []}
             assert (await client.get(url)).status_code == 404

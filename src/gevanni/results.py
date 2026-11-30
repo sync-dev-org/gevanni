@@ -64,6 +64,8 @@ class Result:
     provider_status: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
     receipt: ExternalReceipt | None = None
+    iteration: int | None = None
+    cell: int | None = None
 
     def __post_init__(self) -> None:
         if self.reference is None:

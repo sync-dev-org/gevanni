@@ -69,8 +69,11 @@ def create_app(
     *,
     registry: ProviderRegistry | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    max_concurrency: int = 8,
 ) -> FastAPI:
     """Construct the app; its lifespan owns one lazy Session per registered provider."""
+    if type(max_concurrency) is not int or max_concurrency < 1:
+        raise ValueError("max_concurrency must be a positive integer")
     providers = {provider.name: provider for provider in (registry or default_registry()).all()}
 
     @asynccontextmanager
@@ -81,7 +84,9 @@ def create_app(
                 name: await stack.enter_async_context(Session(provider, transport=transport))
                 for name, provider in providers.items()
             }
-            app.state.jobs = JobService(app.state.root, app.state.sessions)
+            app.state.jobs = JobService(
+                app.state.root, app.state.sessions, max_concurrency=max_concurrency
+            )
             try:
                 yield
             finally:
@@ -89,6 +94,7 @@ def create_app(
 
     app = FastAPI(title="gevanni", lifespan=lifespan)
     app.state.root = Path(root).resolve()
+    app.state.max_concurrency = max_concurrency
     app.state.providers = providers
 
     def get_provider(name: str) -> type[Provider]:

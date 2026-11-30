@@ -93,6 +93,41 @@ take の選択から保存の終わりまで順番に処理する。別の `Sess
 この調停は同じ event loop の task の間に適用し、別の event loop や process の間には適用しない。
 `MatrixResult.cells` の各 `CellResult.job` は、cell の JSON と同じ parameter と保存先を持つ単独実行用の job で、既知の秘密値を伏せる。保存先を省く呼び出しでは保存先を持たない job を返す。
 
+生成を一つずつ実行する呼び出し側は、`Session.expand(job, output=...)` と
+`await Session.run_unit(unit, on_event=..., stop=...)` を使える。`expand` は認証や通信をせずに
+全 cell と外部の出力先の重複を検証し、parameter と自動の seed を確定した `GenerationPlan` を返す。
+`plan.units` で各 `GenerationUnit` の `iteration`、`cell`、`coords`、`job`、`parameters` を調べられる。
+保存先を持つ matrix は、plan の context に入る時に共有の take と済みの cell を確かめる。
+呼び出し側は `skipped` の単位を実行せず、残りの単位の終了まで context を開いておく。
+`run_all`、`run_matrix` と REST の service も、同じ展開と単位の実行を使う。
+
+```python
+from gevanni import GenerationUnit
+
+
+async def run_individually(session, job, output=None):
+    async with session.expand(job, output=output) as units:
+        for unit in units:
+            if unit.skipped:
+                continue
+            content = unit.to_json()
+            restored = GenerationUnit.from_json(
+                content,
+                base_dir=job.base_dir,
+                output_base_dir=output.base_dir if output is not None else job.base_dir,
+                context={"parameters": unit.job.parameters},
+            )
+            result = await session.run_unit(restored)
+            print(unit.iteration, unit.cell, result.status)
+```
+
+`to_json()` は入力と保存先の path の元の表記、確定した parameter と seed、生成の位置を持ち、
+既知の秘密値を伏せる。`from_json` は入力の基準の `base_dir`、必要なら別の保存先の基準の
+`output_base_dir`、秘密値を補う元の単位の job の欄の mapping `context` を受け取る。
+読み戻した単位の実行でも seed を割り当て直さない。provider の資格情報は実行する `Session` に渡す。
+`run_unit` の結果と例外は、通常の型と属性に加えて `iteration` と `cell` を持つ。
+通知にも単位の元の位置を使う。保存先を省く時は folder と cell の job を作らず、bytes と MIME を返す。
+
 `Session("gemini", config=GeminiConfig(...))` と
 `Session("vertex-ai", config=VertexAIConfig(...))` に明示の設定を渡せる。
 `GeminiConfig` の欄は `api_key` と `base_url`、`VertexAIConfig` の欄は
@@ -261,6 +296,12 @@ uv run --extra server gev serve --root ./workspace
 `gev serve --root ./workspace` で起動する。`--root` の既定は現在の directory、
 `--host` の既定は `127.0.0.1`、`--port` の既定は `8000`。
 `gev serve --root ./workspace --host 127.0.0.1 --port 8080` のように変えられる。
+`--max-concurrency` は service 全体で同時に実行する生成単位の上限で、正の整数を受け取り、
+既定は `8`。Python の `create_app(root, max_concurrency=8)` でも指定できる。
+service は受け付けと provider をまたいでこの上限と各 job の `max_concurrency` を同時に守る。
+単位の作成、完了待ち、保存、helper、生成物の sha256 と byte 数の確定まで枠を持ち、
+明示の `fetch` の取得と保存も同じ上限に数える。実行を待つ job も一覧と状態を取得し取り消せる。
+待っている間と `fetch` の処理中も、記録の削除は HTTP 409 で拒む。
 service は一つの process で動き、`WEB_CONCURRENCY` の指定があっても process を増やさない。
 終了時に service は動いている生成の task を止めて待ち、各 provider の `Session` と HTTP client を閉じる。
 task を止めることは、provider の生成を取り消すことではない。
@@ -298,6 +339,12 @@ curl http://127.0.0.1:8000/api/providers/gemini/jobs/validate \
 REST の API に渡す JSON の job にも、`output_dir` と `slug` を指定する。
 service はすべての matrix の cell を送信前に検証する。job の相対 path は root を基準に解決し、
 local の入力と保存先が symlink を解いた後に root の外を指す時は job を拒む。
+
+状態の取得で返す各 local の生成物は、`path` と `mime_type` に加え、helper を終えた後の
+file の `sha256` と `size_bytes` を持つ。生成物はこれらの値の確定後に返し、値を受け付けの記録に残す。
+ほかの生成が動いていても、確定した生成物は取得できる。helper の警告があっても残った file の値を返す。
+file を読めない時は、その生成の `artifact_errors` に path と理由を返し、生成の状態を保つ。
+外部の出力先への受領の記録には生成物の sha256 と byte 数を付けない。
 ライブラリを直接呼ぶ時の保存先や入力には、この REST の制限を加えない。
 
 生成は、検証が通った時点で HTTP 202 と受け付けの `id` を返す。これは provider の
@@ -344,8 +391,10 @@ provider の取り消しを使う。各生成の `cancellation` に、その操�
 保存済みの結果は保ち、同期の結果の取り消しが使えない時や provider が取り消しを
 拒んだ時も、その事実を生成ごとに返す。
 
-service は root の `.gevanni/jobs/{id}.json` に、受け付けと各生成の参照、job、
-保存先、既知の metadata、結果を、秘密値を伏せて記録する。再起動しただけでは
+service は root の SQLite の database `.gevanni/jobs.sqlite3` に、受け付けと
+各生成の参照、job、保存先、既知の metadata、結果を、秘密値を伏せて記録する。
+root に受け付けごとの JSON の file (`.gevanni/jobs/{id}.json`) の記録がある時は、
+起動の時にその記録を database へ一度だけ移す。再起動しただけでは
 送信や upload の続き、状態の取得を始めない。GET は記録した状態を返す。
 明示の `fetch` は記録にある未完了の生成を一度ずつ取得し、元の入力の file が無くても
 記録した保存先に保存できる。matrix の回復では、その cell の folder の下に

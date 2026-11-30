@@ -1,7 +1,7 @@
 """Structured, secret-safe exceptions for library callers."""
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx
@@ -20,7 +20,10 @@ from gevanni.results import (
 
 
 class GevanniError(Exception):
-    """A local operation or authentication failure."""
+    """A local operation or authentication failure, optionally located within a job."""
+
+    iteration: int | None = None
+    cell: int | None = None
 
 
 class GenerationBatchError(GevanniError):
@@ -180,6 +183,15 @@ def validation_error(error: Exception, secrets: Iterable[str] = ()) -> JobValida
 
 def public_error(error: Exception, secrets: Iterable[str]) -> GevanniError:
     """Keep structured facts while excluding credentials from exception messages and causes."""
+    cleaned = _public_error(error, secrets)
+    cleaned.iteration = getattr(error, "iteration", None)
+    cleaned.cell = getattr(error, "cell", None)
+    if isinstance(cleaned, AcceptedInteractionError):
+        cleaned.result = replace(cleaned.result, iteration=cleaned.iteration, cell=cleaned.cell)
+    return cleaned
+
+
+def _public_error(error: Exception, secrets: Iterable[str]) -> GevanniError:
     if isinstance(error, GenerationBatchError):
         return GenerationBatchError(
             tuple(

@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import sqlite3
 from contextlib import asynccontextmanager
@@ -157,7 +158,12 @@ def test_accepts_before_completion_and_exposes_individual_success_and_error(tmp_
             assert body["id"] not in {g["result"]["request_id"] for g in generations}
             assert generations[0]["result"]["status"] == "completed"
             artifact = generations[0]["result"]["artifacts"][0]
-            assert artifact == {"path": "output/v1-1/bird_v1-1-1.png", "mime_type": "image/png"}
+            assert artifact == {
+                "path": "output/v1-1/bird_v1-1-1.png",
+                "mime_type": "image/png",
+                "sha256": hashlib.sha256(b"image 1").hexdigest(),
+                "size_bytes": 7,
+            }
             download = await client.get(f"/api/files/{artifact['path']}")
             assert download.content == b"image 1"
             assert download.headers["content-type"] == "image/png"

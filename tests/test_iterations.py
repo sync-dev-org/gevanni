@@ -261,7 +261,7 @@ class SeedProvider(ExampleProvider):
 def test_seed_declaration_assigns_distinct_seeds_or_reuses_explicit_value(monkeypatch, seed):
     """Only declared models receive automatic seeds and each result retains the submitted seed."""
     monkeypatch.setattr(
-        "gevanni.runner.random.sample", lambda population, count: [19, 8, 40][:count]
+        "gevanni.units.random.sample", lambda population, count: [19, 8, 40][:count]
     )
     requests = []
 

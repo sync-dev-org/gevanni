@@ -6,9 +6,8 @@ from typing import Any
 
 from gevanni.errors import validation_error
 from gevanni.jobs import StoredJob
-from gevanni.matrix import _validated_cells
 from gevanni.providers.base import Provider
-from gevanni.runner import _validated_parameters
+from gevanni.session import Session
 
 
 def resolve_path(root: Path, path: str | Path) -> Path:
@@ -28,13 +27,9 @@ def validate_job(provider: type[Provider], payload: Mapping[str, Any], *, root: 
     try:
         job = StoredJob.from_mapping(payload, base_dir=root)
         resolve_path(root, job.output_dir)
-        parameters = (
-            tuple(cell.parameters for cell in _validated_cells(provider, job))
-            if job.matrix_axes is not None
-            else (_validated_parameters(provider, job),)
-        )
-        for model in parameters:
-            for path in provider._local_inputs(model):
+        plan = Session(provider).expand(job)
+        for unit in plan.units:
+            for path in provider._local_inputs(unit.parameters):
                 resolve_path(root, path)
         return job
     except ValueError as error:

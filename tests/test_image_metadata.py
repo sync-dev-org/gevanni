@@ -632,6 +632,7 @@ def test_cli_embeds_saved_outputs_and_reports_embedding_warnings(
 @pytest.mark.req("SP-GEVANNI-71")
 @pytest.mark.req("SP-GEVANNI-57")
 @pytest.mark.req("SP-GEVANNI-97")
+@pytest.mark.req("SP-GEVANNI-104")
 @pytest.mark.parametrize("problem", [None, "invalid", "missing_media"])
 def test_rest_service_embeds_and_exposes_warnings_separately(tmp_path, monkeypatch, problem):
     """REST saved images carry the record while embedding warnings preserve completed status."""
@@ -658,6 +659,9 @@ def test_rest_service_embeds_and_exposes_warnings_separately(tmp_path, monkeypat
             assert generation["result"]["status"] == "completed" and generation["error"] is None
             warnings = generation["helper_warnings"]
             path = next((tmp_path / "output").rglob("*.png"))
+            artifact = generation["result"]["artifacts"][0]
+            assert artifact["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+            assert artifact["size_bytes"] == path.stat().st_size
             if problem:
                 assert path.read_bytes() == original
                 assert any("metadata" in w["message"] for w in warnings)

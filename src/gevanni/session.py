@@ -9,8 +9,6 @@ import httpx
 from gevanni.errors import public_error, validation_error
 from gevanni.http import RestClient
 from gevanni.jobs import Job, Output, OutputJob
-from gevanni.matrix import _Cell, _validated_cells
-from gevanni.models import Model
 from gevanni.providers import default_registry
 from gevanni.providers.base import Provider
 from gevanni.results import (
@@ -20,7 +18,8 @@ from gevanni.results import (
     Result,
     ValidationResult,
 )
-from gevanni.runner import Runner, _validated_parameters
+from gevanni.runner import Runner
+from gevanni.units import GenerationPlan, GenerationUnit, _require_plain
 
 
 class Session:
@@ -74,25 +73,36 @@ class Session:
         self._client = None
         self._runner = None
 
-    def _parameters(self, job: Job, *, single: bool = False) -> Model:
-        try:
-            return _validated_parameters(self._provider_type, job, single=single)
-        except ValueError as error:
-            raise validation_error(error, self.secrets) from None
-
     def validate(self, job: Job) -> ValidationResult:
         """Validate without constructing a client or loading credentials."""
-        if job.matrix_axes is not None:
-            self._matrix_cells(job)
-        else:
-            self._parameters(job)
+        self.expand(job)
         return ValidationResult(app_id=job.app_id)
 
-    def _matrix_cells(self, job: Job) -> tuple[_Cell, ...]:
+    def expand(self, job: Job, *, output: Output | None = None) -> GenerationPlan:
+        """Validate all units now; enter the plan to allocate shared storage."""
         try:
-            return _validated_cells(self._provider_type, job)
+            plan = GenerationPlan(self._provider_type, job, output=output, secrets=self.secrets)
+            for unit in plan.units:
+                self._secrets.update(unit._secrets)
+            return plan
         except ValueError as error:
             raise validation_error(error, self.secrets) from None
+
+    async def run_unit(
+        self,
+        unit: GenerationUnit,
+        *,
+        on_event: GenerationObserver | None = None,
+        stop: asyncio.Event | None = None,
+    ) -> Result:
+        """Execute a fixed unit, retaining its original iteration or matrix cell."""
+        try:
+            runner = await self._get_runner()
+            return await runner.run_unit(unit, on_event=on_event, stop=stop)
+        except Exception as error:
+            error = public_error(error, self.secrets)
+            error.iteration, error.cell = unit.iteration, unit.cell
+            raise error from None
 
     async def _get_runner(self) -> Runner:
         if not self._active:
@@ -135,10 +145,11 @@ class Session:
         on_event: GenerationObserver | None = None,
     ) -> Result:
         """Generate through completion; omit output to receive bytes without saving."""
-        parameters = self._parameters(job, single=True)
+        _require_plain(job, single=True)
+        plan = self.expand(job, output=output)
         try:
             runner = await self._get_runner()
-            return await runner.run(job, output=output, parameters=parameters, on_event=on_event)
+            return await runner.run(job, output=output, plan=plan, on_event=on_event)
         except Exception as error:
             raise public_error(error, self.secrets) from None
 
@@ -151,12 +162,11 @@ class Session:
         stop: asyncio.Event | None = None,
     ) -> tuple[Result, ...]:
         """Generate every iteration and retain submission order, including partial failures."""
-        parameters = self._parameters(job)
+        _require_plain(job)
+        plan = self.expand(job, output=output)
         try:
             runner = await self._get_runner()
-            return await runner.run_all(
-                job, output=output, parameters=parameters, on_event=on_event, stop=stop
-            )
+            return await runner.run_all(job, output=output, plan=plan, on_event=on_event, stop=stop)
         except Exception as error:
             raise public_error(error, self.secrets) from None
 
@@ -169,11 +179,13 @@ class Session:
         stop: asyncio.Event | None = None,
     ) -> MatrixResult:
         """Generate validated Cartesian cells and resume cells already saved locally."""
-        cells = self._matrix_cells(job)
+        if job.matrix_axes is None:
+            raise validation_error(ValueError("Use run_all for jobs without matrix_axes"))
+        plan = self.expand(job, output=output)
         try:
             runner = await self._get_runner()
             return await runner.run_matrix(
-                job, output=output, cells=cells, on_event=on_event, stop=stop
+                job, output=output, on_event=on_event, stop=stop, plan=plan
             )
         except Exception as error:
             raise public_error(error, self.secrets) from None
