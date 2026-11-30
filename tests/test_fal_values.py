@@ -6,7 +6,6 @@ from pathlib import Path
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni import FalConfig, Job, Output, Session
@@ -258,31 +257,34 @@ def test_json_artifacts_resume_matrix_cells_and_advance_completed_takes(tmp_path
 @pytest.mark.req("SP-GEVANNI-75")
 @pytest.mark.req("SP-GEVANNI-56")
 @pytest.mark.req("SP-GEVANNI-58")
-def test_cli_helpers_write_result_yaml_for_json_without_image_helpers(tmp_path, monkeypatch):
-    """CLI stores value JSON and its runnable result YAML without attempting image helpers."""
+def test_cli_helpers_write_result_json_for_json_without_image_helpers(tmp_path, monkeypatch):
+    """CLI stores value JSON and its runnable result JSON without attempting image helpers."""
     monkeypatch.setenv("FAL_KEY", "synthetic-private-key")
     monkeypatch.setenv("FAL_QUEUE_RUN_HOST", "queue.test")
-    path = tmp_path / "job.yaml"
-    YAML().dump(
-        {
-            "app_id": KOTOBA,
-            "parameters": BY_APP[KOTOBA]["parameters"],
-            "output_dir": "out",
-            "slug": "transcript",
-        },
-        path,
+    path = tmp_path / "job.json"
+    path.write_text(
+        json.dumps(
+            {
+                "app_id": KOTOBA,
+                "parameters": BY_APP[KOTOBA]["parameters"],
+                "output_dir": "out",
+                "slug": "transcript",
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
     )
     value = {"text": "transcript"}
     result = CliRunner().invoke(
         create_app(transport=value_transport(value, [])), ["fal", "run", "-c", str(path)]
     )
     assert result.exit_code == 0, result.output
-    payload = YAML(typ="safe").load(result.output)
+    payload = json.loads(result.output)
     assert payload["status"] == "completed"
     folder = tmp_path / "out/v1-1"
-    assert sorted(p.name for p in folder.iterdir()) == ["transcript.yaml", "transcript_v1-1-1.json"]
+    assert sorted(p.name for p in folder.iterdir()) == ["transcript.json", "transcript_v1-1-1.json"]
     assert json.loads((folder / "transcript_v1-1-1.json").read_bytes()) == value
-    yaml = YAML(typ="safe").load(folder / "transcript.yaml")
-    assert yaml["app_id"] == KOTOBA
-    assert yaml["iterations"] == 1
-    assert yaml["results"][0]["request_id"] == "accepted"
+    sidecar = json.loads((folder / "transcript.json").read_text())
+    assert sidecar["app_id"] == KOTOBA
+    assert sidecar["iterations"] == 1
+    assert sidecar["results"][0]["request_id"] == "accepted"

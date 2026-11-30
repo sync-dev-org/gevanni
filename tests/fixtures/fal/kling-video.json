@@ -1,0 +1,12 @@
+{
+  "app_id": "kling/v4/flash/reference-to-video",
+  "parameters": {
+    "prompt": "A gentle camera move across @Image1",
+    "image_urls": [
+      "https://v3b.fal.media/files/b/0a8bf01f/TUehdcnBygWa1-SnEbp3K_image_123.png"
+    ],
+    "duration": 3
+  },
+  "output_dir": "./output",
+  "slug": "kling-video"
+}

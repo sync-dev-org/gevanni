@@ -454,14 +454,19 @@ def test_concurrent_requests_initialize_and_refresh_credentials_once(monkeypatch
 
 
 @pytest.mark.req("SP-GEVANNI-38")
-def test_yaml_and_mapping_use_the_same_validation_and_relative_inputs(tmp_path):
-    """YAML and mapping jobs send identical requests using the supplied base directory."""
+def test_json_and_mapping_use_the_same_validation_and_relative_inputs(tmp_path):
+    """JSON and mapping jobs send identical requests using the supplied base directory."""
     from gevanni import GeminiConfig, Job, JobValidationError, Session
 
     (tmp_path / "reference.png").write_bytes(b"reference")
-    path = tmp_path / "job.yaml"
+    path = tmp_path / "job.json"
     path.write_text(
-        "app_id: gemini-nano-banana-2.1\nparameters: {prompt: A robot, images: [reference.png]}\n"
+        json.dumps(
+            {
+                "app_id": "gemini-nano-banana-2.1",
+                "parameters": {"prompt": "A robot", "images": ["reference.png"]},
+            }
+        )
     )
     payload = {
         "app_id": "gemini-nano-banana-2.1",
@@ -479,16 +484,15 @@ def test_yaml_and_mapping_use_the_same_validation_and_relative_inputs(tmp_path):
             config=GeminiConfig(api_key="synthetic-key"),
             transport=httpx.MockTransport(respond),
         ) as session:
-            for job in (Job.from_yaml(path), Job.from_mapping(payload, base_dir=tmp_path)):
+            for job in (Job.from_json(path), Job.from_mapping(payload, base_dir=tmp_path)):
                 await session.run(job)
             for parameters in ({"prompt": "", "images": ["missing.png"]}, {"unexpected": True}):
                 payload["parameters"] = parameters
-                from ruamel.yaml import YAML
 
                 with path.open("w") as file:
-                    YAML(typ="safe").dump(payload, file)
+                    json.dump(payload, file, indent=2)
                 errors = []
-                for job in (Job.from_yaml(path), Job.from_mapping(payload, base_dir=tmp_path)):
+                for job in (Job.from_json(path), Job.from_mapping(payload, base_dir=tmp_path)):
                     with pytest.raises(JobValidationError) as caught:
                         session.validate(job)
                     errors.append(caught.value.issues)
@@ -508,8 +512,8 @@ def test_job_schema_errors_are_typed_and_cli_jobs_split_into_generation_and_outp
     from gevanni import Job, JobValidationError, Output
 
     path = write_job()
-    job = Job.from_yaml(path)
-    output = Output.from_yaml(path)
+    job = Job.from_json(path)
+    output = Output.from_json(path)
     assert job.app_id == "gemini-nano-banana-2.1"
     assert job.parameters == {"prompt": "A friendly robot"}
     assert not hasattr(job, "output_dir")
@@ -523,15 +527,13 @@ def test_job_schema_errors_are_typed_and_cli_jobs_split_into_generation_and_outp
         {"app_id": "model", "parameters": {}, "output_dir": "out", "slug": "../escape"},
         {"app_id": "model", "parameters": {}, "unknown": True},
     ):
-        from ruamel.yaml import YAML
-
         with path.open("w") as file:
-            YAML(typ="safe").dump(payload, file)
+            json.dump(payload, file, indent=2)
         with pytest.raises(JobValidationError) as mapping:
             Job.from_mapping(payload, base_dir=tmp_path)
-        with pytest.raises(JobValidationError) as yaml:
-            Job.from_yaml(path)
-        assert mapping.value.issues == yaml.value.issues
+        with pytest.raises(JobValidationError) as json_error:
+            Job.from_json(path)
+        assert mapping.value.issues == json_error.value.issues
 
 
 @pytest.mark.req("SP-GEVANNI-39")

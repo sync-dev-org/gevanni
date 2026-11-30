@@ -3,7 +3,6 @@ import json
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni import FalConfig, Job, Output, Session
@@ -59,12 +58,12 @@ def test_registered_schemas_and_cli_validate_without_credentials(tmp_path, monke
         "output_dir": str(tmp_path / "output"),
         "slug": "sample",
     }
-    path = tmp_path / "job.yaml"
+    path = tmp_path / "job.json"
     app = create_app(transport=httpx.MockTransport(unexpected_request))
     for count, expected_code in [(4, 0), (5, 1)]:
         parameters["num_images"] = count
         with path.open("w") as stream:
-            YAML().dump(job, stream)
+            json.dump(job, stream, indent=2)
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == expected_code, result.output
         if expected_code:

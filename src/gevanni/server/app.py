@@ -1,5 +1,6 @@
 """Local REST service for provider discovery, validation and files."""
 
+import logging
 import mimetypes
 import re
 import shutil
@@ -11,7 +12,8 @@ from typing import Annotated, Any
 import httpx
 from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -21,6 +23,8 @@ from gevanni.providers import ProviderRegistry, default_registry
 from gevanni.providers.base import Provider
 from gevanni.server.jobs import JobService
 from gevanni.server.validation import resolve_path, validate_job
+
+WEBUI_DIR = Path(__file__).resolve().with_name("webui")
 
 
 def json_response(app: FastAPI, payload: Any, *, status_code: int = 200) -> JSONResponse:
@@ -176,6 +180,15 @@ def create_app(
         job = validate_job(provider_type, payload, root=app.state.root)
         return json_response(app, app.state.jobs.submit(provider_type, job), status_code=202)
 
+    @app.get("/api/jobs")
+    async def job_history():
+        return json_response(app, {"jobs": app.state.jobs.history()})
+
+    @app.delete("/api/jobs/{identifier}", status_code=204)
+    async def delete_job(identifier: str):
+        await app.state.jobs.delete(identifier)
+        return Response(status_code=204)
+
     @app.get("/api/jobs/{identifier}")
     async def job_status(identifier: str):
         return json_response(app, app.state.jobs.snapshot(identifier))
@@ -198,5 +211,10 @@ def create_app(
             raise HTTPException(404, "File not found")
         mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         return FileResponse(target, media_type=mime)
+
+    if (WEBUI_DIR / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=WEBUI_DIR, html=True), name="webui")
+    else:
+        logging.getLogger(__name__).warning("Built WebUI is missing; serving the REST API only.")
 
     return app

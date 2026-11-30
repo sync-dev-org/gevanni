@@ -1,4 +1,4 @@
-"""Generate media from Python or YAML, with async sessions and typed outcomes."""
+"""Generate media from Python or JSON, with async sessions and typed outcomes."""
 
 from gevanni.config import FalConfig, GeminiConfig, OpenAIConfig, TopazConfig, VertexAIConfig
 from gevanni.errors import (
@@ -15,9 +15,10 @@ from gevanni.errors import (
 from gevanni.helpers import (
     HelperReport,
     HelperWarning,
+    embed_result_metadata,
     write_contact_sheet,
     write_result_helpers,
-    write_result_yaml,
+    write_result_json,
     write_thumbnails,
 )
 from gevanni.jobs import Job, Output
@@ -65,8 +66,9 @@ __all__ = [
     "ValidationIssue",
     "ValidationResult",
     "VertexAIConfig",
+    "embed_result_metadata",
     "write_contact_sheet",
     "write_result_helpers",
-    "write_result_yaml",
+    "write_result_json",
     "write_thumbnails",
 ]

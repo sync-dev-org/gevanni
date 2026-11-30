@@ -1,8 +1,9 @@
-"""The common, input-only job schema and YAML loading."""
+"""The common, input-only job schema and JSON loading."""
 
+import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal, Self
+from typing import Any, Literal, NoReturn, Self
 
 from pydantic import (
     BaseModel,
@@ -13,14 +14,16 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from ruamel.yaml import YAML
-from ruamel.yaml.error import YAMLError
 
 from gevanni.errors import validation_error
 
 
+def _reject_json_constant(value: str) -> NoReturn:
+    raise ValueError(f"Invalid JSON number: {value}")
+
+
 class JobFields(BaseModel):
-    """Shared schema parsing for mapping and YAML inputs."""
+    """Shared schema parsing for mapping and JSON inputs."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
@@ -36,7 +39,7 @@ class JobFields(BaseModel):
     def from_mapping(cls, payload: Mapping[str, Any], *, base_dir: Path) -> Self:
         try:
             if not isinstance(payload, Mapping):
-                raise ValueError("The job YAML root must be a mapping")
+                raise ValueError("The job root must be a mapping")
             job = cls(**dict(payload))
         except ValueError as error:
             raise validation_error(error) from None
@@ -46,11 +49,16 @@ class JobFields(BaseModel):
         return job
 
     @classmethod
-    def from_yaml(cls, path: Path) -> Self:
-        path = Path(path).resolve()
+    def from_json(cls, path: Path) -> Self:
+        path = Path(path)
+        if path.suffix.lower() in {".yaml", ".yml"}:
+            raise validation_error(ValueError("Use a JSON job file instead of .yaml or .yml"))
+        path = path.resolve()
         try:
-            payload = YAML(typ="safe").load(path.read_text(encoding="utf-8"))
-        except (OSError, YAMLError, UnicodeError) as error:
+            payload = json.loads(
+                path.read_text(encoding="utf-8"), parse_constant=_reject_json_constant
+            )
+        except (OSError, ValueError) as error:
             raise validation_error(error) from None
         return cls.from_mapping(payload, base_dir=path.parent)
 
@@ -65,6 +73,13 @@ class Output(JobFields):
     output_dir: Path
     slug: str = Field(min_length=1)
     version: int = Field(default=1, ge=1, strict=True)
+
+    _output_dir_value: str = PrivateAttr()
+
+    def __init__(self, **data: Any) -> None:
+        super().__init__(**data)
+        # Keep the supplied spelling separately from the path used for storage.
+        self._output_dir_value = str(data["output_dir"])
 
     @field_validator("slug")
     @classmethod
@@ -154,13 +169,17 @@ class Job(ModelJobFields):
     @classmethod
     def from_mapping(cls, payload: Mapping[str, Any], *, base_dir: Path) -> Self:
         if isinstance(payload, Mapping):
-            payload = {name: value for name, value in payload.items() if name != "results"}
+            payload = {
+                name: value
+                for name, value in payload.items()
+                if name not in {"results", "input_files"}
+            }
         if (
             cls is Job
             and isinstance(payload, Mapping)
             and {"output_dir", "slug", "version"}.intersection(payload)
         ):
-            # A CLI YAML may contain a destination. Validate that full schema, then
+            # A CLI JSON may contain a destination. Validate that full schema, then
             # leave saving to the caller's separate Output value.
             stored = StoredJob.from_mapping(payload, base_dir=base_dir)
             payload = {
@@ -177,8 +196,8 @@ class StoredJob(Job, OutputJob):
 
 
 def load_job(path: Path) -> StoredJob:
-    return StoredJob.from_yaml(path)
+    return StoredJob.from_json(path)
 
 
 def load_output_job(path: Path) -> OutputJob:
-    return OutputJob.from_yaml(path)
+    return OutputJob.from_json(path)

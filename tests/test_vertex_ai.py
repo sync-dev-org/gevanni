@@ -11,7 +11,6 @@ import httpx
 import pytest
 from google.auth.credentials import Credentials
 from google.auth.exceptions import DefaultCredentialsError, RefreshError
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 
@@ -87,7 +86,7 @@ def test_same_video_job_sends_user_input_steps_and_saves_media_for_both_backends
     for provider in ("gemini", "vertex-ai"):
         result = CliRunner().invoke(app, [provider, "run", "-c", str(path)])
         assert result.exit_code == 0, result.output
-        payload = YAML(typ="safe").load(result.stdout)
+        payload = json.loads(result.stdout)
         output = Path(payload["takes"][0]["batches"][0]["file_path"])
         assert output.read_bytes() == b"generated video"
         assert payload["status"] == "completed"
@@ -264,7 +263,7 @@ def test_added_vertex_image_models_submit_parameters_and_save_inline_images(
     }
     assert request.headers["authorization"] == "Bearer synthetic-adc-initial-token"
     assert "x-goog-api-key" not in request.headers
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     assert payload["status"] == "completed"
     assert payload["request_id"] is None
     assert len(payload["takes"]) == 1
@@ -283,7 +282,7 @@ def test_added_vertex_image_models_submit_parameters_and_save_inline_images(
         b"third image",
     ]
     assert sorted(expected[0].parent.iterdir()) == sorted(
-        [*expected, expected[0].parent / "robot.yaml"]
+        [*expected, expected[0].parent / "robot.json"]
     )
     assert path.read_bytes() == original
 
@@ -453,7 +452,7 @@ def test_vertex_image_sends_all_inputs_and_saves_candidates_without_interaction_
             "imageConfig": {"aspectRatio": "16:9", "imageSize": "2K"},
         },
     }
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     expected = [
         tmp_path / f"output/v1-1/robot_v1-1-{n}.{ext}"
         for n, ext in enumerate(("png", "jpg", "png"), start=1)
@@ -477,7 +476,7 @@ def test_vertex_image_sends_all_inputs_and_saves_candidates_without_interaction_
         b"third image",
     ]
     assert sorted(expected[0].parent.iterdir()) == sorted(
-        [*expected, expected[0].parent / "robot.yaml"]
+        [*expected, expected[0].parent / "robot.json"]
     )
     assert path.read_bytes() == original
 
@@ -533,7 +532,7 @@ def test_vertex_image_saving_failure_returns_null_id_without_resubmission(
         ["vertex-ai", "run", "-c", str(path)],
     )
     assert result.exit_code == 1
-    assert YAML(typ="safe").load(result.stdout) == {
+    assert json.loads(result.stdout) == {
         "request_id": None,
         "takes": [],
         "status": "completed",
@@ -581,8 +580,10 @@ def test_vertex_video_id_remains_available_for_fetch_and_cancel(
     """Vertex fetches saved video interactions without inputs and cancels them with just an ID."""
     from gevanni.cli import create_app
 
-    path = tmp_path / "job.yaml"
-    path.write_text("app_id: gemini-omni-1.2-flash\noutput_dir: output\nslug: video\n")
+    path = tmp_path / "job.json"
+    path.write_text(
+        json.dumps({"app_id": "gemini-omni-1.2-flash", "output_dir": "output", "slug": "video"})
+    )
     requests = []
 
     def respond(request):
@@ -606,7 +607,7 @@ def test_vertex_video_id_remains_available_for_fetch_and_cancel(
     )
     assert requests[0].method == ("GET" if operation == "fetch" else "POST")
     assert requests[0].headers["authorization"] == "Bearer synthetic-adc-initial-token"
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     assert payload["request_id"] == "video-001"
     assert payload["status"] == ("completed" if operation == "fetch" else "cancelled")
     if operation == "fetch":
@@ -650,8 +651,10 @@ def test_vertex_recovery_commands_use_configured_endpoint_and_location(
 
     monkeypatch.setenv("GOOGLE_CLOUD_LOCATION", "eu")
     monkeypatch.setenv("GOOGLE_VERTEX_BASE_URL", "https://vertex.test/prefix/")
-    path = tmp_path / "job.yaml"
-    path.write_text("app_id: gemini-nano-banana-2.1\noutput_dir: output\nslug: robot\n")
+    path = tmp_path / "job.json"
+    path.write_text(
+        json.dumps({"app_id": "gemini-nano-banana-2.1", "output_dir": "output", "slug": "robot"})
+    )
     requests = []
 
     def respond(request):
@@ -677,7 +680,7 @@ def test_vertex_recovery_commands_use_configured_endpoint_and_location(
     assert requests[0].method == ("GET" if operation == "fetch" else "POST")
     assert requests[0].headers["authorization"] == "Bearer synthetic-adc-initial-token"
     if operation == "fetch":
-        payload = YAML(typ="safe").load(result.stdout)
+        payload = json.loads(result.stdout)
         assert (
             Path(payload["takes"][0]["batches"][0]["file_path"]).read_bytes() == b"generated image"
         )
@@ -716,7 +719,7 @@ def test_run_refreshes_expiring_adc_token_before_next_poll(write_job, raw_respon
     assert calls[0][1] == {"scopes": ["https://www.googleapis.com/auth/cloud-platform"]}
     assert len(credentials.refresh_threads) == 1
     assert credentials.refresh_threads[0] != main_thread
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     assert Path(payload["takes"][0]["batches"][0]["file_path"]).read_bytes() == b"generated video"
 
 
@@ -725,7 +728,7 @@ def test_run_refreshes_expiring_adc_token_before_next_poll(write_job, raw_respon
 def test_vertex_errors_and_recovery_output_redact_current_and_previous_tokens(
     write_job, raw_response, adc, failure
 ):
-    """Diagnostics and accepted-interaction YAML hide every token used during the command."""
+    """Diagnostics and accepted-interaction JSON hide every token used during the command."""
     from gevanni.cli import create_app
 
     credentials, _ = adc
@@ -758,7 +761,7 @@ def test_vertex_errors_and_recovery_output_redact_current_and_previous_tokens(
     assert result.stderr
     assert initial not in result.stdout + result.stderr
     assert refreshed not in result.stdout + result.stderr
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     assert payload["request_id"] == "request-[REDACTED]"
     assert payload["takes"] == []
     if failure == "http":
@@ -891,7 +894,7 @@ def test_vertex_tts_speaks_verbatim_with_optional_voice_and_style_and_saves_wav(
         "generationConfig": config,
     }
     output = tmp_path / "output/v1-1/greeting_v1-1-1.wav"
-    assert YAML(typ="safe").load(result.stdout) == {
+    assert json.loads(result.stdout) == {
         "request_id": None,
         "status": "completed",
         "takes": [
@@ -903,7 +906,7 @@ def test_vertex_tts_speaks_verbatim_with_optional_voice_and_style_and_saves_wav(
         ],
     }
     assert output.read_bytes() == data
-    assert set(output.parent.iterdir()) == {output, output.parent / "greeting.yaml"}
+    assert set(output.parent.iterdir()) == {output, output.parent / "greeting.json"}
     assert path.read_bytes() == original
 
 
@@ -962,7 +965,7 @@ def test_vertex_tts_preserves_dialogue_turns_styles_and_each_speakers_voice(
             },
         },
     }
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     output = tmp_path / "output/v1-1/dialogue_v1-1-1.wav"
     assert payload["request_id"] is None
     assert payload["takes"][0]["request_id"] is None
@@ -1161,7 +1164,7 @@ def test_vertex_lyria_submits_predict_fields_and_saves_every_returned_wav(
     outputs = [
         tmp_path / f"output/v1-1/music_v1-1-{batch}.wav" for batch in range(1, len(clips) + 1)
     ]
-    assert YAML(typ="safe").load(result.stdout) == {
+    assert json.loads(result.stdout) == {
         "request_id": None,
         "status": "completed",
         "takes": [
@@ -1176,7 +1179,7 @@ def test_vertex_lyria_submits_predict_fields_and_saves_every_returned_wav(
         ],
     }
     assert [output.read_bytes() for output in outputs] == clips
-    assert set(outputs[0].parent.iterdir()) == {*outputs, outputs[0].parent / "music.yaml"}
+    assert set(outputs[0].parent.iterdir()) == {*outputs, outputs[0].parent / "music.json"}
     assert path.read_bytes() == original
 
 
@@ -1280,7 +1283,7 @@ def test_vertex_lyria_saves_observed_audio_field_and_defaults_missing_mime_to_wa
     )
     assert result.exit_code == 0, result.output
     assert len(requests) == 1
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     output = tmp_path / f"output/v1-1/music_v1-1-1{extension}"
     assert payload == {
         "request_id": None,
@@ -1294,7 +1297,7 @@ def test_vertex_lyria_saves_observed_audio_field_and_defaults_missing_mime_to_wa
         ],
     }
     assert output.read_bytes() == audio
-    assert set(output.parent.iterdir()) == {output, output.parent / "music.yaml"}
+    assert set(output.parent.iterdir()) == {output, output.parent / "music.json"}
 
 
 @pytest.mark.req("SP-GEVANNI-5")
@@ -1480,7 +1483,7 @@ def test_vertex_lyria3_streams_music_and_text_then_saves_without_recovery_id(
     }
     text = tmp_path / "output/v1-1/music_v1-1-1.txt"
     audio = tmp_path / "output/v1-1/music_v1-1-2.mp3"
-    assert YAML(typ="safe").load(result.stdout) == {
+    assert json.loads(result.stdout) == {
         "request_id": None,
         "status": "completed",
         "takes": [
@@ -1496,7 +1499,7 @@ def test_vertex_lyria3_streams_music_and_text_then_saves_without_recovery_id(
     }
     assert text.read_bytes() == "[0.0:] 朝の歌\nCaption: A folk song.".encode()
     assert audio.read_bytes() == b"ID3 music ending"
-    assert set(text.parent.iterdir()) == {text, audio, text.parent / "music.yaml"}
+    assert set(text.parent.iterdir()) == {text, audio, text.parent / "music.json"}
     assert path.read_bytes() == original
     assert streams[0].closed
 
@@ -1533,7 +1536,7 @@ def test_vertex_lyria3_keeps_interleaved_content_separate_by_index(
     )
 
     assert result.exit_code == 0, result.output
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     outputs = [Path(batch["file_path"]) for batch in payload["takes"][0]["batches"]]
     assert [path.suffix for path in outputs] == [".txt", ".mp3", ".txt"]
     assert [path.read_bytes() for path in outputs] == [

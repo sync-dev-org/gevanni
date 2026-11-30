@@ -5,7 +5,6 @@ from dataclasses import asdict, replace
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni import GeminiConfig, Job, Output, Session
@@ -309,8 +308,10 @@ def test_provider_requires_reference_for_bare_id_but_cli_uses_job_model(tmp_path
         assert requests == []
 
     asyncio.run(exercise())
-    path = tmp_path / "job.yaml"
-    path.write_text("app_id: test-model\noutput_dir: output\nslug: output\n")
+    path = tmp_path / "job.json"
+    path.write_text(
+        '{\n  "app_id": "test-model",\n  "output_dir": "output",\n  "slug": "output"\n}\n'
+    )
     registry = ProviderRegistry()
     registry.register(ContractProvider)
     app = create_app(registry=registry, transport=httpx.MockTransport(respond))
@@ -491,9 +492,9 @@ def test_external_receipt_is_returned_or_saved_without_media(tmp_path, stored):
             assert result.metadata["seed"] == 42
             assert result.take == (index if stored else None)
             if stored:
-                path = tmp_path / f"out/v2-{index}/result_v2-{index}.external.yaml"
+                path = tmp_path / f"out/v2-{index}/result_v2-{index}.external.json"
                 assert result.receipt.file_path == path
-                payload = YAML(typ="safe").load(path.read_text())
+                payload = json.loads(path.read_text())
                 assert payload["destination"] == result.receipt.destination
                 assert payload["metadata"] == result.receipt.metadata
                 assert payload["request_id"] == "accepted-1"
@@ -770,9 +771,9 @@ def test_external_receipts_skip_media_and_reserve_distinct_takes(tmp_path, store
             if stored:
                 directory = tmp_path / f"v1-{result.take}"
                 assert (
-                    result.receipt.file_path == directory / f"result_v1-{result.take}.external.yaml"
+                    result.receipt.file_path == directory / f"result_v1-{result.take}.external.json"
                 )
-                assert [path.suffix for path in directory.iterdir()] == [".yaml"]
+                assert [path.suffix for path in directory.iterdir()] == [".json"]
             else:
                 assert result.receipt.file_path is None
                 assert list(tmp_path.iterdir()) == []
@@ -789,8 +790,12 @@ def test_cli_returns_receipts_and_preserves_the_output_without_result_metadata(t
 
     registry = ProviderRegistry()
     registry.register(ContractProvider)
-    path = tmp_path / "job.yaml"
-    path.write_text("app_id: test-model\nparameters: {}\noutput_dir: out\nslug: result\n")
+    path = tmp_path / "job.json"
+    path.write_text(
+        json.dumps(
+            {"app_id": "test-model", "parameters": {}, "output_dir": "out", "slug": "result"}
+        )
+    )
     transport = httpx.MockTransport(
         lambda request: httpx.Response(
             200,
@@ -806,14 +811,14 @@ def test_cli_returns_receipts_and_preserves_the_output_without_result_metadata(t
         ["contract", "run", "-c", str(path)],
     )
     assert result.exit_code == 0, result.output
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     assert payload["status"] == "completed"
     assert "metadata" not in payload
     assert payload["takes"][0]["batches"] == []
     assert payload["receipt"] == {
         "destination": "s3://bucket/output",
         "metadata": {"etag": "etag-1"},
-        "file_path": str(tmp_path / "out/v1-1/result_v1-1.external.yaml"),
+        "file_path": str(tmp_path / "out/v1-1/result_v1-1.external.json"),
     }
     assert "synthetic-private-key" not in result.stdout
 

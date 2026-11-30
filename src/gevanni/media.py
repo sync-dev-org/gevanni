@@ -1,12 +1,11 @@
 """Provider-independent media storage and take numbering."""
 
+import json
 import mimetypes
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-
-from ruamel.yaml import YAML
 
 from gevanni.jobs import Output
 from gevanni.results import ExternalReceipt
@@ -87,7 +86,7 @@ def _saved_output_exists(job: Output, take: int, *, cell: int | None = None) -> 
     # Completion belongs to the folder, even after changing a G-entry alias or slug.
     suffix = re.escape(stem.name[len(identity) :])
     pattern = re.compile(
-        rf"(?P<identity>.+){suffix}(?:-[1-9][0-9]*\.{_EXTENSION_SUFFIX}|\.external\.yaml)"
+        rf"(?P<identity>.+){suffix}(?:-[1-9][0-9]*\.{_EXTENSION_SUFFIX}|\.external\.(?:json|yaml))"
     )
     for path in stem.parent.iterdir():
         match = pattern.fullmatch(path.name)
@@ -124,9 +123,9 @@ async def save_outputs(
         with path.open("xb") as file:
             file.write(data)
     if receipt is not None:
-        path = stem.parent / f"{stem.name}.external.yaml"
+        path = stem.parent / f"{stem.name}.external.json"
         with path.open("x", encoding="utf-8") as file:
-            YAML(typ="safe").dump(
+            json.dump(
                 {
                     "request_id": request_id,
                     "status": "completed",
@@ -134,6 +133,10 @@ async def save_outputs(
                     "metadata": receipt.metadata,
                 },
                 file,
+                ensure_ascii=False,
+                allow_nan=False,
+                indent=2,
             )
+            file.write("\n")
         receipt = replace(receipt, file_path=path)
     return paths, receipt

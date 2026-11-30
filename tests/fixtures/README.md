@@ -8,8 +8,8 @@ are short sentinels so tests distinguish model output from echoed user input.
 The REST API returns `steps[].content`; SDK convenience properties such as
 `output_video` are not part of these fixtures.
 
-`topaz-bloom-2.yaml` and `topaz-proteus.yaml` are minimal Topaz jobs. Place an
-`input.png` or `input.mp4` beside the corresponding YAML before running it. Video
+`topaz-bloom-2.json` and `topaz-proteus.json` are minimal Topaz jobs. Place an
+`input.png` or `input.mp4` beside the corresponding JSON before running it. Video
 metadata is read locally with the `media` extra. The jobs use `TOPAZ_API_KEY` and
 the optional `TOPAZ_BASE_URL`; they contain no credentials or captured responses.
 
@@ -23,7 +23,7 @@ optional model fields configured. The data was produced locally from topazx's
 using explicit video metadata and synthetic storage and webhook URLs. Capturing
 or testing these contracts sends no API requests and needs no credentials.
 
-The `fal/` YAML files are runnable example jobs for the three supported fal models.
+The `fal/` JSON files are runnable example jobs for the three supported fal models.
 They are validated without credentials or network access by the tests. The reference
 image URL is the public sample from the Qwen editing API documentation, read on
 2026-11-28. Replace it with a public image URL or a local image path to use your own

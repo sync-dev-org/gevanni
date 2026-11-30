@@ -7,7 +7,6 @@ import httpx
 import pytest
 from provider_example import ExampleModel, ExampleProvider
 from pydantic import Field, ValidationInfo, field_validator
-from ruamel.yaml import YAML
 from test_iterations import SeedProvider, example_session, image_payload
 
 from gevanni import (
@@ -243,12 +242,63 @@ def test_matrix_entry_points_validate_without_authentication():
 
 
 @pytest.mark.req("SP-GEVANNI-44")
+@pytest.mark.req("SP-GEVANNI-56")
+def test_cell_jobs_keep_independent_input_and_output_directories(tmp_path):
+    """Cell jobs and standalone child files replay into the actual cell output directory."""
+    from gevanni import write_result_json
+
+    inputs, outputs = tmp_path / "inputs", tmp_path / "outputs"
+    inputs.mkdir()
+    outputs.mkdir()
+    source = inputs / "source.png"
+    source.write_bytes(b"source image")
+    job = Job.from_mapping(
+        {
+            "app_id": "example-image",
+            "parameters": {"prompt": "base", "images": ["source.png"]},
+            "matrix_axes": matrix_axes({"field": "prompt", "values": ["A"]}),
+        },
+        base_dir=inputs,
+    )
+    output = Output.from_mapping({"output_dir": "out", "slug": "demo"}, base_dir=outputs)
+
+    async def exercise():
+        events = []
+        async with example_session(
+            lambda request: httpx.Response(200, json=image_payload(1)), MatrixProvider
+        ) as session:
+            result = await session.run_matrix(job, output=output, on_event=events.append)
+            cell = result.cells[0]
+            folder = outputs / "out/c1-v1-1"
+            assert cell.result.artifacts[0].file_path.parent == folder
+            assert cell.job.output_dir == folder
+            assert cell.job.base_dir == inputs
+            assert MatrixProvider._local_inputs(MatrixProvider.validate(cell.job)) == (source,)
+            assert all(event.job.output_dir == folder for event in events)
+            report = write_result_json(cell.job, cell.result, output=cell.job, folder=folder)
+            assert not report.warnings
+            record = json.loads(report.paths[0].read_text())
+            assert record["output_dir"] == "out/c1-v1-1"
+            assert record["parameters"]["images"] == ["source.png"]
+            child_path = folder / "c1-v1-1-job.json"
+            payload = json.loads(child_path.read_text())
+            assert payload["parameters"]["images"] == [str(source)]
+            assert Path(payload["output_dir"]) == folder
+            child = StoredJob.from_json(child_path)
+            replay = await session.run(child)
+            assert replay.artifacts[0].file_path.parent == folder / "v1-1"
+            assert not (inputs / "out").exists()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-44")
 @pytest.mark.req("SP-GEVANNI-45")
 @pytest.mark.parametrize("parent", ["G-0042_demo", "generic"])
 def test_saved_matrix_resumes_latest_version_take_and_writes_runnable_children(
     tmp_path, monkeypatch, parent
 ):
-    """Pending cells share the latest take, then advance together, and child jobs run alone."""
+    """Pending cells share a take, then advance together, and their JSON jobs run through CLI."""
     root = tmp_path / parent / "output"
     (root / "c1-v2-3").mkdir(parents=True)
     identity = parent if parent.startswith("G-") else "image"
@@ -260,7 +310,7 @@ def test_saved_matrix_resumes_latest_version_take_and_writes_runnable_children(
     prefix = "G-0042_" if parent.startswith("G-") else ""
     second = root / "c2-v2-3"
     second.mkdir()
-    (second / f"{prefix}c2-v2-3-job.yaml").write_text("compiled child only")
+    (second / f"{prefix}c2-v2-3-job.json").write_text("compiled child only")
     source = tmp_path / "source.png"
     source.write_bytes(b"source image")
     job = Job.from_mapping(
@@ -290,26 +340,45 @@ def test_saved_matrix_resumes_latest_version_take_and_writes_runnable_children(
                 path = folder / f"{identity}_c{item.cell}_v2-3-1.png"
                 assert item.result.artifacts[0].file_path == path
                 assert path.read_bytes().startswith(b"image ")
-                child_path = folder / f"{prefix}c{item.cell}-v2-3-job.yaml"
-                payload = YAML(typ="safe").load(child_path)
+                child_path = folder / f"{prefix}c{item.cell}-v2-3-job.json"
+                payload = json.loads(child_path.read_text())
                 assert "matrix_axes" not in payload
                 assert payload["iterations"] == 1
                 assert Path(payload["output_dir"]) == folder
                 assert payload["parameters"]["images"] == [str(source)]
-                child = StoredJob.from_yaml(child_path)
+                child = StoredJob.from_json(child_path)
                 assert session.validate(child).status == "valid"
             assert previous.read_bytes() == b"previous"
             again = await session.run_matrix(job, output=output)
             assert again.skipped_cells == ()
             assert [item.result.take for item in again.cells] == [4, 4, 4]
             monkeypatch.chdir(tmp_path.parent)
-            child = StoredJob.from_yaml(root / f"c2-v2-3/{prefix}c2-v2-3-job.yaml")
+            child = StoredJob.from_json(root / f"c2-v2-3/{prefix}c2-v2-3-job.json")
             standalone = await session.run(child)
             assert standalone.status == "completed"
             assert standalone.artifacts[0].file_path.is_file()
 
     asyncio.run(exercise())
     assert [request["prompt"] for request in requests] == ["B", "C", "A", "B", "C", "B"]
+
+    from typer.testing import CliRunner
+
+    from gevanni.cli import create_app
+    from gevanni.providers import ProviderRegistry
+
+    monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
+    registry = ProviderRegistry()
+    registry.register(MatrixProvider)
+    child_path = root / f"c2-v2-3/{prefix}c2-v2-3-job.json"
+    outcome = CliRunner().invoke(
+        create_app(registry=registry, transport=httpx.MockTransport(respond)),
+        ["example", "run", "-c", str(child_path)],
+    )
+    assert outcome.exit_code == 0, outcome.output
+    payload = json.loads(outcome.stdout)
+    assert payload["status"] == "completed"
+    assert Path(payload["takes"][0]["batches"][0]["file_path"]).is_file()
+    assert requests[-1] == requests[-2]
 
 
 class ExternalMatrixModel(ExampleModel):
@@ -356,13 +425,16 @@ def test_matrix_rejects_duplicate_external_destinations_before_configuration():
 @pytest.mark.req("SP-GEVANNI-44")
 @pytest.mark.req("SP-GEVANNI-50")
 @pytest.mark.parametrize("saved", [False, True])
-def test_matrix_external_receipts_are_returned_and_prove_cell_completion(tmp_path, saved):
+@pytest.mark.parametrize("receipt_suffix", ["json", "yaml"])
+def test_matrix_external_receipts_are_returned_and_prove_cell_completion(
+    tmp_path, saved, receipt_suffix
+):
     """External receipt files count as completed cells without inspecting their contents."""
     root = tmp_path / "out"
     if saved:
         first = root / "c1-v1-1"
         first.mkdir(parents=True)
-        (first / "image_c1_v1-1.external.yaml").write_bytes(b"opaque receipt")
+        (first / f"image_c1_v1-1.external.{receipt_suffix}").write_bytes(b"opaque receipt")
     job = matrix_job(
         {"field": "destination", "values": ["s3://bucket/a", "s3://bucket/b"]},
         parameters={"prompt": "base", "destination": "s3://bucket/base"},
@@ -521,7 +593,7 @@ def test_cli_emits_matrix_cells_skips_and_preserves_partial_failures(
         ["example", "run", "-c", str(path), "-n", "9", "--max-concurrency", "2"],
     )
     assert result.exit_code == (1 if failure else 0), result.output
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     assert payload["matrix"] is True
     assert payload["status"] == ("failed" if failure else "completed")
     assert payload["skipped_cells"] == [{"cell": 1, "take": 1}]
@@ -544,7 +616,7 @@ def test_cli_emits_matrix_cells_skips_and_preserves_partial_failures(
 @pytest.mark.req("SP-GEVANNI-44")
 @pytest.mark.req("SP-GEVANNI-45")
 def test_generic_output_uses_unprefixed_child_name_even_when_slug_looks_like_entry(tmp_path):
-    """Only the output parent folder determines whether child YAML names use an entry ID."""
+    """Only the output parent folder determines whether child JSON names use an entry ID."""
     root = tmp_path / "generic/output"
     job = matrix_job({"field": "prompt", "values": ["A"]})
 
@@ -556,7 +628,7 @@ def test_generic_output_uses_unprefixed_child_name_even_when_slug_looks_like_ent
                 job, output=Output(output_dir=root, slug="G-0042_demo")
             )
         assert result.cells[0].result.artifacts[0].file_path.name == "G-0042_demo_c1_v1-1-1.png"
-        assert (root / "c1-v1-1/c1-v1-1-job.yaml").is_file()
-        assert not (root / "c1-v1-1/G-0042_c1-v1-1-job.yaml").exists()
+        assert (root / "c1-v1-1/c1-v1-1-job.json").is_file()
+        assert not (root / "c1-v1-1/G-0042_c1-v1-1-job.json").exists()
 
     asyncio.run(exercise())

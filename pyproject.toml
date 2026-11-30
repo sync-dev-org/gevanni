@@ -1,14 +1,13 @@
 [project]
 name = "gevanni"
 dynamic = ["version"]
-description = "Generate and save media from YAML jobs with provider APIs"
+description = "Generate and save media from JSON jobs with provider APIs"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "typer>=0.12",
     "httpx>=0.27",
     "pydantic>=2.7",
-    "ruamel.yaml>=0.18",
     "google-auth[requests]>=2",
 ]
 
@@ -18,6 +17,7 @@ gev = "gevanni.cli:app"
 [project.optional-dependencies]
 media = [
     "opencv-python-headless>=4.13.0.92",
+    "Pillow>=13.0.0",
 ]
 server = [
     "fastapi>=0.165.0",
@@ -37,6 +37,19 @@ source = "vcs"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/gevanni"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/webui/node_modules/", "/webui/dist/", "/webui/*.tsbuildinfo"]
+include = [
+    "/src/",
+    "/tests/",
+    "/webui/",
+    "/scripts/",
+    "/pyproject.toml",
+    "/uv.lock",
+    "/.python-version",
+    "/README.md",
+]
 
 [tool.ruff]
 line-length = 100

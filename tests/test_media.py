@@ -66,5 +66,5 @@ def test_storage_uses_parent_identity_for_media_and_external_receipts(tmp_path, 
     folder = output.output_dir / "v2-3"
     assert paths == [folder / f"{identity}_v2-3-1.png"]
     assert paths[0].read_bytes() == b"image"
-    assert receipt.file_path == folder / f"{identity}_v2-3.external.yaml"
+    assert receipt.file_path == folder / f"{identity}_v2-3.external.json"
     assert receipt.file_path.is_file()

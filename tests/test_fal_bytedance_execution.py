@@ -5,7 +5,6 @@ import json
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni import FalConfig, Job, Output, Session
@@ -69,10 +68,10 @@ def test_bytedance_jobs_validate_in_session_and_cli_without_credentials(
         pytest.fail(f"Validation sent {request.method} {request.url}")
 
     app = create_app(transport=httpx.MockTransport(unexpected_request))
-    path = tmp_path / "job.yaml"
+    path = tmp_path / "job.json"
     for extra, expected_code in [({}, 0), ({"unknown_parameter": True}, 1)]:
         with path.open("w") as stream:
-            YAML().dump(
+            json.dump(
                 {
                     "app_id": app_id,
                     "parameters": {**parameters, **extra},
@@ -80,6 +79,7 @@ def test_bytedance_jobs_validate_in_session_and_cli_without_credentials(
                     "slug": "sample",
                 },
                 stream,
+                indent=2,
             )
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == expected_code, result.output
@@ -150,9 +150,9 @@ def test_seedream_lite_preserves_boolean_url_preference(prefix, return_urls, exp
     job = Job(app_id=app_id, parameters=parameters)
     assert Session("fal").validate(job).app_id == app_id
     assert FalProvider.validate(job).return_byteplus_urls is expected
-    path = tmp_path / "job.yaml"
+    path = tmp_path / "job.json"
     with path.open("w") as stream:
-        YAML().dump(
+        json.dump(
             {
                 "app_id": app_id,
                 "parameters": parameters,
@@ -160,6 +160,7 @@ def test_seedream_lite_preserves_boolean_url_preference(prefix, return_urls, exp
                 "slug": "crane",
             },
             stream,
+            indent=2,
         )
     result = CliRunner().invoke(
         create_app(transport=httpx.MockTransport(respond)), ["fal", "validate", "-c", str(path)]

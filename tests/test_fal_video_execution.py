@@ -5,7 +5,6 @@ import json
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni import FalConfig, Job, JobValidationError, Output, Session
@@ -156,7 +155,7 @@ def test_video_families_validate_jobs_and_reject_unknown_fields_without_credenti
         session.validate(Job(app_id=app_id, parameters={**parameters, "unknown_option": True}))
     schema = FalProvider.model_for(app_id).model_json_schema()
     assert "app_id" not in schema["properties"]
-    path = tmp_path / "job.yaml"
+    path = tmp_path / "job.json"
     job = {
         "app_id": app_id,
         "parameters": parameters,
@@ -166,7 +165,7 @@ def test_video_families_validate_jobs_and_reject_unknown_fields_without_credenti
     for invalid in (False, True):
         job["parameters"] = {**parameters, **({"unknown_option": True} if invalid else {})}
         with path.open("w") as stream:
-            YAML().dump(job, stream)
+            json.dump(job, stream, indent=2)
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == int(invalid), result.output
         if invalid:

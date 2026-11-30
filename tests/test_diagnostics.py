@@ -1,15 +1,25 @@
+import json
+
 import google.auth
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 _INVALID_JOBS = {
     "empty_schema": "{}\n",
-    "unknown_model": ("app_id: unknown\nparameters: {}\noutput_dir: output\nslug: image\n"),
-    "invalid_yaml": "broken: [\n",
+    "unknown_model": (
+        json.dumps({"app_id": "unknown", "parameters": {}, "output_dir": "output", "slug": "image"})
+    ),
+    "invalid_json": '{"broken": [\n',
     "invalid_parameters": (
-        "app_id: gemini-nano-banana-2.1\nparameters: {}\noutput_dir: output\nslug: image\n"
+        json.dumps(
+            {
+                "app_id": "gemini-nano-banana-2.1",
+                "parameters": {},
+                "output_dir": "output",
+                "slug": "image",
+            }
+        )
     ),
 }
 
@@ -39,7 +49,7 @@ def offline_cli(monkeypatch):
 
 @pytest.mark.req("SP-GEVANNI-38")
 @pytest.mark.req("SP-GEVANNI-39")
-@pytest.mark.parametrize("route", ["constructor", "mapping", "yaml"])
+@pytest.mark.parametrize("route", ["constructor", "mapping", "json"])
 @pytest.mark.parametrize(
     "schema_name,payload,expected",
     [
@@ -131,10 +141,10 @@ def test_schema_failures_preserve_each_field_reason_and_order(
         elif route == "mapping":
             schema.from_mapping(payload, base_dir=tmp_path)
         else:
-            path = tmp_path / "job.yaml"
+            path = tmp_path / "job.json"
             with path.open("w") as file:
-                YAML(typ="safe").dump(payload, file)
-            schema.from_yaml(path)
+                json.dump(payload, file, indent=2)
+            schema.from_json(path)
     assert [(issue.location, issue.message) for issue in caught.value.issues] == expected
 
 
@@ -149,7 +159,7 @@ def test_cli_lists_missing_schema_fields_in_the_original_order(
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "synthetic-project")
     app, calls = offline_cli
-    path = tmp_path / "job.yaml"
+    path = tmp_path / "job.json"
     path.write_text("{}\n")
     args = [provider, operation, "-c", str(path)]
     if operation == "fetch":
@@ -176,11 +186,11 @@ def test_cli_lists_missing_schema_fields_in_the_original_order(
     [
         ("run", "empty_schema"),
         ("run", "unknown_model"),
-        ("run", "invalid_yaml"),
+        ("run", "invalid_json"),
         ("run", "invalid_parameters"),
         ("fetch", "empty_schema"),
         ("fetch", "unknown_model"),
-        ("fetch", "invalid_yaml"),
+        ("fetch", "invalid_json"),
     ],
 )
 def test_cli_reports_missing_configuration_before_invalid_job(
@@ -188,7 +198,7 @@ def test_cli_reports_missing_configuration_before_invalid_job(
 ):
     """CLI run and fetch report missing provider configuration before reading an invalid job."""
     app, calls = offline_cli
-    path = tmp_path / "job.yaml"
+    path = tmp_path / "job.json"
     path.write_text(_INVALID_JOBS[job_failure])
     args = [provider, operation, "-c", str(path)]
     if operation == "fetch":
@@ -208,8 +218,8 @@ def test_cli_reports_empty_interaction_id_before_configuration_or_job(
     app, calls = offline_cli
     args = [provider, operation, "--request-id", ""]
     if operation == "fetch":
-        path = tmp_path / "job.yaml"
-        path.write_text(_INVALID_JOBS["invalid_yaml"])
+        path = tmp_path / "job.json"
+        path.write_text(_INVALID_JOBS["invalid_json"])
         args += ["-c", str(path)]
     result = CliRunner().invoke(app, args)
     assert (result.exit_code, result.stdout, result.stderr) == (

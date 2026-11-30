@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import hashlib
 import json
 import subprocess
 import sys
@@ -9,10 +10,15 @@ from pathlib import Path
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni import Artifact, Job, Output, Result
+
+
+def decoded_image(data):
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    return cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
 
 
 def image(path, width=100, height=80, color=(0, 0, 255)):
@@ -175,6 +181,7 @@ def test_explicit_tiff_source_gets_thumbnails_and_comparison(tmp_path, suffix):
 
 
 @pytest.mark.req("SP-GEVANNI-55")
+@pytest.mark.req("SP-GEVANNI-97")
 @pytest.mark.parametrize(
     "source_suffix,output_format",
     [(".png", "tif"), (".png", "tiff"), (".tif", "png"), (".tiff", "png")],
@@ -219,9 +226,9 @@ def test_cli_topaz_fetch_previews_png_to_tiff_and_tiff_to_png(
     assert {item.name for item in folder.glob("*.jpg")} == {
         f"demo_v1-1-1_{kind}.jpg" for kind in ("thumb", "diff", "source_thumb")
     }
-    payload = YAML(typ="safe").load(outcome.stdout)
+    payload = json.loads(outcome.stdout)
     generated = Path(payload["takes"][0]["batches"][0]["file_path"])
-    assert generated.read_bytes() == encoded
+    assert np.array_equal(decoded_image(generated.read_bytes()), decoded_image(encoded))
     assert generated.suffix == (".png" if output_format == "png" else ".tiff")
     comparison = cv2.imread(str(folder / "demo_v1-1-1_diff.jpg"))
     assert comparison.shape == (1024, 2048, 3)
@@ -233,6 +240,7 @@ def test_cli_topaz_fetch_previews_png_to_tiff_and_tiff_to_png(
 
 @pytest.mark.req("SP-GEVANNI-55")
 @pytest.mark.req("SP-GEVANNI-57")
+@pytest.mark.req("SP-GEVANNI-97")
 def test_undecodable_static_source_returns_warnings_without_silent_omission(tmp_path):
     """An SVG input that OpenCV cannot decode reports both missing source-dependent previews."""
     from gevanni import write_result_helpers
@@ -243,10 +251,11 @@ def test_undecodable_static_source_returns_warnings_without_silent_omission(tmp_
     job = Job.from_mapping(
         {"app_id": "image", "parameters": {"source_path": "source.svg"}}, base_dir=tmp_path
     )
-    report = write_result_helpers(job, result, output=output, folder=folder)
+    report = write_result_helpers(job, result, provider="example", output=output, folder=folder)
     assert set(report.paths) == {
         folder / "G-0001_demo_v2-3-1_thumb.jpg",
-        folder / "G-0001_demo.yaml",
+        folder / "G-0001_demo.json",
+        result.artifacts[0].file_path,
     }
     assert {warning.file_path for warning in report.warnings} == {
         folder / "G-0001_demo_v2-3-1_diff.jpg",
@@ -283,11 +292,9 @@ def test_undecodable_static_outputs_warn_instead_of_skipping_contact_sheet(tmp_p
 @pytest.mark.req("SP-GEVANNI-56")
 @pytest.mark.req("SP-GEVANNI-49")
 @pytest.mark.parametrize("parent,identity", [("G-0001_demo", "G-0001_demo"), ("other", "demo")])
-def test_result_yaml_replays_one_generation_with_absolute_inputs_seed_and_metadata(
-    tmp_path, parent, identity
-):
-    """The result YAML retains a standalone job, generation times and redacted metadata."""
-    from gevanni import write_result_yaml
+def test_result_json_retains_written_inputs_seed_and_metadata(tmp_path, parent, identity):
+    """The result JSON retains one generation's job, times and redacted metadata."""
+    from gevanni import write_result_json
     from gevanni.jobs import load_job
 
     source = tmp_path / "inputs/source.png"
@@ -311,16 +318,19 @@ def test_result_yaml_replays_one_generation_with_absolute_inputs_seed_and_metada
         "credential": "secret-token",
     }
     result = Result("accepted-secret-token", "completed", metadata=metadata, take=3)
-    report = write_result_yaml(job, result, output=output, folder=folder, secrets={"secret-token"})
-    assert report.paths == (folder / f"{identity}.yaml",)
+    report = write_result_json(job, result, output=output, folder=folder, secrets={"secret-token"})
+    assert report.paths == (folder / f"{identity}.json",)
     assert report.warnings == ()
     text = report.paths[0].read_text()
     assert "secret-token" not in text
-    payload = YAML(typ="safe").load(text)
+    payload = json.loads(text)
     assert payload["iterations"] == 1
     assert "matrix_axes" not in payload
     assert payload["parameters"]["seed"] == 37
-    assert payload["parameters"]["image_urls"] == [str(source.resolve())]
+    assert payload["parameters"]["image_urls"] == ["inputs/source.png"]
+    assert payload["input_files"] == [
+        {"path": "inputs/source.png", "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
+    ]
     assert payload["output_dir"] == str(output.output_dir)
     assert payload["slug"] == "demo"
     entry = payload["results"][0]
@@ -333,51 +343,170 @@ def test_result_yaml_replays_one_generation_with_absolute_inputs_seed_and_metada
     assert replay.iterations == 1
     assert replay.parameters == payload["parameters"]
     assert replay.output_dir == output.output_dir
-    again = write_result_yaml(job, result, output=output, folder=folder)
+    again = write_result_json(job, result, output=output, folder=folder)
     assert again.warnings == ()
-    assert len(YAML(typ="safe").load(again.paths[0].read_text())["results"]) == 2
+    assert len(json.loads(again.paths[0].read_text())["results"]) == 2
 
 
 @pytest.mark.req("SP-GEVANNI-57")
-def test_unreadable_image_and_yaml_write_failure_leave_generation_unchanged(tmp_path):
-    """Invalid media and an unwritable YAML target return warnings without partial files."""
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.parametrize("loading", ["mapping", "json", "constructor"])
+def test_result_json_preserves_paths_and_hashes_local_file_contents(tmp_path, monkeypatch, loading):
+    """Result records retain written paths and hash local inputs while excluding remote URLs."""
+    from gevanni import write_result_json
+    from gevanni.jobs import StoredJob, load_job
+
+    (tmp_path / "inputs").mkdir()
+    source = tmp_path / "inputs/source.bin"
+    source.write_bytes(b"original input\x00\xff")
+    (tmp_path / "alias.bin").symlink_to(source)
+    document = tmp_path / "inputs/document.pdf"
+    document.write_bytes(b"%PDF-1.7\nreference document")
+    reference = tmp_path / "inputs/reference.bin"
+    reference.write_bytes(b"nested URL input")
+    payload = {
+        "app_id": "example-image",
+        "parameters": {
+            "images": [
+                "./alias.bin",
+                "https://example.test/input.png",
+                "data:image/png;base64,AA==",
+            ],
+            "documents": ["inputs/document.pdf"],
+            "nested": {
+                "file_path": Path("inputs/source.bin"),
+                "references": [{"url": "inputs/reference.bin"}],
+            },
+            "prompt": "not/a/file.txt",
+        },
+        "output_dir": "./output/",
+        "slug": "demo",
+    }
+    if loading == "json":
+        path = tmp_path / "job.json"
+        path.write_text(json.dumps(payload, default=str))
+        job = load_job(path)
+    elif loading == "mapping":
+        job = StoredJob.from_mapping(payload, base_dir=tmp_path)
+    else:
+        monkeypatch.chdir(tmp_path)
+        job = StoredJob(**payload)
+    folder = tmp_path / "output/v1-1"
+    folder.mkdir(parents=True)
+    result = Result("accepted", "completed")
+    report = write_result_json(job, result, output=job, folder=folder)
+    assert not report.warnings
+    record = json.loads(report.paths[0].read_text())
+    assert record["parameters"] == json.loads(json.dumps(payload["parameters"], default=str))
+    assert record["output_dir"] == payload["output_dir"]
+    assert record["input_files"] == [
+        {"path": "./alias.bin", "sha256": hashlib.sha256(source.read_bytes()).hexdigest()},
+        {
+            "path": "inputs/document.pdf",
+            "sha256": hashlib.sha256(document.read_bytes()).hexdigest(),
+        },
+        {"path": "inputs/source.bin", "sha256": hashlib.sha256(source.read_bytes()).hexdigest()},
+        {
+            "path": "inputs/reference.bin",
+            "sha256": hashlib.sha256(reference.read_bytes()).hexdigest(),
+        },
+    ]
+    # Re-submission uses the original root, as the REST service does.
+    replay = StoredJob.from_mapping(record, base_dir=tmp_path)
+    assert replay.output_dir == folder.parent
+    assert replay.parameters == record["parameters"]
+
+
+@pytest.mark.req("SP-GEVANNI-57")
+@pytest.mark.req("SP-GEVANNI-56")
+def test_unreadable_input_skips_result_json_without_changing_existing_record(tmp_path):
+    """A missing input leaves any existing result record intact and reports a warning."""
+    from gevanni import write_result_json
+
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"input")
+    job = Job.from_mapping(
+        {"app_id": "example-image", "parameters": {"file": "source.bin"}}, base_dir=tmp_path
+    )
+    output = Output(output_dir=tmp_path, slug="demo")
+    result = Result("accepted", "completed")
+    first = write_result_json(job, result, output=output, folder=tmp_path)
+    assert not first.warnings
+    before = first.paths[0].read_bytes()
+    source.unlink()
+    report = write_result_json(job, result, output=output, folder=tmp_path)
+    assert not report.paths and len(report.warnings) == 1
+    assert report.warnings[0].file_path == first.paths[0]
+    assert first.paths[0].read_bytes() == before and result.status == "completed"
+
+
+@pytest.mark.req("SP-GEVANNI-57")
+@pytest.mark.req("SP-GEVANNI-56")
+def test_non_json_metadata_warns_without_writing_or_changing_result(tmp_path):
+    """A non-finite seed skips the JSON file and warns while keeping the completed generation."""
+    from gevanni import write_result_json
+
+    output = Output(output_dir=tmp_path, slug="image")
+    job = Job(app_id="example-image", parameters={"prompt": "A"})
+    result = Result("accepted", "completed", metadata={"seed": float("inf")})
+    report = write_result_json(job, result, output=output, folder=tmp_path)
+    assert report.paths == ()
+    assert len(report.warnings) == 1
+    assert report.warnings[0].file_path == tmp_path / "image.json"
+    assert "Could not write result JSON" in report.warnings[0].message
+    assert not (tmp_path / "image.json").exists()
+    assert result.status == "completed" and result.metadata["seed"] == float("inf")
+
+
+@pytest.mark.req("SP-GEVANNI-57")
+@pytest.mark.req("SP-GEVANNI-97")
+def test_unreadable_image_and_json_write_failure_leave_generation_unchanged(tmp_path):
+    """Invalid outputs warn while a valid image receives metadata despite a blocked JSON file."""
     from gevanni import write_result_helpers
 
     output, folder, result = saved_images(tmp_path)
     result.artifacts[1].file_path.write_bytes(b"invalid image")
-    (folder / "G-0001_demo.yaml").mkdir()
+    (folder / "G-0001_demo.json").mkdir()
     before = {p: p.read_bytes() for p in folder.iterdir() if p.is_file()}
     report = write_result_helpers(
-        Job(app_id="test", parameters={}), result, output=output, folder=folder
+        Job(app_id="test", parameters={}), result, provider="example", output=output, folder=folder
     )
-    assert report.paths == ()
+    valid = result.artifacts[0].file_path
+    invalid = result.artifacts[1].file_path
+    assert report.paths == (valid,)
     assert {warning.file_path.name for warning in report.warnings} == {
         "G-0001_demo_v2-3_contact.jpg",
-        "G-0001_demo.yaml",
+        "G-0001_demo.json",
+        invalid.name,
     }
     assert result.status == "completed"
     assert result.metadata == {}
-    assert {p: p.read_bytes() for p in folder.iterdir() if p.is_file()} == before
+    assert invalid.read_bytes() == before[invalid]
+    assert (decoded_image(valid.read_bytes()) == decoded_image(before[valid])).all()
+    assert set(folder.iterdir()) == {*before, folder / "G-0001_demo.json"}
 
 
 @pytest.mark.req("SP-GEVANNI-57")
-def test_missing_media_extra_warns_for_images_and_still_writes_yaml(tmp_path, monkeypatch):
-    """Without OpenCV every requested image is skipped while the independent YAML is written."""
+@pytest.mark.req("SP-GEVANNI-97")
+def test_missing_media_extra_warns_for_images_and_still_writes_json(tmp_path, monkeypatch):
+    """Without media every image helper warns while the independent JSON is written."""
     from gevanni import write_result_helpers
 
     output, folder, result = saved_images(tmp_path)
     source = tmp_path / "source.png"
     image(source)
     monkeypatch.setitem(sys.modules, "cv2", None)
+    monkeypatch.setitem(sys.modules, "PIL", None)
     report = write_result_helpers(
         Job(app_id="test", parameters={}),
         result,
+        provider="example",
         output=output,
         folder=folder,
         source_image=source,
     )
-    assert report.paths == (folder / "G-0001_demo.yaml",)
-    assert len(report.warnings) == 7
+    assert report.paths == (folder / "G-0001_demo.json",)
+    assert len(report.warnings) == 9
     assert all("media" in warning.message.lower() for warning in report.warnings)
     assert not list(folder.glob("*.jpg"))
 
@@ -443,10 +572,10 @@ def response_images(data, count=1, **metadata):
 @pytest.mark.req("SP-GEVANNI-56")
 @pytest.mark.req("SP-GEVANNI-58")
 @pytest.mark.parametrize("operation", ["run", "fetch"])
-def test_cli_writes_previews_and_runnable_result_yaml_after_saving(
+def test_cli_writes_previews_and_original_job_paths_after_saving(
     tmp_path, write_job, monkeypatch, operation
 ):
-    """CLI run and fetch create helpers and their result YAML runs directly as a new job."""
+    """CLI run and fetch retain the written paths and input hashes beside saved previews."""
     from gevanni.cli import create_app
 
     source = tmp_path / "source.png"
@@ -469,20 +598,19 @@ def test_cli_writes_previews_and_runnable_result_yaml_after_saving(
     assert outcome.stderr == ""
     folder = tmp_path / "output/v1-1"
     assert len(list(folder.glob("*.jpg"))) == 7
-    sidecar = folder / "robot.yaml"
-    payload = YAML(typ="safe").load(sidecar.read_text())
-    assert payload["parameters"]["images"] == [str(source.resolve())]
+    sidecar = folder / "robot.json"
+    payload = json.loads(sidecar.read_text())
+    assert payload["parameters"]["images"] == ["source.png"]
+    assert payload["output_dir"] == "output"
+    assert payload["input_files"] == [
+        {"path": "source.png", "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
+    ]
     assert payload["parameters"]["seed"] == 37
     assert payload["results"][0]["request_id"] == "accepted"
     submitted = payload["results"][0]["submitted_at"]
     assert (submitted is not None) == (operation == "run")
     assert payload["results"][0]["completed_at"] is not None
-    replay = CliRunner().invoke(app, ["gemini", "run", "-c", str(sidecar)])
-    assert replay.exit_code == 0, replay.output
-    assert len(requests) == 2
-    assert requests[1].method == "POST"
-    assert json.loads(requests[1].content)["generation_config"]["seed"] == 37
-    assert (tmp_path / "output/v1-2/robot.yaml").is_file()
+    assert len(requests) == 1
     assert list(tmp_path.glob("*_thumb.jpg")) == []
 
 
@@ -491,13 +619,14 @@ def test_cli_writes_previews_and_runnable_result_yaml_after_saving(
 @pytest.mark.req("SP-GEVANNI-56")
 @pytest.mark.req("SP-GEVANNI-58")
 @pytest.mark.req("SP-GEVANNI-45")
+@pytest.mark.req("SP-GEVANNI-97")
 @pytest.mark.parametrize(
     "parent,identity", [("generic", "different"), ("G-0042_demo", "G-0042_demo")]
 )
-def test_cli_matrix_writes_cell_previews_and_replays_each_result(
+def test_cli_matrix_writes_cell_previews_and_retains_each_cells_input_paths(
     tmp_path, write_job, monkeypatch, parent, identity
 ):
-    """Each saved cell gets previews from its own input and a job replaying only that cell."""
+    """Each cell retains its written inputs, input hashes, seed and single-generation settings."""
     from gevanni.cli import create_app
 
     cv2 = pytest.importorskip("cv2")
@@ -538,23 +667,24 @@ def test_cli_matrix_writes_cell_previews_and_replays_each_result(
     outcome = CliRunner().invoke(app, ["gemini", "run", "-c", str(path)])
     assert outcome.exit_code == 0, outcome.output
     assert outcome.stderr == ""
-    payload = YAML(typ="safe").load(outcome.stdout)
+    payload = json.loads(outcome.stdout)
     assert payload["matrix"] is True and payload["status"] == "completed"
     assert len(requests) == 2
-    submitted = requests.copy()
     for number, (source, color, seed, prompt) in enumerate(
         zip(sources, colors, [11, 22], ["first", "base"], strict=True), start=1
     ):
         folder = root / f"c{number}-v1-1"
-        sidecar = folder / f"{identity}.yaml"
+        sidecar = folder / f"{identity}.json"
         assert sidecar.is_file()
         if identity != "different":
-            assert not (folder / "different.yaml").exists()
+            assert not (folder / "different.json").exists()
         generated = [
             Path(item["file_path"]) for item in payload["cells"][number - 1]["takes"][0]["batches"]
         ]
         assert all(
-            item.parent == folder and item.read_bytes() == originals[0] for item in generated
+            item.parent == folder
+            and np.array_equal(decoded_image(item.read_bytes()), decoded_image(originals[0]))
+            for item in generated
         )
         stem = generated[0].stem.rsplit("-", 1)[0]
         assert {item.name for item in folder.glob("*.jpg")} == {
@@ -567,9 +697,13 @@ def test_cli_matrix_writes_cell_previews_and_replays_each_result(
         }
         preview = cv2.imread(str(folder / f"{generated[0].stem}_source_thumb.jpg"))
         assert np.allclose(preview[20, 20], color, atol=3)
-        job = YAML(typ="safe").load(sidecar.read_text())
+        job = json.loads(sidecar.read_text())
         assert job["parameters"]["prompt"] == prompt
-        assert job["parameters"]["images"] == [str(source)]
+        relative_source = source.relative_to(tmp_path).as_posix()
+        assert job["parameters"]["images"] == [relative_source]
+        assert job["input_files"] == [
+            {"path": relative_source, "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
+        ]
         assert job["parameters"]["seed"] == seed
         assert job["output_dir"] == str(folder)
         assert job["slug"] == "different"
@@ -577,10 +711,7 @@ def test_cli_matrix_writes_cell_previews_and_replays_each_result(
         assert job["results"][0]["request_id"] == "accepted"
         assert job["results"][0]["submitted_at"] is not None
         assert job["results"][0]["completed_at"] is not None
-        replay = CliRunner().invoke(app, ["gemini", "run", "-c", str(sidecar)])
-        assert replay.exit_code == 0, replay.output
-        assert len(requests) == 2 + number
-        assert requests[-1] == submitted[number - 1]
+    assert len(requests) == 2
     assert [source.read_bytes() for source in sources] == originals
     assert sorted(sources[0].parent.iterdir()) == sorted(sources)
 
@@ -590,7 +721,7 @@ def test_cli_matrix_writes_cell_previews_and_replays_each_result(
 @pytest.mark.req("SP-GEVANNI-57")
 @pytest.mark.req("SP-GEVANNI-58")
 @pytest.mark.parametrize("failure", [False, True])
-@pytest.mark.parametrize("helper_failure", ["media", "yaml"])
+@pytest.mark.parametrize("helper_failure", ["media", "json"])
 def test_cli_matrix_helpers_keep_skips_partial_results_and_warning_exit_codes(
     tmp_path, write_job, monkeypatch, failure, helper_failure
 ):
@@ -604,10 +735,10 @@ def test_cli_matrix_helpers_keep_skips_partial_results_and_warning_exit_codes(
     skipped = root / "c1-v1-1"
     skipped.mkdir(parents=True)
     (skipped / "robot_c1_v1-1-1.png").write_bytes(b"previous")
-    (skipped / "robot.yaml").write_bytes(b"previous helper")
+    (skipped / "robot.json").write_bytes(b"previous helper")
     before = {item.name: item.read_bytes() for item in skipped.iterdir()}
-    if helper_failure == "yaml":
-        (root / "c2-v1-1/robot.yaml").mkdir(parents=True)
+    if helper_failure == "json":
+        (root / "c2-v1-1/robot.json").mkdir(parents=True)
     path = write_job(
         parameters={"prompt": "base"},
         max_concurrency=1,
@@ -630,7 +761,7 @@ def test_cli_matrix_helpers_keep_skips_partial_results_and_warning_exit_codes(
         ["gemini", "run", "-c", str(path)],
     )
     assert outcome.exit_code == (1 if failure else 0), outcome.output
-    payload = YAML(typ="safe").load(outcome.stdout)
+    payload = json.loads(outcome.stdout)
     assert set(payload) == {"matrix", "status", "cells", "skipped_cells"}
     assert payload["status"] == ("failed" if failure else "completed")
     assert payload["skipped_cells"] == [{"cell": 1, "take": 1}]
@@ -640,13 +771,13 @@ def test_cli_matrix_helpers_keep_skips_partial_results_and_warning_exit_codes(
     assert len(submitted) == 2
     assert {item.name: item.read_bytes() for item in skipped.iterdir()} == before
     assert "contact sheet" in outcome.stderr and "gevanni[media]" in outcome.stderr
-    if helper_failure == "yaml":
-        assert "Could not write result YAML" in outcome.stderr
-        assert (root / "c2-v1-1/robot.yaml").is_dir()
+    if helper_failure == "json":
+        assert "Could not write result JSON" in outcome.stderr
+        assert (root / "c2-v1-1/robot.json").is_dir()
     else:
-        sidecar = YAML(typ="safe").load((root / "c2-v1-1/robot.yaml").read_text())
+        sidecar = json.loads((root / "c2-v1-1/robot.json").read_text())
         assert sidecar["parameters"]["prompt"] == "[REDACTED]"
-    assert (root / "c3-v1-1/robot.yaml").is_file() == (not failure)
+    assert (root / "c3-v1-1/robot.json").is_file() == (not failure)
     assert not list(root.rglob("*.jpg"))
     assert [item.read_bytes() for item in sorted((root / "c2-v1-1").glob("*.png"))] == [
         b"generated"
@@ -713,14 +844,14 @@ def test_library_matrix_returns_cell_jobs_without_writing_result_helpers(
     assert result.cells[0].result.status == "completed"
     assert (result.cells[1].result is None) == failure
     if saved:
-        children = sorted(root.glob("*/*-job.yaml"))
+        children = sorted(root.glob("*/*-job.json"))
         assert len(children) == 2
         for cell, child in zip(result.cells, children, strict=True):
             stored = load_job(child)
             assert cell.job.output_dir == stored.output_dir == child.parent
             assert cell.job.parameters["seed"] == stored.parameters["seed"]
             assert cell.job.slug == stored.slug
-        assert set(root.glob("*/*.yaml")) == set(children)
+        assert set(root.glob("*/*.json")) == set(children)
         assert not list(root.rglob("*.jpg"))
     else:
         assert not root.exists()
@@ -729,7 +860,7 @@ def test_library_matrix_returns_cell_jobs_without_writing_result_helpers(
 @pytest.mark.req("SP-GEVANNI-55")
 @pytest.mark.req("SP-GEVANNI-58")
 def test_multiple_local_inputs_do_not_get_single_input_previews(tmp_path, write_job, monkeypatch):
-    """Two local input images still get a result YAML without single-source comparisons."""
+    """Two local input images still get a result JSON without single-source comparisons."""
     from gevanni.cli import create_app
 
     for name in ("one.png", "two.png"):
@@ -753,7 +884,7 @@ def test_multiple_local_inputs_do_not_get_single_input_previews(tmp_path, write_
     assert outcome.exit_code == 0, outcome.output
     folder = tmp_path / "output/v1-1"
     assert not list(folder.glob("*.jpg"))
-    assert (folder / "robot.yaml").is_file()
+    assert (folder / "robot.json").is_file()
 
 
 @pytest.mark.req("SP-GEVANNI-57")
@@ -774,7 +905,7 @@ def test_cli_warns_on_stderr_without_changing_success_or_generated_bytes(
     )
     outcome = CliRunner().invoke(app, ["gemini", "run", "-c", str(write_job(slug=key))])
     assert outcome.exit_code == 0, outcome.output
-    assert YAML(typ="safe").load(outcome.stdout)["status"] == "completed"
+    assert json.loads(outcome.stdout)["status"] == "completed"
     assert "media" in outcome.stderr.lower()
     assert key not in outcome.stdout + outcome.stderr
     folder = tmp_path / "output/v1-1"
@@ -783,6 +914,7 @@ def test_cli_warns_on_stderr_without_changing_success_or_generated_bytes(
 
 
 @pytest.mark.req("SP-GEVANNI-57")
+@pytest.mark.req("SP-GEVANNI-56")
 def test_fetch_with_missing_secret_named_input_cannot_leak_decoder_diagnostics(
     tmp_path, write_job, monkeypatch, capfd
 ):
@@ -807,20 +939,21 @@ def test_fetch_with_missing_secret_named_input_cannot_leak_decoder_diagnostics(
     assert "Could not write" in outcome.stderr
     assert key not in outcome.stdout + outcome.stderr + capfd.readouterr().err
     folder = tmp_path / "output/v1-1"
-    assert (folder / "robot.yaml").is_file()
+    assert not (folder / "robot.json").exists()
     assert not (folder / "robot_v1-1-1_diff.jpg").exists()
 
 
 @pytest.mark.req("SP-GEVANNI-57")
+@pytest.mark.req("SP-GEVANNI-97")
 @pytest.mark.parametrize("include_parameters", [False, True])
 def test_fetch_without_original_job_warns_and_keeps_saved_generation(
     tmp_path, raw_response, monkeypatch, include_parameters
 ):
-    """Missing original parameters skip the job YAML; an explicit empty mapping is retained."""
+    """Missing original parameters skip the job JSON; an explicit empty mapping is retained."""
     from gevanni.cli import create_app
 
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
-    path = tmp_path / "fetch.yaml"
+    path = tmp_path / "fetch.json"
     payload = {
         "app_id": "gemini-nano-banana-2.1",
         "output_dir": "output",
@@ -829,7 +962,7 @@ def test_fetch_without_original_job_warns_and_keeps_saved_generation(
     if include_parameters:
         payload["parameters"] = {}
     with path.open("w") as file:
-        YAML(typ="safe").dump(payload, file)
+        json.dump(payload, file, indent=2)
     app = create_app(
         transport=httpx.MockTransport(
             lambda request: httpx.Response(200, json=raw_response("image_create"))
@@ -839,19 +972,20 @@ def test_fetch_without_original_job_warns_and_keeps_saved_generation(
         app, ["gemini", "fetch", "-c", str(path), "--request-id", "image-001"]
     )
     assert outcome.exit_code == 0, outcome.output
-    assert YAML(typ="safe").load(outcome.stdout)["status"] == "completed"
+    assert json.loads(outcome.stdout)["status"] == "completed"
     folder = tmp_path / "output/v1-1"
     assert (folder / "robot_v1-1-1.png").read_bytes() == b"generated image"
-    assert (folder / "robot.yaml").exists() == include_parameters
+    assert (folder / "robot.json").exists() == include_parameters
     if include_parameters:
-        assert outcome.stderr == ""
-        assert YAML(typ="safe").load((folder / "robot.yaml").read_text())["parameters"] == {}
+        assert "image metadata" in outcome.stderr
+        assert json.loads((folder / "robot.json").read_text())["parameters"] == {}
     else:
         assert "original job parameters" in outcome.stderr
 
 
 @pytest.mark.req("SP-GEVANNI-57")
-@pytest.mark.parametrize("parameters", [{"images": ["http://["]}, {"nested": {1: "value"}}])
+@pytest.mark.req("SP-GEVANNI-97")
+@pytest.mark.parametrize("parameters", [{"images": ["http://["]}, {"nested": {"1": "value"}}])
 def test_fetch_preserves_original_parameters_without_revalidating_them(
     tmp_path, write_job, raw_response, monkeypatch, parameters
 ):
@@ -869,9 +1003,9 @@ def test_fetch_preserves_original_parameters_without_revalidating_them(
         app, ["gemini", "fetch", "-c", str(path), "--request-id", "image-001"]
     )
     assert outcome.exit_code == 0, outcome.output
-    assert outcome.stderr == ""
-    sidecar = tmp_path / "output/v1-1/robot.yaml"
-    assert YAML(typ="safe").load(sidecar.read_text())["parameters"] == parameters
+    assert "image metadata" in outcome.stderr
+    sidecar = tmp_path / "output/v1-1/robot.json"
+    assert json.loads(sidecar.read_text())["parameters"] == parameters
 
 
 @pytest.mark.req("SP-GEVANNI-49")

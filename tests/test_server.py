@@ -350,6 +350,7 @@ def test_library_and_cli_work_without_server_extra(tmp_path, missing):
     """Missing server dependencies preserve import, help and validation and explain the extra."""
     script = """
 import importlib.abc
+import json
 import sys
 class BlockServer(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
@@ -360,9 +361,9 @@ import gevanni
 from gevanni.cli import create_app
 from typer.testing import CliRunner
 from pathlib import Path
-path = Path(sys.argv[1]) / "job.yaml"
-path.write_text("app_id: gemini-nano-banana-2.1\\nparameters: {prompt: Bird}\\n"
-                "output_dir: output\\nslug: bird\\n")
+path = Path(sys.argv[1]) / "job.json"
+path.write_text(json.dumps({"app_id": "gemini-nano-banana-2.1", "parameters": {"prompt": "Bird"},
+                            "output_dir": "output", "slug": "bird"}))
 runner = CliRunner()
 app = create_app()
 assert runner.invoke(app, ["--help"]).exit_code == 0

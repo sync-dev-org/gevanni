@@ -1,0 +1,14 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "input": {
+      "title": "Input",
+      "type": "string"
+    }
+  },
+  "required": [
+    "input"
+  ],
+  "title": "GPT62Astra",
+  "type": "object"
+}

@@ -102,7 +102,7 @@ def image_cli(monkeypatch):
 def test_image_jobs_send_pdf_instruction_safety_and_thinking(
     tmp_path, write_job, image_cli, monkeypatch, provider, model
 ):
-    """Both commands validate the same settings, resolve PDFs beside YAML and send API fields."""
+    """Both commands validate the same settings, resolve PDFs beside JSON and send API fields."""
     (tmp_path / "brief.pdf").write_bytes(b"%PDF-1.7 brief")
     (tmp_path / "ref.png").write_bytes(b"reference image")
     parameters = {

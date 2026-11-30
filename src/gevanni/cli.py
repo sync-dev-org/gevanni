@@ -1,15 +1,14 @@
-"""Provider subcommands sharing the same job, execution and YAML output path."""
+"""Provider subcommands sharing the same job, execution and JSON output path."""
 
 import asyncio
+import json
 from collections.abc import Iterator
-from io import StringIO
 from pathlib import Path
 from typing import Annotated, Any
 
 import httpx
 import typer
 from pydantic import ValidationError
-from ruamel.yaml import YAML
 from typer.main import get_command_name, solve_typer_info_defaults
 
 from gevanni import (
@@ -27,6 +26,7 @@ from gevanni.auth import redact
 from gevanni.jobs import ModelJobFields, Output, OutputJob, load_job, load_output_job
 from gevanni.providers import ProviderRegistry, default_registry
 from gevanni.providers.base import Provider
+from gevanni.results import _redact_value
 
 ConfigPath = Annotated[
     Path, typer.Option("--config", "-c", exists=True, dir_okay=False, readable=True)
@@ -39,12 +39,9 @@ CancellationConfig = Annotated[
 
 
 def _emit(payload: dict[str, Any], secrets: set[str]) -> None:
-    yaml = YAML(typ="safe")
-    yaml.default_flow_style = False
-    yaml.sort_base_mapping_type_on_output = False
-    stream = StringIO()
-    yaml.dump(payload, stream)
-    typer.echo(redact(stream.getvalue(), secrets), nl=False)
+    typer.echo(
+        json.dumps(_redact_value(payload, secrets), ensure_ascii=False, allow_nan=False, indent=2)
+    )
 
 
 def _write_helpers(
@@ -52,8 +49,10 @@ def _write_helpers(
     results: tuple[Result, ...],
     secrets: set[str],
     *,
+    provider: str,
     identity_output: Output | None = None,
 ) -> None:
+    """Add previews, result JSON and embedded PNG/JPEG metadata after saving."""
     for result in results:
         if result.status != "completed":
             continue
@@ -65,6 +64,7 @@ def _write_helpers(
         report = write_result_helpers(
             job,
             result,
+            provider=provider,
             output=job,
             folder=paths[0].parent,
             secrets=secrets,
@@ -74,10 +74,14 @@ def _write_helpers(
             typer.echo(redact(f"{warning.file_path}: {warning.message}", secrets), err=True)
 
 
-def _write_matrix_helpers(matrix: MatrixResult, output: Output, secrets: set[str]) -> None:
+def _write_matrix_helpers(
+    matrix: MatrixResult, output: Output, secrets: set[str], *, provider: str
+) -> None:
     for cell in matrix.cells:
         if isinstance(cell.job, OutputJob) and cell.result is not None:
-            _write_helpers(cell.job, (cell.result,), secrets, identity_output=output)
+            _write_helpers(
+                cell.job, (cell.result,), secrets, provider=provider, identity_output=output
+            )
 
 
 async def _execute(
@@ -118,7 +122,7 @@ async def _execute(
             }
             job = job.model_copy(update=overrides)
         # Matrix runs use Session's validation before loading credentials. Other
-        # runs retain their existing configuration diagnostics, including bad YAML.
+        # runs retain their existing configuration diagnostics, including bad JSON.
         if job is None or job.matrix_axes is None:
             settings = provider_type.resolve_config()
             if settings is None:
@@ -132,7 +136,7 @@ async def _execute(
             if operation == "cancel":
                 assert request_id is not None
                 if config is not None and not provider_type.accepts_request_id:
-                    model = ModelJobFields.from_yaml(config).app_id
+                    model = ModelJobFields.from_json(config).app_id
                     provider_type.model_for(model)
                     return await session.cancel(
                         provider_type.resolve_reference(request_id, model=model)
@@ -143,7 +147,7 @@ async def _execute(
                 assert request_id is not None
                 output_job = load_output_job(config)
                 result = await session.fetch(request_id, output=output_job)
-                _write_helpers(output_job, (result,), session.secrets)
+                _write_helpers(output_job, (result,), session.secrets, provider=provider_type.name)
                 return result
             assert job is not None
             if job.matrix_axes is not None:
@@ -151,20 +155,25 @@ async def _execute(
                     matrix = await session.run_matrix(job, output=job)
                 except GenerationBatchError as error:
                     if error.matrix_result is not None:
-                        _write_matrix_helpers(error.matrix_result, job, session.secrets)
+                        _write_matrix_helpers(
+                            error.matrix_result, job, session.secrets, provider=provider_type.name
+                        )
                     raise
-                _write_matrix_helpers(matrix, job, session.secrets)
+                _write_matrix_helpers(matrix, job, session.secrets, provider=provider_type.name)
                 return matrix
             try:
                 results = await session.run_all(job, output=job)
             except GenerationBatchError as error:
                 _write_helpers(
-                    job, tuple(item for item in error.results if item is not None), session.secrets
+                    job,
+                    tuple(item for item in error.results if item is not None),
+                    session.secrets,
+                    provider=provider_type.name,
                 )
                 if len(error.errors) == 1:
                     raise error.errors[0] from None
                 raise
-            _write_helpers(job, results, session.secrets)
+            _write_helpers(job, results, session.secrets, provider=provider_type.name)
             return results[0] if len(results) == 1 else results
         finally:
             secrets.update(session.secrets)
@@ -395,7 +404,7 @@ def create_app(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> typer.Typer:
     app = typer.Typer(
-        help="Generate and save media from YAML jobs.",
+        help="Generate and save media from JSON jobs.",
         no_args_is_help=True,
         pretty_exceptions_enable=False,
     )
@@ -406,7 +415,7 @@ def create_app(
         host: Annotated[str, typer.Option("--host", help="Listening address")] = "127.0.0.1",
         port: Annotated[int, typer.Option("--port", min=1, max=65535)] = 8000,
     ) -> None:
-        """Start the REST API with the optional server extra."""
+        """Start the Playground and REST API with the optional server extra."""
         try:
             from gevanni.server import serve as run_server
 

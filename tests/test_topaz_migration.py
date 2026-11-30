@@ -8,7 +8,6 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 from pydantic import ValidationError
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni import Job, JobValidationError, Session, TopazConfig
@@ -66,11 +65,25 @@ def range_violations():
 @pytest.mark.req("SP-GEVANNI-61")
 @pytest.mark.parametrize("app_id", MODELS)
 def test_migrated_model_schema_preserves_topazx_fields_defaults_and_limits(app_id):
-    """Every migrated model exposes the original parameters, defaults, limits and storage schema."""
+    """Original fields and limits remain, and omitted parameters keep their original defaults."""
     contract = MODELS[app_id]
     common = REFERENCE["common"][contract["family"]]
     schema = TopazProvider.model_for(app_id).model_json_schema()
-    assert schema["properties"] == schema_properties(app_id)
+    expected = schema_properties(app_id)
+    parameters = parameters_for(app_id)
+    model = TopazProvider.validate(Job(app_id=app_id, parameters=parameters))
+    for name, field in expected.items():
+        if "default" in field and name not in parameters:
+            assert getattr(model, name) == field["default"], name
+        if "default" in schema["properties"][name]:
+            assert schema["properties"][name]["default"] == field["default"], name
+    assert {
+        name: {key: value for key, value in field.items() if key != "default"}
+        for name, field in schema["properties"].items()
+    } == {
+        name: {key: value for key, value in field.items() if key != "default"}
+        for name, field in expected.items()
+    }
     assert schema.get("required", []) == common["required"]
     assert schema.get("$defs", {}) == common["$defs"]
     assert schema["additionalProperties"] is False
@@ -216,14 +229,14 @@ def test_session_and_cli_validate_migrated_models_offline(app_id, tmp_path, monk
     parameters = parameters_for(app_id)
     session = Session(TopazProvider)
     assert session.validate(Job(app_id=app_id, parameters=parameters)).app_id == app_id
-    path = tmp_path / "job.yaml"
+    path = tmp_path / "job.json"
     job_data = {
         "app_id": app_id,
         "parameters": parameters,
         "output_dir": "output",
         "slug": "validated",
     }
-    YAML(typ="safe").dump(job_data, path)
+    path.write_text(json.dumps(job_data, indent=2), encoding="utf-8")
     app = create_app()
     result = CliRunner().invoke(app, ["topaz", "validate", "-c", str(path)])
     assert result.exit_code == 0, result.output
@@ -232,7 +245,7 @@ def test_session_and_cli_validate_migrated_models_offline(app_id, tmp_path, monk
     parameters[field] = 0
     with pytest.raises(JobValidationError):
         session.validate(Job(app_id=app_id, parameters=parameters))
-    YAML(typ="safe").dump(job_data, path)
+    path.write_text(json.dumps(job_data, indent=2), encoding="utf-8")
     result = CliRunner().invoke(app, ["topaz", "validate", "-c", str(path)])
     assert result.exit_code != 0
     assert field in result.output

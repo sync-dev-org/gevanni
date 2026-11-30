@@ -1,0 +1,39 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--stage); color: var(--text); }
+button, input, textarea, select { font: inherit; }
+button, a, input, textarea { -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; }
+button:disabled, [data-disabled] { cursor: default; opacity: .5; }
+:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+button, input, textarea { border-radius: var(--radius-control); }
+.ui-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--target); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); background: var(--control); color: var(--text); font-size: var(--text-sm); line-height: var(--leading-tight); white-space: nowrap; }
+.ui-button:hover:not(:disabled) { background: var(--floating); }
+.ui-button-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: var(--weight-semibold); }
+.ui-button-primary:hover:not(:disabled) { background: var(--accent-hover); }
+.ui-button-ghost { background: transparent; border-color: transparent; color: var(--text-muted); }
+.ui-button-danger { color: var(--danger); }
+.ui-field, .ui-select-field { display: grid; gap: var(--space-2); min-width: 0; }
+.ui-label { display: block; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--text-muted); }
+.ui-input, .ui-select { display: block; width: 100%; min-width: 0; min-height: var(--target); border: 1px solid var(--border); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); background: var(--control); color: var(--text); }
+.ui-input[aria-invalid=true], .ui-select[aria-invalid=true] { border-color: var(--danger); }
+textarea.ui-input { resize: vertical; line-height: var(--leading-copy); }
+.ui-select { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); text-align: left; overflow-wrap: anywhere; }
+.ui-select > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.ui-select > span:last-child { flex-shrink: 0; color: var(--text-muted); }
+.ui-positioner { z-index: 100; max-width: calc(100vw - var(--space-6)); }
+.ui-select-popup { max-height: min(var(--available-height), 400px); width: max(var(--anchor-width), 180px); max-width: calc(100vw - var(--space-6)); overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-overlay); padding: var(--space-1); background: var(--floating); box-shadow: var(--shadow-overlay); }
+.ui-select-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--target); padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); outline: none; cursor: pointer; overflow-wrap: anywhere; }
+.ui-select-item[data-highlighted] { background: var(--control); color: var(--accent); }
+.ui-check-field { display: flex; gap: var(--space-2); align-items: center; min-height: var(--target); font-size: var(--text-sm); }
+.ui-checkbox { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: var(--icon-size); height: var(--icon-size); border: 1px solid var(--border); border-radius: var(--radius-media); background: var(--control); }
+.ui-checkbox[data-checked] { border-color: var(--aux); background: var(--aux); color: var(--on-aux); }
+.ui-error { color: var(--danger); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ui-description, .ui-notice, .ui-warning { color: var(--text-muted); font-size: var(--text-sm); line-height: var(--leading-copy); overflow-wrap: anywhere; }
+.ui-description:empty { display: none; }
+.ui-notice { border-left: var(--line-width) solid var(--aux); padding-left: var(--space-3); }
+.ui-warning { color: var(--warning); }
+.ui-upload { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); font-size: var(--text-xs); margin-top: var(--space-1); }
+.ui-upload input { max-width: 100%; font-size: var(--text-xs); }
+.ui-upload input::file-selector-button { padding: var(--space-1) var(--space-2); margin-right: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--panel); color: var(--text); cursor: pointer; }
+@media (pointer: coarse) { .ui-button, .ui-select, .ui-input, .ui-select-item { min-height: var(--target-touch); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }

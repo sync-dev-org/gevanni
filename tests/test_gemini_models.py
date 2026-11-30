@@ -8,7 +8,6 @@ from pathlib import Path
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni.cli import create_app
@@ -81,13 +80,13 @@ def gemini_cli(monkeypatch):
 
 def saved(result):
     assert result.exit_code == 0, result.output
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     assert payload["status"] == "completed"
     assert payload["request_id"] == "generated-001"
     take = payload["takes"][0]
     assert take["request_id"] == "generated-001"
     paths = [Path(batch["file_path"]) for batch in take["batches"]]
-    assert sorted(paths[0].parent.iterdir()) == sorted([*paths, paths[0].parent / "robot.yaml"])
+    assert sorted(paths[0].parent.iterdir()) == sorted([*paths, paths[0].parent / "robot.json"])
     return [(path.suffix, path.read_bytes()) for path in paths]
 
 
@@ -266,7 +265,9 @@ def test_fetch_uses_response_media_policy_without_validating_generation_inputs(
 ):
     """Fetch needs only destination fields and applies image, speech or music output policy."""
     # Deliberately use another model's job: fetch interprets the response, not the job parameters.
-    path = write_job("gemini-nano-banana-2.1", {"images": ["missing.png"]})
+    # The input exists so the result record can hash it, but it is not a valid image.
+    path = write_job("gemini-nano-banana-2.1", {"images": ["not-an-image.png"]})
+    (path.parent / "not-an-image.png").write_bytes(b"not an image")
     if model in IMAGE_MODELS:
         part, expected = inline("image", "image/png", b"image"), [(".png", b"image")]
     elif model in TTS_MODELS:

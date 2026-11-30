@@ -6,7 +6,6 @@ from pathlib import Path
 import httpx
 import pytest
 from provider_example import ExampleConfig, ExampleModel, ExampleProvider
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni import APIError, GeminiConfig, GevanniError, Job, JobValidationError, Session
@@ -165,9 +164,16 @@ def test_one_provider_registration_adds_cli_generation_recovery_and_storage(tmp_
 
     transport = httpx.MockTransport(respond)
     app = create_app(registry=registry, transport=transport)
-    path = tmp_path / "job.yaml"
+    path = tmp_path / "job.json"
     path.write_text(
-        "app_id: example-image\nparameters: {prompt: Draw}\noutput_dir: output\nslug: example\n"
+        json.dumps(
+            {
+                "app_id": "example-image",
+                "parameters": {"prompt": "Draw"},
+                "output_dir": "output",
+                "slug": "example",
+            }
+        )
     )
     runner = CliRunner()
     valid = runner.invoke(app, ["example", "validate", "-c", str(path)])
@@ -179,13 +185,13 @@ def test_one_provider_registration_adds_cli_generation_recovery_and_storage(tmp_
             arguments += ["--request-id", "example-1"]
         outcome = runner.invoke(app, arguments)
         assert outcome.exit_code == 0, outcome.output
-        payload = YAML(typ="safe").load(outcome.stdout)
+        payload = json.loads(outcome.stdout)
         assert (payload["request_id"], payload["status"]) == ("example-1", "completed")
         saved = Path(payload["takes"][0]["batches"][0]["file_path"])
         assert saved.read_bytes() == b"downloaded PNG"
     cancelled = runner.invoke(app, ["example", "cancel", "--request-id", "example-1"])
     assert cancelled.exit_code == 0, cancelled.output
-    assert YAML(typ="safe").load(cancelled.stdout) == {
+    assert json.loads(cancelled.stdout) == {
         "request_id": "example-1",
         "status": "cancelled",
     }

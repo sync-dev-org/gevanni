@@ -20,6 +20,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from gevanni.errors import HTTPErrorDetails
 from gevanni.jobs import Job
@@ -115,7 +116,13 @@ DecisionQuestion = Annotated[
 class GPT6Luna(ResponsesModel):
     app_id = "gpt-6-luna"
 
-    questions: list[DecisionQuestion] | None = Field(default=None, min_length=1, max_length=400)
+    questions: (
+        Annotated[list[DecisionQuestion], Field(min_length=1, max_length=400)]
+        | SkipJsonSchema[None]
+    ) = Field(
+        default=None,
+        json_schema_extra=lambda schema: schema.pop("default", None),
+    )
 
     @model_validator(mode="after")
     def require_questions_when_supplied(self) -> Self:
@@ -165,8 +172,15 @@ class GPTImageModel(Model):
     """
 
     prompt: str = Field(min_length=1, max_length=32000)
-    image: Path | list[Path] | None = None
-    images: list[ImageURL] | None = Field(default=None, min_length=1, max_length=16)
+    image: Path | list[Path] | SkipJsonSchema[None] = Field(
+        default=None, json_schema_extra=lambda schema: schema.pop("default", None)
+    )
+    images: Annotated[list[ImageURL], Field(min_length=1, max_length=16)] | SkipJsonSchema[None] = (
+        Field(
+            default=None,
+            json_schema_extra=lambda schema: schema.pop("default", None),
+        )
+    )
     n: int = Field(default=1, ge=1, le=10, strict=True)
     output_format: Literal["png", "jpeg", "webp"] = "png"
     size: Literal["auto", "1024x1024", "1536x1024", "1024x1536"] | None = None

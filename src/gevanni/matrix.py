@@ -3,13 +3,12 @@
 import asyncio
 import copy
 import itertools
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from weakref import WeakValueDictionary
-
-from ruamel.yaml import YAML
 
 from gevanni.errors import JobValidationError, ValidationIssue, validation_error
 from gevanni.jobs import Job, Output, StoredJob
@@ -122,23 +121,30 @@ def _matrix_take(output: Output, cells: tuple[_Cell, ...]) -> int:
 
 
 def _cell_job(cell: _Cell, parameters: Model, output: Output | None, take: int | None) -> Job:
+    values = copy.deepcopy(cell.job.parameters)
+    if parameters.seed_field is not None:
+        values[parameters.seed_field] = getattr(parameters, parameters.seed_field)
     payload = {
         "app_id": cell.job.app_id,
-        "parameters": parameters.model_dump(mode="json", exclude_unset=True),
+        "parameters": values,
         "iterations": 1,
         "max_concurrency": cell.job.max_concurrency,
     }
     if output is None:
         return Job.from_mapping(payload, base_dir=cell.job.base_dir)
-    return StoredJob.from_mapping(
+    folder = _cell_dir(output, cell.cell, take)
+    child = StoredJob.from_mapping(
         {
             **payload,
-            "output_dir": str(_cell_dir(output, cell.cell, take).resolve()),
+            "output_dir": folder.resolve(),
             "slug": output.slug,
             "version": output.version,
         },
         base_dir=cell.job.base_dir,
     )
+    # Saving follows Output's base; input paths still follow the original job's base.
+    child._output_dir_value = str(Path(output._output_dir_value) / folder.name)
+    return child
 
 
 def _write_child(cell: _Cell, output: Output, take: int, job: Job) -> None:
@@ -146,7 +152,17 @@ def _write_child(cell: _Cell, output: Output, take: int, job: Job) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     entry = _output_entry_id(output)
     prefix = f"{entry}_" if entry is not None else ""
-    yaml = YAML(typ="safe")
-    yaml.default_flow_style = False
-    with (folder / f"{prefix}{folder.name}-job.yaml").open("w", encoding="utf-8") as file:
-        yaml.dump(job.model_dump(mode="json", exclude_unset=True), file)
+    # Compiled child files retain their standalone path resolution. The cell job
+    # supplied to observers and result helpers keeps the caller's input spelling.
+    parameters = cell.parameters.model_dump(mode="json", exclude_unset=True)
+    if cell.parameters.seed_field is not None:
+        parameters[cell.parameters.seed_field] = job.parameters[cell.parameters.seed_field]
+    with (folder / f"{prefix}{folder.name}-job.json").open("w", encoding="utf-8") as file:
+        json.dump(
+            {**job.model_dump(mode="json", exclude_unset=True), "parameters": parameters},
+            file,
+            ensure_ascii=False,
+            allow_nan=False,
+            indent=2,
+        )
+        file.write("\n")

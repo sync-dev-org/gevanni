@@ -6,7 +6,6 @@ from email.policy import default
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni import (
@@ -302,7 +301,7 @@ def test_external_receipt_survives_a_reference_only_fetch_in_another_session(
         }
         assert not generated.artifacts
         if stored:
-            receipt = YAML(typ="safe").load(generated.receipt.file_path.read_text())
+            receipt = json.loads(generated.receipt.file_path.read_text())
             assert receipt["destination"] == generated.receipt.destination
             assert signed not in generated.receipt.file_path.read_text()
         async with Session(
@@ -428,8 +427,11 @@ def test_registration_adds_estimate_and_credits_commands_with_the_shared_transpo
     monkeypatch.setenv("TOPAZ_BASE_URL", "https://topaz.test")
     source = tmp_path / "input.mp4"
     source.write_bytes(b"video")
-    job = tmp_path / "job.yaml"
-    YAML(typ="safe").dump({"app_id": "topaz/proteus", "parameters": video_parameters(source)}, job)
+    job = tmp_path / "job.json"
+    job.write_text(
+        json.dumps({"app_id": "topaz/proteus", "parameters": video_parameters(source)}, indent=2),
+        encoding="utf-8",
+    )
     requests = []
 
     def respond(request):
@@ -445,10 +447,10 @@ def test_registration_adds_estimate_and_credits_commands_with_the_shared_transpo
     runner = CliRunner()
     estimate = runner.invoke(app, ["topaz", "estimate", "-c", str(job)])
     assert estimate.exit_code == 0, estimate.output
-    assert YAML(typ="safe").load(estimate.stdout)["estimates"] == {"cost": [1, 2]}
+    assert json.loads(estimate.stdout)["estimates"] == {"cost": [1, 2]}
     credits = runner.invoke(app, ["topaz", "credits"])
     assert credits.exit_code == 0, credits.output
-    assert YAML(typ="safe").load(credits.stdout) == {"balance": 12}
+    assert json.loads(credits.stdout) == {"balance": 12}
     assert [r.url.path for r in requests] == ["/video/", "/account/v1/credits/balance"]
 
 
@@ -493,9 +495,12 @@ def test_image_estimate_reads_local_dimensions_and_sends_form_fields(tmp_path, m
     monkeypatch.setenv("TOPAZ_BASE_URL", "https://topaz.test")
     source = tmp_path / "input.ppm"
     source.write_bytes(b"P6\n3 2\n255\n" + bytes([20, 30, 40]) * 6)
-    job = tmp_path / "job.yaml"
-    YAML(typ="safe").dump(
-        {"app_id": "topaz/bloom-2", "parameters": {"source_path": "input.ppm"}}, job
+    job = tmp_path / "job.json"
+    job.write_text(
+        json.dumps(
+            {"app_id": "topaz/bloom-2", "parameters": {"source_path": "input.ppm"}}, indent=2
+        ),
+        encoding="utf-8",
     )
 
     def respond(request):
@@ -508,7 +513,7 @@ def test_image_estimate_reads_local_dimensions_and_sends_form_fields(tmp_path, m
     app = create_app(transport=httpx.MockTransport(respond))
     result = CliRunner().invoke(app, ["topaz", "estimate", "-c", str(job)])
     assert result.exit_code == 0, result.output
-    assert YAML(typ="safe").load(result.stdout) == {"credits": 2, "duration": 3}
+    assert json.loads(result.stdout) == {"credits": 2, "duration": 3}
 
 
 @pytest.mark.req("SP-GEVANNI-2")
@@ -584,7 +589,7 @@ def test_express_video_uses_returned_uploads_or_external_input_without_accept(
 def test_cli_fetch_restores_external_delivery_without_local_video_or_opencv(
     tmp_path, monkeypatch, access_mode
 ):
-    """Fetch recovers external receipts from YAML after source removal without decoding video."""
+    """Fetch recovers external receipts from JSON after source removal without decoding video."""
     import builtins
 
     monkeypatch.setenv("TOPAZ_API_KEY", "synthetic-key")
@@ -611,20 +616,23 @@ def test_cli_fetch_restores_external_delivery_without_local_video_or_opencv(
         if access_mode == "presigned_url"
         else "s3://outputs/output.mp4"
     )
-    job = tmp_path / "job.yaml"
-    YAML(typ="safe").dump(
-        {
-            "app_id": "topaz/proteus",
-            "parameters": {
-                "source_path": "removed.mp4",
-                "output_width": 64,
-                "output_height": 48,
-                "destination_external": external,
+    job = tmp_path / "job.json"
+    job.write_text(
+        json.dumps(
+            {
+                "app_id": "topaz/proteus",
+                "parameters": {
+                    "source_path": "removed.mp4",
+                    "output_width": 64,
+                    "output_height": 48,
+                    "destination_external": external,
+                },
+                "output_dir": "output",
+                "slug": "external",
             },
-            "output_dir": "output",
-            "slug": "external",
-        },
-        job,
+            indent=2,
+        ),
+        encoding="utf-8",
     )
     requests = []
 
@@ -640,7 +648,7 @@ def test_cli_fetch_restores_external_delivery_without_local_video_or_opencv(
         ["topaz", "fetch", "-c", str(job), "--request-id", "accepted-video"],
     )
     assert result.exit_code == 0, result.output
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     assert (payload["status"], payload["request_id"]) == ("completed", "accepted-video")
     assert payload["receipt"]["destination"] == destination
     assert payload["receipt"]["metadata"]["access_mode"] == access_mode
@@ -648,7 +656,7 @@ def test_cli_fetch_restores_external_delivery_without_local_video_or_opencv(
     from pathlib import Path
 
     path = Path(payload["receipt"]["file_path"])
-    receipt = YAML(typ="safe").load(path.read_text())
+    receipt = json.loads(path.read_text())
     assert path.parent == tmp_path / "output" / "v1-1"
     assert receipt["destination"] == destination
     assert receipt["status"] == "completed"

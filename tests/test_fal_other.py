@@ -7,7 +7,6 @@ from pathlib import Path
 import httpx
 import pytest
 from pydantic import ValidationError
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni import FalConfig, Job, Output, Session
@@ -59,14 +58,15 @@ def test_session_and_cli_validate_all_migrated_endpoints_without_credentials(
     transport = httpx.MockTransport(unexpected_request)
     session = Session("fal", transport=transport)
     assert session.validate(Job(app_id=app_id, parameters=case["parameters"])).app_id == app_id
-    path = tmp_path / "job.yaml"
+    path = tmp_path / "job.json"
     app = create_app(transport=transport)
     for extra, exit_code in [({}, 0), ({"unexpected": True}, 1)]:
         parameters = {**case["parameters"], **extra}
         with path.open("w") as file:
-            YAML().dump(
+            json.dump(
                 {"app_id": app_id, "parameters": parameters, "output_dir": "out", "slug": "x"},
                 file,
+                indent=2,
             )
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == exit_code, result.output
@@ -293,11 +293,12 @@ def test_model_relationships_and_nested_constraints_reject_invalid_requests(
     parameters = {**CASES[app_id]["parameters"], **changes}
     with pytest.raises(JobValidationError):
         Session("fal").validate(Job(app_id=app_id, parameters=parameters))
-    path = tmp_path / "invalid.yaml"
+    path = tmp_path / "invalid.json"
     with path.open("w") as file:
-        YAML().dump(
+        json.dump(
             {"app_id": app_id, "parameters": parameters, "output_dir": "out", "slug": "x"},
             file,
+            indent=2,
         )
     result = CliRunner().invoke(create_app(), ["fal", "validate", "-c", str(path)])
     assert result.exit_code == 1, result.output

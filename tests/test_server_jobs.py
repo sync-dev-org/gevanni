@@ -1,8 +1,8 @@
 import asyncio
 import json
+import sqlite3
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from pathlib import Path
 from typing import ClassVar
 
 import httpx
@@ -171,7 +171,7 @@ def test_accepts_before_completion_and_exposes_individual_success_and_error(tmp_
             assert len({g["result"]["metadata"]["seed"] for g in generations}) == 3
             assert "synthetic-key" not in json.dumps(body)
             assert "synthetic-key" not in "".join(
-                p.read_text() for p in (tmp_path / ".gevanni/jobs").glob("*.json")
+                json.dumps(record) for record in read_records(tmp_path).values()
             )
             release.set()
             body = await until(client, url, lambda b: b["status"] != "running")
@@ -213,9 +213,18 @@ class ResponseGate:
         await asyncio.wait_for(self.started.wait(), 2)
 
 
+def read_records(root):
+    with sqlite3.connect(root / ".gevanni/jobs.sqlite3") as connection:
+        return {
+            record["id"]: record
+            for (content,) in connection.execute("SELECT record FROM jobs")
+            for record in (json.loads(content),)
+        }
+
+
 def assert_record(root, body):
     """Compare a settled HTTP observation with its complete durable record."""
-    stored = json.loads((root / ".gevanni/jobs" / f"{body['id']}.json").read_text())
+    stored = read_records(root)[body["id"]]
     assert stored == {k: v for k, v in body.items() if k not in {"status", "status_url"}}
     assert "synthetic-key" not in json.dumps(stored)
 
@@ -223,7 +232,7 @@ def assert_record(root, body):
 @asynccontextmanager
 async def restarted_service(root, respond, calls, body, *, status=None):
     """Restart on the same root without provider work or rewriting existing records."""
-    path = root / ".gevanni/jobs" / f"{body['id']}.json"
+    path = root / ".gevanni/jobs.sqlite3"
     content, modified = path.read_bytes(), path.stat().st_mtime_ns
     count = len(calls)
     async with service(root, respond, CancellationProvider) as (client, app):
@@ -470,23 +479,24 @@ def test_cancel_and_finished_preserve_provider_outcomes(tmp_path, poll_state, ca
 
 
 @pytest.mark.req("SP-GEVANNI-63")
-def test_interrupted_record_replacement_preserves_previously_recorded_siblings(
-    tmp_path, monkeypatch
-):
-    """An OS failure before replacing a newer snapshot leaves both earlier references readable."""
-    import os
+def test_interrupted_record_commit_preserves_previously_recorded_siblings(tmp_path, monkeypatch):
+    """A commit failure leaves both earlier references readable after the service restarts."""
 
     async def exercise():
         blocked = asyncio.Event()
         sent = []
-        original_replace = os.replace
+        original_connect = sqlite3.connect
 
-        def interrupted_replace(source, target):
-            if str(target).endswith(".json"):
-                snapshot = json.loads(Path(source).read_text())
-                if sum(g["result"] is not None for g in snapshot["generations"]) == 3:
-                    raise OSError("Interrupted before atomic replacement")
-            return original_replace(source, target)
+        class InterruptedConnection(sqlite3.Connection):
+            def commit(self):
+                for (content,) in self.execute("SELECT record FROM jobs"):
+                    snapshot = json.loads(content)
+                    if sum(g["result"] is not None for g in snapshot["generations"]) == 3:
+                        raise OSError("Interrupted before committing the record")
+                super().commit()
+
+        def interrupted_connect(*args, **kwargs):
+            return original_connect(*args, **kwargs, factory=InterruptedConnection)
 
         async def respond(request):
             if request.method == "POST":
@@ -495,7 +505,7 @@ def test_interrupted_record_replacement_preserves_previously_recorded_siblings(
             await blocked.wait()
 
         with monkeypatch.context() as patch:
-            patch.setattr(os, "replace", interrupted_replace)
+            patch.setattr(sqlite3, "connect", interrupted_connect)
             async with service(tmp_path, respond) as (client, app):
                 url = await submit(client, job(iterations=3))
                 await until(client, url, lambda b: all(g["result"] for g in b["generations"]))
@@ -575,7 +585,7 @@ def test_submission_reuses_validation_and_unknown_jobs_return_not_found(tmp_path
                 assert response.status_code == 422
                 assert response.json()["error"]["type"] == "job_validation"
                 assert "synthetic-key" not in response.text
-            assert not list((tmp_path / ".gevanni/jobs").glob("*.json"))
+            assert read_records(tmp_path) == {}
             assert (await client.get("/api/jobs/missing")).status_code == 404
             for operation in ["cancel", "fetch"]:
                 assert (await client.post(f"/api/jobs/missing/{operation}")).status_code == 404
@@ -733,7 +743,7 @@ def test_topaz_records_before_upload_and_keeps_reference_after_upload_failure(
             assert not generation["finished"]
             assert generation["result"]["reference"]["request_id"] == "known-video"
             assert generation["result"]["metadata"]["estimates"] == {"credits": 2}
-            record = json.loads((tmp_path / ".gevanni/jobs" / f"{body['id']}.json").read_text())
+            record = read_records(tmp_path)[body["id"]]
             assert record["generations"][0] == generation
             submitted_at = generation["result"]["metadata"]["submitted_at"]
             release.set()
@@ -820,7 +830,7 @@ def test_helper_warnings_are_separate_from_saved_generation(tmp_path, monkeypatc
                     },
                 )
             if problem == "directory":
-                (tmp_path / "output/v1-1/bird.yaml").mkdir(exist_ok=True)
+                (tmp_path / "output/v1-1/bird.json").mkdir(exist_ok=True)
             return httpx.Response(200, content=b"image")
 
         async with service(tmp_path, respond) as (client, app):
@@ -834,9 +844,9 @@ def test_helper_warnings_are_separate_from_saved_generation(tmp_path, monkeypatc
             assert warnings
             if problem == "media":
                 assert any("gevanni[media]" in w["message"] for w in warnings)
-                assert (tmp_path / "output/v1-1/bird.yaml").is_file()
+                assert (tmp_path / "output/v1-1/bird.json").is_file()
             else:
-                assert any(w["path"] == "output/v1-1/bird.yaml" for w in warnings)
+                assert any(w["path"] == "output/v1-1/bird.json" for w in warnings)
 
     asyncio.run(exercise())
 
@@ -1030,7 +1040,7 @@ def test_synchronous_completion_keeps_results_and_reports_unavailable_cancel(tmp
             assert (
                 body["generations"][0]["cancellation"]["error"]["type"] == "operation_not_supported"
             )
-            assert (tmp_path / "output/v1-1/bird.yaml").exists()
+            assert (tmp_path / "output/v1-1/bird.json").exists()
         async with service(tmp_path, respond) as (client, app):
             assert (await client.post(url + "/fetch")).status_code == 200
             assert (await client.get(url)).json()["generations"][0]["result"] == result
@@ -1075,7 +1085,7 @@ def test_delayed_cancellation_preserves_output_saved_while_waiting(tmp_path):
             assert generation["cancellation"]["result"]["status"] == "cancelled"
             artifact = result["artifacts"][0]
             assert (tmp_path / artifact["path"]).read_bytes() == b"image 1"
-            stored = json.loads((tmp_path / ".gevanni/jobs" / f"{body['id']}.json").read_text())
+            stored = read_records(tmp_path)[body["id"]]
             assert stored["generations"][0] == generation
         async with service(tmp_path, respond) as (client, app):
             assert (await client.get(url)).json()["generations"][0] == generation
@@ -1264,7 +1274,7 @@ def test_cancel_updates_action_required_generation_while_sibling_is_running(tmp_
                 "cancelled",
                 "cancelled",
             ]
-            stored = json.loads((tmp_path / ".gevanni/jobs" / f"{body['id']}.json").read_text())
+            stored = read_records(tmp_path)[body["id"]]
             assert stored["generations"] == body["generations"]
 
         count = len(requests)
@@ -1304,7 +1314,13 @@ def test_unreadable_record_does_not_block_other_jobs_and_warns_at_startup(tmp_pa
             await until(client, url, lambda b: b["generations"][0]["result"] is not None)
             cancel_url = await submit(client)
             await until(client, cancel_url, lambda b: b["generations"][0]["result"] is not None)
-        broken = tmp_path / ".gevanni/jobs/broken.json"
+        folder = tmp_path / ".gevanni/jobs"
+        folder.mkdir(parents=True)
+        for identifier, record in read_records(tmp_path).items():
+            record.pop("accepted_at")
+            (folder / f"{identifier}.json").write_text(json.dumps(record))
+        (tmp_path / ".gevanni/jobs.sqlite3").unlink()
+        broken = folder / "broken.json"
         content = b'{"broken":"synthetic-key"'
         broken.write_bytes(content)
         count = len(requests)

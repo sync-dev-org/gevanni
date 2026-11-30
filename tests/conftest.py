@@ -2,7 +2,6 @@ import json
 from pathlib import Path
 
 import pytest
-from ruamel.yaml import YAML
 
 
 @pytest.fixture
@@ -16,7 +15,7 @@ def raw_response():
 @pytest.fixture
 def write_job(tmp_path):
     def write(app_id="gemini-nano-banana-2.1", parameters=None, **overrides):
-        path = tmp_path / "job.yaml"
+        path = tmp_path / "job.json"
         payload = {
             "app_id": app_id,
             "parameters": {"prompt": "A friendly robot"} if parameters is None else parameters,
@@ -25,7 +24,7 @@ def write_job(tmp_path):
         }
         payload.update(overrides)
         with path.open("w") as file:
-            YAML(typ="safe").dump(payload, file)
+            json.dump(payload, file, indent=2)
         return path
 
     return write

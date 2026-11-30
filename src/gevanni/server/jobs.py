@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import asdict, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -115,7 +116,7 @@ class JobService:
     def _job_payload(self, job: Job) -> dict[str, Any]:
         payload = job.model_dump(mode="json")
         if isinstance(job, OutputJob):
-            payload["output_dir"] = self._path(job.output_dir)
+            payload["output_dir"] = job._output_dir_value
         return payload
 
     def _path(self, path: Path) -> str:
@@ -157,6 +158,7 @@ class JobService:
         identifier = uuid4().hex
         record = {
             "id": identifier,
+            "accepted_at": datetime.now(UTC).isoformat(),
             "provider": provider.name,
             "job": self._job_payload(job),
             "error": None,
@@ -220,6 +222,44 @@ class JobService:
             )
         return {**record, "status": status, "status_url": f"/api/jobs/{identifier}"}
 
+    def history(self) -> list[dict[str, Any]]:
+        summaries = []
+        for identifier in self.store.identifiers():
+            snapshot = self.snapshot(identifier)
+            summaries.append(
+                {
+                    "id": identifier,
+                    "provider": snapshot["provider"],
+                    "model": snapshot["job"]["app_id"],
+                    "accepted_at": snapshot["accepted_at"],
+                    "status": snapshot["status"],
+                    "generations": [
+                        {
+                            "iteration": generation["iteration"],
+                            "cell": generation["cell"],
+                            "status": generation["result"]["status"]
+                            if generation["result"] is not None
+                            else None,
+                            "finished": generation["finished"],
+                            "skipped": generation["skipped"],
+                            "error": generation["error"],
+                        }
+                        for generation in snapshot["generations"]
+                    ],
+                }
+            )
+        return summaries
+
+    async def delete(self, identifier: str) -> None:
+        record = self._record(identifier)
+        if self._running(identifier):
+            raise HTTPException(409, "Job is running; its record cannot be deleted")
+        async with self._lock(record):
+            self._record(identifier)
+            self.store.delete(identifier)
+            self.tasks.pop(identifier, None)
+            self.stops.pop(identifier, None)
+
     async def _run(self, record: dict[str, Any], job: StoredJob) -> None:
         session = self.sessions[record["provider"]]
 
@@ -263,6 +303,7 @@ class JobService:
             generation.update(skipped=True, finished=True, take=skipped.take)
 
     async def _helpers(self, record, generation, job, result) -> None:
+        """Add saved-result files and embedded metadata, reporting warnings separately."""
         if result.status != "completed":
             return
         paths = [a.file_path for a in result.artifacts if a.file_path is not None]
@@ -276,6 +317,7 @@ class JobService:
                 write_result_helpers,
                 job,
                 result,
+                provider=record["provider"],
                 output=job,
                 folder=paths[0].parent,
                 secrets=self.secrets,
@@ -301,6 +343,7 @@ class JobService:
         if identifier in self.stops:
             self.stops[identifier].set()
         async with self._lock(record):
+            record = self._record(identifier)
             for generation in record["generations"]:
                 await self._cancel_generation(record, generation)
         return self.snapshot(identifier)
@@ -336,6 +379,7 @@ class JobService:
                 409, "Job is running; retrieve its status while generation continues"
             )
         async with self._lock(record):
+            record = self._record(identifier)
             for generation in record["generations"]:
                 previous = generation["result"]
                 if previous is None or _generation_complete(generation):

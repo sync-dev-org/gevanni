@@ -1,6 +1,6 @@
 # gevanni
 
-gevanni は、画像と動画などの生成 API を Python と YAML の job から呼ぶライブラリと、
+gevanni は、画像と動画などの生成 API を Python と JSON の job から呼ぶライブラリと、
 生成物を file に保存する CLI `gev` を持つ。provider の API ごとに subcommand を持ち、
 Gemini API は `gev gemini`、Google Cloud の Agent Platform (旧 Vertex AI) は `gev vertex-ai`、
 Topaz Labs の画像と動画の加工 API は `gev topaz`、fal.ai は `gev fal` で呼ぶ。
@@ -65,9 +65,9 @@ async def generate():
 ```
 
 `Job` は生成に要る `app_id` と `parameters`、`Output` は保存用の `output_dir`、`slug`、
-`version` を持つ。`Job.from_yaml(Path("job.yaml"))` と `Job.from_mapping(..., base_dir=...)`
-は同じ検証を行い、相対 path の入力をそれぞれ YAML の directory と指定した directory から解決する。
-CLI の保存先を含む YAML も読める。保存先は `Output.from_yaml(...)` で別に取り出し、
+`version` を持つ。`Job.from_json(Path("job.json"))` と `Job.from_mapping(..., base_dir=...)`
+は同じ検証を行い、相対 path の入力をそれぞれ JSON の directory と指定した directory から解決する。
+CLI の保存先を含む JSON も読める。保存先は `Output.from_json(...)` で別に取り出し、
 保存する呼び出しにだけ渡す。`session.validate(job)` は session を開く前にも使える。
 
 `await session.fetch(request_id, output=...)` は interaction を一回取得する。
@@ -91,7 +91,7 @@ take の選択から保存の終わりまで順番に処理する。別の `Sess
 後続の呼び出しは、先行の全 cell が済んでいれば次の take を使い、一部だけ済んでいれば
 同じ take の残りの cell を送る。別の保存先、別の version、保存先を持たない呼び出しは待たせない。
 この調停は同じ event loop の task の間に適用し、別の event loop や process の間には適用しない。
-`MatrixResult.cells` の各 `CellResult.job` は、cell の YAML と同じ parameter と保存先を持つ単独実行用の job で、既知の秘密値を伏せる。保存先を省く呼び出しでは保存先を持たない job を返す。
+`MatrixResult.cells` の各 `CellResult.job` は、cell の JSON と同じ parameter と保存先を持つ単独実行用の job で、既知の秘密値を伏せる。保存先を省く呼び出しでは保存先を持たない job を返す。
 
 `Session("gemini", config=GeminiConfig(...))` と
 `Session("vertex-ai", config=VertexAIConfig(...))` に明示の設定を渡せる。
@@ -135,7 +135,7 @@ Topaz の動画も、accept と upload の前に受理を知らせる。同期�
 ## 保存した結果の helper
 
 ライブラリの `run`、`run_all`、`run_matrix`、`fetch` は helper を呼ばずに生成物を保存する。
-保存した結果に補助の画像と結果の YAML を加える時は、公開関数 `write_result_helpers` を呼ぶ。
+保存した結果に補助の画像と結果の JSON を加え、PNG と JPEG に結果の記録を埋め込む時は、公開関数 `write_result_helpers` を呼ぶ。
 CLI の `run` と `fetch` は保存の後にこの関数を呼ぶ。
 matrix の `run` も、新たに保存した成功の cell ごとに helper を呼ぶ。一部の cell が失敗しても成功の cell に helper を使い、再開で送らなかった cell の補助 file は書き直さない。
 
@@ -149,6 +149,7 @@ async def generate_with_helpers(job, output):
         report = write_result_helpers(
             job,
             result,
+            provider="gemini",
             output=output,
             folder=result.artifacts[0].file_path.parent,
             secrets=session.secrets,
@@ -157,14 +158,16 @@ async def generate_with_helpers(job, output):
 ```
 
 `folder` は保存済みの一つの take の folder を指定する。cell ごとに保存する呼び出し側も、
-その cell の folder と結果を渡せる。helper は生成物と入力を変更しない。
-用途を選ぶ時は、次の三つの関数を個別に呼べる。
+その cell の folder と結果を渡せる。preview と結果の JSON の helper は、生成物と入力を変更しない。
+埋め込みの helper は、保存した PNG と JPEG の metadata を変更し、圧縮した画像の data と入力を保つ。
+用途を選ぶ時は、次の四つの関数を個別に呼べる。
 
 | 関数 | 書く file |
 |---|---|
 | `write_contact_sheet(result, folder=...)` | 生成物が二つ以上の静止画だけの時、末尾の batch 番号を除いた stem の `_contact.jpg`。各画像を半分の寸法にし、格子に並べる |
 | `write_thumbnails(result, source_image=..., folder=...)` | local の入力の静止画と、各生成物の `_source_thumb.jpg`、`_thumb.jpg`、`_diff.jpg`。thumbnail の長辺は最大 1024px。比較は入力と生成物の中央を正方形に切り抜き、1024px 四方で左右に並べる |
-| `write_result_yaml(job, result, output=..., folder=..., secrets=...)` | `<identity>.yaml`。一回分の job と `results` の記録 |
+| `write_result_json(job, result, output=..., folder=..., secrets=...)` | `<identity>.json`。一回分の job と `results` の記録 |
+| `embed_result_metadata(job, result, provider=..., output=..., folder=..., secrets=...)` | 保存した PNG と JPEG の生成物の metadata を更新する。PNG は keyword `gevanni` の iTXt、JPEG は Exif の `UserComment` |
 
 静止画は JPEG、PNG、WebP、TIFF (`.tif` / `.tiff`) などを対象にする。
 生成物の MIME、または入力や MIME の無い生成物の拡張子から画像を判定する。
@@ -175,27 +178,75 @@ OpenCV で読めない画像の形式は、補助 file を書かずに警告を�
 生成物が動画や音声を含む時は contact sheet を書かない。
 
 `identity` は、`output_dir` の親が `G-0001_demo` のような名前ならその名前、それ以外は `slug`。
-結果の YAML は元の job の parameter を使い、local 入力を絶対 path にし、使った seed を反映する。
+結果の JSON は元の job の parameter を使い、使った seed を反映する。
+入力の file と `output_dir` の path は、job に書いた値のまま残し、絶対 path に書き換えない。
+REST の API の service では、相対 path の基準は service の root となる。
 `iterations` は 1 とし、matrix の設定を含めない。`results` は `request_id`、seed、
 `submitted_at`、`completed_at`、metadata を持ち、同じ file に書く時は記録を追記する。
-`write_result_yaml` と `write_result_helpers` の任意の引数 `identity_output` は、
-結果の YAML の名前だけを決めるために使う。省略時は `output` の identity を使う。
-CLI の matrix は元の job を `identity_output` に渡し、cell の job を `output` に渡す。
-YAML の中の保存先、slug、version と parameter は cell の内容を保ち、その cell の folder に再実行できる。
-`gev gemini run -c output/v1-1/robot.yaml` のように、その YAML を直接再実行できる。
-再実行には、記録した入力の file が要る。`fetch` の config が元の `parameters` の欄を欠く時は、
-再実行できる job の内容を作る入力が無いため、結果の YAML を書かずに警告を返す。
-`parameters: {}` を明示した config は結果の YAML を書く。
-生成ごとの送信と完了の時刻は `Result.metadata` に UTC の時差付き ISO 8601 で入る。
-`fetch` で元の送信時刻を得られない時、YAML の `submitted_at` は `null` とする。
-`write_result_yaml` と `write_result_helpers` は、時刻を明示する `submitted_at` と `completed_at` も受け付ける。
-helper は認証情報を読み込まない。呼び出し側は既知の秘密値を `secrets` に渡し、YAML から伏せる。
+`input_files` は local の入力の file ごとに、job に書いた `path` と、実際の内容から計算した
+`sha256` (小文字の 16 進 64 文字) を持つ。URL と data URI は含めない。
 
-各関数は `HelperReport` を返す。`paths` は書いた補助 file の Path の tuple、
+```json
+{
+  "input_files": [
+    {"path": "inputs/source.png", "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}
+  ]
+}
+```
+
+入力の file を読めない時は、結果の JSON と画像への埋め込みの記録を書かず、警告を返す。
+`write_result_json` と `write_result_helpers` の任意の引数 `identity_output` は、
+結果の JSON の名前だけを決めるために使う。省略時は `output` の identity を使う。
+CLI の matrix は元の job を `identity_output` に渡し、cell の job を `output` に渡す。
+JSON の中の保存先、slug、version と parameter は cell の内容を保つ。
+再投入では同じ基準の directory と入力の file を使う。CLI がライブラリを直接呼ぶ現在の形では、
+take の folder にある結果の JSON をそのまま config に渡しても、相対 path の基準が元の job と異なる。
+`fetch` の config が元の `parameters` の欄を欠く時は、
+再実行できる job の内容を作る入力が無いため、結果の JSON を書かずに警告を返す。
+`parameters: {}` を明示した config は結果の JSON を書く。
+生成ごとの送信と完了の時刻は `Result.metadata` に UTC の時差付き ISO 8601 で入る。
+`fetch` で元の送信時刻を得られない時、JSON の `submitted_at` は `null` とする。
+`write_result_json` と `write_result_helpers` は、時刻を明示する `submitted_at` と `completed_at` も受け付ける。
+helper は認証情報を読み込まない。呼び出し側は既知の秘密値を `secrets` に渡し、JSON から伏せる。
+
+画像に埋め込む JSON は、結果の JSON と同じ記録に `schema: "gevanni.result"`、
+`schema_version: 1`、`generator` の object を加えたもの。job の `version` (出力の version) とは別に識別する。
+`generator` は、生成した platform を推定する手がかりとして次の欄を持つ。
+
+| 欄 | 内容 |
+|---|---|
+| `name` | `"gevanni"` |
+| `version` | 生成物を保存した gevanni の package の version。実行時に package の metadata から取得する |
+| `provider` | `gev <subcommand>` と同じ provider の名前 (`gemini`、`vertex-ai`、`fal`、`topaz`、`openai` など) |
+| `model` | job の `app_id` |
+
+`embed_result_metadata` と `write_result_helpers` の呼び出し側は、必須の引数 `provider` に
+実際に生成した provider の名前を渡す。CLI と REST の API の service も同じ名前を渡す。
+`generator` は画像への埋め込みだけに加える。
+
+PNG の JSON は UTF-8、JPEG は `b"ASCII\0\0\0"` の文字識別子に続く ASCII の JSON
+(日本語などは JSON の escape) とする。JPEG の `UserComment` は Exif sub-IFD の tag `0x9286` にある。
+PNG は iTXt の chunk を挿入し、JPEG は Exif の APP1 の segment を差し替える。
+画像を encode し直さず、既存の Exif のほかの tag、ICC、orientation を保つ。
+JPEG は Exif 全体 (`Exif\0\0` の 6 bytes を含む) が 65,533 bytes を超える時、
+元の画像を変更せずに警告を返す。JSON の本文が使える容量はほかの Exif の tag の大きさによって減る。
+Pillow が thumbnail の directory (Exif の IFD1) を保持して書き出せないため、IFD1 を持つ JPEG も
+元の画像を変更せずに警告を返す。この時も結果の JSON の file に記録を残す。
+PNG と JPEG 以外の生成物や補助の preview には埋め込まない。
+
+`embed_result_metadata` は、結果の JSON の file を作らずに使え、今の生成一件の記録を埋め込む。
+`write_result_helpers` は、結果の JSON には前の `results` に今の生成を追記し、
+各画像の `results` にはその画像を作った生成だけを持たせる。
+入力の path、`output_dir`、`input_files` は同じ記録を使い、
+画像への埋め込みにだけ `schema`、`schema_version`、`generator` を加える。
+結果の JSON の file が書けない時も、画像には今の生成の記録を埋め込める。
+読み戻した記録から job を再実行する時は、`schema`、`schema_version`、`generator` を除いた JSON を job の file として渡す。
+
+各関数は `HelperReport` を返す。`paths` は書いた補助 file と metadata を更新した生成物の Path の tuple、
 `warnings` は書けなかった file の `HelperWarning(file_path, message)` の tuple。
 元の `Result` と生成の状態は変えず、CLI は警告を stderr に示す。
-画像の helper には `uv sync --extra media` で入る OpenCV が要る。
-`media` extra が無い時も import と生成・保存、結果の YAML は使え、画像の helper は警告を返す。
+preview には `uv sync --extra media` で入る OpenCV、埋め込みには同じ extra の Pillow が要る。
+`media` extra が無い時も import と生成・保存、結果の JSON は使え、画像の helper は警告を返す。
 
 ## REST の API を使う
 
@@ -244,7 +295,7 @@ curl http://127.0.0.1:8000/api/providers/gemini/jobs/validate \
   -d '{"app_id":"gemini-nano-banana-2.1","parameters":{"prompt":"A bird"},"output_dir":"output","slug":"bird"}'
 ```
 
-JSON の job は YAML の job と同じ構造で、`output_dir` と `slug` も指定する。
+REST の API に渡す JSON の job にも、`output_dir` と `slug` を指定する。
 service はすべての matrix の cell を送信前に検証する。job の相対 path は root を基準に解決し、
 local の入力と保存先が symlink を解いた後に root の外を指す時は job を拒む。
 ライブラリを直接呼ぶ時の保存先や入力には、この REST の制限を加えない。
@@ -339,49 +390,95 @@ from gevanni.server import create_app
 app = create_app(Path("workspace"))
 ```
 
+## WebUI を使う
+
+`gev serve --root ./workspace` を起動し、browser で `http://127.0.0.1:8000/` を開くと、
+Playground を使える。画面と REST の API は同じ address と port で配信する。
+配布 package は build 済みの WebUI を含むため、利用には Python と `server` extra だけが要る。
+Node.js は開発で WebUI を変更する時に使う。build 済みの WebUI が無い source の環境では、
+server は警告を出し、REST の API を起動する。
+
+WebUI を開発する時は、Node.js と npm を用意し、`webui/` で次を実行する。
+
+```bash
+npm ci
+npm run dev
+```
+
+別の terminal で `gev serve --root ./workspace` を起動する。
+Vite の開発用 server は `/api` を `http://127.0.0.1:8000` に proxy する。
+test と TypeScript の型検査を含む build も `webui/` で実行する。
+
+```bash
+npm test
+npm run build
+```
+
+`npm run build` は `src/gevanni/server/webui/` の内容を置き換える。
+WebUI の source を変更した時は、この directory の変更も commit する。
+公開前は repository の root で次を実行し、一時 directory に build し直した結果と、
+package に入れる WebUI の file 名と bytes が一致することを確かめる。
+この検査は package の WebUI を書き換えず、不一致があれば終了 code 1 を返す。
+
+```bash
+python scripts/check_webui.py
+```
+
+Python の wheel と sdist の build は Node.js や npm を呼ばず、保存済みの WebUI を収録する。
+
 ## CLI から使う
+
+job は JSON の file で渡す。`.yaml` と `.yml` の job は受け付けず、JSON の file を求める error を返す。
 
 ```bash
 uv sync
-uv run gev gemini validate -c job.yaml
-uv run gev gemini run -c job.yaml
-uv run gev gemini fetch -c job.yaml --request-id <interaction-id>
+uv run gev gemini validate -c job.json
+uv run gev gemini run -c job.json
+uv run gev gemini fetch -c job.json --request-id <interaction-id>
 uv run gev gemini cancel --request-id <interaction-id>
-uv run gev vertex-ai validate -c job.yaml
-uv run gev vertex-ai run -c job.yaml
-uv run gev vertex-ai fetch -c job.yaml --request-id <interaction-id>
+uv run gev vertex-ai validate -c job.json
+uv run gev vertex-ai run -c job.json
+uv run gev vertex-ai fetch -c job.json --request-id <interaction-id>
 uv run gev vertex-ai cancel --request-id <interaction-id>
 ```
 
-画像の job の例:
+画像の job の例 (`images` は参照画像がある時に指定する):
 
-```yaml
-app_id: gemini-nano-banana-2.1
-parameters:
-  prompt: A friendly robot in a sunlit workshop
-  images: [./reference.png]  # 参照画像がある場合
-  aspect_ratio: "16:9"
-  image_size: 2K
-output_dir: ./output
-slug: robot
-version: 1
+```json
+{
+  "app_id": "gemini-nano-banana-2.1",
+  "parameters": {
+    "prompt": "A friendly robot in a sunlit workshop",
+    "images": [
+      "./reference.png"
+    ],
+    "aspect_ratio": "16:9",
+    "image_size": "2K"
+  },
+  "output_dir": "./output",
+  "slug": "robot",
+  "version": 1
+}
 ```
 
 動画の job の例:
 
-```yaml
-app_id: gemini-omni-1.2-flash
-parameters:
-  prompt: A slow camera move through a sunlit workshop
-  aspect_ratio: "16:9"
-  resolution: 720p
-  duration: 6s
-output_dir: ./output
-slug: workshop
+```json
+{
+  "app_id": "gemini-omni-1.2-flash",
+  "parameters": {
+    "prompt": "A slow camera move through a sunlit workshop",
+    "aspect_ratio": "16:9",
+    "resolution": "720p",
+    "duration": "6s"
+  },
+  "output_dir": "./output",
+  "slug": "workshop"
+}
 ```
 
 入力の `images` と `videos` は local の file の path の配列であり、inline の data として
-送る。入力と `output_dir` の相対 path は、job の YAML の directory から解決する。
+送る。入力と `output_dir` の相対 path は、job の JSON の directory から解決する。
 `version` は省略時 1。Interactions API では、`seed` を指定すると `generation_config.seed` に渡す。
 `gev vertex-ai` の画像の model は `seed` に対応せず、指定すると API を呼ぶ前に
 検証のエラーになる。`gev gemini` の画像の `seed` は引き続き指定できる。
@@ -399,62 +496,83 @@ slug: workshop
 
 10 種の縦横比は `1:1`、`2:3`、`3:2`、`3:4`、`4:3`、`4:5`、`5:4`、`9:16`、`16:9`、`21:9`。
 14 種の model は、これらに `1:4`、`4:1`、`1:8`、`8:1` を加えて指定できる。
-`aspect_ratio` と `image_size` は省略できる。`image_size: "512"` は YAML で文字列として指定する。
+`aspect_ratio` と `image_size` は省略できる。`"image_size": "512"` の値は文字列として指定する。
 Gemini API の画像の要求は `response_format` の `type: image`、`aspect_ratio`、`image_size` を使う。
 Agent Platform は `responseModalities: ["IMAGE"]` と `imageConfig` を使う。
 画像と一緒に返る補足の text は保存しない。
 
-例えば、次の job を `gev gemini run -c image.yaml` で呼ぶと、動画も参照できる
+例えば、次の job を `gev gemini run -c image.json` で呼ぶと、動画も参照できる
 `gemini-3.1-flash-image` で画像を生成する。
 
-```yaml
-app_id: gemini-3.1-flash-image
-parameters:
-  prompt: A friendly robot in a sunlit workshop
-  aspect_ratio: "16:9"
-  image_size: "512"
-  seed: 42  # gev gemini の画像で指定できる任意の値
-output_dir: ./output
-slug: robot
+```json
+{
+  "app_id": "gemini-3.1-flash-image",
+  "parameters": {
+    "prompt": "A friendly robot in a sunlit workshop",
+    "aspect_ratio": "16:9",
+    "image_size": "512",
+    "seed": 42
+  },
+  "output_dir": "./output",
+  "slug": "robot"
+}
 ```
 
-ほかの画像の model を使う時は、上表に合わせて `app_id` と `parameters` を替える。
+`seed` は `gev gemini` の画像で任意に指定できる。ほかの画像の model を使う時は、上表に合わせて `app_id` と `parameters` を替える。
 `gev vertex-ai` では `seed` を省く。`gev gemini` の画像では、`seed` を request に渡すが、
 各 model での効き方は実測していない。
 
 両方の subcommand の TTS で一人の読み上げを生成する job の例:
 
-```yaml
-app_id: gemini-3.8-flash-tts
-parameters:
-  prompt: こんにちは。今日は良い天気ですね。
-  voice: Kore  # 任意
-  style: cheerful and friendly  # 任意
-output_dir: ./output
-slug: greeting
+```json
+{
+  "app_id": "gemini-3.8-flash-tts",
+  "parameters": {
+    "prompt": "こんにちは。今日は良い天気ですね。",
+    "voice": "Kore",
+    "style": "cheerful and friendly"
+  },
+  "output_dir": "./output",
+  "slug": "greeting"
+}
 ```
+
+一人の `voice` と `style` は省略できる。
 
 二人の話者による会話を生成する job の例:
 
-```yaml
-app_id: gemini-3.8-flash-tts
-parameters:
-  speakers:
-    - name: Joe
-      voice: Puck
-    - name: Jane
-      voice: Kore
-  turns:
-    - speaker: Joe
-      text: How was your weekend?
-    - speaker: Jane
-      text: It was great, thanks.
-      style: excited  # 任意
-output_dir: ./output
-slug: dialogue
+```json
+{
+  "app_id": "gemini-3.8-flash-tts",
+  "parameters": {
+    "speakers": [
+      {
+        "name": "Joe",
+        "voice": "Puck"
+      },
+      {
+        "name": "Jane",
+        "voice": "Kore"
+      }
+    ],
+    "turns": [
+      {
+        "speaker": "Joe",
+        "text": "How was your weekend?"
+      },
+      {
+        "speaker": "Jane",
+        "text": "It was great, thanks.",
+        "style": "excited"
+      }
+    ]
+  },
+  "output_dir": "./output",
+  "slug": "dialogue"
+}
 ```
 
-両方の例で `app_id` を `gemini-3.8-flash-lite-tts` に替えることもできる。
+発話ごとの `style` は省略できる。両方の例で `app_id` を `gemini-3.8-flash-lite-tts` に替えることもできる。
 `prompt` と (`speakers`、`turns`) はどちらか一方を指定する。
 `speakers` は名前が重ならないちょうど二人とし、それぞれの `voice` を指定する。
 `turns` には発話を順に並べ、`speaker` は `speakers` の名前に合わせる。
@@ -467,16 +585,20 @@ TTS は、API が返す header 付きの WAV を変換せずに保存する。
 
 `gev vertex-ai` の Lyria 2 で音楽を生成する job の例:
 
-```yaml
-app_id: lyria-002
-parameters:
-  prompt: A calm acoustic folk song with a gentle guitar melody and soft strings.
-  negative_prompt: drums, electric guitar  # 任意
-  sample_count: 2  # 任意、1 から 4
-output_dir: ./output
-slug: music
+```json
+{
+  "app_id": "lyria-002",
+  "parameters": {
+    "prompt": "A calm acoustic folk song with a gentle guitar melody and soft strings.",
+    "negative_prompt": "drums, electric guitar",
+    "sample_count": 2
+  },
+  "output_dir": "./output",
+  "slug": "music"
+}
 ```
 
+`negative_prompt` と `sample_count` は省略でき、`sample_count` は 1 から 4 を指定できる。
 `prompt` は US English で記述する。`seed` も任意で指定できるが、`sample_count` と同時には指定できない。
 例えば、上の例の `sample_count: 2` を `seed: 98765` に置き換えると、seed を使った生成になる。
 `seed` を指定した時は、gevanni は `sample_count` を自動で足さない。
@@ -487,20 +609,25 @@ Lyria 2 は、`predictions` に返った本数の WAV を変換せずに保存�
 
 両方の subcommand の Lyria 3 で音楽を生成する job の例:
 
-```yaml
-app_id: lyria-3-pro-preview
-parameters:
-  prompt: A warm acoustic folk song at 100 BPM, about 60 seconds long, with gentle vocals.
-  images: [./reference.png]  # 任意、local の参照画像
-output_dir: ./output
-slug: folk-song
+```json
+{
+  "app_id": "lyria-3-pro-preview",
+  "parameters": {
+    "prompt": "A warm acoustic folk song at 100 BPM, about 60 seconds long, with gentle vocals.",
+    "images": [
+      "./reference.png"
+    ]
+  },
+  "output_dir": "./output",
+  "slug": "folk-song"
+}
 ```
 
-`app_id` を `lyria-3-clip-preview` に替えると、短い曲を生成する model を使える。
+`images` は任意の local の参照画像である。`app_id` を `lyria-3-clip-preview` に替えると、短い曲を生成する model を使える。
 `gev gemini` では `app_id: lyria-3.5` も指定でき、`images` は 10 枚まで指定できる。
 ほかの二つの Lyria の model には、この枚数の上限を当てはめない。
 `prompt` は必須で、BPM や曲の長さも prompt の文章で指定する。
-画像は既存の job と同じく YAML の directory から相対 path を解決し、inline の data として送る。
+画像は既存の job と同じく JSON の directory から相対 path を解決し、inline の data として送る。
 画像の入力の形は [Google の Lyria 3 の生成例](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/music/generate-music) に従う。
 `gev vertex-ai` の両 model は `GOOGLE_CLOUD_LOCATION=global` で呼ぶ。
 `gev vertex-ai` は `stream: true`、`store: false` で Interactions API を呼び、SSE の応答を最後まで受け取る。
@@ -515,8 +642,8 @@ text の content ごとに一つの `.txt` を作り、同じ content に届い�
 `fetch` は model の登録と保存先の欄を検証し、生成時の入力 file が移動・削除されても取得できる。
 `cancel` は interaction ID だけで呼べる。`-c` は省略可能で、job の存在や内容に依存しない。
 `validate` は API や認証情報を使わずに job と model の値を検証する。
-`run` と `fetch` は model の media を保存した後に、結果の YAML と、条件に合う補助の画像を作る。
-stdout は model の生成物の path と状態を block style の YAML で返す。
+`run` と `fetch` は model の media を保存した後に、結果の JSON と、条件に合う補助の画像を作る。
+stdout は model の生成物の path と状態を indent を付けた JSON で返す。
 
 `gev vertex-ai` の画像・TTS・Lyria 2 の `run` は、同期の応答から生成物を保存する。この応答には
 `fetch` と `cancel` に使える interaction ID が無いため、同期の画像・TTS・Lyria 2 は両 command の対象にならない。
@@ -527,26 +654,34 @@ API の `responseId` は interaction ID ではないため、`request_id` に使
 
 `gev gemini` の追加の画像・TTS・Lyria は `store` を送らず、応答の `id` を `request_id` に返す。
 `fetch` はこの ID で画像・WAV・MP3 と歌詞の text を `run` と同じ扱いで保存する。
-例えば `gev gemini fetch -c music.yaml --request-id <interaction-id>` で Lyria の生成物を取り直せる。
+例えば `gev gemini fetch -c music.json --request-id <interaction-id>` で Lyria の生成物を取り直せる。
 `cancel` も既存の Interactions API の経路を使うが、完了済みの同期の生成を取り消せるとは限らない。
 
 Interactions API の結果の例:
 
-```yaml
-request_id: image-001
-takes:
-  - take: 1
-    request_id: image-001
-    batches:
-      - batch: 1
-        file_path: /path/to/output/v1-1/robot_v1-1-1.png
-status: completed
+```json
+{
+  "request_id": "image-001",
+  "takes": [
+    {
+      "take": 1,
+      "request_id": "image-001",
+      "batches": [
+        {
+          "batch": 1,
+          "file_path": "/path/to/output/v1-1/robot_v1-1-1.png"
+        }
+      ]
+    }
+  ],
+  "status": "completed"
+}
 ```
 
 take は出力先の既存の take folder の最大値に 1 を足す。version が変わっても通算する。
 CLI は job を書き換えず、interaction の state を保存しない。呼び出す側は、`request_id` が
 `null` になりうることを考慮し、ID がある場合は後の `fetch` と `cancel` のために保存する。
-`run` の受付後に状態の取得や保存が失敗した場合も、stdout の YAML に `request_id`、
+`run` の受付後に状態の取得や保存が失敗した場合も、stdout の JSON に `request_id`、
 最後に確認できた API の `status`、空の `takes` を返す。終了 code 1 と stderr が処理の失敗を示す。
 保存に失敗した時は API の `status` が `completed` の場合もあるため、呼び出す側は終了 code も確認する。
 `gev vertex-ai` の同期の画像・TTS・Lyria 2 と、Lyria 3 の保存失敗でも
@@ -575,7 +710,7 @@ CLI は、保存失敗や通信のエラーで生成の POST を自動で繰り�
 gcloud auth application-default login --no-launch-browser
 gcloud auth application-default set-quota-project <project-id>
 export GOOGLE_CLOUD_PROJECT=<project-id>
-uv run gev vertex-ai run -c job.yaml
+uv run gev vertex-ai run -c job.json
 ```
 
 利用者の account には対象 project の Agent Platform API の利用権限が必要である。
@@ -598,25 +733,31 @@ CLI は API キーと、その command が取得した access token を出力か
 画像の job は、入力を `source_path`、`source_url`、`source_id` のいずれか一つで指定する。
 Bloom 2 の `seed` は省略時 2、Bloom Creative と Bloom Realism の `seed` は省略時 1 である。
 
-```yaml
-app_id: topaz/bloom-2
-parameters:
-  source_path: input.png
-  output_format: png
-output_dir: output
-slug: bloom
+```json
+{
+  "app_id": "topaz/bloom-2",
+  "parameters": {
+    "source_path": "input.png",
+    "output_format": "png"
+  },
+  "output_dir": "output",
+  "slug": "bloom"
+}
 ```
 
 動画の job は、入力と出力の大きさを次のように指定する。
 
-```yaml
-app_id: topaz/proteus
-parameters:
-  source_path: input.mp4
-  output_width: 1280
-  output_height: 720
-output_dir: output
-slug: proteus
+```json
+{
+  "app_id": "topaz/proteus",
+  "parameters": {
+    "source_path": "input.mp4",
+    "output_width": 1280,
+    "output_height": 720
+  },
+  "output_dir": "output",
+  "slug": "proteus"
+}
 ```
 
 入力の大きさ、frame rate、frame 数、長さ、file の大きさと container は、明示した値を保ち、
@@ -625,12 +766,12 @@ extra を省いても library の import、model の schema の取得、動画�
 
 ```bash
 uv sync --extra media
-uv run --extra media gev topaz validate -c job.yaml
-uv run --extra media gev topaz estimate -c job.yaml
+uv run --extra media gev topaz validate -c job.json
+uv run --extra media gev topaz estimate -c job.json
 uv run --extra media gev topaz credits
-uv run --extra media gev topaz run -c job.yaml
-uv run --extra media gev topaz fetch -c job.yaml --request-id <request-id>
-uv run --extra media gev topaz cancel -c job.yaml --request-id <request-id>
+uv run --extra media gev topaz run -c job.json
+uv run --extra media gev topaz fetch -c job.json --request-id <request-id>
+uv run --extra media gev topaz cancel -c job.json --request-id <request-id>
 ```
 
 `TOPAZ_BASE_URL` は画像、動画、account の接続先をまとめて差し替える。
@@ -644,15 +785,19 @@ Python から取得と取り消しを行う時は、生成時に返った `Resul
 
 動画の `destination_external` は S3 の出力先を指定する。例えば次の欄を `parameters` に足す。
 
-```yaml
-destination_external:
-  presigned_url: https://storage.example.invalid/output.mp4?signature=EXAMPLE
+```json
+{
+  "destination_external": {
+    "presigned_url": "https://storage.example.invalid/output.mp4?signature=EXAMPLE"
+  }
+}
 ```
 
 S3 の role を使う時は、`presigned_url` の代わりに `bucket_name`、`key`、
 `aws_credentials: {role_arn: ..., external_id: ...}` を指定する。
 外部への出力が完了すると、gevanni は生成物を download せず、署名や資格情報を含まない
-`Result.receipt` を返す。local の保存先がある時は take の folder に `.external.yaml` を書く。
+`Result.receipt` を返す。local の保存先がある時は take の folder に `.external.json` を書く。
+再開では、新しい記録と移行前の `.external.yaml` の有無を済みの証拠とし、記録の内容を読み込まない。
 外部出力を後から取得する時も、外部の出力先を保持した `Result.reference` を `Session.fetch` に渡す。
 CLI の `fetch` は job の `destination_external` から外部の出力先を復元するため、
 生成時の入力動画を削除した後も、OpenCV を使わずに受領の記録を保存できる。
@@ -670,26 +815,29 @@ express の費用は送信後に API が返す `estimates` で調べる。
 | `alibaba/qwen-image-3/edit` | 画像の編集 |
 | `kling/v4/flash/reference-to-video` | 参照画像や動画からの動画の生成 |
 
-```yaml
-app_id: alibaba/qwen-image-3/text-to-image
-parameters:
-  prompt: A small ceramic bird on a plain studio background
-  seed: 42
-output_dir: ./output
-slug: bird
+```json
+{
+  "app_id": "alibaba/qwen-image-3/text-to-image",
+  "parameters": {
+    "prompt": "A small ceramic bird on a plain studio background",
+    "seed": 42
+  },
+  "output_dir": "./output",
+  "slug": "bird"
+}
 ```
 
 ```bash
-uv run gev fal validate -c job.yaml
-uv run gev fal run -c job.yaml
-uv run gev fal fetch -c job.yaml --request-id <request-id>
-uv run gev fal cancel -c job.yaml --request-id <request-id>
+uv run gev fal validate -c job.json
+uv run gev fal run -c job.json
+uv run gev fal fetch -c job.json --request-id <request-id>
+uv run gev fal cancel -c job.json --request-id <request-id>
 uv run gev fal upload reference.png reference.mp4
 ```
 
 `parameters` の `image_urls`、`video_urls`、`start_image_url` や、`elements` の中の URL の欄には、
 公開 URL または local の file の path を指定する。gevanni は local の入力を CDN に upload して、
-得た URL を送る。相対 path は job の YAML の directory から解決する。`upload` command は、
+得た URL を送る。相対 path は job の JSON の directory から解決する。`upload` command は、
 成功した file ごとに元の path と CDN の URL をタブで区切って stdout に返す。個々の失敗は
 stderr に示し、残りの file を続け、一つでも失敗があれば終了 code 1 を返す。
 CDN の file 名は ASCII 化し、残る文字が無い名前には hash を使う。local の file 名は変えない。

@@ -1,0 +1,322 @@
+import { StrictMode } from 'react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { App } from './App'
+import { json, mockApi, trial } from './testApi'
+import type { Trial } from './types'
+
+function deferred() {
+  let resolve!: (response: Response) => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<Response>((accept, decline) => { resolve = accept; reject = decline })
+  return { promise, resolve, reject }
+}
+
+function summary(records: Trial[]) {
+  return json({ jobs: records.map(record => ({
+    id: record.id, provider: record.provider, model: record.job!.app_id,
+    accepted_at: record.accepted_at, status: record.status,
+    generations: record.generations.map(({ iteration, cell, finished, skipped, error, result }) => ({ iteration, cell, finished, skipped, error, status: result?.status ?? null })),
+  })) })
+}
+
+function ids() { return screen.queryAllByRole('article').map(row => row.getAttribute('data-trial-id')) }
+function row(id: string) { return screen.getAllByRole('article').find(row => row.getAttribute('data-trial-id') === id)! }
+function loading() { return (screen.getByRole('button', { name: '更新' }) as HTMLButtonElement).disabled }
+function getCount(api: ReturnType<typeof mockApi>, path: string) {
+  return api.mock.calls.filter(([url, init]) => String(url) === path && (!init?.method || init.method === 'GET')).length
+}
+function operationCount(api: ReturnType<typeof mockApi>, path: string, method = 'POST') {
+  return api.mock.calls.filter(([url, init]) => String(url) === path && init?.method === method).length
+}
+async function click(name: string, trialId?: string) {
+  await act(async () => { fireEvent.click((trialId ? within(row(trialId)) : screen).getByRole('button', { name })) })
+}
+async function tick(ms = 1500) { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+async function answer(gate: ReturnType<typeof deferred>, response: Response) { await act(async () => { gate.resolve(response) }) }
+function replace(record: Trial, status: string) { Object.assign(record, trial(record.id, status, record.accepted_at)) }
+async function generate() {
+  await act(async () => { fireEvent.change(screen.getByRole('textbox', { name: /^Prompt/ }), { target: { value: 'A bird' } }) })
+  await click('生成する')
+}
+
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
+
+test.each(['list', 'detail'] as const)('[SP-GEVANNI-85] a late initial %s cannot remove an accepted trial or stop its updates', async boundary => {
+  const old = trial('previous')
+  const staleList = summary([old])
+  const staleDetail = json(old)
+  const gate = deferred()
+  let held = false
+  const records = [old]
+  const api = mockApi(records, url => {
+    if (!held && url === (boundary === 'list' ? '/api/jobs' : '/api/jobs/previous')) { held = true; return gate.promise }
+    return undefined
+  })
+  await act(async () => { render(<App />) })
+  await generate()
+  await answer(gate, boundary === 'list' ? staleList : staleDetail)
+  expect(ids()).toEqual(['submitted', 'previous'])
+  const reads = getCount(api, '/api/jobs/submitted')
+  await tick()
+  expect(getCount(api, '/api/jobs/submitted')).toBeGreaterThan(reads)
+  expect(operationCount(api, '/api/providers/fal/jobs')).toBe(1)
+})
+
+test('[SP-GEVANNI-86] a delayed manual refresh cannot restore a deleted trial', async () => {
+  const record = trial('victim')
+  const stale = json(record)
+  const gate = deferred()
+  let reads = 0
+  const api = mockApi([record], url => url === '/api/jobs/victim' && ++reads === 2 ? gate.promise : undefined)
+  await act(async () => { render(<App />) })
+  await click('更新')
+  await click('一覧から消す', 'victim')
+  expect(ids()).toEqual([])
+  await answer(gate, stale)
+  expect(ids()).toEqual([])
+  expect(operationCount(api, '/api/jobs/victim', 'DELETE')).toBe(1)
+})
+
+test('[SP-GEVANNI-90] a delayed interrupted detail cannot replace explicitly fetched results', async () => {
+  const record = trial('recover', 'interrupted')
+  const stale = json(record)
+  const gate = deferred()
+  let reads = 0
+  const api = mockApi([record], url => url === '/api/jobs/recover' && ++reads === 2 ? gate.promise : undefined)
+  await act(async () => { render(<App />) })
+  await click('更新')
+  await click('生成を取得', 'recover')
+  await answer(gate, stale)
+  expect(within(row('recover')).getAllByText('完了', { exact: true })).toHaveLength(2)
+  expect(within(row('recover')).getAllByRole('img')).toHaveLength(1)
+  expect(operationCount(api, '/api/jobs/recover/fetch')).toBe(1)
+})
+
+test('[SP-GEVANNI-90] polling waits for a manual read, then keeps the completed results without polling again', async () => {
+  const record = trial('slow', 'running')
+  const stale = json(record)
+  const gate = deferred()
+  let reads = 0
+  const api = mockApi([record], url => url === '/api/jobs/slow' && ++reads === 2 ? gate.promise : undefined)
+  await act(async () => { render(<App />) })
+  await click('更新')
+  replace(record, 'completed')
+  await tick(6000)
+  expect(getCount(api, '/api/jobs/slow')).toBe(2)
+  expect(loading()).toBe(true)
+  await answer(gate, stale)
+  await tick()
+  expect(within(row('slow')).getAllByText('完了', { exact: true })).toHaveLength(2)
+  expect(within(row('slow')).getAllByRole('img')).toHaveLength(1)
+  const doneReads = getCount(api, '/api/jobs/slow')
+  await tick(10000)
+  expect(getCount(api, '/api/jobs/slow')).toBe(doneReads)
+})
+
+test('[SP-GEVANNI-90] a late cancel response cannot overwrite results obtained by a later refresh', async () => {
+  const record = trial('cancel-late', 'running')
+  const stale = json(record)
+  const gate = deferred()
+  const api = mockApi([record], url => url === '/api/jobs/cancel-late/cancel' ? gate.promise : undefined)
+  await act(async () => { render(<App />) })
+  await click('取り消す', 'cancel-late')
+  replace(record, 'completed')
+  await click('更新')
+  expect(within(row('cancel-late')).getAllByRole('img')).toHaveLength(1)
+  await answer(gate, stale)
+  expect(within(row('cancel-late')).getAllByText('完了', { exact: true })).toHaveLength(2)
+  expect(within(row('cancel-late')).getAllByRole('img')).toHaveLength(1)
+  expect(operationCount(api, '/api/jobs/cancel-late/cancel')).toBe(1)
+})
+
+test('[SP-GEVANNI-90] a cancelled trial stays cancelled when an earlier poll finishes', async () => {
+  const record = trial('cancelled', 'running')
+  const stale = json(record)
+  const gate = deferred()
+  let reads = 0
+  const api = mockApi([record], url => url === '/api/jobs/cancelled' && ++reads === 2 ? gate.promise : undefined)
+  await act(async () => { render(<App />) })
+  await tick()
+  await click('取り消す', 'cancelled')
+  await answer(gate, stale)
+  expect(within(row('cancelled')).getAllByText('取り消し済み', { exact: true })).toHaveLength(2)
+  const doneReads = getCount(api, '/api/jobs/cancelled')
+  await tick(10000)
+  expect(getCount(api, '/api/jobs/cancelled')).toBe(doneReads)
+})
+
+test.each([
+  ['list', 'success'], ['list', 'failure'], ['detail', 'success'], ['detail', 'failure'],
+] as const)('[SP-GEVANNI-90] an obsolete %s %s cannot change the current loading or error', async (boundary, outcome) => {
+  const record = trial('previous')
+  const staleList = summary([record])
+  const staleDetail = json(record)
+  const old = deferred()
+  const current = deferred()
+  const records = [record]
+  let lists = 0, details = 0
+  mockApi(records, url => {
+    if (url === '/api/jobs') {
+      lists++
+      if (lists === 1 && boundary === 'list') return old.promise
+      if (lists === 2) return current.promise
+    }
+    if (url === '/api/jobs/previous' && ++details === 1 && boundary === 'detail') return old.promise
+    return undefined
+  })
+  await act(async () => { render(<App />) })
+  await generate()
+  await act(async () => {
+    if (outcome === 'failure') old.reject(new Error('obsolete request failed'))
+    else old.resolve(boundary === 'list' ? staleList : staleDetail)
+  })
+  expect(loading()).toBe(true)
+  expect(screen.queryByRole('alert')).toBeNull()
+  await answer(current, summary(records))
+  expect(ids()).toEqual(['submitted', 'previous'])
+  expect(loading()).toBe(false)
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('[SP-GEVANNI-90] operations on different trials can finish in reverse order without restoring deleted data', async () => {
+  const a = trial('delete-a'), b = trial('fetch-b', 'interrupted')
+  const staleA = json(a)
+  const remove = deferred(), fetchResult = deferred(), detail = deferred()
+  const records = [a, b]
+  let reads = 0
+  const api = mockApi(records, (url, init) => {
+    if (url === '/api/jobs/delete-a' && init?.method === 'DELETE') return remove.promise
+    if (url === '/api/jobs/fetch-b/fetch') return fetchResult.promise
+    if (url === '/api/jobs/delete-a' && ++reads === 2) return detail.promise
+    return undefined
+  })
+  await act(async () => { render(<App />) })
+  await click('一覧から消す', 'delete-a')
+  await click('生成を取得', 'fetch-b')
+  replace(b, 'completed')
+  await answer(fetchResult, json(b))
+  records.splice(0, 1)
+  await answer(remove, new Response(null, { status: 204 }))
+  await answer(detail, staleA)
+  expect(ids()).toEqual(['fetch-b'])
+  expect(within(row('fetch-b')).getAllByRole('img')).toHaveLength(1)
+  expect(operationCount(api, '/api/jobs/delete-a', 'DELETE')).toBe(1)
+  expect(operationCount(api, '/api/jobs/fetch-b/fetch')).toBe(1)
+})
+
+test.each(['delete-409', 'cancel-network'] as const)('[SP-GEVANNI-90] %s keeps history and its error while running trials continue updating', async failure => {
+  const record = trial('keep', 'running')
+  const message = failure === 'delete-409' ? 'Job is running; its record cannot be deleted' : 'Cancellation connection lost'
+  const api = mockApi([record], (url, init) => {
+    if (failure === 'delete-409' && url === '/api/jobs/keep' && init?.method === 'DELETE') return json({ error: { type: 'http_error', message } }, 409)
+    if (failure === 'cancel-network' && url === '/api/jobs/keep/cancel') return Promise.reject(new Error(message))
+    return undefined
+  })
+  await act(async () => { render(<App />) })
+  await click(failure === 'delete-409' ? '一覧から消す' : '取り消す', 'keep')
+  expect(ids()).toEqual(['keep'])
+  expect(screen.getByRole('alert').textContent).toBe(message)
+  replace(record, 'completed')
+  await tick()
+  expect(within(row('keep')).getAllByRole('img')).toHaveLength(1)
+  expect(screen.getByRole('alert').textContent).toBe(message)
+  expect(operationCount(api, failure === 'delete-409' ? '/api/jobs/keep' : '/api/jobs/keep/cancel', failure === 'delete-409' ? 'DELETE' : 'POST')).toBe(1)
+})
+
+test.each(['list', 'detail'] as const)('[SP-GEVANNI-90] a failed %s refresh retains the displayed settings and artifacts', async boundary => {
+  const record = trial('retained')
+  let fail = false
+  mockApi([record], url => fail && url === (boundary === 'list' ? '/api/jobs' : '/api/jobs/retained') ? json({ error: { type: 'http_error', message: 'Refresh failed' } }, 503) : undefined)
+  await act(async () => { render(<App />) })
+  fail = true
+  await click('更新')
+  expect(ids()).toEqual(['retained'])
+  expect(within(row('retained')).getAllByRole('img')).toHaveLength(1)
+  expect((within(row('retained')).getByRole('button', { name: 'form に戻す' }) as HTMLButtonElement).disabled).toBe(false)
+  expect(screen.getByRole('alert').textContent).toBe('Refresh failed')
+  expect(loading()).toBe(false)
+})
+
+test('[SP-GEVANNI-90] a poll slower than its interval finishes before any further poll starts', async () => {
+  const record = trial('slow-poll', 'running')
+  const gate = deferred()
+  let reads = 0
+  const api = mockApi([record], url => url === '/api/jobs/slow-poll' && ++reads === 2 ? gate.promise : undefined)
+  await act(async () => { render(<App />) })
+  await tick()
+  await tick(6000)
+  expect(getCount(api, '/api/jobs/slow-poll')).toBe(2)
+  replace(record, 'completed')
+  await answer(gate, json(record))
+  expect(within(row('slow-poll')).getAllByRole('img')).toHaveLength(1)
+  const readsAfterCompletion = getCount(api, '/api/jobs/slow-poll')
+  await tick(10000)
+  expect(getCount(api, '/api/jobs/slow-poll')).toBe(readsAfterCompletion)
+})
+
+test('[SP-GEVANNI-90] busy controls prevent sending the same trial operation twice', async () => {
+  const record = trial('once', 'running')
+  const gate = deferred()
+  const api = mockApi([record], url => url === '/api/jobs/once/cancel' ? gate.promise : undefined)
+  await act(async () => { render(<App />) })
+  await click('取り消す', 'once')
+  await click('取り消す', 'once')
+  expect(operationCount(api, '/api/jobs/once/cancel')).toBe(1)
+  replace(record, 'cancelled')
+  await answer(gate, json(record))
+  expect((within(row('once')).getByRole('button', { name: '取り消す' }) as HTMLButtonElement).disabled).toBe(false)
+})
+
+test.each(['list', 'detail'] as const)('[SP-GEVANNI-90] unmount stops a delayed %s without starting further requests', async boundary => {
+  const record = trial('unmounted', 'running')
+  const gate = deferred()
+  const api = mockApi([record], url => url === (boundary === 'list' ? '/api/jobs' : '/api/jobs/unmounted') ? gate.promise : undefined)
+  let unmount!: () => void
+  await act(async () => { unmount = render(<App />).unmount })
+  unmount()
+  const reads = api.mock.calls.length
+  await answer(gate, boundary === 'list' ? summary([record]) : json(record))
+  await tick(10000)
+  expect(api.mock.calls).toHaveLength(reads)
+  expect(screen.queryByRole('article')).toBeNull()
+})
+
+test('[SP-GEVANNI-90] an operation finishing after unmount does not restart history requests', async () => {
+  const record = trial('unmounted-action', 'running')
+  const gate = deferred()
+  const api = mockApi([record], url => url === '/api/jobs/unmounted-action/cancel' ? gate.promise : undefined)
+  let unmount!: () => void
+  await act(async () => { unmount = render(<App />).unmount })
+  await click('取り消す', 'unmounted-action')
+  unmount()
+  const reads = api.mock.calls.length
+  await answer(gate, json(trial('unmounted-action', 'cancelled')))
+  await tick(10000)
+  expect(api.mock.calls).toHaveLength(reads)
+})
+
+test('[SP-GEVANNI-90] a submission accepted after unmount does not restart history requests', async () => {
+  const gate = deferred()
+  const api = mockApi([], url => url === '/api/providers/fal/jobs' ? gate.promise : undefined)
+  let unmount!: () => void
+  await act(async () => { unmount = render(<App />).unmount })
+  await generate()
+  unmount()
+  const reads = api.mock.calls.length
+  await answer(gate, json({ id: 'accepted-after-unmount', status_url: '/api/jobs/accepted-after-unmount' }, 202))
+  expect(api.mock.calls).toHaveLength(reads)
+})
+
+test('[SP-GEVANNI-90] StrictMode cleanup prevents its earlier initial response from overwriting the current history', async () => {
+  const obsolete = trial('obsolete'), current = trial('current')
+  const gate = deferred()
+  let lists = 0
+  mockApi([current], url => url === '/api/jobs' && ++lists === 1 ? gate.promise : undefined)
+  await act(async () => { render(<StrictMode><App /></StrictMode>) })
+  expect(ids()).toEqual(['current'])
+  await answer(gate, summary([obsolete]))
+  expect(ids()).toEqual(['current'])
+  expect(screen.queryByRole('alert')).toBeNull()
+})

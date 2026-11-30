@@ -5,7 +5,6 @@ from pathlib import Path
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni import (
@@ -1014,8 +1013,8 @@ def test_upload_cli_continues_after_a_failed_file_and_prints_successful_tsv(tmp_
 def test_cli_fetch_and_cancel_route_from_a_job_without_generation_parameters(tmp_path, monkeypatch):
     """Recovery commands read only the retained model and do not require the original inputs."""
     monkeypatch.setenv("FAL_KEY", "test-key")
-    job = tmp_path / "job.yaml"
-    job.write_text(f"app_id: {TEXT}\noutput_dir: output\nslug: recovered\n")
+    job = tmp_path / "job.json"
+    job.write_text(json.dumps({"app_id": TEXT, "output_dir": "output", "slug": "recovered"}))
     requests = []
 
     def respond(request):
@@ -1029,7 +1028,7 @@ def test_cli_fetch_and_cancel_route_from_a_job_without_generation_parameters(tmp
             app, ["fal", command, "-c", str(job), "--request-id", "stored"]
         )
         assert outcome.exit_code == (0 if command == "fetch" else 2), outcome.output
-        payload = YAML(typ="safe").load(outcome.stdout)
+        payload = json.loads(outcome.stdout)
         assert payload["request_id"] == "stored"
         assert payload["status"] == "in_progress"
     assert [r.method for r in requests] == ["GET", "PUT", "GET"]
@@ -1132,7 +1131,7 @@ def test_example_jobs_validate_without_credentials_or_network(monkeypatch, name)
     def respond(request):
         raise AssertionError("Validation must not access the API")
 
-    path = Path(__file__).parent / "fixtures" / "fal" / f"{name}.yaml"
+    path = Path(__file__).parent / "fixtures" / "fal" / f"{name}.json"
     result = CliRunner().invoke(
         create_app(transport=httpx.MockTransport(respond)), ["fal", "validate", "-c", str(path)]
     )

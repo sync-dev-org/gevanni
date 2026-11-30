@@ -4,7 +4,6 @@ import json
 import httpx
 import pytest
 from provider_example import ExampleProvider
-from ruamel.yaml import YAML
 from test_iterations import example_session, image_payload
 from test_matrix import MatrixProvider, matrix_axes, matrix_job
 from typer.testing import CliRunner
@@ -392,18 +391,18 @@ def test_cancelling_a_matrix_waiter_keeps_the_active_call_protected(tmp_path):
         (".DS_Store", False),
         ("run.log", False),
         ("memo.txt", False),
-        ("unrelated.external.yaml", False),
-        ("c1-v1-1-job.yaml", False),
+        ("unrelated.external.json", False),
+        ("c1-v1-1-job.json", False),
         ("image_c2_v1-1-1.png", False),
         ("image_c1_v2-1-1.png", False),
-        ("image_c1_v1-2.external.yaml", False),
+        ("image_c1_v1-2.external.json", False),
         ("notes/image_v1-1-1.png", False),
-        ("v1-1/unrelated.external.yaml", False),
+        ("v1-1/unrelated.external.json", False),
         ("image_c1_v1-1-1.png", True),
         ("image_c1_v1-1-1.tar.gz", True),
-        ("image_c1_v1-1.external.yaml", True),
+        ("image_c1_v1-1.external.json", True),
         ("v1-1/image_v1-1-1.png", True),
-        ("v1-2/image_v1-2.external.yaml", True),
+        ("v1-2/image_v1-2.external.json", True),
     ],
 )
 def test_matrix_resume_uses_only_artifacts_in_their_generated_locations(
@@ -429,7 +428,7 @@ def test_matrix_resume_uses_only_artifacts_in_their_generated_locations(
         )
         assert [item.result.take for item in result.cells] == ([1] if completed else [1, 1])
         assert submitted == (["B"] if completed else ["A", "B"])
-        if not relative.endswith("-job.yaml"):
+        if not relative.endswith("-job.json"):
             assert evidence.read_bytes() == b"opaque evidence"
 
     asyncio.run(exercise())
@@ -443,9 +442,9 @@ def test_child_job_output_alone_proves_completion_when_the_matrix_resumes(tmp_pa
     folder = root / "c1-v1-1"
     folder.mkdir(parents=True)
     prefix = "G-0042_" if parent.startswith("G-") else ""
-    path = folder / f"{prefix}c1-v1-1-job.yaml"
+    path = folder / f"{prefix}c1-v1-1-job.json"
     with path.open("w") as file:
-        YAML(typ="safe").dump(
+        json.dump(
             {
                 "app_id": "example-image",
                 "parameters": {"prompt": "A"},
@@ -455,6 +454,7 @@ def test_child_job_output_alone_proves_completion_when_the_matrix_resumes(tmp_pa
                 "version": 1,
             },
             file,
+            indent=2,
         )
     submitted = []
 
@@ -464,7 +464,7 @@ def test_child_job_output_alone_proves_completion_when_the_matrix_resumes(tmp_pa
 
     async def exercise():
         async with example_session(respond, MatrixProvider) as session:
-            child = await session.run(StoredJob.from_yaml(path))
+            child = await session.run(StoredJob.from_json(path))
             assert child.artifacts[0].file_path == folder / "v1-1/image_v1-1-1.png"
             result = await session.run_matrix(
                 matrix_job({"field": "prompt", "values": ["A", "B"]}),

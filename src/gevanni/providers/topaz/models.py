@@ -309,7 +309,9 @@ class VideoJobConfig(TopazModel):
     audio_bitrate: str | None = None
     output_frame_rate: float | None = Field(default=None, gt=0)
     dynamic_compression_level: Literal["Low", "Mid", "High"] | None = "High"
-    video_bitrate: str | None = None
+    video_bitrate: str | None = Field(
+        default=None, json_schema_extra=lambda schema: schema.pop("default", None)
+    )
     video_encoder: VideoEncoder | None = None
     video_profile: str | None = None
     codec_id: str | None = None

@@ -1,0 +1,129 @@
+{
+  "$defs": {
+    "ImageSize": {
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "default": 512,
+          "exclusiveMinimum": 0,
+          "maximum": 14142,
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "default": 512,
+          "exclusiveMinimum": 0,
+          "maximum": 14142,
+          "title": "Height",
+          "type": "integer"
+        }
+      },
+      "title": "ImageSize",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "prompt": {
+      "maxLength": 5000,
+      "minLength": 1,
+      "title": "Prompt",
+      "type": "string"
+    },
+    "negative_prompt": {
+      "anyOf": [
+        {
+          "maxLength": 500,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": "",
+      "title": "Negative Prompt"
+    },
+    "image_size": {
+      "anyOf": [
+        {
+          "enum": [
+            "square_hd",
+            "square",
+            "portrait_4_3",
+            "portrait_16_9",
+            "landscape_4_3",
+            "landscape_16_9"
+          ],
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/ImageSize"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Image Size"
+    },
+    "enable_prompt_expansion": {
+      "default": true,
+      "title": "Enable Prompt Expansion",
+      "type": "boolean"
+    },
+    "seed": {
+      "anyOf": [
+        {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Seed"
+    },
+    "enable_safety_checker": {
+      "default": true,
+      "title": "Enable Safety Checker",
+      "type": "boolean"
+    },
+    "sync_mode": {
+      "default": false,
+      "title": "Sync Mode",
+      "type": "boolean"
+    },
+    "num_images": {
+      "default": 1,
+      "maximum": 6,
+      "minimum": 1,
+      "title": "Num Images",
+      "type": "integer"
+    },
+    "output_format": {
+      "default": "png",
+      "enum": [
+        "jpeg",
+        "png",
+        "webp"
+      ],
+      "title": "Output Format",
+      "type": "string"
+    },
+    "image_urls": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Image Urls",
+      "type": "array"
+    }
+  },
+  "required": [
+    "prompt",
+    "image_urls"
+  ],
+  "title": "QwenImage3Edit",
+  "type": "object"
+}

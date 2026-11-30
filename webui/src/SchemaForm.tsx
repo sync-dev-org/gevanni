@@ -1,0 +1,155 @@
+import { useMemo, useState } from 'react'
+import { Input } from '@base-ui/react/input'
+import { Checkbox } from '@base-ui/react/checkbox'
+import { Field } from '@base-ui/react/field'
+import { getInputProps, getSchemaType, findSchemaDefinition, canExpand, ADDITIONAL_PROPERTY_FLAG, type RJSFSchema, type WidgetProps, type FieldProps, type FieldTemplateProps, type ObjectFieldTemplateProps, type ArrayFieldTemplateProps, type ArrayFieldItemTemplateProps, type ErrorSchema, type WrapIfAdditionalTemplateProps, type Experimental_DefaultFormStateBehavior } from '@rjsf/utils'
+import Form, { getDefaultRegistry } from '@rjsf/core'
+import validator from '@rjsf/validator-ajv8'
+import { request, errorMessage } from './api'
+import { Button } from './ui/Button'
+import { Select } from './ui/Controls'
+
+export type Parameters = Record<string, unknown>
+export type SchemaFormProps = {
+  schema: RJSFSchema
+  value: Parameters
+  onChange: (value: Parameters) => void
+  errors?: ErrorSchema
+  disabled?: boolean
+  uploadingId?: string | null
+  onUploadStateChange?: (fieldId: string | null) => void
+}
+
+// RJSF renders [type, 'null'] directly, while anyOf adds a format selector.
+// Visit schema keywords only: defaults and enum values may themselves contain objects.
+function nullableFields(schema: RJSFSchema, root = schema): RJSFSchema {
+  const result = { ...schema }
+  const convert = (child: RJSFSchema | boolean) => typeof child === 'boolean' ? child : nullableFields(child, root)
+  for (const key of ['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'dependencies']) {
+    if (schema[key]) result[key] = Object.fromEntries(Object.entries(schema[key]).map(([name, child]) => [name, Array.isArray(child) ? child : convert(child as RJSFSchema | boolean)]))
+  }
+  for (const key of ['items', 'additionalItems', 'additionalProperties', 'contains', 'propertyNames', 'not', 'if', 'then', 'else', 'unevaluatedProperties', 'unevaluatedItems', 'allOf', 'oneOf', 'anyOf', 'prefixItems']) {
+    if (schema[key] !== undefined) result[key] = Array.isArray(schema[key]) ? schema[key].map(convert) : convert(schema[key])
+  }
+  const options = result.anyOf
+  if (options?.length !== 2 || !options.some(option => typeof option === 'object' && option.type === 'null')) return result
+  const option = options.find(option => typeof option === 'object' && option.type !== 'null')
+  if (!option || typeof option !== 'object') return result
+  const definition = option.$ref ? findSchemaDefinition(option.$ref, root) : option
+  const type = option.type ?? definition.type
+  if (typeof type !== 'string' || type === 'null' || definition.anyOf || definition.oneOf) return result
+  const { anyOf: _anyOf, ...outer } = result
+  const { const: constant, ...valueSchema } = option
+  const normalized: RJSFSchema = { ...valueSchema, ...outer, type: [type, 'null'] }
+  const choices = option.enum ?? definition.enum ?? (constant !== undefined ? [constant] : undefined)
+  if (choices) normalized.enum = [null, ...choices.filter(value => value !== null)]
+  return normalized
+}
+
+function allowsNull(schema: RJSFSchema) {
+  return Array.isArray(schema.type) && schema.type.includes('null')
+}
+
+const DefaultArrayField = getDefaultRegistry().fields.ArrayField
+
+function NullableArrayField(props: FieldProps) {
+  const { schema, fieldPathId, onChange } = props
+  const change: FieldProps['onChange'] = (value, path, errors, id) => {
+    // Changes to nested fields carry their own path and must retain their values.
+    const empty = allowsNull(schema) && Array.isArray(value) && value.length === 0 && path.length === fieldPathId.path.length && path.every((part, index) => part === fieldPathId.path[index])
+    onChange(empty ? null : value, path, errors, id)
+  }
+  return <DefaultArrayField {...props} onChange={change} />
+}
+
+const defaultFormStateBehavior: Experimental_DefaultFormStateBehavior = {
+  arrayMinItems: { computeSkipPopulate: (_validator, schema) => allowsNull(schema) },
+}
+
+function TextWidget(props: WidgetProps) {
+  const { id, label, value, onChange, onBlur, onFocus, schema, disabled, readonly, rawErrors } = props
+  const [uploadError, setUploadError] = useState('')
+  const { uploadingId, onUploadStateChange } = props.registry.formContext as Pick<SchemaFormProps, 'uploadingId' | 'onUploadStateChange'>
+  const uploading = uploadingId === id
+  const type = getSchemaType(schema)
+  const numeric = type === 'number' || type === 'integer'
+  const empty = allowsNull(schema) ? null : undefined
+  const inputProps = getInputProps(schema, numeric ? 'number' : 'text')
+  const mediaInput = !numeric && /image|video|audio|file|source|mask|url|path|reference|document/i.test(id)
+  async function upload(file: File) {
+    onUploadStateChange?.(id)
+    setUploadError('')
+    try {
+      const body = new FormData()
+      body.append('file', file)
+      const result = await request<{ path: string }>('/api/uploads', { method: 'POST', body })
+      onChange(result.path)
+    } catch (error) {
+      setUploadError(errorMessage(error))
+    } finally { onUploadStateChange?.(null) }
+  }
+  return <>
+    <Input {...inputProps} render={!numeric && /prompt|^input$|instructions/.test(props.name) ? <textarea rows={4} /> : undefined} id={id} className="ui-input" value={value ?? ''} disabled={disabled || uploading} readOnly={readonly || schema.const !== undefined} aria-label={label} aria-invalid={Boolean(rawErrors?.length) || undefined} aria-describedby={`${id}-help ${id}-error`} onChange={event => onChange(event.target.value === '' ? empty : numeric ? Number(event.target.value) : event.target.value)} onBlur={event => onBlur(id, event.target.value)} onFocus={event => onFocus(id, event.target.value)} />
+    {mediaInput && <label className="ui-upload">{uploading ? 'Uploading…' : 'Upload file'}<input type="file" disabled={disabled || readonly || uploading} aria-label={`Upload file for ${label}`} onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = '' }} /></label>}
+    {uploadError && <p className="ui-error" role="alert">{uploadError}</p>}
+  </>
+}
+
+function SelectWidget({ id, label, options, value, onChange, disabled, readonly, rawErrors, schema }: WidgetProps) {
+  const choices = options.enumOptions ?? []
+  const nullable = allowsNull(schema)
+  const selected = choices.findIndex(option => option.value === (nullable && value === undefined ? null : value))
+  const union = /__(anyof|oneof)_select$/.test(id)
+  return <Select id={id} label={`${label}${union ? ' format' : ''}`} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? '未指定' : option.label }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${id}-error`} />
+}
+
+function CheckboxWidget(props: WidgetProps) {
+  const { id, label, value, onChange, disabled, readonly, schema } = props
+  if (schema.enum && allowsNull(schema)) return <SelectWidget {...props} />
+  return <label className="ui-check-field" htmlFor={id}><Checkbox.Root id={id} className="ui-checkbox" checked={Boolean(value)} onCheckedChange={checked => onChange(checked)} disabled={disabled || readonly}><Checkbox.Indicator aria-hidden>✓</Checkbox.Indicator></Checkbox.Root><span>{label}</span></label>
+}
+
+function FieldTemplate(props: FieldTemplateProps) {
+  const { id, hidden, label, displayLabel, children, description, rawErrors, help, schema } = props
+  if (hidden) return <div hidden>{children}</div>
+  // Select and checkbox widgets carry their own labels. Object/array titles belong to their containers.
+  const textLabel = displayLabel && getSchemaType(schema) !== 'boolean' && !schema.enum && schema.const === undefined && !schema.oneOf && !schema.anyOf
+  return <AdditionalTemplate {...props}><Field.Root name={id} className="schema-field" invalid={Boolean(rawErrors?.length)}>
+    {textLabel && <Field.Label className="ui-label" htmlFor={id}>{label}</Field.Label>}
+    {description && <div id={`${id}-help`} className="ui-description">{description}</div>}{children}
+    {rawErrors?.map((error, index) => <p className="ui-error" role="alert" id={index === 0 ? `${id}-error` : undefined} key={index}>{error}</p>)}{help}
+  </Field.Root></AdditionalTemplate>
+}
+
+function ObjectTemplate(props: ObjectFieldTemplateProps) {
+  const { title, properties, description, fieldPathId, onAddProperty, disabled, readonly, optionalDataControl } = props
+  return <fieldset className="schema-object"><legend>{title}</legend>{description && <div className="ui-description">{description}</div>}{optionalDataControl}{properties.map(property => <div key={property.name} hidden={property.hidden}>{property.content}</div>)}{canExpand(props.schema, props.uiSchema, props.formData) && <Button disabled={disabled || readonly} onClick={onAddProperty}>Add property</Button>}<span id={fieldPathId.$id} /></fieldset>
+}
+
+function ArrayTemplate({ title, items, canAdd, onAddClick, disabled, readonly, optionalDataControl }: ArrayFieldTemplateProps) {
+  return <fieldset className="schema-array"><legend>{title}</legend>{optionalDataControl}{items}{canAdd && <Button className="ui-add-item" onClick={onAddClick} disabled={disabled || readonly}>Add {title || 'item'}</Button>}</fieldset>
+}
+
+function ArrayItemTemplate({ children, hasToolbar, buttonsProps, index }: ArrayFieldItemTemplateProps) {
+  const { hasRemove, hasMoveUp, hasMoveDown, onRemoveItem, onMoveUpItem, onMoveDownItem, disabled, readonly } = buttonsProps
+  return <div className="schema-array-item"><div className="schema-array-content">{children}</div>{hasToolbar && <div className="schema-array-actions">
+    {hasMoveUp && <Button aria-label={`Move item ${index + 1} up`} onClick={onMoveUpItem} disabled={disabled || readonly}>↑</Button>}
+    {hasMoveDown && <Button aria-label={`Move item ${index + 1} down`} onClick={onMoveDownItem} disabled={disabled || readonly}>↓</Button>}
+    {hasRemove && <Button aria-label={`Remove item ${index + 1}`} variant="ghost" onClick={onRemoveItem} disabled={disabled || readonly}>Remove</Button>}
+  </div>}</div>
+}
+
+function AdditionalTemplate({ children, schema, label, onKeyRename, onRemoveProperty, disabled, readonly }: WrapIfAdditionalTemplateProps) {
+  return <div>{ADDITIONAL_PROPERTY_FLAG in schema && <div className="schema-property-actions"><Input className="ui-input" aria-label="Property name" defaultValue={label} onBlur={event => onKeyRename(event.target.value)} disabled={disabled || readonly} /><Button onClick={onRemoveProperty} disabled={disabled || readonly}>Remove property</Button></div>}{children}</div>
+}
+
+const widgets = { TextWidget, URLWidget: TextWidget, EmailWidget: TextWidget, UpDownWidget: TextWidget, TextareaWidget: TextWidget, SelectWidget, CheckboxWidget }
+const fields = { ArrayField: NullableArrayField }
+const templates = { FieldTemplate, ObjectFieldTemplate: ObjectTemplate, ArrayFieldTemplate: ArrayTemplate, ArrayFieldItemTemplate: ArrayItemTemplate, WrapIfAdditionalTemplate: AdditionalTemplate }
+
+export function SchemaForm({ schema, value, onChange, errors, disabled, uploadingId, onUploadStateChange }: SchemaFormProps) {
+  const formSchema = useMemo(() => nullableFields(schema), [schema])
+  return <Form schema={formSchema} formData={value} validator={validator} widgets={widgets} fields={fields} templates={templates} experimental_defaultFormStateBehavior={defaultFormStateBehavior} formContext={{ uploadingId, onUploadStateChange }} tagName="div" idPrefix="parameters" noValidate noHtml5Validate extraErrors={errors} showErrorList={false} disabled={disabled} onChange={event => onChange(event.formData ?? {})}>
+    <span />
+  </Form>
+}

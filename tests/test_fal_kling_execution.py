@@ -3,7 +3,6 @@ import json
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni import FalConfig, Job, JobValidationError, Output, Session
@@ -87,7 +86,7 @@ def test_kling_endpoints_validate_locally_and_reject_unknown_parameters(
         "output_dir": str(tmp_path / "output"),
         "slug": "kling",
     }
-    path = tmp_path / "job.yaml"
+    path = tmp_path / "job.json"
     for valid in (True, False):
         if not valid:
             job["parameters"]["unexpected_option"] = True
@@ -99,7 +98,7 @@ def test_kling_endpoints_validate_locally_and_reject_unknown_parameters(
             with pytest.raises(JobValidationError):
                 Session("fal").validate(Job.from_mapping(job, base_dir=tmp_path))
         with path.open("w") as stream:
-            YAML().dump(job, stream)
+            json.dump(job, stream, indent=2)
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == (0 if valid else 1), result.output
         if not valid:

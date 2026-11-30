@@ -1,17 +1,16 @@
 """Topaz Labs image and video APIs assembled through the shared REST client."""
 
 import asyncio
+import json
 import mimetypes
 import os
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from io import StringIO
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import quote, urlsplit
 
-from gevanni.auth import redact
 from gevanni.errors import AcceptedInteractionError, HTTPErrorDetails, public_error
 from gevanni.http import RestClient
 from gevanni.jobs import Job
@@ -34,7 +33,7 @@ from gevanni.providers.topaz.models import (
     VideoJobConfig,
     _opencv,
 )
-from gevanni.results import ExternalReceipt, InteractionReference
+from gevanni.results import ExternalReceipt, InteractionReference, _redact_value
 
 
 @dataclass(frozen=True)
@@ -405,7 +404,7 @@ class TopazProvider(Provider):
                             "GET", "account/v1/credits/balance", retry=True
                         )
                     else:
-                        parameters = cls.validate(Job.from_yaml(job_path))
+                        parameters = cls.validate(Job.from_json(job_path))
                         if isinstance(parameters, ImageJobConfig):
                             if parameters.source_file is None:
                                 raise ValueError("Image estimate requires source_path")
@@ -433,11 +432,14 @@ class TopazProvider(Provider):
 
             try:
                 payload = asyncio.run(request())
-                from ruamel.yaml import YAML
-
-                stream = StringIO()
-                YAML(typ="safe").dump(payload, stream)
-                typer.echo(redact(stream.getvalue(), secrets), nl=False)
+                typer.echo(
+                    json.dumps(
+                        _redact_value(payload, secrets),
+                        ensure_ascii=False,
+                        allow_nan=False,
+                        indent=2,
+                    )
+                )
             except Exception as error:
                 typer.echo(str(public_error(error, secrets)), err=True)
                 raise typer.Exit(1) from None

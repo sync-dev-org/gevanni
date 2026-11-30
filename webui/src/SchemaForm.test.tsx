@@ -1,0 +1,167 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+import userEvent from '@testing-library/user-event'
+import { expect, test, vi } from 'vitest'
+import { SchemaForm } from './SchemaForm'
+import falImage from './fixtures/fal-image.json'
+import openaiDecisions from './fixtures/openai-decisions.json'
+import nullableParameters from './fixtures/nullable-parameters.json'
+import { json } from './testApi'
+import type { RJSFSchema } from '@rjsf/utils'
+
+test('[SP-GEVANNI-88] React 19 renders the schema form and returns edited parameters', async () => {
+  const onChange = vi.fn()
+  render(<SchemaForm schema={{ type: 'object', properties: { prompt: { type: 'string', title: 'Prompt' } } }} value={{ prompt: 'Bird' }} onChange={onChange} />)
+  const prompt = screen.getByRole('textbox', { name: /Prompt/ })
+  expect((prompt as HTMLInputElement).value).toBe('Bird')
+  await userEvent.type(prompt, 's')
+  expect(onChange).toHaveBeenLastCalledWith({ prompt: 'Birds' })
+})
+
+function EditingForm({ schema, initial = {} }: { schema: RJSFSchema; initial?: Record<string, unknown> }) {
+  const [value, setValue] = useState(initial)
+  return <><SchemaForm schema={schema} value={value} onChange={setValue} /><output data-testid="parameters">{JSON.stringify(value)}</output></>
+}
+
+test('[SP-GEVANNI-88] nullable numbers, text and booleans show their inputs, defaults and bounds without a format selector', async () => {
+  render(<EditingForm schema={nullableParameters as RJSFSchema} />)
+  const seed = screen.getByRole('spinbutton', { name: 'Seed' }) as HTMLInputElement
+  const temperature = screen.getByRole('spinbutton', { name: 'Temperature' }) as HTMLInputElement
+  const instruction = screen.getByRole('textbox', { name: 'System Instruction' }) as HTMLInputElement
+  const cache = screen.getByRole('checkbox', { name: 'Use Cache' })
+  expect(seed.value).toBe('')
+  expect(seed.min).toBe('0')
+  expect(seed.max).toBe('2147483647')
+  expect(screen.getByText('Seed for reproducible images.')).toBeTruthy()
+  expect(temperature.value).toBe('0.5')
+  expect(temperature.min).toBe('0')
+  expect(temperature.max).toBe('2')
+  expect(temperature.step).toBe('0.1')
+  expect(instruction.value).toBe('')
+  expect(cache.getAttribute('aria-checked')).toBe('false')
+  expect(screen.queryByRole('combobox', { name: /format/ })).toBeNull()
+  expect(screen.queryByText(/option [12]/i)).toBeNull()
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toMatchObject({ seed: null, temperature: 0.5, system_instruction: null, use_cache: null })
+  await userEvent.type(seed, '0')
+  await userEvent.type(instruction, 'Be concise')
+  await userEvent.click(cache)
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toMatchObject({ seed: 0, system_instruction: 'Be concise', use_cache: true })
+  await userEvent.clear(seed)
+  await userEvent.clear(temperature)
+  await userEvent.clear(instruction)
+  await userEvent.click(cache)
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toMatchObject({ seed: null, temperature: null, system_instruction: null, use_cache: false })
+})
+
+test.each([
+  { type: 'string', values: ['1:1', '16:9'] },
+  { type: 'integer', values: [0, 2] },
+  { type: 'boolean', values: [false, true] },
+])('[SP-GEVANNI-88] a nullable $type enum uses one select for typed choices and 未指定', async ({ type, values }) => {
+  const schema = { type: 'object', properties: { choice: { anyOf: [{ type, enum: values, title: 'Choice' }, { type: 'null' }], default: null } } } as RJSFSchema
+  render(<EditingForm schema={schema} />)
+  const select = screen.getByRole('combobox', { name: 'Choice' })
+  expect(screen.getAllByRole('combobox')).toHaveLength(1)
+  expect(select.textContent).toContain('未指定')
+  await userEvent.click(select)
+  expect((await screen.findAllByRole('option')).map(option => option.textContent?.replace('✓', ''))).toEqual(['未指定', ...values.map(String)])
+  await userEvent.click(screen.getByRole('option', { name: String(values[0]) }))
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toEqual({ choice: values[0] })
+  await userEvent.click(select)
+  await userEvent.click(await screen.findByRole('option', { name: '未指定' }))
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toEqual({ choice: null })
+  expect(screen.queryByText(/option [12]/i)).toBeNull()
+})
+
+test('[SP-GEVANNI-88] a nullable Thinking Level const offers high and 未指定 in one select', async () => {
+  render(<EditingForm schema={nullableParameters as RJSFSchema} initial={{ thinking_level: null }} />)
+  const select = screen.getByRole('combobox', { name: 'Thinking Level' })
+  expect(select.textContent).toContain('未指定')
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).thinking_level).toBeNull()
+  expect(screen.queryByRole('textbox', { name: 'Thinking Level' })).toBeNull()
+  expect(screen.queryByRole('combobox', { name: 'Thinking Level format' })).toBeNull()
+  await userEvent.click(select)
+  expect((await screen.findAllByRole('option')).map(option => option.textContent?.replace('✓', ''))).toEqual(['未指定', 'high'])
+  await userEvent.click(screen.getByRole('option', { name: 'high' }))
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).thinking_level).toBe('high')
+})
+
+test('[SP-GEVANNI-88] unions with multiple value types and oneOf keep their format selectors', async () => {
+  render(<EditingForm schema={{ type: 'object', properties: {
+    mixed: { title: 'Mixed', anyOf: [{ type: 'string', title: 'Text' }, { type: 'number', title: 'Number' }, { type: 'null' }], default: null },
+    exclusive: { title: 'Exclusive', oneOf: [{ type: 'string', title: 'Text' }, { type: 'null' }], default: null },
+  } }} />)
+  await userEvent.click(screen.getByRole('combobox', { name: 'Mixed format' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Number' }))
+  await userEvent.type(screen.getByRole('spinbutton', { name: 'Number' }), '12')
+  await userEvent.click(screen.getByRole('combobox', { name: 'Exclusive format' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Text' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Text' }), 'Hello')
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toEqual({ mixed: 12, exclusive: 'Hello' })
+})
+
+test('[SP-GEVANNI-88] nullable questions stay null until an item is added and return to null after its removal', async () => {
+  render(<EditingForm schema={openaiDecisions as RJSFSchema} />)
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).questions).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Add Questions' }))
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).questions).toHaveLength(1)
+  expect(screen.getByRole('combobox', { name: 'questions-0 format' })).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove item 1' }))
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).questions).toBeNull()
+})
+
+test('[SP-GEVANNI-88] fal image presets switch to width and height with the server schema defaults and bounds', async () => {
+  render(<EditingForm schema={falImage as RJSFSchema} />)
+  expect((screen.getByRole('spinbutton', { name: /^Num Images/ }) as HTMLInputElement).value).toBe('1')
+  const size = screen.getByRole('combobox', { name: 'Image Size format' })
+  await userEvent.click(size)
+  await userEvent.click(await screen.findByRole('option', { name: 'ImageSize' }))
+  const width = screen.getByRole('spinbutton', { name: /^Width/ }) as HTMLInputElement
+  expect(width.value).toBe('512')
+  expect(width.getAttribute('max')).toBe('14142')
+  await userEvent.clear(width)
+  await userEvent.type(width, '768')
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).image_size).toEqual({ width: 768, height: 512 })
+})
+
+test('[SP-GEVANNI-88] OpenAI object arrays and discriminated question unions preserve typed values when edited', async () => {
+  render(<EditingForm schema={openaiDecisions as RJSFSchema} initial={{ input: 'Classify', questions: [{ type: 'choice', instructions: 'Choose a color', choices: [{ value: 'red' }, { value: true }] }] }} />)
+  const instructions = screen.getByRole('textbox', { name: /^Instructions/ })
+  await userEvent.type(instructions, '!')
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).questions[0]).toMatchObject({ type: 'choice', instructions: 'Choose a color!', choices: [{ value: 'red' }, { value: true }] })
+  expect((screen.getByRole('textbox', { name: 'Type' }) as HTMLInputElement).readOnly).toBe(true)
+  await userEvent.click(screen.getByRole('combobox', { name: 'questions-0 format' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'ScoreQuestion' }))
+  await screen.findByText('Levels', { exact: true })
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).questions[0].type).toBe('score')
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).questions[0].choices).toBeUndefined()
+})
+
+test('[SP-GEVANNI-89] an upload finishing after a model change cannot alter the newly selected form', async () => {
+  let finish!: (response: Response) => void
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { finish = resolve })))
+  const previous = vi.fn()
+  const current = vi.fn()
+  const schema: RJSFSchema = { type: 'object', properties: { image_url: { type: 'string', title: 'Image' } } }
+  const { rerender } = render(<SchemaForm key="previous" schema={schema} value={{}} onChange={previous} />)
+  await userEvent.upload(screen.getByLabelText('Upload file for Image'), new File(['image'], 'image.png'))
+  rerender(<SchemaForm key="current" schema={schema} value={{ image_url: 'uploads/current.png' }} onChange={current} />)
+  await act(async () => { finish(json({ path: 'uploads/old.png' }, 201)) })
+  expect(previous).not.toHaveBeenCalled()
+  expect(current).not.toHaveBeenCalled()
+  expect((screen.getByRole('textbox', { name: 'Image' }) as HTMLInputElement).value).toBe('uploads/current.png')
+  vi.unstubAllGlobals()
+})
+
+test('[SP-GEVANNI-89] uploading an input puts the returned service path into the corresponding parameter', async () => {
+  const api = vi.fn(async (_url: string, _init?: RequestInit) => json({ path: 'uploads/unique.png' }, 201))
+  vi.stubGlobal('fetch', api)
+  render(<EditingForm schema={{ type: 'object', properties: { image_url: { type: 'string', title: 'Image' } } }} />)
+  const file = new File(['image'], 'reference.png', { type: 'image/png' })
+  await userEvent.upload(screen.getByLabelText('Upload file for Image'), file)
+  await waitFor(() => expect((screen.getByRole('textbox', { name: /^Image/ }) as HTMLInputElement).value).toBe('uploads/unique.png'))
+  expect(api.mock.calls[0][0]).toBe('/api/uploads')
+  expect((api.mock.calls[0][1] as RequestInit).body).toBeInstanceOf(FormData)
+  expect(((api.mock.calls[0][1] as RequestInit).body as FormData).get('file')).toBe(file)
+  vi.unstubAllGlobals()
+})

@@ -30,7 +30,7 @@ def test_image_job_builds_request_and_saves_only_model_output(
             "seed": 42,
         }
     )
-    original_yaml = job_path.read_bytes()
+    original_json = job_path.read_bytes()
     monkeypatch.chdir(tmp_path.parent)
     requests = []
 
@@ -83,7 +83,7 @@ def test_image_job_builds_request_and_saves_only_model_output(
         },
         "generation_config": {"seed": 42},
     }
-    assert job_path.read_bytes() == original_yaml
+    assert job_path.read_bytes() == original_json
 
 
 @pytest.mark.req("SP-GEVANNI-3")

@@ -1,0 +1,48 @@
+{
+  "type": "object",
+  "properties": {
+    "prompt": { "type": "string", "title": "Prompt" },
+    "seed": {
+      "anyOf": [
+        { "type": "integer", "minimum": 0, "maximum": 2147483647, "title": "Seed", "description": "Seed for reproducible images." },
+        { "type": "null" }
+      ],
+      "default": null
+    },
+    "temperature": {
+      "anyOf": [
+        { "type": "null" },
+        { "type": "number", "minimum": 0, "maximum": 2, "multipleOf": 0.1, "default": 0.5, "title": "Temperature" }
+      ]
+    },
+    "system_instruction": {
+      "anyOf": [
+        { "type": "string", "title": "System Instruction" },
+        { "type": "null" }
+      ],
+      "default": null
+    },
+    "use_cache": {
+      "anyOf": [
+        { "type": "boolean", "title": "Use Cache" },
+        { "type": "null" }
+      ],
+      "default": null
+    },
+    "aspect_ratio": {
+      "anyOf": [
+        { "enum": ["1:1", "16:9"], "type": "string", "title": "Aspect Ratio" },
+        { "type": "null" }
+      ],
+      "default": null
+    },
+    "thinking_level": {
+      "anyOf": [
+        { "const": "high", "type": "string" },
+        { "type": "null" }
+      ],
+      "default": null,
+      "title": "Thinking Level"
+    }
+  }
+}

@@ -9,7 +9,6 @@ from pathlib import Path
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni import FalConfig, Job, JobValidationError, Output, Session
@@ -49,7 +48,7 @@ def test_library_and_cli_validate_endpoints_without_credentials(tmp_path, monkey
     parameters = dict(CASES[app_id]["parameters"])
     session = Session("fal", transport=transport)
     assert session.validate(Job(app_id=app_id, parameters=parameters)).app_id == app_id
-    path = tmp_path / "job.yaml"
+    path = tmp_path / "job.json"
     app = create_app(transport=transport)
     for invalid in (False, True):
         if invalid:
@@ -58,7 +57,7 @@ def test_library_and_cli_validate_endpoints_without_credentials(tmp_path, monkey
                 session.validate(Job(app_id=app_id, parameters=parameters))
             assert any("unsupported_option" in issue.location for issue in failure.value.issues)
         with path.open("w") as stream:
-            YAML().dump(
+            json.dump(
                 {
                     "app_id": app_id,
                     "parameters": parameters,
@@ -66,6 +65,7 @@ def test_library_and_cli_validate_endpoints_without_credentials(tmp_path, monkey
                     "slug": "sample",
                 },
                 stream,
+                indent=2,
             )
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == int(invalid), result.output

@@ -1,9 +1,9 @@
 import asyncio
+import json
 from pathlib import Path
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 
@@ -45,7 +45,7 @@ def test_run_returns_accepted_id_when_polling_fails(write_job, monkeypatch, fail
         ["gemini", "run", "-c", str(write_job("gemini-omni-1.2-flash"))],
     )
     assert result.exit_code == 1
-    assert YAML(typ="safe").load(result.stdout) == {
+    assert json.loads(result.stdout) == {
         "request_id": "known-background-id",
         "takes": [],
         "status": "in_progress",
@@ -64,7 +64,7 @@ def test_run_returns_accepted_id_when_polling_fails(write_job, monkeypatch, fail
 @pytest.mark.req("SP-GEVANNI-3")
 @pytest.mark.req("SP-GEVANNI-5")
 def test_run_returns_accepted_id_when_polling_times_out(write_job, monkeypatch):
-    """A polling timeout returns the same recovery YAML as other polling failures."""
+    """A polling timeout returns the same recovery JSON as other polling failures."""
     from gevanni.cli import create_app
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
@@ -88,7 +88,7 @@ def test_run_returns_accepted_id_when_polling_times_out(write_job, monkeypatch):
         ["gemini", "run", "-c", str(write_job("gemini-omni-1.2-flash"))],
     )
     assert result.exit_code == 1
-    assert YAML(typ="safe").load(result.stdout) == {
+    assert json.loads(result.stdout) == {
         "request_id": "known-background-id",
         "takes": [],
         "status": "in_progress",
@@ -119,7 +119,7 @@ def test_run_returns_accepted_id_when_output_cannot_be_saved(
         ["gemini", "run", "-c", str(path)],
     )
     assert result.exit_code == 1
-    assert YAML(typ="safe").load(result.stdout) == {
+    assert json.loads(result.stdout) == {
         "request_id": "image-001",
         "takes": [],
         "status": "completed",
@@ -160,7 +160,7 @@ def test_fetch_saves_completed_output_after_reference_is_removed(
         ["gemini", "fetch", "-c", str(path), "--request-id", "video-001"],
     )
     assert result.exit_code == 0, result.output
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     assert payload["status"] == "completed"
     assert payload["request_id"] == "video-001"
     output = Path(payload["takes"][0]["batches"][0]["file_path"])
@@ -186,8 +186,17 @@ def test_fetch_requires_only_model_and_output_fields(tmp_path, raw_response, mon
     from gevanni.cli import create_app
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    path = tmp_path / "job.yaml"
-    path.write_text("app_id: gemini-nano-banana-2.1\noutput_dir: output\nslug: robot\nversion: 2\n")
+    path = tmp_path / "job.json"
+    path.write_text(
+        json.dumps(
+            {
+                "app_id": "gemini-nano-banana-2.1",
+                "output_dir": "output",
+                "slug": "robot",
+                "version": 2,
+            }
+        )
+    )
     requests = []
 
     def respond(request):
@@ -199,7 +208,7 @@ def test_fetch_requires_only_model_and_output_fields(tmp_path, raw_response, mon
         ["gemini", "fetch", "-c", str(path), "--request-id", "image-001"],
     )
     assert result.exit_code == 0, result.output
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     output = Path(payload["takes"][0]["batches"][0]["file_path"])
     assert output == tmp_path / "output/v2-1/robot_v2-1-1.png"
     assert output.read_bytes() == b"generated image"
@@ -239,7 +248,7 @@ def test_cancel_uses_only_id_after_input_or_job_is_removed(
         args += ["-c", str(path)]
     result = CliRunner().invoke(create_app(transport=httpx.MockTransport(respond)), args)
     assert result.exit_code == 0, result.output
-    assert YAML(typ="safe").load(result.stdout) == {
+    assert json.loads(result.stdout) == {
         "request_id": "video-001",
         "status": "cancelled",
     }

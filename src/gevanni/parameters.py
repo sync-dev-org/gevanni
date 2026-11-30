@@ -1,4 +1,4 @@
-"""Provider-independent YAML input contracts for image, speech and music models."""
+"""Provider-independent JSON input contracts for image, speech and music models."""
 
 import mimetypes
 from pathlib import Path

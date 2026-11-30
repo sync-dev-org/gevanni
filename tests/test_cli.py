@@ -3,12 +3,11 @@ from pathlib import Path
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 
-def yaml_output(result):
-    return YAML(typ="safe").load(result.stdout)
+def json_output(result):
+    return json.loads(result.stdout)
 
 
 @pytest.mark.req("SP-GEVANNI-23")
@@ -108,10 +107,11 @@ def test_missing_api_key_fails_without_api_access(write_job, monkeypatch, comman
 
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.req("SP-GEVANNI-23")
-def test_run_uses_environment_endpoint_and_emits_block_yaml(
+@pytest.mark.req("SP-GEVANNI-4")
+def test_run_uses_environment_endpoint_and_emits_json(
     tmp_path, write_job, raw_response, monkeypatch
 ):
-    """Run reads the API key and endpoint from the environment and returns saved file paths."""
+    """Run reads the API key and endpoint and returns saved file paths as JSON."""
     from gevanni.cli import create_app
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-api-key-value")
@@ -134,13 +134,13 @@ def test_run_uses_environment_endpoint_and_emits_block_yaml(
     assert result.exit_code == 0, result.output
     assert requests[0].url == "https://gateway.test/prefix/v1beta/interactions"
     assert requests[0].headers["x-goog-api-key"] == "test-api-key-value"
-    payload = yaml_output(result)
+    payload = json_output(result)
     assert payload["request_id"] == "image-001"
     assert payload["status"] == "completed"
     path = Path(payload["takes"][0]["batches"][0]["file_path"])
     assert path.read_bytes() == b"generated image"
     assert path == tmp_path / "output/v1-1/robot_v1-1-1.png"
-    assert "takes:\n" in result.stdout
+    assert '\n  "takes": [' in result.stdout
     assert "test-api-key-value" not in result.output
     assert "test-api-key-value" not in result.stderr
 
@@ -175,7 +175,7 @@ def test_fetch_retrieves_one_interaction_and_saves_only_completed_output(
         ],
     )
     assert (result.exit_code == 0) == (status in {"in_progress", "completed"})
-    assert yaml_output(result)["status"] == status
+    assert json_output(result)["status"] == status
     assert len(requests) == 1
     assert requests[0].method == "GET"
     assert requests[0].url.path == "/v1beta/interactions/image-001"
@@ -209,7 +209,7 @@ def test_cancel_posts_to_interaction_cancel_endpoint(write_job, monkeypatch):
         ],
     )
     assert result.exit_code == 0, result.output
-    assert yaml_output(result) == {"request_id": "video-001", "status": "cancelled"}
+    assert json_output(result) == {"request_id": "video-001", "status": "cancelled"}
     assert len(requests) == 1
     assert requests[0].method == "POST"
     assert requests[0].url.path == "/v1beta/interactions/video-001/cancel"
@@ -381,8 +381,8 @@ def test_added_provider_uses_common_validation_runner_and_storage(
     stamp_path = write_job("stamp-v1", {"caption_count": 2}, slug="stamp", version=2)
     stamp_result = runner.invoke(app, ["stamp", "run", "-c", str(stamp_path)])
     assert stamp_result.exit_code == 0, stamp_result.output
-    gemini_file = Path(yaml_output(gemini_result)["takes"][0]["batches"][0]["file_path"])
-    stamp_payload = yaml_output(stamp_result)
+    gemini_file = Path(json_output(gemini_result)["takes"][0]["batches"][0]["file_path"])
+    stamp_payload = json_output(stamp_result)
     stamp_file = Path(stamp_payload["takes"][0]["batches"][0]["file_path"])
     assert gemini_file.read_bytes() == b"generated image"
     assert stamp_file.read_bytes() == b"stamp image"

@@ -213,6 +213,7 @@ def test_image_edits_send_local_files_as_multipart_and_public_urls_as_json(tmp_p
         {"prompt": "x", "response_format": "url"},
         {"prompt": "x", "images": []},
         {"prompt": "x", "images": None},
+        {"prompt": "x", "image": None},
         {"prompt": "x", "image": []},
         {"prompt": "x", "image": "missing.png"},
         {
@@ -530,11 +531,20 @@ def test_rest_discovers_sync_models_and_both_luna_input_schemas(tmp_path, monkey
             if model in IMAGE_MODELS:
                 assert {"prompt", "image", "images", "n"} <= fields.keys()
                 assert fields["n"]["minimum"] == 1 and fields["n"]["maximum"] == 10
+                for name in ("image", "images"):
+                    assert name not in schema["required"]
+                    assert "default" not in fields[name]
+                    assert {"type": "null"} not in fields[name].get("anyOf", [])
             elif model == "gpt-transcribe":
                 assert "file" in schema["required"]
                 assert fields["response_format"]["const"] == "json"
             else:
                 assert {"input", "questions"} <= fields.keys()
+                assert "questions" not in schema["required"]
+                assert "default" not in fields["questions"]
+                assert fields["questions"]["type"] == "array"
+                assert fields["questions"]["minItems"] == 1
+                assert fields["questions"]["maxItems"] == 400
 
 
 @pytest.mark.req("SP-GEVANNI-79")

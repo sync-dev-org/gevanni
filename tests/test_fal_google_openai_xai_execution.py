@@ -5,7 +5,6 @@ import json
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from gevanni import FalConfig, Job, JobValidationError, Output, Session
@@ -216,11 +215,11 @@ def test_migrated_endpoints_validate_locally_and_reject_unknown_fields(
         session.validate(Job(app_id=app_id, parameters={**parameters, "unknown_parameter": True}))
     assert any(issue.location == ("unknown_parameter",) for issue in error.value.issues)
 
-    path = tmp_path / "job.yaml"
+    path = tmp_path / "job.json"
     app = create_app(transport=httpx.MockTransport(unexpected_request))
     for extra, code in [({}, 0), ({"unknown_parameter": True}, 1)]:
         with path.open("w") as stream:
-            YAML().dump(
+            json.dump(
                 {
                     "app_id": app_id,
                     "parameters": {**parameters, **extra},
@@ -228,6 +227,7 @@ def test_migrated_endpoints_validate_locally_and_reject_unknown_fields(
                     "slug": "sample",
                 },
                 stream,
+                indent=2,
             )
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == code, result.output

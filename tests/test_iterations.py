@@ -321,9 +321,8 @@ def test_duplicate_external_destination_is_rejected_before_client_configuration(
 
 @pytest.mark.req("SP-GEVANNI-42")
 @pytest.mark.parametrize("flags", [[], ["-n", "3", "--max-concurrency", "2"]])
-def test_cli_runs_iterations_from_yaml_or_option_overrides(write_job, monkeypatch, flags):
+def test_cli_runs_iterations_from_json_or_option_overrides(write_job, monkeypatch, flags):
     """CLI options override the job generation count and concurrency limit."""
-    from ruamel.yaml import YAML
     from typer.testing import CliRunner
 
     from gevanni.cli import create_app
@@ -352,7 +351,7 @@ def test_cli_runs_iterations_from_yaml_or_option_overrides(write_job, monkeypatc
         ["example", "run", "-c", str(path), *flags],
     )
     assert result.exit_code == 0, result.output
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     count, concurrency = (3, 2) if flags else (2, 1)
     assert len(payload["results"]) == count
     assert [item["request_id"] for item in payload["results"]] == [
@@ -367,7 +366,6 @@ def test_cli_batch_errors_preserve_success_and_accepted_and_unaccepted_failures(
     write_job, monkeypatch
 ):
     """A failed batch retains every position, recoverable ID and saved successful output."""
-    from ruamel.yaml import YAML
     from typer.testing import CliRunner
 
     from gevanni.cli import create_app
@@ -395,7 +393,7 @@ def test_cli_batch_errors_preserve_success_and_accepted_and_unaccepted_failures(
         ["example", "run", "-c", str(path)],
     )
     assert result.exit_code == 1, result.output
-    payload = YAML(typ="safe").load(result.stdout)
+    payload = json.loads(result.stdout)
     assert payload["results"][0] is None
     assert payload["results"][1] == {"request_id": "image-2", "takes": [], "status": "in_progress"}
     assert payload["results"][2]["status"] == "completed"
