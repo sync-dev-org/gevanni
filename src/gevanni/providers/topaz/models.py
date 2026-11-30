@@ -9,6 +9,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
+from gevanni.inputs import InputFile, LocalFile, materialize
 from gevanni.models import Model
 
 
@@ -18,10 +19,17 @@ class TopazModel(Model):
     @field_validator("source_path", mode="before", check_fields=False)
     @classmethod
     def resolve_source_path(cls, value: Any, info: ValidationInfo) -> Any:
-        if value is None:
-            return None
+        if value is None or isinstance(value, dict | InputFile):
+            return value
         base_dir = (info.context or {}).get("base_dir", Path.cwd())
         return str((Path(base_dir) / Path(value)).resolve())
+
+    @field_validator("source_path", check_fields=False)
+    @classmethod
+    def stored_media_type(cls, value):
+        if isinstance(value, InputFile) and not value.mime_type.startswith(f"{cls.api_family}/"):
+            raise ValueError(f"Input must have a known {cls.api_family} MIME type")
+        return value
 
 
 class ImageJobConfig(TopazModel):
@@ -31,7 +39,7 @@ class ImageJobConfig(TopazModel):
     poll_interval: ClassVar[float] = 2.0
     poll_timeout: ClassVar[float] = 1800.0
 
-    source_path: str | None = Field(
+    source_path: str | InputFile | None = Field(
         default=None,
         description="Local image path to upload as multipart form-data image.",
     )
@@ -51,10 +59,12 @@ class ImageJobConfig(TopazModel):
         return self
 
     @property
-    def source_file(self) -> Path | None:
+    def source_file(self) -> LocalFile | None:
         if self.source_path is None:
             return None
-        return Path(self.source_path)
+        return (
+            self.source_path if isinstance(self.source_path, InputFile) else Path(self.source_path)
+        )
 
     @staticmethod
     def _stringify(value: Any) -> str:
@@ -290,7 +300,7 @@ class VideoJobConfig(TopazModel):
     poll_timeout: ClassVar[float] = 64800.0
 
     express: bool = False
-    source_path: str | None = None
+    source_path: str | InputFile | None = None
     source_external: ExternalStorage | None = None
     destination_external: ExternalStorage | None = None
     source_container: SourceContainer | None = None
@@ -332,10 +342,12 @@ class VideoJobConfig(TopazModel):
         return f"s3://{external.bucket_name}/{external.key}"
 
     @property
-    def source_file(self) -> Path | None:
+    def source_file(self) -> LocalFile | None:
         if self.source_path is None:
             return None
-        return Path(self.source_path)
+        return (
+            self.source_path if isinstance(self.source_path, InputFile) else Path(self.source_path)
+        )
 
     @model_validator(mode="after")
     def autofill_source_metadata(self) -> VideoJobConfig:
@@ -540,8 +552,9 @@ class VideoJobConfig(TopazModel):
         return "mp4"
 
 
-def _container_from_path(source: Path) -> SourceContainer:
-    container = source.suffix.removeprefix(".").lower()
+def _container_from_path(source: LocalFile) -> SourceContainer:
+    with materialize(source) as path:
+        container = path.suffix.removeprefix(".").lower()
     if container not in _SUPPORTED_SOURCE_CONTAINERS:
         supported = ", ".join(sorted(_SUPPORTED_SOURCE_CONTAINERS))
         raise ValueError(
@@ -561,8 +574,13 @@ def _parse_video_bitrate_kbps(value: object) -> int:
     return amount * 1000 if match.group(2) == "m" else amount
 
 
-def _read_capture_metadata(source: Path, required_fields: dict[str, bool]) -> dict[str, float]:
+def _read_capture_metadata(source: LocalFile, required_fields: dict[str, bool]) -> dict[str, float]:
     cv2 = _opencv()
+    with materialize(source) as path:
+        return _capture_metadata(cv2, path, required_fields)
+
+
+def _capture_metadata(cv2, source, required_fields):
     capture = cv2.VideoCapture(str(source))
     try:
         if not capture.isOpened():

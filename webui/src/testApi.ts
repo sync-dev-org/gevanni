@@ -5,6 +5,8 @@ import openaiText from './fixtures/openai-text.json'
 import openaiDecisions from './fixtures/openai-decisions.json'
 import type { Job, Trial } from './types'
 
+export const uploadedInput = { digest: `sha256:${"a".repeat(64)}`, filename: "reference.png", mime_type: "image/png" }
+
 export const imageModel = 'alibaba/qwen-image-3/text-to-image'
 export const editModel = 'alibaba/qwen-image-3/edit'
 export const savedJob: Job = { app_id: imageModel, parameters: { prompt: 'A kingfisher', image_size: { width: 768, height: 512 } }, output_dir: 'output/birds', slug: 'kingfisher', iterations: 2, max_concurrency: 2 }

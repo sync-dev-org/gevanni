@@ -40,7 +40,9 @@ class _Cell:
     parameters: Model
 
 
-def _validated_cells(provider: Provider | type[Provider], job: Job) -> tuple[_Cell, ...]:
+def _validated_cells(
+    provider: Provider | type[Provider], job: Job, *, store=None
+) -> tuple[_Cell, ...]:
     if job.matrix_axes is None:
         raise validation_error(ValueError("Use run_all for jobs without matrix_axes"))
     axes = job.matrix_axes.axes
@@ -65,7 +67,7 @@ def _validated_cells(provider: Provider | type[Provider], job: Job) -> tuple[_Ce
             base_dir=job.base_dir,
         )
         try:
-            validated = provider.validate(child)
+            validated = provider.validate(child, store=store)
         except ValueError as error:
             issues.extend(
                 ValidationIssue(("cells", number, *(issue.location or ())), issue.message)
@@ -145,6 +147,7 @@ def _cell_job(cell: _Cell, parameters: Model, output: Output | None, take: int |
     )
     # Saving follows Output's base; input paths still follow the original job's base.
     child._output_dir_value = str(Path(output._output_dir_value) / folder.name)
+    child._resolved_inputs = cell.job._resolved_inputs
     return child
 
 

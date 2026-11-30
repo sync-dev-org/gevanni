@@ -8,6 +8,7 @@ from typing import Annotated, Any
 
 import httpx
 import typer
+from digestore import Store
 from pydantic import ValidationError
 from typer.main import get_command_name, solve_typer_info_defaults
 
@@ -36,6 +37,10 @@ CancellationConfig = Annotated[
     Path | None,
     typer.Option("--config", "-c", help="Optional job path supplying the interaction's model"),
 ]
+InputStoreDir = Annotated[
+    Path | None,
+    typer.Option("--store-dir", help="Input store directory (default: <job directory>/store)"),
+]
 
 
 def _emit(payload: dict[str, Any], secrets: set[str]) -> None:
@@ -51,6 +56,7 @@ def _write_helpers(
     *,
     provider: str,
     identity_output: Output | None = None,
+    store: Store | None = None,
 ) -> None:
     """Add previews, result JSON and embedded PNG/JPEG metadata after saving."""
     for result in results:
@@ -69,18 +75,24 @@ def _write_helpers(
             folder=paths[0].parent,
             secrets=secrets,
             identity_output=identity_output,
+            store=store,
         )
         for warning in report.warnings:
             typer.echo(redact(f"{warning.file_path}: {warning.message}", secrets), err=True)
 
 
 def _write_matrix_helpers(
-    matrix: MatrixResult, output: Output, secrets: set[str], *, provider: str
+    matrix: MatrixResult, output: Output, secrets: set[str], *, provider: str, store=None
 ) -> None:
     for cell in matrix.cells:
         if isinstance(cell.job, OutputJob) and cell.result is not None:
             _write_helpers(
-                cell.job, (cell.result,), secrets, provider=provider, identity_output=output
+                cell.job,
+                (cell.result,),
+                secrets,
+                provider=provider,
+                identity_output=output,
+                store=store,
             )
 
 
@@ -93,11 +105,17 @@ async def _execute(
     secrets: set[str],
     iterations: int | None = None,
     max_concurrency: int | None = None,
+    store_dir: Path | None = None,
 ) -> Result | tuple[Result, ...] | MatrixResult | None:
+    store = (
+        Store(store_dir if store_dir is not None else config.resolve().parent / "store")
+        if config is not None
+        else None
+    )
     if operation == "validate":
         assert config is not None
         job = load_job(config)
-        Session(provider_type).validate(job)
+        Session(provider_type, store=store).validate(job)
         typer.echo(redact(f"valid: {job.app_id}", secrets))
         return None
     if request_id == "":
@@ -129,7 +147,7 @@ async def _execute(
                 provider_type.connection()
         if loading_error is not None:
             raise loading_error
-    async with Session(provider_type, config=settings, transport=transport) as session:
+    async with Session(provider_type, config=settings, transport=transport, store=store) as session:
         try:
             if operation != "run":
                 await session._get_runner()
@@ -147,7 +165,9 @@ async def _execute(
                 assert request_id is not None
                 output_job = load_output_job(config)
                 result = await session.fetch(request_id, output=output_job)
-                _write_helpers(output_job, (result,), session.secrets, provider=provider_type.name)
+                _write_helpers(
+                    output_job, (result,), session.secrets, provider=provider_type.name, store=store
+                )
                 return result
             assert job is not None
             if job.matrix_axes is not None:
@@ -156,10 +176,16 @@ async def _execute(
                 except GenerationBatchError as error:
                     if error.matrix_result is not None:
                         _write_matrix_helpers(
-                            error.matrix_result, job, session.secrets, provider=provider_type.name
+                            error.matrix_result,
+                            job,
+                            session.secrets,
+                            provider=provider_type.name,
+                            store=store,
                         )
                     raise
-                _write_matrix_helpers(matrix, job, session.secrets, provider=provider_type.name)
+                _write_matrix_helpers(
+                    matrix, job, session.secrets, provider=provider_type.name, store=store
+                )
                 return matrix
             try:
                 results = await session.run_all(job, output=job)
@@ -169,11 +195,12 @@ async def _execute(
                     tuple(item for item in error.results if item is not None),
                     session.secrets,
                     provider=provider_type.name,
+                    store=store,
                 )
                 if len(error.errors) == 1:
                     raise error.errors[0] from None
                 raise
-            _write_helpers(job, results, session.secrets, provider=provider_type.name)
+            _write_helpers(job, results, session.secrets, provider=provider_type.name, store=store)
             return results[0] if len(results) == 1 else results
         finally:
             secrets.update(session.secrets)
@@ -272,6 +299,7 @@ def _command(
     *,
     iterations: int | None = None,
     max_concurrency: int | None = None,
+    store_dir: Path | None = None,
 ) -> None:
     secrets = provider_type.known_secrets()
     try:
@@ -285,6 +313,7 @@ def _command(
                 secrets,
                 iterations,
                 max_concurrency,
+                store_dir,
             )
         )
     except GenerationBatchError as error:
@@ -363,6 +392,7 @@ def _provider_app(
         config: ConfigPath,
         iterations: Annotated[int | None, typer.Option("--iterations", "-n", min=1)] = None,
         max_concurrency: Annotated[int | None, typer.Option("--max-concurrency", min=1)] = None,
+        store_dir: InputStoreDir = None,
     ) -> None:
         """Generate and save media. Synchronous results may have no interaction ID."""
         _command(
@@ -372,12 +402,13 @@ def _provider_app(
             transport,
             iterations=iterations,
             max_concurrency=max_concurrency,
+            store_dir=store_dir,
         )
 
     @commands.command()
-    def fetch(config: ConfigPath, request_id: RequestId) -> None:
+    def fetch(config: ConfigPath, request_id: RequestId, store_dir: InputStoreDir = None) -> None:
         """Retrieve a stored interaction using its accepted ID."""
-        _command(provider_type, "fetch", config, transport, request_id)
+        _command(provider_type, "fetch", config, transport, request_id, store_dir=store_dir)
 
     @commands.command()
     def cancel(request_id: RequestId, config: CancellationConfig = None) -> None:
@@ -385,9 +416,9 @@ def _provider_app(
         _command(provider_type, "cancel", config, transport, request_id)
 
     @commands.command()
-    def validate(config: ConfigPath) -> None:
+    def validate(config: ConfigPath, store_dir: InputStoreDir = None) -> None:
         """Validate the job and model parameters without calling the API."""
-        _command(provider_type, "validate", config, transport)
+        _command(provider_type, "validate", config, transport, store_dir=store_dir)
 
     provider_type.configure_cli(commands, transport=transport)
     names: set[str] = set()
@@ -417,12 +448,18 @@ def create_app(
         max_concurrency: Annotated[
             int, typer.Option("--max-concurrency", min=1, help="Service generation limit")
         ] = 8,
+        store_dir: Annotated[
+            Path | None,
+            typer.Option("--store-dir", help="Input store directory (default: <root>/store)"),
+        ] = None,
     ) -> None:
         """Start the Playground and REST API with the optional server extra."""
         try:
             from gevanni.server import serve as run_server
 
-            run_server(root, host=host, port=port, max_concurrency=max_concurrency)
+            run_server(
+                root, host=host, port=port, max_concurrency=max_concurrency, store_dir=store_dir
+            )
         except ModuleNotFoundError as error:
             if (error.name or "").split(".")[0] not in {
                 "fastapi",

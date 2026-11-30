@@ -15,6 +15,7 @@ from gevanni.errors import (
     default_error_parser,
 )
 from gevanni.http import RestClient
+from gevanni.inputs import InputFile, resolved_inputs
 from gevanni.jobs import Job
 from gevanni.media import Media
 from gevanni.models import Model
@@ -116,16 +117,22 @@ class Provider(ABC):
             raise ValueError(f"Unknown model for {cls.name}: {app_id}") from None
 
     @classmethod
-    def validate(cls, job: Job) -> Model:
+    def validate(cls, job: Job, *, store=None) -> Model:
         model = cls.model_for(job.app_id)
-        return model.model_validate(job.parameters, context={"base_dir": job.base_dir})
+        parameters = model.model_validate(
+            job.parameters, context={"base_dir": job.base_dir, "store": store}
+        )
+        job._resolved_inputs = resolved_inputs(
+            parameters, job.parameters, cls._local_inputs(parameters)
+        )
+        return parameters
 
     @classmethod
-    def _local_inputs(cls, parameters: Model) -> tuple[Path, ...]:
+    def _local_inputs(cls, parameters: Model) -> tuple[Path | InputFile, ...]:
         """Enumerate validated local inputs for UI path restrictions."""
 
         def paths(value: Any):
-            if isinstance(value, Path):
+            if isinstance(value, Path | InputFile):
                 yield value
             elif isinstance(value, BaseModel):
                 for name in type(value).model_fields:

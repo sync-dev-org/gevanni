@@ -4,6 +4,7 @@ from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.inputs import FileURLFields
 from gevanni.providers._fal_models import FalModel
 
 NanoBananaAspectRatio = Literal[
@@ -70,7 +71,7 @@ class NanoBananaCommon(FalModel):
     )
 
 
-class GeminiPartBase(BaseModel):
+class GeminiPartBase(FileURLFields):
     model_config = ConfigDict(extra="forbid")
 
     thought: bool | None = Field(

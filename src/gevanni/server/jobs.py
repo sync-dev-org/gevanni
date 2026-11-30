@@ -111,9 +111,15 @@ def _apply_result(generation, payload, *, from_notification: bool) -> None:
 
 class JobService:
     def __init__(
-        self, root: Path, sessions: dict[str, Session], *, max_concurrency: int = 8
+        self,
+        root: Path,
+        sessions: dict[str, Session],
+        *,
+        max_concurrency: int = 8,
+        input_store=None,
     ) -> None:
         self.root = root
+        self.input_store = input_store
         self.sessions = sessions
         self.store = JobStore(root, secrets=self.secrets)
         self.tasks: dict[str, asyncio.Task] = {}
@@ -381,6 +387,7 @@ class JobService:
                 output=job,
                 folder=paths[0].parent,
                 secrets=self.secrets,
+                store=self.input_store,
                 identity_output=original if generation["cell"] else None,
             )
             generation["helper_warnings"] = [

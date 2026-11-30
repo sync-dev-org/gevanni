@@ -6,6 +6,7 @@ from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.inputs import FileURLFields
 from gevanni.providers._fal_models import FalModel
 
 
@@ -882,7 +883,7 @@ class MinimaxH3MaxRecastConfig(FalModel):
     )
 
 
-class H3MaxTurboReferenceCondition(BaseModel):
+class H3MaxTurboReferenceCondition(FileURLFields):
     """One ordered reference media condition."""
 
     model_config = ConfigDict(extra="forbid")

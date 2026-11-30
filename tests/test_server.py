@@ -3,11 +3,11 @@ import socket
 import subprocess
 import sys
 import time
-from pathlib import Path
 from urllib.parse import quote
 
 import httpx
 import pytest
+from digestore import Store
 from typer.testing import CliRunner
 
 from gevanni import Job, Session
@@ -167,29 +167,28 @@ def test_string_input_paths_obey_root_including_nested_fal_media(service, tmp_pa
 
 @pytest.mark.req("SP-GEVANNI-69")
 @pytest.mark.req("SP-GEVANNI-70")
-def test_uploads_are_unique_reusable_inputs_and_preserve_file_bytes(service, tmp_path):
-    """Image, video and PDF uploads remain distinct and usable for validation and download."""
+def test_uploads_return_reusable_descriptors_and_preserve_file_bytes(service, tmp_path):
+    """Uploads retain image, video and PDF metadata and bytes and validate as stored inputs."""
     inputs = {}
-    paths = []
+    digests = []
     for field, filename, mime in (
         ("images", "reference.png", "image/png"),
         ("videos", "reference.mp4", "video/mp4"),
         ("documents", "reference.pdf", "application/pdf"),
         ("images", "reference.png", "image/png"),
     ):
-        content = f"original {field} {len(paths)}".encode()
+        content = f"original {field} {len(digests)}".encode()
         response = service.post("/api/uploads", files={"file": (filename, content, mime)})
         assert response.status_code == 201
-        path = response.json()["path"]
-        paths.append(path)
-        assert not Path(path).is_absolute()
-        assert (tmp_path / path).read_bytes() == content
-        downloaded = service.get(f"/api/files/{path}")
-        assert downloaded.status_code == 200
-        assert downloaded.content == content
-        assert downloaded.headers["content-type"] == mime
-        inputs.setdefault(field, []).append(path)
-    assert len(set(paths)) == 4
+        ref = response.json()["input"]
+        digests.append(ref["digest"])
+        assert ref["filename"] == filename
+        assert ref["mime_type"] == mime
+        assert response.json()["size_bytes"] == len(content)
+        with Store(tmp_path / "store").open(ref["digest"][7:]) as stored:
+            assert stored.read() == content
+        inputs.setdefault(field, []).append(ref)
+    assert len(set(digests)) == 4
     response = service.post(
         "/api/providers/gemini/jobs/validate", json=job(parameters={"prompt": "Bird", **inputs})
     )
@@ -202,10 +201,10 @@ def test_upload_filename_cannot_choose_a_destination(service, tmp_path, filename
     """Client filenames cannot write outside root or overwrite another upload."""
     response = service.post("/api/uploads", files={"file": (filename, b"upload", "image/png")})
     assert response.status_code == 201
-    path = (tmp_path / response.json()["path"]).resolve()
-    assert path.is_relative_to(tmp_path.resolve())
-    assert path.is_file()
-    assert path.read_bytes() == b"upload"
+    ref = response.json()["input"]
+    with Store(tmp_path / "store").open(ref["digest"][7:]) as stored:
+        assert stored.read() == b"upload"
+    assert not (tmp_path / "escaped.png").exists()
 
 
 @pytest.mark.req("SP-GEVANNI-70")

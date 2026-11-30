@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from input_schema import STORED_INPUT_SCHEMA
 from pydantic import ValidationError
 
 from gevanni.providers._fal_seedream import SeedreamV45EditConfig, SeedreamV45ImageSize
@@ -95,9 +96,10 @@ def test_seedream_v45_edit_accepts_ten_input_images() -> None:
 
 
 @pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-106")
 @pytest.mark.parametrize("image_count", [0, 11])
 def test_seedream_v45_edit_preserves_reference_array_without_item_limits(image_count: int) -> None:
-    """Seedream v45 edit preserves reference array without item limits."""
+    """Reference arrays retain their shape and accept paths or stored input descriptions."""
     image_urls = [f"https://example.com/input-{index}.png" for index in range(image_count)]
     config = SeedreamV45EditConfig(
         prompt="Use the endpoint's last-ten behavior.", image_urls=image_urls
@@ -105,7 +107,12 @@ def test_seedream_v45_edit_preserves_reference_array_without_item_limits(image_c
     assert config.model_dump(exclude={"app_id"})["image_urls"] == image_urls
     schema = SeedreamV45EditConfig.model_json_schema()
     assert "image_urls" in schema["required"]
-    assert schema["properties"]["image_urls"]["items"] == {"type": "string"}
+    assert schema["properties"]["image_urls"]["type"] == "array"
+    assert schema["properties"]["image_urls"]["items"] == {
+        "anyOf": [{"type": "string"}, STORED_INPUT_SCHEMA]
+    }
+    assert "anyOf" not in schema["properties"]["image_urls"]
+    assert "default" not in schema["properties"]["image_urls"]
     assert "minItems" not in schema["properties"]["image_urls"]
     assert "maxItems" not in schema["properties"]["image_urls"]
 

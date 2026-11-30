@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import Any, Self
 
 import httpx
+from digestore import Store
 
 from gevanni.errors import public_error, validation_error
 from gevanni.http import RestClient
@@ -30,6 +31,7 @@ class Session:
         provider: str | type[Provider],
         *,
         config: Any = None,
+        store: Store | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         poll_interval: float | None = None,
         poll_timeout: float | None = None,
@@ -40,6 +42,7 @@ class Session:
                 raise ValueError(f"Unknown provider: {provider}")
             provider = providers[provider]
         self._provider_type = provider
+        self._store = store
         self._config = config
         self._transport = transport
         self._poll_interval = poll_interval
@@ -81,7 +84,9 @@ class Session:
     def expand(self, job: Job, *, output: Output | None = None) -> GenerationPlan:
         """Validate all units now; enter the plan to allocate shared storage."""
         try:
-            plan = GenerationPlan(self._provider_type, job, output=output, secrets=self.secrets)
+            plan = GenerationPlan(
+                self._provider_type, job, output=output, secrets=self.secrets, store=self._store
+            )
             for unit in plan.units:
                 self._secrets.update(unit._secrets)
             return plan
@@ -133,7 +138,10 @@ class Session:
             await client.__aenter__()
             self._client, self._provider = client, provider
             self._runner = Runner(
-                provider, poll_interval=self._poll_interval, poll_timeout=self._poll_timeout
+                provider,
+                poll_interval=self._poll_interval,
+                poll_timeout=self._poll_timeout,
+                store=self._store,
             )
             return self._runner
 

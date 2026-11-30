@@ -1,7 +1,6 @@
 """Shared Google Interactions models, requests and response interpretation."""
 
 import base64
-import mimetypes
 from collections.abc import Mapping
 from typing import Any, ClassVar, Literal
 from urllib.parse import quote
@@ -9,6 +8,7 @@ from urllib.parse import quote
 from pydantic import Field
 
 from gevanni.errors import HTTPErrorDetails
+from gevanni.inputs import input_mime
 from gevanni.jobs import Job
 from gevanni.media import Media
 from gevanni.models import Model
@@ -125,7 +125,7 @@ class GoogleInteractionsProvider(Provider):
             content.extend(
                 {
                     "type": kind,
-                    "mime_type": mimetypes.guess_type(path.name)[0],
+                    "mime_type": input_mime(path),
                     "data": base64.b64encode(path.read_bytes()).decode("ascii"),
                 }
                 for path in paths

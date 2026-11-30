@@ -23,6 +23,7 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from gevanni.errors import HTTPErrorDetails
+from gevanni.inputs import InputFile, LocalFile, input_mime, materialize, resolve_local
 from gevanni.jobs import Job
 from gevanni.media import Media
 from gevanni.models import Model
@@ -152,9 +153,9 @@ class GPT6Cyber(ResponsesModel):
     app_id = "gpt-6-cyber"
 
 
-def _local_file(path: Path, info: ValidationInfo) -> Path:
+def _local_file(path: LocalFile, info: ValidationInfo) -> LocalFile:
     base_dir = (info.context or {}).get("base_dir", Path.cwd())
-    path = (base_dir / path).resolve()
+    path = resolve_local(path, base_dir)
     if not path.is_file():
         raise ValueError(f"Local input file does not exist: {path}")
     return path
@@ -172,7 +173,7 @@ class GPTImageModel(Model):
     """
 
     prompt: str = Field(min_length=1, max_length=32000)
-    image: Path | list[Path] | SkipJsonSchema[None] = Field(
+    image: LocalFile | list[LocalFile] | SkipJsonSchema[None] = Field(
         default=None, json_schema_extra=lambda schema: schema.pop("default", None)
     )
     images: Annotated[list[ImageURL], Field(min_length=1, max_length=16)] | SkipJsonSchema[None] = (
@@ -192,15 +193,15 @@ class GPTImageModel(Model):
     @field_validator("image")
     @classmethod
     def local_images(
-        cls, value: Path | list[Path] | None, info: ValidationInfo
-    ) -> Path | list[Path] | None:
+        cls, value: LocalFile | list[LocalFile] | None, info: ValidationInfo
+    ) -> LocalFile | list[LocalFile] | None:
         if value is None:
             return None
         paths = value if isinstance(value, list) else [value]
         if not 1 <= len(paths) <= 16:
             raise ValueError("Image editing requires 1 to 16 local files")
         for path in paths:
-            mime = mimetypes.guess_type(path.name)[0]
+            mime = input_mime(path)
             if mime not in {"image/png", "image/jpeg", "image/webp"}:
                 raise ValueError("Image inputs must be PNG, JPEG or WebP files")
         resolved = [_local_file(path, info) for path in paths]
@@ -267,13 +268,13 @@ class GPTImage2Snapshot(GPTImageModel):
 class GPTTranscribe(Model):
     app_id = "gpt-transcribe"
 
-    file: Path
+    file: LocalFile
     response_format: Literal["json"] = "json"
 
     @field_validator("file")
     @classmethod
-    def local_audio(cls, path: Path, info: ValidationInfo) -> Path:
-        if path.suffix.lower() not in {
+    def local_audio(cls, path: LocalFile, info: ValidationInfo) -> LocalFile:
+        supported = {
             ".flac",
             ".mp3",
             ".mp4",
@@ -283,8 +284,15 @@ class GPTTranscribe(Model):
             ".ogg",
             ".wav",
             ".webm",
-        }:
+        }
+        if (
+            isinstance(path, InputFile)
+            and mimetypes.guess_extension(path.mime_type) not in supported
+        ):
             raise ValueError("Transcription input must be a supported local audio file")
+        with materialize(path) as source:
+            if source.suffix.lower() not in supported:
+                raise ValueError("Transcription input must be a supported local audio file")
         return _local_file(path, info)
 
     def _request(self) -> tuple[str, dict[str, Any]]:
@@ -409,7 +417,7 @@ class OpenAIProvider(Provider):
                         (
                             source.name,
                             stack.enter_context(source.open("rb")),
-                            mimetypes.guess_type(source.name)[0] or "application/octet-stream",
+                            input_mime(source) or "application/octet-stream",
                         ),
                     )
                     for name, source in files

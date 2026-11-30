@@ -1,4 +1,5 @@
 export type Parameters = Record<string, unknown>
+export type InputDescriptor = { digest: string; filename: string; mime_type: string }
 export type Job = {
   app_id: string
   parameters: Parameters

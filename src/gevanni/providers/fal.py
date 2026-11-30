@@ -26,6 +26,7 @@ from gevanni.errors import (
     public_error,
 )
 from gevanni.http import RestClient
+from gevanni.inputs import InputFile, input_mime
 from gevanni.jobs import Job
 from gevanni.media import Media
 from gevanni.models import Model
@@ -502,7 +503,8 @@ def _ascii_name(path: Path) -> str:
     stem = re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip("-._")
     if not stem:
         stem = "asset-" + hashlib.sha256(path.stem.encode("utf-8")).hexdigest()[:8]
-    suffix = path.suffix if path.suffix.isascii() else ".bin"
+    extension = Path(path.name).suffix
+    suffix = extension if extension.isascii() else ".bin"
     return stem + suffix
 
 
@@ -938,7 +940,7 @@ class FalProvider(Provider):
         return {config.api_key} if isinstance(config, FalConfig) and config.api_key else set()
 
     @classmethod
-    def _local_inputs(cls, parameters: Model) -> tuple[Path, ...]:
+    def _local_inputs(cls, parameters: Model) -> tuple[Path | InputFile, ...]:
         return (*super()._local_inputs(parameters), *_local_input_paths(parameters.model_dump()))
 
     async def headers(self, method: str, url: str) -> dict[str, str]:
@@ -1076,7 +1078,7 @@ class FalProvider(Provider):
         path = path.expanduser().resolve()
         if not path.is_file():
             raise FileNotFoundError(f"Local input file does not exist: {path}")
-        mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        mime = input_mime(path) or "application/octet-stream"
         # Like the official client, large uploads bypass the fallback chain.
         if path.stat().st_size > _MULTIPART_THRESHOLD:
             return await self._upload_multipart(path, mime)
@@ -1113,6 +1115,8 @@ class FalProvider(Provider):
                 raise GevanniError(message) from None
 
     async def _upload_inputs(self, value: Any, *, url_field: bool = False) -> Any:
+        if isinstance(value, InputFile):
+            return await self.upload_file(value)
         if isinstance(value, dict):
             return {
                 key: await self._upload_inputs(item, url_field=_is_url_field(key))

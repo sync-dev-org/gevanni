@@ -11,8 +11,11 @@ from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import quote, urlsplit
 
+from digestore import Store
+
 from gevanni.errors import AcceptedInteractionError, HTTPErrorDetails, public_error
 from gevanni.http import RestClient
+from gevanni.inputs import InputFile, input_mime, materialize
 from gevanni.jobs import Job
 from gevanni.media import Media
 from gevanni.models import Model
@@ -98,10 +101,10 @@ class TopazProvider(Provider):
     }
 
     @classmethod
-    def _local_inputs(cls, parameters: Model) -> tuple[Path, ...]:
+    def _local_inputs(cls, parameters: Model) -> tuple[Path | InputFile, ...]:
         paths = super()._local_inputs(parameters)
         source = parameters.source_file
-        return (*paths, source) if source is not None else paths
+        return (*paths, source) if isinstance(source, Path) else paths
 
     @classmethod
     def known_secrets(cls) -> set[str]:
@@ -165,7 +168,7 @@ class TopazProvider(Provider):
                     "POST", "image/v1/enhance-gen/async", data=fields, create=True
                 )
             else:
-                media_type = mimetypes.guess_type(source.name)[0] or "application/octet-stream"
+                media_type = input_mime(source) or "application/octet-stream"
                 with source.open("rb") as file:
                     response = await self.client.request(
                         "POST",
@@ -387,7 +390,9 @@ class TopazProvider(Provider):
     def configure_cli(cls, commands, *, transport):
         import typer
 
-        def execute(job_path: Path | None) -> None:
+        from gevanni.cli import InputStoreDir
+
+        def execute(job_path: Path | None, store_dir: Path | None = None) -> None:
             secrets = cls.known_secrets()
 
             async def request():
@@ -404,11 +409,16 @@ class TopazProvider(Provider):
                             "GET", "account/v1/credits/balance", retry=True
                         )
                     else:
-                        parameters = cls.validate(Job.from_json(job_path))
+                        job = Job.from_json(job_path)
+                        store = Store(
+                            store_dir if store_dir is not None else job.base_dir / "store"
+                        )
+                        parameters = cls.validate(job, store=store)
                         if isinstance(parameters, ImageJobConfig):
                             if parameters.source_file is None:
                                 raise ValueError("Image estimate requires source_path")
-                            image = _opencv().imread(str(parameters.source_file))
+                            with materialize(parameters.source_file) as source:
+                                image = _opencv().imread(str(source))
                             if image is None:
                                 raise ValueError("Could not read source image dimensions")
                             height, width = image.shape[:2]
@@ -445,9 +455,12 @@ class TopazProvider(Provider):
                 raise typer.Exit(1) from None
 
         @commands.command()
-        def estimate(config: Annotated[Path, typer.Option("--config", "-c")]) -> None:
+        def estimate(
+            config: Annotated[Path, typer.Option("--config", "-c")],
+            store_dir: InputStoreDir = None,
+        ) -> None:
             """Estimate the cost of an image or non-express video job."""
-            execute(config)
+            execute(config, store_dir)
 
         @commands.command()
         def credits() -> None:

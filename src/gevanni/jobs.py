@@ -16,6 +16,7 @@ from pydantic import (
 )
 
 from gevanni.errors import validation_error
+from gevanni.inputs import ResolvedInput
 
 
 def _reject_json_constant(value: str) -> NoReturn:
@@ -93,6 +94,8 @@ class ModelJobFields(JobFields):
     """The model identifier shared by generation and stored-interaction jobs."""
 
     app_id: str = Field(min_length=1)
+
+    _resolved_inputs: tuple[ResolvedInput, ...] | None = PrivateAttr(default=None)
 
 
 class OutputJob(Output, ModelJobFields):

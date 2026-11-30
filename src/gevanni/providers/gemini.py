@@ -2,11 +2,11 @@
 
 import os
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, ClassVar
 
 from pydantic import Field
 
+from gevanni.inputs import LocalFile
 from gevanni.parameters import (
     Flash25ImageParameters,
     FlashImageParameters,
@@ -80,7 +80,7 @@ class Lyria3Clip(Lyria3Pro):
 class Lyria35(Lyria3Pro):
     app_id = "lyria-3.5"
 
-    images: list[Path] = Field(default_factory=list, max_length=10)
+    images: list[LocalFile] = Field(default_factory=list, max_length=10)
 
 
 class GeminiProvider(GoogleInteractionsProvider):

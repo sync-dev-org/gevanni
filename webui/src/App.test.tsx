@@ -1,3 +1,4 @@
+import { uploadedInput } from './testApi'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -90,7 +91,7 @@ test('[SP-GEVANNI-90] a validated generation is submitted once and appears at th
   expect(screen.getAllByRole('article').map(item => item.getAttribute('data-trial-id'))).toEqual(['submitted', 'previous'])
 })
 
-test('[SP-GEVANNI-89] generation waits for the selected input upload and sends the service path', async () => {
+test('[SP-GEVANNI-89] generation waits for the selected input upload and sends the descriptor object', async () => {
   let finish!: (response: Response) => void
   const api = mockApi([], url => url === '/api/uploads' ? new Promise<Response>(resolve => { finish = resolve }) : undefined)
   render(<App />)
@@ -99,11 +100,11 @@ test('[SP-GEVANNI-89] generation waits for the selected input upload and sends t
   await userEvent.click(await screen.findByRole('button', { name: 'Add Image Urls' }))
   await userEvent.upload(await screen.findByLabelText(/^Upload file for /), new File(['image'], 'reference.png', { type: 'image/png' }))
   expect((screen.getByRole('button', { name: '生成する' }) as HTMLButtonElement).disabled).toBe(true)
-  await act(async () => { finish(json({ path: 'uploads/reference-unique.png' }, 201)) })
+  await act(async () => { finish(json({ input: uploadedInput, size_bytes: 5 }, 201)) })
   await waitFor(() => expect((screen.getByRole('button', { name: '生成する' }) as HTMLButtonElement).disabled).toBe(false))
   await userEvent.click(screen.getByRole('button', { name: '生成する' }))
   await screen.findByText('submitted', { exact: true })
-  expect(JSON.parse(String(api.mock.calls.find(([url]) => url === '/api/providers/fal/jobs')?.[1]?.body)).parameters.image_urls).toEqual(['uploads/reference-unique.png'])
+  expect(JSON.parse(String(api.mock.calls.find(([url]) => url === '/api/providers/fal/jobs')?.[1]?.body)).parameters.image_urls).toEqual([uploadedInput])
 })
 
 test('[SP-GEVANNI-90] trial settings return to the form and cancel and delete update the history through the API', async () => {
@@ -178,4 +179,29 @@ test('[SP-GEVANNI-92] form and trial JSON exports contain exactly the job mappin
   expect(JSON.parse(await blobText(blobs[1]))).toEqual(savedJob)
   expect(click).toHaveBeenCalledTimes(2)
   click.mockRestore()
+})
+
+test('[SP-GEVANNI-89] restoring a stored input and editing the prompt preserves its object in form and trial exports', async () => {
+  const blobs: Blob[] = []
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL(blob: Blob) { blobs.push(blob); return 'blob:job' }
+    static revokeObjectURL() {}
+  })
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  try {
+    const record = trial('stored')
+    record.job!.app_id = editModel
+    record.job!.parameters = { prompt: 'Bird', image_urls: [uploadedInput] }
+    mockApi([record])
+    render(<App />)
+    const row = await screen.findByRole('article')
+    await userEvent.click(within(row).getByRole('button', { name: 'form に戻す' }))
+    await waitFor(() => expect((screen.getByRole('textbox', { name: /^Prompt/ }) as HTMLInputElement).value).toBe('Bird'))
+    await userEvent.type(screen.getByRole('textbox', { name: /^Prompt/ }), '!')
+    const editor = screen.getByRole('form', { name: 'Job editor' })
+    await userEvent.click(within(editor).getByRole('button', { name: 'JSON に書き出す' }))
+    await userEvent.click(within(row).getByRole('button', { name: 'JSON に書き出す' }))
+    expect(JSON.parse(await blobText(blobs[0])).parameters).toMatchObject({ prompt: 'Bird!', image_urls: [uploadedInput] })
+    expect(JSON.parse(await blobText(blobs[1])).parameters).toEqual(record.job!.parameters)
+  } finally { click.mockRestore() }
 })

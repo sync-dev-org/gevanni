@@ -11,6 +11,7 @@ from typing import Any, Self
 from pydantic import BaseModel
 
 from gevanni.errors import validation_error
+from gevanni.inputs import InputFile
 from gevanni.jobs import Job, Output, StoredJob
 from gevanni.matrix import (
     _cell_completed,
@@ -32,9 +33,9 @@ def _require_plain(job: Job, *, single: bool = False) -> None:
         raise validation_error(ValueError("Use run_all for jobs with multiple iterations"))
 
 
-def _validated_parameters(provider, job) -> Model:
+def _validated_parameters(provider, job, *, store=None) -> Model:
     _require_plain(job)
-    parameters = provider.validate(job)
+    parameters = provider.validate(job, store=store)
     if job.iterations > 1 and parameters.external_destination() is not None:
         raise validation_error(
             ValueError("Multiple generations target the same external destination")
@@ -90,6 +91,8 @@ def _restore(value, context, secrets):
 
 def _written_parameters(value, written, paths):
     """Retain validated defaults while replacing resolved inputs by their written paths."""
+    if isinstance(value, InputFile):
+        return value.descriptor
     if isinstance(value, BaseModel):
         return {
             name: _written_parameters(
@@ -130,7 +133,7 @@ def _replay_parameters(value, stored, paths):
                 for name in type(value).model_fields
             },
         )
-    if isinstance(value, Path) or (isinstance(value, str) and value in paths):
+    if isinstance(value, Path | InputFile) or (isinstance(value, str) and value in paths):
         return value
     if isinstance(value, list | tuple):
         return type(value)(
@@ -230,13 +233,16 @@ class GenerationPlan:
         *,
         output: Output | None = None,
         secrets: Iterable[str] = (),
+        store=None,
     ) -> None:
         self.output = output if output is not None else job if isinstance(job, StoredJob) else None
-        self._cells = _validated_cells(provider, job) if job.matrix_axes is not None else None
+        self._cells = (
+            _validated_cells(provider, job, store=store) if job.matrix_axes is not None else None
+        )
         generations = (
             [(c.job, c.parameters) for c in self._cells]
             if self._cells is not None
-            else [(job, _validated_parameters(provider, job))] * job.iterations
+            else [(job, _validated_parameters(provider, job, store=store))] * job.iterations
         )
         automatic = [
             p.seed_field is not None and j.parameters.get(p.seed_field) is None
@@ -250,7 +256,7 @@ class GenerationPlan:
             if assign:
                 parameters = type(parameters).model_validate(
                     {**child.parameters, parameters.seed_field: next(seeds)},
-                    context={"base_dir": child.base_dir},
+                    context={"base_dir": child.base_dir, "store": store},
                 )
             values = copy.deepcopy(child.parameters)
             if parameters.seed_field is not None:
@@ -267,7 +273,9 @@ class GenerationPlan:
                     coords=cell.coords if cell else None,
                     _secrets=frozenset(set(secrets) | _parameter_secrets(parameters)),
                     _local_paths=frozenset(
-                        str(path) for path in provider._local_inputs(parameters)
+                        str(path)
+                        for path in provider._local_inputs(parameters)
+                        if isinstance(path, Path)
                     ),
                 )
             )

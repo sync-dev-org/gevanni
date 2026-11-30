@@ -7,6 +7,7 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.inputs import FileURLFields
 from gevanni.providers._fal_models import FalModel
 
 KlingV3Duration = Literal[
@@ -61,7 +62,7 @@ class KlingV3MultiPromptElement(BaseModel):
     )
 
 
-class KlingV3ComboElementInput(BaseModel):
+class KlingV3ComboElementInput(FileURLFields):
     model_config = ConfigDict(extra="forbid")
 
     frontal_image_url: str | None = Field(
@@ -306,7 +307,7 @@ class KlingVideoV34kTextToVideoConfig(KlingVideoV3ProTextToVideoConfig):
     app_id: ClassVar[str] = "fal-ai/kling-video/v3/4k/text-to-video"
 
 
-class KlingV3ImageElementInput(BaseModel):
+class KlingV3ImageElementInput(FileURLFields):
     model_config = ConfigDict(extra="forbid")
 
     frontal_image_url: str | None = Field(

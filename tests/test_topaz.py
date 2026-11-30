@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 from dataclasses import asdict
 from email.parser import BytesParser
@@ -6,6 +7,7 @@ from email.policy import default
 
 import httpx
 import pytest
+from digestore import Store
 from typer.testing import CliRunner
 
 from gevanni import (
@@ -419,17 +421,28 @@ def test_topaz_error_body_retains_details_and_distinguishes_recoverable_errors(
 
 @pytest.mark.req("SP-GEVANNI-23")
 @pytest.mark.req("SP-GEVANNI-26")
+@pytest.mark.req("SP-GEVANNI-106")
+@pytest.mark.parametrize("stored", [False, True])
 def test_registration_adds_estimate_and_credits_commands_with_the_shared_transport(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, stored
 ):
     """Topaz estimate and credits commands share configured authentication and return API values."""
     monkeypatch.setenv("TOPAZ_API_KEY", "synthetic-key")
     monkeypatch.setenv("TOPAZ_BASE_URL", "https://topaz.test")
     source = tmp_path / "input.mp4"
     source.write_bytes(b"video")
+    parameters = video_parameters(source)
+    if stored:
+        store = Store(tmp_path / "store")
+        key = store.put(io.BytesIO(source.read_bytes())).sha256
+        parameters["source_path"] = {
+            "digest": f"sha256:{key}",
+            "filename": "video",
+            "mime_type": "video/mp4",
+        }
     job = tmp_path / "job.json"
     job.write_text(
-        json.dumps({"app_id": "topaz/proteus", "parameters": video_parameters(source)}, indent=2),
+        json.dumps({"app_id": "topaz/proteus", "parameters": parameters}, indent=2),
         encoding="utf-8",
     )
     requests = []

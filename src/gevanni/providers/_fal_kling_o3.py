@@ -7,6 +7,7 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.inputs import FileURLFields
 from gevanni.providers._fal_models import FalModel
 
 KlingO3Duration = Literal[
@@ -62,7 +63,7 @@ class KlingO3MultiPromptElement(BaseModel):
     )
 
 
-class KlingO3ComboElementInput(BaseModel):
+class KlingO3ComboElementInput(FileURLFields):
     model_config = ConfigDict(extra="forbid")
 
     reference_image_urls: list[str] | None = Field(
@@ -108,7 +109,7 @@ class KlingO3ComboElementInput(BaseModel):
         return self
 
 
-class KlingO3ImageElementInput(BaseModel):
+class KlingO3ImageElementInput(FileURLFields):
     model_config = ConfigDict(extra="forbid")
 
     reference_image_urls: list[str] | None = Field(

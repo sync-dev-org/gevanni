@@ -8,6 +8,8 @@ import validator from '@rjsf/validator-ajv8'
 import { request, errorMessage } from './api'
 import { Button } from './ui/Button'
 import { Select } from './ui/Controls'
+import type { InputDescriptor } from './types'
+import type { UiSchema } from '@rjsf/utils'
 
 export type Parameters = Record<string, unknown>
 export type SchemaFormProps = {
@@ -50,6 +52,35 @@ function allowsNull(schema: RJSFSchema) {
   return Array.isArray(schema.type) && schema.type.includes('null')
 }
 
+function inputFields(schema: RJSFSchema, root = schema): UiSchema {
+  const resolved = schema.$ref ? findSchemaDefinition(schema.$ref, root) : schema
+  if (resolved.anyOf?.some(option => typeof option === 'object' && option.properties?.digest && option.properties?.filename && option.properties?.mime_type)) {
+    return { 'ui:field': DescriptorField, 'ui:fieldReplacesAnyOrOneOf': true }
+  }
+  return {
+    ...Object.fromEntries(Object.entries(resolved.properties ?? {}).map(([name, child]) => [name, typeof child === 'boolean' ? {} : inputFields(child, root)])),
+    ...(resolved.items && !Array.isArray(resolved.items) && typeof resolved.items === 'object' ? { items: inputFields(resolved.items, root) } : {}),
+  }
+}
+
+function DescriptorField(props: FieldProps) {
+  const { schema, formData, fieldPathId, onChange, registry, name } = props
+  const array = schema.anyOf?.find(option => typeof option === 'object' && option.type === 'array') as RJSFSchema | undefined
+  const many = Array.isArray(formData)
+  const nullable = schema.anyOf?.some(option => typeof option === 'object' && option.type === 'null')
+  function messages(errors: unknown): string[] {
+    if (!errors || typeof errors !== 'object') return []
+    return Object.entries(errors).flatMap(([key, value]) => key === '__errors' && Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : messages(value))
+  }
+  const nestedErrors = Object.entries(props.errorSchema ?? {}).flatMap(([key, value]) => key === '__errors' ? [] : messages(value))
+  return <>
+    {!many && <Field.Label className="ui-label" htmlFor={fieldPathId.$id}>{schema.title ?? name}</Field.Label>}
+    {array && <Select id={`${fieldPathId.$id}_format`} label={`${schema.title ?? name} format`} value={many ? 'many' : 'single'} options={[{ value: 'single', label: 'File' }, { value: 'many', label: 'Files' }]} onValueChange={next => onChange(next === 'many' ? [] : undefined, fieldPathId.path)} disabled={props.disabled || props.readonly} />}
+    {many && array ? <DefaultArrayField {...props} schema={array} uiSchema={inputFields(array, registry.rootSchema)} /> : <TextWidget id={fieldPathId.$id} name={name} label={schema.title ?? name} value={formData} required={props.required} disabled={props.disabled} readonly={props.readonly} autofocus={props.autofocus} schema={{ type: nullable ? ['string', 'null'] : 'string' }} options={{}} registry={registry} onChange={next => onChange(next, fieldPathId.path)} onBlur={props.onBlur} onFocus={props.onFocus} rawErrors={[...(props.rawErrors ?? []), ...nestedErrors]} />}
+    {!many && nestedErrors.map((message, index) => <p className="ui-error" role="alert" key={index}>{message}</p>)}
+  </>
+}
+
 const DefaultArrayField = getDefaultRegistry().fields.ArrayField
 
 function NullableArrayField(props: FieldProps) {
@@ -76,20 +107,21 @@ function TextWidget(props: WidgetProps) {
   const empty = allowsNull(schema) ? null : undefined
   const inputProps = getInputProps(schema, numeric ? 'number' : 'text')
   const mediaInput = !numeric && /image|video|audio|file|source|mask|url|path|reference|document/i.test(id)
+  const descriptor = value && typeof value === 'object' && 'digest' in value ? value as InputDescriptor : undefined
   async function upload(file: File) {
     onUploadStateChange?.(id)
     setUploadError('')
     try {
       const body = new FormData()
       body.append('file', file)
-      const result = await request<{ path: string }>('/api/uploads', { method: 'POST', body })
-      onChange(result.path)
+      const result = await request<{ input: InputDescriptor; size_bytes: number }>('/api/uploads', { method: 'POST', body })
+      onChange(result.input)
     } catch (error) {
       setUploadError(errorMessage(error))
     } finally { onUploadStateChange?.(null) }
   }
   return <>
-    <Input {...inputProps} render={!numeric && /prompt|^input$|instructions/.test(props.name) ? <textarea rows={4} /> : undefined} id={id} className="ui-input" value={value ?? ''} disabled={disabled || uploading} readOnly={readonly || schema.const !== undefined} aria-label={label} aria-invalid={Boolean(rawErrors?.length) || undefined} aria-describedby={`${id}-help ${id}-error`} onChange={event => onChange(event.target.value === '' ? empty : numeric ? Number(event.target.value) : event.target.value)} onBlur={event => onBlur(id, event.target.value)} onFocus={event => onFocus(id, event.target.value)} />
+    <Input {...inputProps} render={!numeric && /prompt|^input$|instructions/.test(props.name) ? <textarea rows={4} /> : undefined} id={id} className="ui-input" value={descriptor?.digest ?? value ?? ''} disabled={disabled || uploading} readOnly={readonly || schema.const !== undefined} aria-label={label} aria-invalid={Boolean(rawErrors?.length) || undefined} aria-describedby={`${id}-help ${id}-error`} onChange={event => onChange(event.target.value === '' ? empty : numeric ? Number(event.target.value) : descriptor && event.target.value.startsWith('sha256:') ? { ...descriptor, digest: event.target.value } : event.target.value)} onBlur={event => onBlur(id, event.target.value)} onFocus={event => onFocus(id, event.target.value)} />
     {mediaInput && <label className="ui-upload">{uploading ? 'Uploading…' : 'Upload file'}<input type="file" disabled={disabled || readonly || uploading} aria-label={`Upload file for ${label}`} onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = '' }} /></label>}
     {uploadError && <p className="ui-error" role="alert">{uploadError}</p>}
   </>
@@ -149,7 +181,8 @@ const templates = { FieldTemplate, ObjectFieldTemplate: ObjectTemplate, ArrayFie
 
 export function SchemaForm({ schema, value, onChange, errors, disabled, uploadingId, onUploadStateChange }: SchemaFormProps) {
   const formSchema = useMemo(() => nullableFields(schema), [schema])
-  return <Form schema={formSchema} formData={value} validator={validator} widgets={widgets} fields={fields} templates={templates} experimental_defaultFormStateBehavior={defaultFormStateBehavior} formContext={{ uploadingId, onUploadStateChange }} tagName="div" idPrefix="parameters" noValidate noHtml5Validate extraErrors={errors} showErrorList={false} disabled={disabled} onChange={event => onChange(event.formData ?? {})}>
+  const uiSchema = useMemo(() => inputFields(formSchema), [formSchema])
+  return <Form schema={formSchema} uiSchema={uiSchema} formData={value} validator={validator} widgets={widgets} fields={fields} templates={templates} experimental_defaultFormStateBehavior={defaultFormStateBehavior} formContext={{ uploadingId, onUploadStateChange }} tagName="div" idPrefix="parameters" noValidate noHtml5Validate extraErrors={errors} showErrorList={false} disabled={disabled} onChange={event => onChange(event.formData ?? {})}>
     <span />
   </Form>
 }

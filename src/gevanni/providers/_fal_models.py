@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
 
+from gevanni.inputs import FileURLFields
 from gevanni.models import Model
 
 ImageSizePreset = Literal[
@@ -78,7 +79,7 @@ def _resolve_inputs(value: Any, base_dir: Path, annotation: Any, *, url_field: b
     raise ValueError(f"Input must be a public URL or local file path: {value}")
 
 
-class FalModel(Model):
+class FalModel(Model, FileURLFields):
     @model_validator(mode="before")
     @classmethod
     def resolve_local_inputs(cls, value: Any, info: ValidationInfo) -> Any:
@@ -117,7 +118,7 @@ class QwenImage3Edit(QwenImage3Common):
     image_urls: list[str]
 
 
-class KlingFlashElement(BaseModel):
+class KlingFlashElement(FileURLFields):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     frontal_image_url: str | None = None

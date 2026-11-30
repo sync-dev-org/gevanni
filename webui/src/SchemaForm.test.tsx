@@ -6,8 +6,9 @@ import { SchemaForm } from './SchemaForm'
 import falImage from './fixtures/fal-image.json'
 import openaiDecisions from './fixtures/openai-decisions.json'
 import nullableParameters from './fixtures/nullable-parameters.json'
-import { json } from './testApi'
-import type { RJSFSchema } from '@rjsf/utils'
+import falEdit from './fixtures/fal-edit.json'
+import { json, uploadedInput } from './testApi'
+import type { ErrorSchema, RJSFSchema } from '@rjsf/utils'
 
 test('[SP-GEVANNI-88] React 19 renders the schema form and returns edited parameters', async () => {
   const onChange = vi.fn()
@@ -146,22 +147,43 @@ test('[SP-GEVANNI-89] an upload finishing after a model change cannot alter the 
   const { rerender } = render(<SchemaForm key="previous" schema={schema} value={{}} onChange={previous} />)
   await userEvent.upload(screen.getByLabelText('Upload file for Image'), new File(['image'], 'image.png'))
   rerender(<SchemaForm key="current" schema={schema} value={{ image_url: 'uploads/current.png' }} onChange={current} />)
-  await act(async () => { finish(json({ path: 'uploads/old.png' }, 201)) })
+  await act(async () => { finish(json({ input: uploadedInput, size_bytes: 5 }, 201)) })
   expect(previous).not.toHaveBeenCalled()
   expect(current).not.toHaveBeenCalled()
   expect((screen.getByRole('textbox', { name: 'Image' }) as HTMLInputElement).value).toBe('uploads/current.png')
   vi.unstubAllGlobals()
 })
 
-test('[SP-GEVANNI-89] uploading an input puts the returned service path into the corresponding parameter', async () => {
-  const api = vi.fn(async (_url: string, _init?: RequestInit) => json({ path: 'uploads/unique.png' }, 201))
+test('[SP-GEVANNI-89] uploading an input puts the returned descriptor object into the corresponding parameter', async () => {
+  const api = vi.fn(async (_url: string, _init?: RequestInit) => json({ input: uploadedInput, size_bytes: 5 }, 201))
   vi.stubGlobal('fetch', api)
   render(<EditingForm schema={{ type: 'object', properties: { image_url: { type: 'string', title: 'Image' } } }} />)
   const file = new File(['image'], 'reference.png', { type: 'image/png' })
   await userEvent.upload(screen.getByLabelText('Upload file for Image'), file)
-  await waitFor(() => expect((screen.getByRole('textbox', { name: /^Image/ }) as HTMLInputElement).value).toBe('uploads/unique.png'))
+  await waitFor(() => expect(JSON.parse(screen.getByTestId('parameters').textContent!).image_url).toEqual(uploadedInput))
   expect(api.mock.calls[0][0]).toBe('/api/uploads')
   expect((api.mock.calls[0][1] as RequestInit).body).toBeInstanceOf(FormData)
   expect(((api.mock.calls[0][1] as RequestInit).body as FormData).get('file')).toBe(file)
   vi.unstubAllGlobals()
+})
+
+test('[SP-GEVANNI-89] scalar and array input descriptors survive other edits and show nested server errors at the input', async () => {
+  const schema = falEdit as RJSFSchema
+  const items = (schema.properties!.image_urls as RJSFSchema).items as RJSFSchema
+  const onChange = vi.fn()
+  const errors: ErrorSchema = { image: { digest: {} } }
+  errors.image!.digest!.__errors = ['Stored input digest is missing']
+  render(<SchemaForm schema={{ type: 'object', properties: { image: { ...items, title: 'Image' }, prompt: { type: 'string', title: 'Prompt' }, image_urls: schema.properties!.image_urls } }} value={{ image: uploadedInput, prompt: 'Bird', image_urls: [uploadedInput] }} onChange={onChange} errors={errors} />)
+  expect(screen.queryByText('Filename')).toBeNull()
+  await userEvent.type(screen.getByRole('textbox', { name: 'Prompt' }), '!')
+  expect(onChange).toHaveBeenLastCalledWith({ image: uploadedInput, prompt: 'Bird!', image_urls: [uploadedInput] })
+  const message = screen.getByText('Stored input digest is missing')
+  expect(message.closest('.schema-field')?.querySelector('input')).toBe(screen.getByRole('textbox', { name: 'Image' }))
+})
+
+test('[SP-GEVANNI-89] clearing a nullable input descriptor returns null', async () => {
+  const items = ((falEdit as RJSFSchema).properties!.image_urls as RJSFSchema).items as RJSFSchema
+  render(<EditingForm schema={{ type: 'object', properties: { image: { title: 'Image', anyOf: [...items.anyOf!, { type: 'null' }], default: null } } }} initial={{ image: uploadedInput }} />)
+  await userEvent.clear(screen.getByRole('textbox', { name: 'Image' }))
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toEqual({ image: null })
 })

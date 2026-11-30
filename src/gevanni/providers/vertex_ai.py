@@ -3,7 +3,6 @@
 import asyncio
 import base64
 import binascii
-import mimetypes
 import os
 import threading
 from dataclasses import dataclass, field
@@ -17,6 +16,7 @@ from google.auth.transport.requests import Request
 from pydantic import Field, field_validator, model_validator
 
 from gevanni.http import RestClient
+from gevanni.inputs import input_mime
 from gevanni.jobs import Job
 from gevanni.media import Media
 from gevanni.models import Model
@@ -219,7 +219,7 @@ class VertexAIProvider(GoogleInteractionsProvider):
             parts.append(
                 {
                     "inlineData": {
-                        "mimeType": mimetypes.guess_type(path.name)[0],
+                        "mimeType": input_mime(path),
                         "data": base64.b64encode(path.read_bytes()).decode("ascii"),
                     }
                 }

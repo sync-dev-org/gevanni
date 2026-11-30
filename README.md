@@ -128,6 +128,46 @@ async def run_individually(session, job, output=None):
 `run_unit` の結果と例外は、通常の型と属性に加えて `iteration` と `cell` を持つ。
 通知にも単位の元の位置を使う。保存先を省く時は folder と cell の job を作らず、bytes と MIME を返す。
 
+local の入力の欄は、path の文字列に加えて、内容の sha256 を指す入力の記述を受け付ける。
+記述は `digest` (`sha256:` と小文字の 16 進 64 文字)、元の `filename`、`mime_type` を持つ object とする。
+Python の呼び出し側は `Session(..., store=Store(...))` に、その内容を持つ digestore の保管庫を渡す。
+
+```python
+from pathlib import Path
+
+from digestore import Store
+from gevanni import Job, Session
+
+store = Store(Path("shared-inputs"))
+with Path("reference.png").open("rb") as source:
+    stored = store.put(source)
+reference = {
+    "digest": f"sha256:{stored.sha256}",
+    "filename": "reference.png",
+    "mime_type": "image/png",
+}
+job = Job.from_mapping(
+    {"app_id": "gemini-nano-banana-2.1", "parameters": {"prompt": "A bird", "images": [reference]}},
+    base_dir=Path.cwd(),
+)
+session = Session("gemini", store=store)
+session.validate(job)
+```
+
+検証は保管庫の指定、内容の有無、記述の形と model が受け付ける MIME を確かめる。
+内容を読む操作は必要な間だけ `Store.materialize` で path を借りる。
+借りる名前には元の filename の拡張子を付け、拡張子が無ければ MIME から決める。
+借りた path は context の中だけで有効で、context を抜けると消える。
+job、生成の単位の JSON、matrix の cell の job、結果の JSON と画像の埋め込みには、
+入力の記述をそのまま残す。結果の `input_files` には `input` の記述と `sha256` を記録する。
+公開された結果の helper に未検証の job を渡す時も、`store=store` を渡せる。
+
+CLI の `gev <provider> run`、`validate`、`fetch` と `gev topaz estimate` は
+`--store-dir <path>` を受け取り、
+既定は job の file の基準 directory の `store` とする。WebUI で書き出した job を
+service の root に置くと、既定で `gev serve` と同じ保管庫を使う。外部の保管庫を使う時は、
+例えば `gev gemini run -c workspace/job.json --store-dir /data/shared-inputs` と指定する。
+
 `Session("gemini", config=GeminiConfig(...))` と
 `Session("vertex-ai", config=VertexAIConfig(...))` に明示の設定を渡せる。
 `GeminiConfig` の欄は `api_key` と `base_url`、`VertexAIConfig` の欄は
@@ -218,8 +258,9 @@ OpenCV で読めない画像の形式は、補助 file を書かずに警告を�
 REST の API の service では、相対 path の基準は service の root となる。
 `iterations` は 1 とし、matrix の設定を含めない。`results` は `request_id`、seed、
 `submitted_at`、`completed_at`、metadata を持ち、同じ file に書く時は記録を追記する。
-`input_files` は local の入力の file ごとに、job に書いた `path` と、実際の内容から計算した
-`sha256` (小文字の 16 進 64 文字) を持つ。URL と data URI は含めない。
+`input_files` は path の入力について、job に書いた `path` と実際の内容から計算した
+`sha256` (小文字の 16 進 64 文字) を持つ。保管庫の入力については `input` の記述と
+その digest の `sha256` を持つ。URL と data URI は含めない。
 
 ```json
 {
@@ -296,6 +337,11 @@ uv run --extra server gev serve --root ./workspace
 `gev serve --root ./workspace` で起動する。`--root` の既定は現在の directory、
 `--host` の既定は `127.0.0.1`、`--port` の既定は `8000`。
 `gev serve --root ./workspace --host 127.0.0.1 --port 8080` のように変えられる。
+`--store-dir` は入力の保管庫の directory を受け取り、既定は `<root>/store`。
+`gev serve --root ./workspace --store-dir /data/shared-inputs` のように、root の外や
+filmstrip など別の app と同じ保管庫を指定できる。
+Python の factory では `create_app(root, store_dir=Path("/data/shared-inputs"))` と指定する。
+service は保管庫へ置き終えた内容を、生成の失敗や受け付けの記録の削除の時にも消さない。
 `--max-concurrency` は service 全体で同時に実行する生成単位の上限で、正の整数を受け取り、
 既定は `8`。Python の `create_app(root, max_concurrency=8)` でも指定できる。
 service は受け付けと provider をまたいでこの上限と各 job の `max_concurrency` を同時に守る。
@@ -322,7 +368,7 @@ provider の資格情報は CLI と同じ環境変数から読む。開発では
 | 状態と結果の取得 | `GET /api/jobs/{id}` | 全体の状態と、生成ごとの位置、job、結果、例外、helper の警告 |
 | 取り消し | `POST /api/jobs/{id}/cancel` | 更新した状態と、生成ごとの取り消しの結果または例外 |
 | 再起動の後の取得 | `POST /api/jobs/{id}/fetch` | 記録済みの未完了の生成を一度ずつ取得し、保存した結果 |
-| 入力の upload | `POST /api/uploads` | HTTP 201 と `{"path": "uploads/<生成した名前>.png"}` |
+| 入力の upload | `POST /api/uploads` | HTTP 201 と `{"input": {"digest": "sha256:<hex>", "filename": "reference.png", "mime_type": "image/png"}, "size_bytes": 123}` |
 | file の取得 | `GET /api/files/{path}` | file の bytes と `Content-Type` |
 
 `{provider}` は CLI の subcommand と同じ名前を使う。fal.ai など `/` を含む app_id は
@@ -338,7 +384,8 @@ curl http://127.0.0.1:8000/api/providers/gemini/jobs/validate \
 
 REST の API に渡す JSON の job にも、`output_dir` と `slug` を指定する。
 service はすべての matrix の cell を送信前に検証する。job の相対 path は root を基準に解決し、
-local の入力と保存先が symlink を解いた後に root の外を指す時は job を拒む。
+path で指定した local の入力と保存先が symlink を解いた後に root の外を指す時は job を拒む。
+入力の記述は、root の外でも設定した保管庫で解決する。
 
 状態の取得で返す各 local の生成物は、`path` と `mime_type` に加え、helper を終えた後の
 file の `sha256` と `size_bytes` を持つ。生成物はこれらの値の確定後に返し、値を受け付けの記録に残す。
@@ -413,15 +460,19 @@ curl -X POST "http://127.0.0.1:8000/api/jobs/${gev_job_id}/fetch"
 ```
 
 画像、動画、PDF は multipart の `file` 欄で upload できる。
-service は root の `uploads/` に、file の拡張子と生成した一意の名前で保存する。
-同じ名前の upload も別々に残り、利用者が付けた file 名を保存先の path に使わない。
-返った `path` は、そのまま job の `images`、`videos`、`documents`、
-fal.ai の入力の URL 欄、Topaz の `source_path` などに指定できる。
+service は、設定した保管庫へ内容の sha256 を key にして保存する。
+同じ内容は一つだけを置き、応答には upload ごとの元の filename と MIME を持たせる。
+返った `input` の object は、そのまま job の `images`、`videos`、`documents` の各要素、
+OpenAI の `image`、fal.ai の入力の URL 欄、Topaz の `source_path` などに指定できる。
+WebUI もこの object を使い、編集、試行の設定の復元、JSON への書き出しを経ても保持する。
 
 ```bash
 curl http://127.0.0.1:8000/api/uploads -F 'file=@reference.png'
-curl 'http://127.0.0.1:8000/api/files/uploads/<返った名前>.png' -o downloaded.png
 ```
+
+path で指定する入力と保存先は、symlink を解いた後も root の下にある必要がある。
+入力の記述は設定した保管庫でだけ解決し、保管庫が root の外でも受け付ける。
+既存の `uploads/` の file を指す path も、引き続き入力として使える。
 
 存在しない provider、model、file は HTTP 404、root の外の file の取得は HTTP 403 を返す。
 job の検証の失敗は HTTP 422 と `error.type: job_validation`、JSON、query、multipart の
@@ -526,8 +577,8 @@ uv run gev vertex-ai cancel --request-id <interaction-id>
 }
 ```
 
-入力の `images` と `videos` は local の file の path の配列であり、inline の data として
-送る。入力と `output_dir` の相対 path は、job の JSON の directory から解決する。
+入力の `images` と `videos` は、local の file の path または入力の記述の配列であり、
+内容を inline の data として送る。入力と `output_dir` の相対 path は、job の JSON の directory から解決する。
 `version` は省略時 1。Interactions API では、`seed` を指定すると `generation_config.seed` に渡す。
 `gev vertex-ai` の画像の model は `seed` に対応せず、指定すると API を呼ぶ前に
 検証のエラーになる。`gev gemini` の画像の `seed` は引き続き指定できる。
@@ -823,6 +874,9 @@ uv run --extra media gev topaz fetch -c job.json --request-id <request-id>
 uv run --extra media gev topaz cancel -c job.json --request-id <request-id>
 ```
 
+`gev topaz estimate` も `source_path` に入力の記述を受け付ける。保管庫は既定で job の
+基準 directory の `store` を使い、`--store-dir /data/shared-inputs` で差し替えられる。
+
 `TOPAZ_BASE_URL` は画像、動画、account の接続先をまとめて差し替える。
 Python では `from gevanni import TopazConfig` で設定の型を読み込み、
 `Session("topaz", config=TopazConfig(api_key=..., base_url=...))` に明示の値を渡せる。
@@ -885,7 +939,8 @@ uv run gev fal upload reference.png reference.mp4
 ```
 
 `parameters` の `image_urls`、`video_urls`、`start_image_url` や、`elements` の中の URL の欄には、
-公開 URL または local の file の path を指定する。gevanni は local の入力を CDN に upload して、
+公開 URL、local の file の path、または入力の記述を指定する。
+gevanni は local の入力を CDN に upload して、
 得た URL を送る。相対 path は job の JSON の directory から解決する。`upload` command は、
 成功した file ごとに元の path と CDN の URL をタブで区切って stdout に返す。個々の失敗は
 stderr に示し、残りの file を続け、一つでも失敗があれば終了 code 1 を返す。

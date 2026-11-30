@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from input_schema import STORED_INPUT_SCHEMA
 from pydantic import ValidationError
 
 from gevanni.providers._fal_seedream import SeedreamV5ProEditConfig, SeedreamV5ProImageSize
@@ -62,13 +63,14 @@ def test_seedream_v5_pro_edit_accepts_all_fields() -> None:
 
 
 @pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-106")
 def test_seedream_v5_pro_edit_preserves_openapi_array_shape() -> None:
-    """Seedream v5 pro edit preserves openapi array shape."""
+    """The reference array keeps its original shape while its items also accept stored inputs."""
     schema = SeedreamV5ProEditConfig.model_json_schema()
     image_urls_schema = schema["properties"]["image_urls"]
     assert set(schema["required"]) == {"prompt", "image_urls"}
     assert image_urls_schema["type"] == "array"
-    assert image_urls_schema["items"] == {"type": "string"}
+    assert image_urls_schema["items"] == {"anyOf": [{"type": "string"}, STORED_INPUT_SCHEMA]}
     assert "anyOf" not in image_urls_schema
     assert "default" not in image_urls_schema
     assert "minItems" not in image_urls_schema

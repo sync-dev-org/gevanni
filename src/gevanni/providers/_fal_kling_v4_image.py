@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from typing import Annotated, ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
+from gevanni.inputs import FileURLFields
 from gevanni.providers._fal_models import FalModel
 
 KlingV4ImageAspectRatio = Literal["auto", "16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9"]
 KlingV4SeriesAmount = Annotated[int, Field(ge=2, le=10)] | Literal["auto"]
 
 
-class KlingV4ImageElement(BaseModel):
+class KlingV4ImageElement(FileURLFields):
     model_config = ConfigDict(extra="forbid")
 
     frontal_image_url: str = Field(

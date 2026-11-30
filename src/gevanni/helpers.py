@@ -13,7 +13,11 @@ from math import ceil, sqrt
 from pathlib import Path
 from typing import Any
 
+from digestore import Store
+from pydantic import TypeAdapter
+
 from gevanni._image_metadata import ExifCapacityError, ExifPreservationError, embed_metadata
+from gevanni.inputs import InputFile, LocalFile, input_mime
 from gevanni.jobs import Job, Output, OutputJob
 from gevanni.media import _output_identity
 from gevanni.results import Artifact, Result, _redact_value
@@ -86,8 +90,8 @@ def _write(path: Path, label: str, content: Callable[[], bytes]) -> HelperReport
     return HelperReport(paths=(path,))
 
 
-def _static_image(path: Path, mime_type: str | None = None) -> bool:
-    mime = mime_type or mimetypes.guess_type(path.name)[0] or ""
+def _static_image(path: LocalFile, mime_type: str | None = None) -> bool:
+    mime = mime_type or input_mime(path) or ""
     return mime.split(";", 1)[0].strip().lower().startswith("image/")
 
 
@@ -100,7 +104,7 @@ def _static_output(artifact: Artifact, folder: Path) -> bool:
     )
 
 
-def _read_image(path: Path) -> Any:
+def _read_image(path: LocalFile) -> Any:
     import cv2
     import numpy as np
 
@@ -157,7 +161,7 @@ def write_contact_sheet(result: Result, *, folder: Path) -> HelperReport:
     return _write(folder / f"{stem}_contact.jpg", "contact sheet", lambda: _contact(paths))
 
 
-def _thumbnail(path: Path) -> bytes:
+def _thumbnail(path: LocalFile) -> bytes:
     import cv2
 
     image = _read_image(path)
@@ -172,7 +176,7 @@ def _thumbnail(path: Path) -> bytes:
     return _jpeg(image)
 
 
-def _comparison(source: Path, output: Path) -> bytes:
+def _comparison(source: LocalFile, output: Path) -> bytes:
     import cv2
 
     images = []
@@ -187,13 +191,14 @@ def _comparison(source: Path, output: Path) -> bytes:
     return _jpeg(cv2.hconcat(images))
 
 
-def write_thumbnails(result: Result, *, source_image: Path, folder: Path) -> HelperReport:
+def write_thumbnails(result: Result, *, source_image: LocalFile, folder: Path) -> HelperReport:
     """Write output/source previews and a source-first comparison beside each still output.
 
     The caller supplies the job's single local still image. Previews fit within
     1024 pixels without enlargement; comparisons use two centered 1024px squares.
     """
-    source_image, folder = Path(source_image), Path(folder)
+    source_image = source_image if isinstance(source_image, InputFile) else Path(source_image)
+    folder = Path(folder)
     if result.status != "completed" or not _static_image(source_image):
         return HelperReport()
     reports = []
@@ -239,13 +244,17 @@ def _remote_reference(value: str) -> bool:
     return value.startswith("data:") or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", value) is not None
 
 
-def _local_input_paths(value: Any, base_dir: Path, *, file_input: bool = False) -> Iterable[str]:
-    if isinstance(value, dict):
+def _local_input_paths(value: Any, base_dir: Path, *, file_input: bool = False, store=None):
+    if file_input and isinstance(value, dict) and "digest" in value:
+        yield TypeAdapter(InputFile).validate_python(value, context={"store": store})
+    elif isinstance(value, InputFile):
+        yield value
+    elif isinstance(value, dict):
         for key, item in value.items():
-            yield from _local_input_paths(item, base_dir, file_input=_file_field(key))
+            yield from _local_input_paths(item, base_dir, file_input=_file_field(key), store=store)
     elif isinstance(value, list | tuple):
         for item in value:
-            yield from _local_input_paths(item, base_dir, file_input=file_input)
+            yield from _local_input_paths(item, base_dir, file_input=file_input, store=store)
     elif isinstance(value, Path):
         yield str(value)
     elif file_input and isinstance(value, str) and value:
@@ -259,12 +268,38 @@ def _local_input_paths(value: Any, base_dir: Path, *, file_input: bool = False) 
         yield str(value)
 
 
-def _input_files(job: Job | OutputJob) -> list[dict[str, str]]:
+def _job_inputs(job, store=None):
+    if job._resolved_inputs is not None:
+        return [(entry.file, entry.written) for entry in job._resolved_inputs]
+    return [
+        (
+            value
+            if isinstance(value, InputFile)
+            else (job.base_dir / Path(value).expanduser()).resolve(),
+            value,
+        )
+        for value in _local_input_paths(job.parameters, job.base_dir, store=store)
+    ]
+
+
+def _input_files(job: Job | OutputJob, store=None) -> list[dict[str, Any]]:
     files = []
-    for written in dict.fromkeys(_local_input_paths(job.parameters, job.base_dir)):
-        with (job.base_dir / Path(written).expanduser()).open("rb") as source:
-            digest = hashlib.file_digest(source, "sha256").hexdigest()
-        files.append({"path": written, "sha256": digest})
+    seen = set()
+    for resolved, written in _job_inputs(job, store):
+        key = (
+            json.dumps(resolved.descriptor, sort_keys=True)
+            if isinstance(resolved, InputFile)
+            else written
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        if isinstance(resolved, InputFile):
+            files.append({"input": resolved.descriptor, "sha256": resolved.sha256})
+        else:
+            with resolved.open("rb") as source:
+                digest = hashlib.file_digest(source, "sha256").hexdigest()
+            files.append({"path": written, "sha256": digest})
     return files
 
 
@@ -272,7 +307,9 @@ class _MissingJobParameters(ValueError):
     pass
 
 
-def _result_record(job, result, output, submitted_at, completed_at, secrets) -> dict[str, Any]:
+def _result_record(
+    job, result, output, submitted_at, completed_at, secrets, store=None
+) -> dict[str, Any]:
     if "parameters" not in job.model_fields_set:
         raise _MissingJobParameters
     parameters = job.model_dump(mode="json")["parameters"]
@@ -288,7 +325,7 @@ def _result_record(job, result, output, submitted_at, completed_at, secrets) -> 
             "version": output.version,
             "iterations": 1,
             "max_concurrency": getattr(job, "max_concurrency", 8),
-            "input_files": _input_files(job),
+            "input_files": _input_files(job, store),
             "results": [
                 {
                     "request_id": result.request_id,
@@ -304,7 +341,7 @@ def _result_record(job, result, output, submitted_at, completed_at, secrets) -> 
 
 
 def _write_result_record(
-    job, result, output, folder, submitted_at, completed_at, secrets, identity_output
+    job, result, output, folder, submitted_at, completed_at, secrets, identity_output, store=None
 ):
     identity = _output_identity(identity_output if identity_output is not None else output)
     target = Path(folder) / f"{identity}.json"
@@ -312,7 +349,7 @@ def _write_result_record(
 
     def content() -> bytes:
         nonlocal record
-        record = _result_record(job, result, output, submitted_at, completed_at, secrets)
+        record = _result_record(job, result, output, submitted_at, completed_at, secrets, store)
         previous = json.loads(target.read_text(encoding="utf-8")) if target.exists() else {}
         entries = previous.get("results", []) if isinstance(previous, dict) else []
         history = {
@@ -340,6 +377,7 @@ def write_result_json(
     completed_at: str | None = None,
     secrets: Iterable[str] = (),
     identity_output: Output | None = None,
+    store: Store | None = None,
 ) -> HelperReport:
     """Write a single-generation job and append its result metadata.
 
@@ -352,12 +390,29 @@ def write_result_json(
     if result.status != "completed":
         return HelperReport()
     return _write_result_record(
-        job, result, output, folder, submitted_at, completed_at, tuple(secrets), identity_output
+        job,
+        result,
+        output,
+        folder,
+        submitted_at,
+        completed_at,
+        tuple(secrets),
+        identity_output,
+        store,
     )[0]
 
 
 def _embed_result_record(
-    job, result, provider, output, folder, submitted_at, completed_at, secrets, record=None
+    job,
+    result,
+    provider,
+    output,
+    folder,
+    submitted_at,
+    completed_at,
+    secrets,
+    record=None,
+    store=None,
 ):
     reports = []
     folder = Path(folder)
@@ -373,7 +428,7 @@ def _embed_result_record(
             payload = (
                 record
                 if record is not None
-                else _result_record(job, result, output, submitted_at, completed_at, secrets)
+                else _result_record(job, result, output, submitted_at, completed_at, secrets, store)
             )
             generator = _redact_value(
                 {
@@ -400,6 +455,7 @@ def embed_result_metadata(
     submitted_at: str | None = None,
     completed_at: str | None = None,
     secrets: Iterable[str] = (),
+    store: Store | None = None,
 ) -> HelperReport:
     """Embed a safe runnable result record into saved PNG/JPEG metadata in place.
 
@@ -414,7 +470,15 @@ def embed_result_metadata(
     if result.status != "completed":
         return HelperReport()
     return _embed_result_record(
-        job, result, provider, output, folder, submitted_at, completed_at, tuple(secrets)
+        job,
+        result,
+        provider,
+        output,
+        folder,
+        submitted_at,
+        completed_at,
+        tuple(secrets),
+        store=store,
     )
 
 
@@ -425,11 +489,12 @@ def write_result_helpers(
     provider: str,
     output: Output,
     folder: Path,
-    source_image: Path | None = None,
+    source_image: LocalFile | None = None,
     submitted_at: str | None = None,
     completed_at: str | None = None,
     secrets: Iterable[str] = (),
     identity_output: Output | None = None,
+    store: Store | None = None,
 ) -> HelperReport:
     """Run all applicable saved-result helpers without mutating ``result``.
 
@@ -448,11 +513,7 @@ def write_result_helpers(
     reports = [write_contact_sheet(result, folder=folder)]
     if source_image is None:
         try:
-            images = [
-                (job.base_dir / Path(value).expanduser()).resolve()
-                for value in _local_input_paths(job.parameters, job.base_dir)
-                if _static_image(Path(value))
-            ]
+            images = [value for value, _ in _job_inputs(job, store) if _static_image(value)]
         except (OSError, ValueError, RuntimeError):
             # The JSON helper reports an unresolvable input as a warning below.
             images = []
@@ -461,12 +522,21 @@ def write_result_helpers(
         reports.append(write_thumbnails(result, source_image=source_image, folder=folder))
     secrets = tuple(secrets)
     json_report, record = _write_result_record(
-        job, result, output, folder, submitted_at, completed_at, secrets, identity_output
+        job, result, output, folder, submitted_at, completed_at, secrets, identity_output, store
     )
     reports.append(json_report)
     reports.append(
         _embed_result_record(
-            job, result, provider, output, folder, submitted_at, completed_at, secrets, record
+            job,
+            result,
+            provider,
+            output,
+            folder,
+            submitted_at,
+            completed_at,
+            secrets,
+            record,
+            store,
         )
     )
     return _merge(reports)

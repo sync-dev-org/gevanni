@@ -2,14 +2,12 @@
 
 import logging
 import mimetypes
-import re
-import shutil
-import tempfile
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
 import httpx
+from digestore import Store
 from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -45,23 +43,16 @@ def json_response(app: FastAPI, payload: Any, *, status_code: int = 200) -> JSON
     return JSONResponse(clean(payload), status_code=status_code)
 
 
-def _save_upload(root: Path, upload: UploadFile) -> Path:
-    try:
-        folder = resolve_path(root, "uploads")
-    except ValueError:
-        raise HTTPException(403, "Upload directory must stay within the service root") from None
-    folder.mkdir(parents=True, exist_ok=True)
-    suffix = Path(upload.filename or "").suffix
-    if re.fullmatch(r"\.[A-Za-z0-9]{1,10}", suffix) is None:
-        suffix = mimetypes.guess_extension(upload.content_type or "") or ".bin"
-    with tempfile.NamedTemporaryFile(dir=folder, suffix=suffix, delete=False) as target:
-        path = Path(target.name)
-        try:
-            shutil.copyfileobj(upload.file, target, length=1024 * 1024)
-        except Exception:
-            path.unlink(missing_ok=True)
-            raise
-    return path
+def _save_upload(store: Store, upload: UploadFile) -> dict[str, Any]:
+    result = store.put(upload.file)
+    return {
+        "input": {
+            "digest": f"sha256:{result.sha256}",
+            "filename": upload.filename or "file",
+            "mime_type": upload.content_type or "application/octet-stream",
+        },
+        "size_bytes": result.size,
+    }
 
 
 def create_app(
@@ -70,6 +61,7 @@ def create_app(
     registry: ProviderRegistry | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     max_concurrency: int = 8,
+    store_dir: Path | None = None,
 ) -> FastAPI:
     """Construct the app; its lifespan owns one lazy Session per registered provider."""
     if type(max_concurrency) is not int or max_concurrency < 1:
@@ -81,11 +73,16 @@ def create_app(
         app.state.root.mkdir(parents=True, exist_ok=True)
         async with AsyncExitStack() as stack:
             app.state.sessions = {
-                name: await stack.enter_async_context(Session(provider, transport=transport))
+                name: await stack.enter_async_context(
+                    Session(provider, transport=transport, store=app.state.input_store)
+                )
                 for name, provider in providers.items()
             }
             app.state.jobs = JobService(
-                app.state.root, app.state.sessions, max_concurrency=max_concurrency
+                app.state.root,
+                app.state.sessions,
+                max_concurrency=max_concurrency,
+                input_store=app.state.input_store,
             )
             try:
                 yield
@@ -94,6 +91,9 @@ def create_app(
 
     app = FastAPI(title="gevanni", lifespan=lifespan)
     app.state.root = Path(root).resolve()
+    app.state.input_store = Store(
+        Path(store_dir).resolve() if store_dir is not None else app.state.root / "store"
+    )
     app.state.max_concurrency = max_concurrency
     app.state.providers = providers
 
@@ -167,23 +167,23 @@ def create_app(
 
     @app.post("/api/providers/{provider}/jobs/validate")
     async def validate(provider: str, payload: Annotated[dict[str, Any], Body()]):
-        job = validate_job(get_provider(provider), payload, root=app.state.root)
+        job = validate_job(
+            get_provider(provider), payload, root=app.state.root, store=app.state.input_store
+        )
         return json_response(app, {"status": "valid", "app_id": job.app_id})
 
     @app.post("/api/uploads", status_code=201)
     async def upload(file: Annotated[UploadFile, File()]):
         try:
-            path = await run_in_threadpool(_save_upload, app.state.root, file)
+            payload = await run_in_threadpool(_save_upload, app.state.input_store, file)
         finally:
             await file.close()
-        return json_response(
-            app, {"path": path.relative_to(app.state.root).as_posix()}, status_code=201
-        )
+        return json_response(app, payload, status_code=201)
 
     @app.post("/api/providers/{provider}/jobs", status_code=202)
     async def submit(provider: str, payload: Annotated[dict[str, Any], Body()]):
         provider_type = get_provider(provider)
-        job = validate_job(provider_type, payload, root=app.state.root)
+        job = validate_job(provider_type, payload, root=app.state.root, store=app.state.input_store)
         return json_response(app, app.state.jobs.submit(provider_type, job), status_code=202)
 
     @app.get("/api/jobs")

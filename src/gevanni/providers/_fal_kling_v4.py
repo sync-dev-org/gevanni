@@ -6,6 +6,7 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.inputs import FileURLFields
 from gevanni.providers._fal_models import FalModel
 
 KlingV4AspectRatio = Literal["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
@@ -30,7 +31,7 @@ class KlingV4Shot(BaseModel):
     )
 
 
-class KlingV4FlashElement(BaseModel):
+class KlingV4FlashElement(FileURLFields):
     model_config = ConfigDict(extra="forbid")
 
     frontal_image_url: str | None = Field(

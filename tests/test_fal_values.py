@@ -1,11 +1,13 @@
 """Value-only generation and five model contracts from falx 00425e8."""
 
 import asyncio
+import copy
 import json
 from pathlib import Path
 
 import httpx
 import pytest
+from input_schema import STORED_INPUT_SCHEMA
 from typer.testing import CliRunner
 
 from gevanni import FalConfig, Job, Output, Session
@@ -18,6 +20,12 @@ BY_APP = {case["app_id"]: case for case in CASES}
 KOTOBA = "kotoba-technologies/kotoba-stt/v1/speech-to-text"
 IMAGE_RLE = "fal-ai/sam-3-1/image-rle"
 VIDEO_RLE = "fal-ai/sam-3-1/video-rle"
+LOCAL_INPUT_FIELDS = {
+    KOTOBA: ("audio_url",),
+    "mureka/api/files/upload": ("file_url",),
+    IMAGE_RLE: ("image_url",),
+    VIDEO_RLE: ("video_url", "mask_url"),
+}
 CONFIG = FalConfig(api_key="synthetic-private-key", base_url="https://queue.test")
 
 
@@ -47,9 +55,10 @@ def value_transport(value, sent):
 
 
 @pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-106")
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["app_id"])
 def test_value_model_schemas_and_defaults_match_falx(case, monkeypatch):
-    """Each migrated model preserves fields, defaults, ranges, nested types and required inputs."""
+    """Falx fields and defaults remain; local inputs also accept stored input descriptions."""
     monkeypatch.delenv("FAL_KEY", raising=False)
     session = Session("fal")
     for parameters, expected in [
@@ -61,7 +70,16 @@ def test_value_model_schemas_and_defaults_match_falx(case, monkeypatch):
         model = FalProvider.validate(job)
         assert model.model_dump(mode="json") == expected
         assert model.seed_field is None
-    assert normalize_schema(type(model).model_json_schema()) == case["schema"]
+    expected_schema = copy.deepcopy(case["schema"])
+    for name in LOCAL_INPUT_FIELDS.get(case["app_id"], ()):
+        field = expected_schema["properties"][name]
+        if "type" in field:
+            assert field.pop("type") == "string"
+            field["anyOf"] = [{"type": "string"}, normalize_schema(STORED_INPUT_SCHEMA)]
+        else:
+            assert field["anyOf"] == [{"type": "string"}, {"type": "null"}]
+            field["anyOf"].insert(1, normalize_schema(STORED_INPUT_SCHEMA))
+    assert normalize_schema(type(model).model_json_schema()) == expected_schema
     with pytest.raises(JobValidationError):
         session.validate(Job(app_id=case["app_id"], parameters={**parameters, "unexpected": True}))
 

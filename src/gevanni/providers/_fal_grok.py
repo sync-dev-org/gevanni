@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
+from gevanni.inputs import FileURLFields
 from gevanni.providers._fal_models import FalModel
 
 GrokImagineImageV20AspectRatio = Literal[
@@ -177,7 +178,7 @@ class GrokImagineVideoV15LiteBaseConfig(FalModel):
     )
 
 
-class GrokImagineVideoV15LiteKeyframe(BaseModel):
+class GrokImagineVideoV15LiteKeyframe(FileURLFields):
     model_config = ConfigDict(extra="forbid")
 
     image_url: str = Field(

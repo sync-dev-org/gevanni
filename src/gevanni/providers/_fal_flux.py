@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
+from gevanni.inputs import FileURLFields
 from gevanni.providers._fal_models import FalModel
 
 Flux3Resolution = Literal["720p", "1080p", "1440p", "2160p"]
@@ -53,7 +54,7 @@ class Flux3BaseConfig(FalModel):
     )
 
 
-class Flux3Keyframe(BaseModel):
+class Flux3Keyframe(FileURLFields):
     model_config = ConfigDict(extra="forbid")
 
     image_url: str = Field(

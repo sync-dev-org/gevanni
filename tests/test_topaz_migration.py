@@ -1,12 +1,14 @@
 """Topaz model contracts captured from topazx d1ef1fe, using gevanni's job wrapper."""
 
 import asyncio
+import copy
 import json
 from pathlib import Path
 from urllib.parse import parse_qs
 
 import httpx
 import pytest
+from input_schema import STORED_INPUT_SCHEMA
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
@@ -63,13 +65,16 @@ def range_violations():
 
 
 @pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.req("SP-GEVANNI-106")
 @pytest.mark.parametrize("app_id", MODELS)
 def test_migrated_model_schema_preserves_topazx_fields_defaults_and_limits(app_id):
-    """Original fields and limits remain, and omitted parameters keep their original defaults."""
+    """Topazx defaults and limits remain; source_path also accepts stored inputs."""
     contract = MODELS[app_id]
     common = REFERENCE["common"][contract["family"]]
     schema = TopazProvider.model_for(app_id).model_json_schema()
-    expected = schema_properties(app_id)
+    expected = copy.deepcopy(schema_properties(app_id))
+    path_options = expected["source_path"]["anyOf"]
+    expected["source_path"]["anyOf"] = [path_options[0], STORED_INPUT_SCHEMA, *path_options[1:]]
     parameters = parameters_for(app_id)
     model = TopazProvider.validate(Job(app_id=app_id, parameters=parameters))
     for name, field in expected.items():

@@ -114,7 +114,37 @@
     },
     "image_urls": {
       "items": {
-        "type": "string"
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "digest": {
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "title": "Digest",
+                "type": "string"
+              },
+              "filename": {
+                "minLength": 1,
+                "title": "Filename",
+                "type": "string"
+              },
+              "mime_type": {
+                "pattern": "^[^\\s/;]+/[^\\s/;]+(?:;.*)?$",
+                "title": "Mime Type",
+                "type": "string"
+              }
+            },
+            "required": [
+              "digest",
+              "filename",
+              "mime_type"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "title": "Image Urls",
       "type": "array"

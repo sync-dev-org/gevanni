@@ -115,8 +115,10 @@ class Runner:
         *,
         poll_interval: float | None = None,
         poll_timeout: float | None = None,
+        store=None,
     ) -> None:
         self.provider = provider
+        self.store = store
         self.poll_interval = poll_interval
         self.poll_timeout = poll_timeout
 
@@ -130,7 +132,7 @@ class Runner:
     ) -> Result:
         _require_plain(job, single=True)
         async with plan or GenerationPlan(
-            self.provider, job, output=output, secrets=self.provider.secrets
+            self.provider, job, output=output, secrets=self.provider.secrets, store=self.store
         ) as units:
             return await self.run_unit(units[0], on_event=on_event)
 
@@ -145,7 +147,7 @@ class Runner:
     ) -> tuple[Result, ...]:
         _require_plain(job)
         async with plan or GenerationPlan(
-            self.provider, job, output=output, secrets=self.provider.secrets
+            self.provider, job, output=output, secrets=self.provider.secrets, store=self.store
         ) as units:
             return await self._run_batch(units, job.max_concurrency, on_event=on_event, stop=stop)
 
@@ -161,7 +163,7 @@ class Runner:
         if job.matrix_axes is None:
             raise validation_error(ValueError("Use run_all for jobs without matrix_axes"))
         async with plan or GenerationPlan(
-            self.provider, job, output=output, secrets=self.provider.secrets
+            self.provider, job, output=output, secrets=self.provider.secrets, store=self.store
         ) as units:
             pending = tuple(unit for unit in units if not unit.skipped)
 
@@ -212,7 +214,9 @@ class Runner:
     async def run_unit(self, unit: GenerationUnit, *, on_event=None, stop=None) -> Result:
         self.provider.secrets.update(unit._secrets)
         parameters = (
-            unit.parameters if unit.parameters is not None else self.provider.validate(unit.job)
+            unit.parameters
+            if unit.parameters is not None
+            else self.provider.validate(unit.job, store=self.store)
         )
         if unit._parameter_values is not None:
             paths = {str(path) for path in self.provider._local_inputs(parameters)}

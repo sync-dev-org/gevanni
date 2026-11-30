@@ -1,27 +1,27 @@
 """Provider-independent JSON input contracts for image, speech and music models."""
 
-import mimetypes
 from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
+from gevanni.inputs import LocalFile, input_mime, resolve_local
 from gevanni.models import Model
 
 
 class MediaParameters(Model):
     prompt: str = Field(min_length=1)
-    images: list[Path] = Field(default_factory=list)
-    videos: list[Path] = Field(default_factory=list)
+    images: list[LocalFile] = Field(default_factory=list)
+    videos: list[LocalFile] = Field(default_factory=list)
 
     @field_validator("images", "videos")
     @classmethod
-    def local_media(cls, paths: list[Path], info: ValidationInfo) -> list[Path]:
+    def local_media(cls, paths: list[LocalFile], info: ValidationInfo) -> list[LocalFile]:
         base_dir = (info.context or {}).get("base_dir", Path.cwd())
-        resolved = [(base_dir / path).resolve() for path in paths]
+        resolved = [resolve_local(path, base_dir) for path in paths]
         media_type = "image" if info.field_name == "images" else "video"
         for path in resolved:
-            mime = mimetypes.guess_type(path.name)[0]
+            mime = input_mime(path)
             if not path.is_file():
                 raise ValueError(f"Local input file does not exist: {path}")
             if mime is None or mime.split("/", 1)[0] != media_type:
@@ -50,7 +50,7 @@ class ImageParameters(MediaParameters):
     thinking_level: Literal["minimal", "medium", "high"] | None = None
     tools: list[GoogleSearchTool] = Field(default_factory=list)
     system_instruction: str | None = None
-    documents: list[Path] = Field(default_factory=list)
+    documents: list[LocalFile] = Field(default_factory=list)
     safety_settings: list[SafetySetting] | None = None
 
     aspect_ratio: (
@@ -76,20 +76,20 @@ class ImageParameters(MediaParameters):
 
     @field_validator("documents")
     @classmethod
-    def local_pdfs(cls, paths: list[Path], info: ValidationInfo) -> list[Path]:
+    def local_pdfs(cls, paths: list[LocalFile], info: ValidationInfo) -> list[LocalFile]:
         base_dir = (info.context or {}).get("base_dir", Path.cwd())
-        resolved = [(base_dir / path).resolve() for path in paths]
+        resolved = [resolve_local(path, base_dir) for path in paths]
         for path in resolved:
             if not path.is_file():
                 raise ValueError(f"Local input file does not exist: {path}")
-            if mimetypes.guess_type(path.name)[0] != "application/pdf":
+            if input_mime(path) != "application/pdf":
                 raise ValueError(f"Input file must have application/pdf MIME type: {path}")
         return resolved
 
 
 class ProImageParameters(ImageParameters):
     # The model card contradicts itself about video input, so do not accept it.
-    videos: list[Path] = Field(default_factory=list, max_length=0)
+    videos: list[LocalFile] = Field(default_factory=list, max_length=0)
     thinking_level: Literal["high"] | None = None
 
     @field_validator("tools")
@@ -116,7 +116,7 @@ class Flash25ImageParameters(ImageParameters):
         Literal["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"] | None
     ) = None
     image_size: None = None
-    videos: list[Path] = Field(default_factory=list, max_length=0)
+    videos: list[LocalFile] = Field(default_factory=list, max_length=0)
     thinking_level: None = None
     tools: list[GoogleSearchTool] = Field(default_factory=list, max_length=0)
 
@@ -163,9 +163,9 @@ class TTSParameters(Model):
 
 class MusicParameters(Model):
     prompt: str = Field(min_length=1)
-    images: list[Path] = Field(default_factory=list)
+    images: list[LocalFile] = Field(default_factory=list)
 
     @field_validator("images")
     @classmethod
-    def local_images(cls, paths: list[Path], info: ValidationInfo) -> list[Path]:
+    def local_images(cls, paths: list[LocalFile], info: ValidationInfo) -> list[LocalFile]:
         return MediaParameters.local_media(paths, info)

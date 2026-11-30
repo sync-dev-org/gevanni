@@ -344,6 +344,15 @@ wheels = [
 ]
 
 [[package]]
+name = "digestore"
+version = "0.2.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/3f/a3/ed08ae6f91ac9931a665fac77dbc91b68fffaf0603cc7408ed4c189f3a73/digestore-0.2.1.tar.gz", hash = "sha256:c586296babd4c1b471f224b8b727c55a1ab10fe11156337d05ab45f124728e8c", size = 18325, upload-time = "2026-11-30T19:43:37.043Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7b/cb/0ea1a5653ce287ac3feb98f7a9344807d2d1c170036167df1ea6b524be6f/digestore-0.2.1-py3-none-any.whl", hash = "sha256:77196175f0f9a1155bbf132e92475eb129c44d4ef65fd89f6b8198d77f91c8b1", size = 6929, upload-time = "2026-11-30T19:43:35.957Z" },
+]
+
+[[package]]
 name = "execnet"
 version = "2.1.2"
 source = { registry = "https://pypi.org/simple" }
@@ -374,6 +383,7 @@ wheels = [
 name = "gevanni"
 source = { editable = "." }
 dependencies = [
+    { name = "digestore" },
     { name = "google-auth", extra = ["requests"] },
     { name = "httpx" },
     { name = "pydantic" },
@@ -400,6 +410,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "digestore", specifier = ">=0.2.1,<0.3" },
     { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.165.0" },
     { name = "google-auth", extras = ["requests"], specifier = ">=2" },
     { name = "httpx", specifier = ">=0.27" },
