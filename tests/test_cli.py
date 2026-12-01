@@ -287,9 +287,8 @@ def test_added_provider_uses_common_validation_runner_and_storage(
     tmp_path, write_job, raw_response, monkeypatch, create_cli
 ):
     """A new provider with different parameters runs beside Gemini through the common commands."""
-    from gevanni.core import Media
+    from gevanni.core import Media, default_registry
     from gevanni.core.models import Model
-    from gevanni.core.providers import default_registry
     from gevanni.core.providers.base import Interaction, Provider
 
     class Stamp(Model):

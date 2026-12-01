@@ -418,7 +418,7 @@ def test_path_lease_spans_send_and_is_returned_when_send_fails(tmp_path, failure
     """Even an aborted HTTP body keeps its borrowed path until send has unwound."""
     import io
 
-    from gevanni.server.artifacts import ArtifactResponse
+    from gevanni.server.responses import ArtifactResponse
 
     store = Store(tmp_path)
     saved = store.put(io.BytesIO(b"bytes"))

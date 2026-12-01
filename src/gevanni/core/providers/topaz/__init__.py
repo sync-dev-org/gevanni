@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 from gevanni.core.errors import AcceptedInteractionError, HTTPErrorDetails
-from gevanni.core.inputs import InputFile, input_mime
+from gevanni.core.inputs import InputFile, input_mime, materialize
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
@@ -151,6 +151,41 @@ class TopazProvider(Provider):
         if isinstance(download, dict) and "expiresAt" in download:
             metadata["download_expires_at"] = download["expiresAt"]
         return metadata
+
+    @classmethod
+    def prepare_estimate(cls, parameters: ImageJobConfig | VideoJobConfig) -> Any:
+        if isinstance(parameters, ImageJobConfig):
+            if parameters.source_file is None:
+                raise ValueError("Image estimate requires source_path")
+            with materialize(parameters.source_file) as source:
+                try:
+                    import cv2
+                except ModuleNotFoundError:
+                    raise ValueError(
+                        "Install gevanni[media] to read local media metadata"
+                    ) from None
+                image = cv2.imread(str(source))
+            if image is None:
+                raise ValueError("Could not read source image dimensions")
+            height, width = image.shape[:2]
+            fields = parameters.to_form_fields()
+            fields.update(input_width=str(width), input_height=str(height))
+            return "image", fields
+        if parameters.express:
+            raise ValueError("Express video estimates are available only after submission")
+        return "video", parameters.to_create_request_payload()
+
+    async def estimate(self, prepared: Any) -> Any:
+        kind, payload = prepared
+        if kind == "image":
+            response = await self.client.request("POST", "image/v1/estimate-gen", data=payload)
+        else:
+            response = await self.client.request("POST", "video/", json=payload, create=True)
+        return response.json()
+
+    async def credits(self) -> Any:
+        response = await self.client.request("GET", "account/v1/credits/balance", retry=True)
+        return response.json()
 
     async def create(self, job: Job, parameters: ImageJobConfig | VideoJobConfig) -> Interaction:
         if isinstance(parameters, ImageJobConfig):

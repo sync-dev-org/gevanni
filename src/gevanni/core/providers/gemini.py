@@ -126,6 +126,5 @@ class GeminiProvider(GoogleInteractionsProvider):
 
     @classmethod
     def connection(cls) -> tuple[str, dict[str, str]]:
-        from gevanni.core.auth import gemini_connection
-
-        return gemini_connection()
+        config = GeminiConfig().resolved()
+        return config.base_url, {"x-goog-api-key": config.api_key}

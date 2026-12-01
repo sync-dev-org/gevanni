@@ -7,7 +7,7 @@ import pytest
 from test_iterations import image_payload
 from test_server_jobs import ServiceProvider, job, until
 
-from gevanni.core.providers import ProviderRegistry
+from gevanni.core import ProviderRegistry
 from gevanni.server import create_app
 
 

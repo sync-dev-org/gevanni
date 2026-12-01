@@ -16,16 +16,23 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from gevanni.core import APIError, GevanniError, JobValidationError, TransportError
-from gevanni.core.auth import redact
-from gevanni.core.providers import ProviderRegistry, default_registry
-from gevanni.core.providers.base import Provider
-from gevanni.server import Session
-from gevanni.server.artifacts import ArtifactResponse, export_artifacts, extension, file_work
+from gevanni.core import (
+    APIError,
+    GevanniError,
+    JobValidationError,
+    Provider,
+    ProviderRegistry,
+    TransportError,
+    default_registry,
+    redact,
+)
+from gevanni.server.artifacts import export_artifacts, extension, file_work
 from gevanni.server.failures import RecordWriteError, error_payload
-from gevanni.server.jobs import JobService
+from gevanni.server.jobs import JobService, JobServiceError
 from gevanni.server.paths import resolve_path
-from gevanni.server.provider_operations import account_credits, estimate_job, upload_file
+from gevanni.server.provider_operations import estimate_job, upload_file
+from gevanni.server.responses import ArtifactResponse
+from gevanni.server.session import Session
 from gevanni.server.validation import validate_job
 
 WEBUI_DIR = Path(__file__).resolve().with_name("webui")
@@ -183,6 +190,14 @@ def create_app(
             status_code=error.status_code,
         )
 
+    @app.exception_handler(JobServiceError)
+    async def job_service_error(request: Request, error: JobServiceError):
+        return json_response(
+            app,
+            {"error": {"type": "http_error", "message": str(error)}},
+            status_code={"not_found": 404, "conflict": 409}[error.kind],
+        )
+
     @app.exception_handler(RecordWriteError)
     async def record_error(request: Request, error: RecordWriteError):
         return json_response(
@@ -230,7 +245,7 @@ def create_app(
     @app.post("/api/providers/fal/uploads", status_code=201)
     async def fal_upload(file: Annotated[UploadFile, File()]):
         try:
-            payload = await upload_file(get_provider("fal"), file, transport=transport)
+            payload = await upload_file(app.state.sessions[get_provider("fal").name], file)
         finally:
             await file.close()
         return json_response(app, payload, status_code=201)
@@ -238,17 +253,16 @@ def create_app(
     @app.post("/api/providers/topaz/jobs/estimate")
     async def topaz_estimate(payload: Annotated[dict[str, Any], Body()]):
         result = await estimate_job(
-            get_provider("topaz"),
+            app.state.sessions[get_provider("topaz").name],
             payload,
             root=app.state.root,
             store=app.state.input_store,
-            transport=transport,
         )
         return json_response(app, result)
 
     @app.get("/api/providers/topaz/credits")
     async def topaz_credits():
-        return json_response(app, await account_credits(get_provider("topaz"), transport=transport))
+        return json_response(app, await app.state.sessions[get_provider("topaz").name].credits())
 
     @app.post("/api/providers/{provider}/jobs", status_code=202)
     async def submit(provider: str, payload: Annotated[dict[str, Any], Body()]):

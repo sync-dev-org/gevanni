@@ -16,7 +16,7 @@ from test_iterations import image_payload
 from typer.testing import CliRunner
 
 from gevanni.cli import create_app
-from gevanni.core.providers import ProviderRegistry
+from gevanni.core import ProviderRegistry
 from gevanni.core.providers.gemini import GeminiProvider
 
 

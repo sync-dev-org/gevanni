@@ -8,8 +8,14 @@ from provider_example import ExampleConfig, ExampleModel, ExampleProvider
 from task_support import run_task
 from typer.testing import CliRunner
 
-from gevanni.core import APIError, GeminiConfig, GevanniError, JobValidationError, Session
-from gevanni.core.providers import ProviderRegistry
+from gevanni.core import (
+    APIError,
+    GeminiConfig,
+    GevanniError,
+    JobValidationError,
+    ProviderRegistry,
+    Session,
+)
 from gevanni.server import Job
 
 

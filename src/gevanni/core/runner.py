@@ -8,14 +8,13 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from gevanni.core.errors import AcceptedInteractionError, public_error
+from gevanni.core.events import GenerationEvent, GenerationObserver
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
-from gevanni.core.providers.base import _NO_VALUE, Interaction, Provider
+from gevanni.core.providers.base import NO_VALUE, Interaction, Provider
 from gevanni.core.results import (
     Artifact,
-    GenerationEvent,
-    GenerationObserver,
     InteractionReference,
     Result,
     redact_result,
@@ -312,7 +311,7 @@ class Runner:
         )
         media = () if result.receipt is not None else interaction.media
         if not media and result.receipt is None:
-            if interaction.value is _NO_VALUE:
+            if interaction.value is NO_VALUE:
                 raise ValueError(
                     f"Interaction {interaction.request_id} completed without model media output"
                 )

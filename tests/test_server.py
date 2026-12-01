@@ -10,7 +10,7 @@ import pytest
 from digestore import Store
 from typer.testing import CliRunner
 
-from gevanni.core.providers import default_registry
+from gevanni.core import default_registry
 from gevanni.server import Job, Session
 
 TestClient = pytest.importorskip("fastapi.testclient").TestClient

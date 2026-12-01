@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel
 
@@ -21,11 +21,9 @@ from gevanni.core.media import Media
 from gevanni.core.models import Model
 from gevanni.core.results import ExternalReceipt, InteractionReference
 
-if TYPE_CHECKING:
-    pass
+__all__ = ["AcceptanceObserver", "Interaction", "NO_VALUE", "Provider"]
 
-
-_NO_VALUE = object()
+NO_VALUE = object()
 
 
 @dataclass(frozen=True)
@@ -43,7 +41,7 @@ class Interaction:
     provider_status: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
     receipt: ExternalReceipt | None = None
-    value: Any = _NO_VALUE
+    value: Any = NO_VALUE
     submission: Literal["complete", "incomplete", "canceling"] | None = None
 
 
@@ -173,6 +171,23 @@ class Provider(ABC):
         _, headers = self.connection()
         self.secrets.update(headers.values())
         return headers
+
+    async def upload_file(self, path: Path) -> str:
+        """Upload caller-supplied bytes to a provider's input storage."""
+        raise ValueError(f"{self.name} does not support file uploads")
+
+    @classmethod
+    def prepare_estimate(cls, parameters: Model) -> Any:
+        """Prepare a provider-defined estimate without credentials or HTTP."""
+        raise ValueError(f"{cls.name} does not support estimates")
+
+    async def estimate(self, prepared: Any) -> Any:
+        """Send the value prepared by this adapter and return its estimate."""
+        raise ValueError(f"{self.name} does not support estimates")
+
+    async def credits(self) -> Any:
+        """Return the provider's account credit information."""
+        raise ValueError(f"{self.name} does not support account credits")
 
     @abstractmethod
     async def create(self, job: Job, parameters: Model) -> Interaction:

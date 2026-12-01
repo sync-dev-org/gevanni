@@ -1,0 +1,633 @@
+# SP-GEVANNI-122: package boundaries and public root interfaces.
+# SP-GEVANNI-124/125: explicit dependencies inside core and server.
+# No layer-based implicit permissions or migration exceptions.
+source_roots = ["src"]
+root_module = "forbid"
+ignore_type_checking_imports = false
+forbid_circular_dependencies = true
+
+[rules]
+unused_ignore_directives = "error"
+
+[[modules]]
+path = "gevanni"
+depends_on = ["gevanni.cli"]
+
+[[modules]]
+path = "gevanni._service_cli"
+depends_on = []
+
+[[modules]]
+path = "gevanni.cli"
+depends_on = ["gevanni._service_cli", "gevanni.core", "gevanni.server"]
+
+[[modules]]
+path = "gevanni.core"
+depends_on = [
+    "gevanni.core.errors",
+    "gevanni.core.events",
+    "gevanni.core.inputs",
+    "gevanni.core.jobs",
+    "gevanni.core.media",
+    "gevanni.core.models",
+    "gevanni.core.providers.base",
+    "gevanni.core.providers.fal",
+    "gevanni.core.providers.gemini",
+    "gevanni.core.providers.openai",
+    "gevanni.core.providers.topaz",
+    "gevanni.core.providers.vertex_ai",
+    "gevanni.core.redaction",
+    "gevanni.core.registry",
+    "gevanni.core.results",
+    "gevanni.core.session",
+]
+
+[[modules]]
+path = "gevanni.core.errors"
+depends_on = ["gevanni.core.redaction", "gevanni.core.results"]
+
+[[modules]]
+path = "gevanni.core.events"
+depends_on = ["gevanni.core.errors", "gevanni.core.jobs", "gevanni.core.results"]
+
+[[modules]]
+path = "gevanni.core.http"
+depends_on = ["gevanni.core.errors"]
+
+[[modules]]
+path = "gevanni.core.inputs"
+depends_on = []
+
+[[modules]]
+path = "gevanni.core.jobs"
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs"]
+
+[[modules]]
+path = "gevanni.core.media"
+depends_on = []
+
+[[modules]]
+path = "gevanni.core.models"
+depends_on = []
+
+[[modules]]
+path = "gevanni.core.parameters"
+depends_on = ["gevanni.core.inputs", "gevanni.core.models"]
+
+[[modules]]
+path = "gevanni.core.providers"
+depends_on = []
+
+[[modules]]
+path = "gevanni.core.providers._fal_bria"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_flux"
+depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_gemini_omni"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_gemini_tts"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_gpt_image"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_grok"
+depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_happy_horse"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_heygen"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_hyper3d"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_ideogram"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_idol"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_iris"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_kandinsky6"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_kling_o3"
+depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_kling_v3"
+depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_kling_v4"
+depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_kling_v4_image"
+depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_kotoba"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_krea"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_ltx"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_luma"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_lyria"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_mai"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_meshy"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_minimax"
+depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_models"
+depends_on = ["gevanni.core.inputs", "gevanni.core.models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_mureka"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_nano_banana"
+depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_other"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_pixverse"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_qwen_audio"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_recraft"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_sam"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_seed_tts"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_seedance"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_seedream"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_sonilo"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_topaz"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_veo3"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_vidu"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_wan"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._google"
+depends_on = [
+    "gevanni.core.errors",
+    "gevanni.core.inputs",
+    "gevanni.core.jobs",
+    "gevanni.core.media",
+    "gevanni.core.models",
+    "gevanni.core.parameters",
+    "gevanni.core.providers.base",
+    "gevanni.core.results",
+]
+
+[[modules]]
+path = "gevanni.core.providers.base"
+depends_on = [
+    "gevanni.core.errors",
+    "gevanni.core.http",
+    "gevanni.core.inputs",
+    "gevanni.core.jobs",
+    "gevanni.core.media",
+    "gevanni.core.models",
+    "gevanni.core.results",
+]
+
+[[modules]]
+path = "gevanni.core.providers.fal"
+depends_on = [
+    "gevanni.core.errors",
+    "gevanni.core.http",
+    "gevanni.core.inputs",
+    "gevanni.core.jobs",
+    "gevanni.core.media",
+    "gevanni.core.models",
+    "gevanni.core.providers._fal_bria",
+    "gevanni.core.providers._fal_flux",
+    "gevanni.core.providers._fal_gemini_omni",
+    "gevanni.core.providers._fal_gemini_tts",
+    "gevanni.core.providers._fal_gpt_image",
+    "gevanni.core.providers._fal_grok",
+    "gevanni.core.providers._fal_happy_horse",
+    "gevanni.core.providers._fal_heygen",
+    "gevanni.core.providers._fal_hyper3d",
+    "gevanni.core.providers._fal_ideogram",
+    "gevanni.core.providers._fal_idol",
+    "gevanni.core.providers._fal_iris",
+    "gevanni.core.providers._fal_kandinsky6",
+    "gevanni.core.providers._fal_kling_o3",
+    "gevanni.core.providers._fal_kling_v3",
+    "gevanni.core.providers._fal_kling_v4",
+    "gevanni.core.providers._fal_kling_v4_image",
+    "gevanni.core.providers._fal_kotoba",
+    "gevanni.core.providers._fal_krea",
+    "gevanni.core.providers._fal_ltx",
+    "gevanni.core.providers._fal_luma",
+    "gevanni.core.providers._fal_lyria",
+    "gevanni.core.providers._fal_mai",
+    "gevanni.core.providers._fal_meshy",
+    "gevanni.core.providers._fal_minimax",
+    "gevanni.core.providers._fal_models",
+    "gevanni.core.providers._fal_mureka",
+    "gevanni.core.providers._fal_nano_banana",
+    "gevanni.core.providers._fal_other",
+    "gevanni.core.providers._fal_pixverse",
+    "gevanni.core.providers._fal_qwen_audio",
+    "gevanni.core.providers._fal_recraft",
+    "gevanni.core.providers._fal_sam",
+    "gevanni.core.providers._fal_seed_tts",
+    "gevanni.core.providers._fal_seedance",
+    "gevanni.core.providers._fal_seedream",
+    "gevanni.core.providers._fal_sonilo",
+    "gevanni.core.providers._fal_topaz",
+    "gevanni.core.providers._fal_veo3",
+    "gevanni.core.providers._fal_vidu",
+    "gevanni.core.providers._fal_wan",
+    "gevanni.core.providers.base",
+    "gevanni.core.results",
+]
+
+[[modules]]
+path = "gevanni.core.providers.gemini"
+depends_on = ["gevanni.core.inputs", "gevanni.core.parameters", "gevanni.core.providers._google"]
+
+[[modules]]
+path = "gevanni.core.providers.openai"
+depends_on = [
+    "gevanni.core.errors",
+    "gevanni.core.inputs",
+    "gevanni.core.jobs",
+    "gevanni.core.media",
+    "gevanni.core.models",
+    "gevanni.core.providers.base",
+    "gevanni.core.results",
+]
+
+[[modules]]
+path = "gevanni.core.providers.topaz"
+depends_on = [
+    "gevanni.core.errors",
+    "gevanni.core.inputs",
+    "gevanni.core.jobs",
+    "gevanni.core.media",
+    "gevanni.core.models",
+    "gevanni.core.providers.base",
+    "gevanni.core.providers.topaz.models",
+    "gevanni.core.results",
+]
+
+[[modules]]
+path = "gevanni.core.providers.topaz.models"
+depends_on = ["gevanni.core.inputs", "gevanni.core.models"]
+
+[[modules]]
+path = "gevanni.core.providers.vertex_ai"
+depends_on = [
+    "gevanni.core.http",
+    "gevanni.core.inputs",
+    "gevanni.core.jobs",
+    "gevanni.core.media",
+    "gevanni.core.models",
+    "gevanni.core.parameters",
+    "gevanni.core.providers._google",
+    "gevanni.core.providers.base",
+    "gevanni.core.sse",
+]
+
+[[modules]]
+path = "gevanni.core.redaction"
+depends_on = []
+
+[[modules]]
+path = "gevanni.core.registry"
+depends_on = [
+    "gevanni.core.providers.base",
+    "gevanni.core.providers.fal",
+    "gevanni.core.providers.gemini",
+    "gevanni.core.providers.openai",
+    "gevanni.core.providers.topaz",
+    "gevanni.core.providers.vertex_ai",
+]
+
+[[modules]]
+path = "gevanni.core.results"
+depends_on = ["gevanni.core.redaction"]
+
+[[modules]]
+path = "gevanni.core.runner"
+depends_on = [
+    "gevanni.core.errors",
+    "gevanni.core.events",
+    "gevanni.core.jobs",
+    "gevanni.core.media",
+    "gevanni.core.models",
+    "gevanni.core.providers.base",
+    "gevanni.core.results",
+]
+
+[[modules]]
+path = "gevanni.core.session"
+depends_on = [
+    "gevanni.core.errors",
+    "gevanni.core.events",
+    "gevanni.core.http",
+    "gevanni.core.jobs",
+    "gevanni.core.models",
+    "gevanni.core.providers.base",
+    "gevanni.core.redaction",
+    "gevanni.core.registry",
+    "gevanni.core.results",
+    "gevanni.core.runner",
+]
+
+[[modules]]
+path = "gevanni.core.sse"
+depends_on = []
+
+[[modules]]
+path = "gevanni.helper"
+depends_on = ["gevanni.core"]
+
+[[modules]]
+path = "gevanni.server"
+depends_on = [
+    "gevanni.core",
+    "gevanni.server.app",
+    "gevanni.server.schema",
+    "gevanni.server.session",
+    "gevanni.server.units",
+]
+
+[[modules]]
+path = "gevanni.server.app"
+depends_on = [
+    "gevanni.core",
+    "gevanni.server.artifacts",
+    "gevanni.server.failures",
+    "gevanni.server.jobs",
+    "gevanni.server.paths",
+    "gevanni.server.provider_operations",
+    "gevanni.server.responses",
+    "gevanni.server.session",
+    "gevanni.server.validation",
+]
+
+[[modules]]
+path = "gevanni.server.artifacts"
+depends_on = ["gevanni.core", "gevanni.helper", "gevanni.server.paths"]
+
+[[modules]]
+path = "gevanni.server.capacity"
+depends_on = []
+
+[[modules]]
+path = "gevanni.server.execution"
+depends_on = [
+    "gevanni.core",
+    "gevanni.server.artifacts",
+    "gevanni.server.failures",
+    "gevanni.server.records",
+    "gevanni.server.schema",
+    "gevanni.server.units",
+]
+
+[[modules]]
+path = "gevanni.server.failures"
+depends_on = ["gevanni.core"]
+
+[[modules]]
+path = "gevanni.server.jobs"
+depends_on = [
+    "gevanni.core",
+    "gevanni.helper",
+    "gevanni.server.artifacts",
+    "gevanni.server.capacity",
+    "gevanni.server.execution",
+    "gevanni.server.records",
+    "gevanni.server.store",
+]
+
+[[modules]]
+path = "gevanni.server.matrix"
+depends_on = ["gevanni.core", "gevanni.server.schema"]
+
+[[modules]]
+path = "gevanni.server.paths"
+depends_on = []
+
+[[modules]]
+path = "gevanni.server.provider_operations"
+depends_on = ["gevanni.core", "gevanni.server.paths", "gevanni.server.schema"]
+
+[[modules]]
+path = "gevanni.server.records"
+depends_on = ["gevanni.core"]
+
+[[modules]]
+path = "gevanni.server.responses"
+depends_on = ["gevanni.server.artifacts"]
+
+[[modules]]
+path = "gevanni.server.schema"
+depends_on = ["gevanni.core"]
+
+[[modules]]
+path = "gevanni.server.session"
+depends_on = ["gevanni.core", "gevanni.server.units"]
+
+[[modules]]
+path = "gevanni.server.store"
+depends_on = [
+    "gevanni.core",
+    "gevanni.server.failures",
+    "gevanni.server.paths",
+    "gevanni.server.records",
+]
+
+[[modules]]
+path = "gevanni.server.units"
+depends_on = ["gevanni.core", "gevanni.server.matrix", "gevanni.server.schema"]
+
+[[modules]]
+path = "gevanni.server.validation"
+depends_on = [
+    "gevanni.core",
+    "gevanni.server.paths",
+    "gevanni.server.schema",
+    "gevanni.server.session",
+]
+
+[[interfaces]]
+from = ["^gevanni\\.core$"]
+expose = [
+    "^APIError$",
+    "^AcceptedInteractionError$",
+    "^Artifact$",
+    "^ExternalReceipt$",
+    "^FalConfig$",
+    "^GeminiConfig$",
+    "^GenerationEvent$",
+    "^GenerationObserver$",
+    "^GevanniError$",
+    "^InputFile$",
+    "^InteractionReference$",
+    "^InteractionReferenceRequiredError$",
+    "^Job$",
+    "^JobFields$",
+    "^JobValidationError$",
+    "^LocalFile$",
+    "^Media$",
+    "^Model$",
+    "^ModelJobFields$",
+    "^OpenAIConfig$",
+    "^OperationNotSupportedError$",
+    "^Provider$",
+    "^ProviderRegistry$",
+    "^Result$",
+    "^Session$",
+    "^TopazConfig$",
+    "^TransportError$",
+    "^ValidationIssue$",
+    "^ValidationResult$",
+    "^VertexAIConfig$",
+    "^default_registry$",
+    "^input_mime$",
+    "^parameter_secrets$",
+    "^public_error$",
+    "^validation_error$",
+    "^redact$",
+    "^redact_value$",
+    "^redact_result$",
+    "^redact_reference$",
+]
+
+[[interfaces]]
+from = ["^gevanni\\.server$"]
+expose = [
+    "^create_app$",
+    "^Job$",
+    "^Session$",
+    "^GenerationPlan$",
+    "^GenerationUnit$",
+    "^Artifact$",
+    "^ExternalReceipt$",
+    "^GenerationEvent$",
+    "^GenerationObserver$",
+    "^Result$",
+    "^serve$",
+]
+
+[[interfaces]]
+from = ["^gevanni\\.helper$"]
+expose = [
+    "^EmbeddingReport$",
+    "^HelperReport$",
+    "^HelperWarning$",
+    "^build_result_record$",
+    "^embed_result_metadata$",
+    "^write_comparison$",
+    "^write_contact_sheet$",
+    "^write_result_json$",
+    "^write_thumbnail$",
+]
+
+[[interfaces]]
+from = ["^gevanni\\.core\\.providers\\.base$"]
+expose = [
+    "^Provider$",
+    "^Interaction$",
+    "^AcceptanceObserver$",
+    "^NO_VALUE$",
+]
+
+[[interfaces]]
+from = ["^gevanni\\.server$"]
+expose = [
+    "^serve$",
+]
+visibility = ["gevanni.cli"]
+exclusive = true
+
+[[interfaces]]
+from = ["^gevanni\\.core$"]
+expose = [
+    "^Provider$",
+    "^ProviderRegistry$",
+    "^default_registry$",
+]
+visibility = ["gevanni.cli"]
+exclusive = true

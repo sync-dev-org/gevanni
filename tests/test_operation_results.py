@@ -281,8 +281,7 @@ def test_submission_failure_preserves_acceptance_only_after_an_id_is_obtained(ac
 @pytest.mark.req("SP-GEVANNI-47")
 def test_provider_requires_reference_for_bare_id_but_cli_uses_job_model(tmp_path, create_cli):
     """Model-dependent operations reject bare IDs and accept the CLI job's model."""
-    from gevanni.core import InteractionReferenceRequiredError
-    from gevanni.core.providers import ProviderRegistry
+    from gevanni.core import InteractionReferenceRequiredError, ProviderRegistry
 
     requests = []
 
@@ -680,7 +679,7 @@ def test_cli_returns_receipts_and_preserves_the_output_without_result_metadata(
     tmp_path, create_cli
 ):
     """The CLI adds an external receipt and keeps result metadata in the library only."""
-    from gevanni.core.providers import ProviderRegistry
+    from gevanni.core import ProviderRegistry
 
     registry = ProviderRegistry()
     registry.register(ContractProvider)

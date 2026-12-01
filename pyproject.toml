@@ -52,6 +52,7 @@ include = [
     "/webui/",
     "/scripts/",
     "/pyproject.toml",
+    "/tach.toml",
     "/uv.lock",
     "/.python-version",
     "/README.md",

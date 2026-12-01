@@ -7,7 +7,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from gevanni.core.providers import default_registry
+from gevanni.core import default_registry
 from gevanni.server import Job
 
 TestClient = pytest.importorskip("fastapi.testclient").TestClient

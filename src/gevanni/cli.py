@@ -6,8 +6,7 @@ from typing import Annotated
 import typer
 
 from gevanni._service_cli import command as service_command
-from gevanni.core.providers import ProviderRegistry, default_registry
-from gevanni.core.providers.base import Provider
+from gevanni.core import Provider, ProviderRegistry, default_registry
 
 ConfigPath = Annotated[
     Path, typer.Option("--config", "-c", exists=True, dir_okay=False, readable=True)

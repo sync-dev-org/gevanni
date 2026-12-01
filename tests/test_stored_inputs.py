@@ -11,8 +11,7 @@ from digestore import Store
 from fastapi.testclient import TestClient
 from input_schema import STORED_INPUT_SCHEMA
 
-from gevanni.core import APIError, JobValidationError
-from gevanni.core.providers import default_registry
+from gevanni.core import APIError, JobValidationError, default_registry
 from gevanni.core.providers.gemini import GeminiConfig, GeminiProvider
 from gevanni.server import GenerationUnit, Job, Session, create_app
 

@@ -9,8 +9,7 @@ from provider_example import ExampleProvider
 from test_iterations import image_payload as image_payload
 from test_matrix import MatrixModel
 
-from gevanni.core import InteractionReference
-from gevanni.core.providers import ProviderRegistry
+from gevanni.core import InteractionReference, ProviderRegistry
 from gevanni.server import ExternalReceipt
 
 pytest.importorskip("fastapi")

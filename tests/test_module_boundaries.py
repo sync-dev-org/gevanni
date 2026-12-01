@@ -1,0 +1,19 @@
+"""The same architecture check runs locally and in the full pytest suite."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.req("SP-GEVANNI-122")
+@pytest.mark.req("SP-GEVANNI-124")
+@pytest.mark.req("SP-GEVANNI-125")
+def test_module_boundaries():
+    """Modules use the declared public dependencies without dependency cycles."""
+    result = subprocess.run(
+        ["tach", "check"], cwd=ROOT, text=True, capture_output=True, check=False
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

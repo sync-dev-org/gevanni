@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("fastapi")
 from test_server_jobs import ServiceProvider, image_payload, job
 
-from gevanni.core.providers import ProviderRegistry
+from gevanni.core import ProviderRegistry
 
 
 @pytest.fixture

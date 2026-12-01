@@ -6,8 +6,6 @@ import shutil
 from contextlib import suppress
 from pathlib import Path
 
-from starlette.responses import FileResponse, Response
-
 from gevanni.core import Media
 from gevanni.helper import build_result_record, embed_result_metadata
 from gevanni.server.paths import resolve_path
@@ -129,21 +127,6 @@ def store_artifacts(store, record, task, job, result, *, secrets=()):
     return artifacts, warnings
 
 
-class ArtifactResponse(Response):
-    """The path lease covers headers, body, ranges, disconnects and send errors."""
-
-    def __init__(self, store, artifact, *, filename):
-        super().__init__()
-        self.store, self.artifact, self.filename = store, artifact, filename
-
-    async def __call__(self, scope, receive, send):
-        with self.store.materialize(
-            self.artifact["digest"].removeprefix("sha256:"), suffix=extension(self.artifact)
-        ) as path:
-            response = FileResponse(
-                path,
-                media_type=self.artifact["mime_type"] or "application/octet-stream",
-                filename=self.filename,
-                content_disposition_type="inline",
-            )
-            await response(scope, receive, send)
+def artifact_path(store, artifact):
+    """Lend recorded bytes until the caller finishes reading the artifact."""
+    return store.materialize(artifact["digest"].removeprefix("sha256:"), suffix=extension(artifact))

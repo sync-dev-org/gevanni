@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
-from gevanni.core.auth import redact
-
-if TYPE_CHECKING:
-    from gevanni.core.errors import GevanniError
-    from gevanni.core.jobs import Job
+from gevanni.core.redaction import redact
 
 
 @dataclass(frozen=True)
@@ -68,19 +64,6 @@ class Result:
     def __post_init__(self) -> None:
         if self.reference is None:
             object.__setattr__(self, "reference", InteractionReference(self.request_id))
-
-
-@dataclass(frozen=True)
-class GenerationEvent:
-    """Acceptance, completed submission or outcome of one provider operation."""
-
-    kind: Literal["accepted", "submitted", "finished"]
-    job: Job
-    result: Result | None = None
-    error: GevanniError | None = None
-
-
-GenerationObserver = Callable[[GenerationEvent], Awaitable[None] | None]
 
 
 def redact_value(value: Any, secrets: Iterable[str]) -> Any:

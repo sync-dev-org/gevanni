@@ -2,18 +2,21 @@
 
 import asyncio
 from collections.abc import Iterable
+from pathlib import Path
 from typing import Any, Self
 
 import httpx
 from digestore import Store
 
 from gevanni.core.errors import public_error, validation_error
+from gevanni.core.events import GenerationObserver
 from gevanni.core.http import RestClient
 from gevanni.core.jobs import Job, parameter_secrets
 from gevanni.core.models import Model
-from gevanni.core.providers import default_registry
 from gevanni.core.providers.base import Provider
-from gevanni.core.results import GenerationObserver, InteractionReference, Result, ValidationResult
+from gevanni.core.redaction import redact
+from gevanni.core.registry import default_registry
+from gevanni.core.results import InteractionReference, Result, ValidationResult, redact_value
 from gevanni.core.runner import Runner
 
 
@@ -129,6 +132,39 @@ class Session:
             return ValidationResult(app_id=job.app_id)
         except ValueError as error:
             raise validation_error(error, self.secrets) from None
+
+    async def upload_file(self, path: Path) -> str:
+        """Upload a local file using the same configuration and secrets as generation."""
+        try:
+            runner = await self._get_runner()
+            return redact(await runner.provider.upload_file(path), self.secrets)
+        except Exception as error:
+            raise public_error(error, self.secrets) from None
+
+    async def estimate(self, job: Job, *, parameters: Model | None = None) -> Any:
+        """Validate an estimate before authentication and return the provider's JSON value."""
+        try:
+            try:
+                if parameters is None:
+                    parameters = self._provider_type.validate(job, store=self._store)
+                elif not isinstance(parameters, self._provider_type.model_for(job.app_id)):
+                    raise ValueError("Parameters do not match the job's provider model")
+                self.register_secrets(parameter_secrets(parameters))
+                prepared = await asyncio.to_thread(self._provider_type.prepare_estimate, parameters)
+            except ValueError as error:
+                raise validation_error(error, self.secrets) from None
+            runner = await self._get_runner()
+            return redact_value(await runner.provider.estimate(prepared), self.secrets)
+        except Exception as error:
+            raise public_error(error, self.secrets) from None
+
+    async def credits(self) -> Any:
+        """Return account credits with the session's authentication and safe failure types."""
+        try:
+            runner = await self._get_runner()
+            return redact_value(await runner.provider.credits(), self.secrets)
+        except Exception as error:
+            raise public_error(error, self.secrets) from None
 
     async def run(
         self,

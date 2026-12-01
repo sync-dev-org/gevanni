@@ -15,8 +15,8 @@ from gevanni.core import (
     InteractionReference,
     Session,
     TopazConfig,
+    default_registry,
 )
-from gevanni.core.providers import default_registry
 from gevanni.core.providers.topaz import TopazProvider
 from gevanni.server import Job
 

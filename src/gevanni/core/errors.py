@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 
-from gevanni.core.auth import redact
+from gevanni.core.redaction import redact
 from gevanni.core.results import (
     ExternalReceipt,
     InteractionReference,

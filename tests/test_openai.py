@@ -13,9 +13,9 @@ from gevanni.core import (
     GevanniError,
     JobValidationError,
     Session,
+    default_registry,
 )
 from gevanni.core.http import RestClient, RetryPolicy
-from gevanni.core.providers import default_registry
 from gevanni.core.results import InteractionReference
 from gevanni.core.runner import Runner
 from gevanni.server import Job
@@ -221,7 +221,7 @@ def test_cancel_does_not_claim_cancellation_when_response_has_already_completed(
 def test_connection_settings_override_only_supplied_environment_fields(explicit):
     """Supplied key and base URL independently override their environment defaults."""
     from gevanni.core import OpenAIConfig
-    from gevanni.core.config import OpenAIConfig as Settings
+    from gevanni.core.providers.openai import OpenAIConfig as Settings
 
     assert OpenAIConfig is Settings
     config = OpenAIConfig(

@@ -18,6 +18,7 @@ def create_app(*args, **kwargs):
 
 __all__ = [
     "create_app",
+    "serve",
     "Job",
     "Session",
     "GenerationPlan",

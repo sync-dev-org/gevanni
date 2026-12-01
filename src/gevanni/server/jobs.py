@@ -4,8 +4,6 @@ import asyncio
 import copy
 from uuid import uuid4
 
-from fastapi import HTTPException
-
 from gevanni.core import Result, redact_value
 from gevanni.helper import build_result_record
 from gevanni.server.artifacts import extension
@@ -13,6 +11,14 @@ from gevanni.server.capacity import UnitCapacity
 from gevanni.server.execution import TaskExecutor, now
 from gevanni.server.records import task_operation, task_snapshot
 from gevanni.server.store import JobStore
+
+
+class JobServiceError(Exception):
+    """A missing record or a conflicting job operation, independent of HTTP."""
+
+    def __init__(self, kind, message):
+        super().__init__(message)
+        self.kind = kind
 
 
 class JobService:
@@ -32,7 +38,7 @@ class JobService:
         try:
             return self.store.records[identifier]
         except KeyError:
-            raise HTTPException(404, "Job not found") from None
+            raise JobServiceError("not_found", "Job not found") from None
 
     def running(self, identifier):
         return (identifier in self.tasks and not self.tasks[identifier].done()) or (
@@ -157,7 +163,7 @@ class JobService:
         async with self.lock(identifier):
             record = self.record(identifier)
             if identifier in self.cancellations and not self.cancellations[identifier].done():
-                raise HTTPException(409, "Cancellation is still being processed")
+                raise JobServiceError("conflict", "Cancellation is still being processed")
             running = self.running(identifier)
             operations = []
             for task in record["tasks"]:
@@ -184,8 +190,8 @@ class JobService:
         async with self.lock(identifier):
             record = self.record(identifier)
             if self.running(identifier):
-                raise HTTPException(
-                    409, "Job is running; retrieve its status while generation continues"
+                raise JobServiceError(
+                    "conflict", "Job is running; retrieve its status while generation continues"
                 )
             self.schedule(record, retrieve_only=True)
         await asyncio.shield(self.tasks[identifier])
@@ -216,7 +222,7 @@ class JobService:
         async with self.lock(identifier):
             self.record(identifier)
             if self.running(identifier):
-                raise HTTPException(409, "Job is running; its record cannot be deleted")
+                raise JobServiceError("conflict", "Job is running; its record cannot be deleted")
             self.store.delete(identifier)
             self.units.pop(identifier, None)
             self.tasks.pop(identifier, None)
@@ -230,7 +236,7 @@ class JobService:
                 for artifact in task["artifacts"]:
                     if artifact["number"] == number and "digest" in artifact:
                         return artifact
-        raise HTTPException(404, "Artifact not found")
+        raise JobServiceError("not_found", "Artifact not found")
 
     async def close(self):
         for task in self.tasks.values():
