@@ -5,7 +5,10 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_seedream import SeedreamV5ProImageSize, SeedreamV5ProTextToImageConfig
+from gevanni.core.providers._fal_seedream import (
+    SeedreamV5ProImageSize,
+    SeedreamV5ProTextToImageConfig,
+)
 
 APP_ID = "bytedance/seedream/v5/pro/text-to-image"
 

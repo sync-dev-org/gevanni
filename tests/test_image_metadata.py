@@ -13,7 +13,7 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from gevanni import Artifact, Job, Output, Result
+from gevanni.server import Artifact, Job, Output, Result
 
 Image = pytest.importorskip("PIL.Image")
 
@@ -90,8 +90,8 @@ def test_saved_image_contains_runnable_redacted_record_without_changing_compress
     tmp_path, format, provider
 ):
     """Images retain safe replay records and identify the generating package, provider and model."""
-    from gevanni import embed_result_metadata, write_result_json
-    from gevanni.jobs import load_job
+    from gevanni.helper import embed_result_metadata, write_result_json
+    from gevanni.server.schema import load_job
 
     job, output, result, path = generation(
         tmp_path, format, **({"progressive": True} if format == "JPEG" else {})
@@ -163,7 +163,7 @@ def test_saved_image_contains_runnable_redacted_record_without_changing_compress
 @pytest.mark.req("SP-GEVANNI-97")
 def test_jpeg_retains_existing_exif_icc_orientation_and_scan(tmp_path):
     """Adding UserComment retains existing camera tags, nested tags and ICC bytes."""
-    from gevanni import embed_result_metadata
+    from gevanni.helper import embed_result_metadata
 
     exif = Image.Exif()
     exif[0x0112] = 6
@@ -207,7 +207,7 @@ def test_png_replaces_previous_gevanni_text_and_retains_other_chunks(tmp_path):
     """Updating the record replaces its keyword without dropping unrelated PNG metadata."""
     from PIL.PngImagePlugin import PngInfo
 
-    from gevanni import embed_result_metadata
+    from gevanni.helper import embed_result_metadata
 
     info = PngInfo()
     info.add_text("Author", "Camera")
@@ -235,7 +235,7 @@ def test_jpeg_with_thumbnail_directory_warns_without_losing_existing_tags(tmp_pa
     """A JPEG with IFD1 keeps all its original bytes when Pillow cannot preserve that directory."""
     from PIL import ExifTags
 
-    from gevanni import embed_result_metadata
+    from gevanni.helper import embed_result_metadata
 
     # Minimal TIFF: IFD0 orientation at offset 8, IFD1 description at 26,
     # and its six-byte ASCII value at 44. Image.save only creates the fixture.
@@ -268,7 +268,7 @@ def test_jpeg_with_thumbnail_directory_warns_without_losing_existing_tags(tmp_pa
 @pytest.mark.parametrize("large_field", ["job", "existing_exif"])
 def test_jpeg_overflow_warns_without_touching_the_saved_image(tmp_path, large_field):
     """An Exif record beyond APP1 capacity leaves the original generation file intact."""
-    from gevanni import embed_result_metadata
+    from gevanni.helper import embed_result_metadata
 
     exif = Image.Exif()
     if large_field == "existing_exif":
@@ -290,9 +290,9 @@ def test_jpeg_overflow_warns_without_touching_the_saved_image(tmp_path, large_fi
 @pytest.mark.parametrize("problem", ["invalid", "missing_media", "write", "parameters", "non_json"])
 def test_embedding_failures_warn_and_preserve_original_bytes(tmp_path, monkeypatch, problem):
     """Unavailable media, invalid input or a failed write cannot change generation success."""
-    import gevanni.helpers as helpers
-    from gevanni import embed_result_metadata
-    from gevanni.jobs import OutputJob
+    import gevanni.helper as helpers
+    from gevanni.helper import embed_result_metadata
+    from gevanni.server.schema import OutputJob
 
     job, output, result, path = generation(tmp_path)
     if problem == "invalid":
@@ -330,7 +330,7 @@ def test_embedding_failures_warn_and_preserve_original_bytes(tmp_path, monkeypat
 @pytest.mark.parametrize("format", ["PNG", "JPEG"])
 def test_aggregate_helpers_embed_only_current_result_and_handle_blocked_json(tmp_path, format):
     """Each image keeps its own result while JSON appends history and can fail independently."""
-    from gevanni import write_result_helpers
+    from gevanni.helper import write_result_helpers
 
     job, output, result, path = generation(tmp_path, format)
     first = write_result_helpers(
@@ -383,8 +383,8 @@ def test_aggregate_helpers_embed_only_current_result_and_handle_blocked_json(tmp
 @pytest.mark.parametrize("aggregate", [False, True])
 def test_image_record_preserves_written_paths_and_local_input_hashes(tmp_path, format, aggregate):
     """Individual and aggregate helpers embed written paths and hashes of the actual input bytes."""
-    from gevanni import embed_result_metadata, write_result_helpers
-    from gevanni.jobs import StoredJob
+    from gevanni.helper import embed_result_metadata, write_result_helpers
+    from gevanni.server.schema import StoredJob
 
     _, _, result, path = generation(tmp_path, format)
     source = tmp_path / "source.png"
@@ -421,8 +421,8 @@ def test_image_record_preserves_written_paths_and_local_input_hashes(tmp_path, f
 @pytest.mark.parametrize("format", ["PNG", "JPEG"])
 def test_colon_in_local_input_name_is_hashed_like_provider_input(tmp_path, format):
     """Gemini local filenames containing a colon retain their path and hash in both records."""
-    from gevanni import write_result_helpers
-    from gevanni.providers.gemini import GeminiProvider
+    from gevanni.core.providers.gemini import GeminiProvider
+    from gevanni.helper import write_result_helpers
 
     _, output, result, path = generation(tmp_path, format)
     source = tmp_path / "source:1.png"
@@ -434,7 +434,7 @@ def test_colon_in_local_input_name_is_hashed_like_provider_input(tmp_path, forma
         },
         base_dir=tmp_path,
     )
-    assert GeminiProvider._local_inputs(GeminiProvider.validate(job)) == (source,)
+    assert GeminiProvider.local_inputs(GeminiProvider.validate(job)) == (source,)
     report = write_result_helpers(job, result, provider="gemini", output=output, folder=path.parent)
     assert not report.warnings
     sidecar = path.parent / "demo.json"
@@ -456,7 +456,7 @@ def test_colon_in_local_input_name_is_hashed_like_provider_input(tmp_path, forma
 @pytest.mark.parametrize("aggregate", [False, True])
 def test_missing_input_warns_without_embedding_or_writing_record(tmp_path, aggregate):
     """Unreadable input skips both record forms and keeps the generated image intact."""
-    from gevanni import embed_result_metadata, write_result_helpers
+    from gevanni.helper import embed_result_metadata, write_result_helpers
 
     job, output, result, path = generation(tmp_path)
     job = job.model_copy(update={"parameters": {"file": "missing.bin"}})
@@ -578,18 +578,21 @@ def test_rest_result_records_use_written_paths_relative_to_service_root(
 @pytest.mark.parametrize("operation", ["run", "fetch", "matrix"])
 @pytest.mark.parametrize("problem", [None, "invalid", "missing_media"])
 def test_cli_embeds_saved_outputs_and_reports_embedding_warnings(
-    tmp_path, write_job, monkeypatch, operation, problem
+    tmp_path,
+    write_job,
+    monkeypatch,
+    operation,
+    problem,
+    create_cli,
 ):
     """CLI run and fetch add the record after saving and keep success on embedding failure."""
     from test_result_helpers import response_images
-
-    from gevanni.cli import create_app
 
     original = b"invalid image" if problem == "invalid" else image_bytes()
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
     if problem == "missing_media":
         monkeypatch.setitem(sys.modules, "PIL", None)
-    app = create_app(
+    app = create_cli(
         transport=httpx.MockTransport(
             lambda request: httpx.Response(
                 200, json=response_images(base64.b64encode(original).decode())
@@ -601,14 +604,10 @@ def test_cli_embeds_saved_outputs_and_reports_embedding_warnings(
         if operation == "matrix"
         else {}
     )
-    args = [
-        "gemini",
-        "run" if operation == "matrix" else operation,
-        "-c",
-        str(write_job(**options)),
-    ]
+    config = write_job(**options)
+    args = ["gemini", "run" if operation == "matrix" else operation, "-c", str(config)]
     if operation == "fetch":
-        args += ["--request-id", "accepted"]
+        args = ["gemini", "fetch", "--job-id", create_cli.recover("gemini", config, "accepted")]
     outcome = CliRunner().invoke(app, args)
     assert outcome.exit_code == 0, outcome.output
     assert json.loads(outcome.stdout)["status"] == "completed"
@@ -618,7 +617,11 @@ def test_cli_embeds_saved_outputs_and_reports_embedding_warnings(
     else:
         for path in (tmp_path / "output").rglob("*.png"):
             embedded = read_record(path)
-            assert embedded["schema"] == "gevanni.result" and outcome.stderr == ""
+            assert embedded["schema"] == "gevanni.result" and (
+                outcome.stderr == ""
+                if operation == "fetch"
+                else outcome.stderr.startswith("Job accepted: ")
+            )
             assert embedded["generator"] == {
                 "name": "gevanni",
                 "version": version("gevanni"),

@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni import Job
-from gevanni.providers._fal_seedance import Seedance2ReferenceToVideoConfig
-from gevanni.providers.fal import FalProvider
+from gevanni.core.providers._fal_seedance import Seedance2ReferenceToVideoConfig
+from gevanni.core.providers.fal import FalProvider
+from gevanni.server import Job
 
 
 def validate_parameters(app_id, parameters):

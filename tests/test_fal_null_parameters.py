@@ -6,8 +6,9 @@ import json
 import httpx
 import pytest
 
-from gevanni import FalConfig, Job, Session
-from gevanni.providers.fal import FalProvider
+from gevanni.core import FalConfig
+from gevanni.core.providers.fal import FalProvider
+from gevanni.server import Job, Session
 
 
 def submitted_parameters(app_id, parameters):

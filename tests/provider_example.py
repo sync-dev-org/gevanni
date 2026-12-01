@@ -1,17 +1,14 @@
 """A provider declared independently of the library and its CLI."""
 
-import asyncio
 import base64
 import os
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from pydantic import field_validator
 
-from gevanni.http import RestClient
-from gevanni.media import Media
-from gevanni.models import Model
-from gevanni.providers.base import Interaction, Provider
+from gevanni.core.models import Model
+from gevanni.core.providers.base import Interaction, Provider
+from gevanni.server.media import Media
 
 
 @dataclass(frozen=True)
@@ -57,7 +54,7 @@ class ExampleProvider(Provider):
 
     @staticmethod
     def parse_error(status_code, body, headers):
-        from gevanni.errors import HTTPErrorDetails
+        from gevanni.core.errors import HTTPErrorDetails
 
         detail = body.get("error", {}) if isinstance(body, dict) else {}
         return HTTPErrorDetails(
@@ -104,23 +101,3 @@ class ExampleProvider(Provider):
         reference = self.operation_reference(request_id, "cancel")
         response = await self.client.request("POST", f"generations/{reference.request_id}/cancel")
         return self.interpret(response.json())
-
-    @classmethod
-    def configure_cli(cls, commands, *, transport):
-        import typer
-
-        @commands.command()
-        def upload(path: Path):
-            """Upload an input using the same declared settings and supplied transport."""
-            config = cls.resolve_config(None)
-
-            async def submit():
-                async with RestClient(
-                    config.base_url,
-                    headers={"X-Example-Key": config.api_key},
-                    transport=transport,
-                ) as client:
-                    response = await client.request("POST", "upload", json={"name": path.name})
-                    return response.json()["url"]
-
-            typer.echo(asyncio.run(submit()))

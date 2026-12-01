@@ -7,10 +7,10 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from gevanni import Job
-from gevanni.providers import _fal_gemini_omni as models
-from gevanni.providers._fal_models import FalModel as BaseFalConfig
-from gevanni.providers.fal import FalProvider
+from gevanni.core.providers import _fal_gemini_omni as models
+from gevanni.core.providers._fal_models import FalModel as BaseFalConfig
+from gevanni.core.providers.fal import FalProvider
+from gevanni.server import Job
 
 SUPPORTED_APP_IDS = FalProvider.models
 config_class_for_app_id = FalProvider.model_for

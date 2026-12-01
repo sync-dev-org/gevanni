@@ -9,10 +9,10 @@ import pytest
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
-from gevanni import FalConfig, Job, Output, Session
-from gevanni.cli import create_app
-from gevanni.errors import JobValidationError
-from gevanni.providers.fal import FalProvider
+from gevanni.core import FalConfig
+from gevanni.core.errors import JobValidationError
+from gevanni.core.providers.fal import FalProvider
+from gevanni.server import Job, Output, Session
 
 MODELS = json.loads((Path(__file__).parent / "fixtures/fal/other-models.json").read_text())[
     "models"
@@ -44,10 +44,11 @@ def test_registered_models_preserve_all_fields_and_defaults(app_id, case):
         validate(app_id, unexpected=True)
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize(("app_id", "case"), ENDPOINTS, ids=[app for app, _ in ENDPOINTS])
 def test_session_and_cli_validate_all_migrated_endpoints_without_credentials(
-    tmp_path, monkeypatch, app_id, case
+    tmp_path, monkeypatch, app_id, case, create_cli
 ):
     """Library and CLI validate locally and reject unrecognized options before sending."""
     monkeypatch.delenv("FAL_KEY", raising=False)
@@ -59,7 +60,7 @@ def test_session_and_cli_validate_all_migrated_endpoints_without_credentials(
     session = Session("fal", transport=transport)
     assert session.validate(Job(app_id=app_id, parameters=case["parameters"])).app_id == app_id
     path = tmp_path / "job.json"
-    app = create_app(transport=transport)
+    app = create_cli(transport=transport)
     for extra, exit_code in [({}, 0), ({"unexpected": True}, 1)]:
         parameters = {**case["parameters"], **extra}
         with path.open("w") as file:
@@ -181,6 +182,7 @@ def test_numeric_limits_accept_endpoints_and_reject_values_outside_them(app_id, 
             validate(app_id, **{field: value})
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize(
     ("app_id", "changes", "needle"),
@@ -285,7 +287,7 @@ def test_numeric_limits_accept_endpoints_and_reject_values_outside_them(app_id, 
     ],
 )
 def test_model_relationships_and_nested_constraints_reject_invalid_requests(
-    tmp_path, app_id, changes, needle
+    tmp_path, app_id, changes, needle, create_cli
 ):
     """Falx's validators reject conflicting references, invalid nested values, and formats."""
     with pytest.raises(ValidationError, match=needle):
@@ -300,7 +302,7 @@ def test_model_relationships_and_nested_constraints_reject_invalid_requests(
             file,
             indent=2,
         )
-    result = CliRunner().invoke(create_app(), ["fal", "validate", "-c", str(path)])
+    result = CliRunner().invoke(create_cli(), ["fal", "validate", "-c", str(path)])
     assert result.exit_code == 1, result.output
     assert needle in result.output
 

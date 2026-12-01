@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_veo3 import Veo31TextToVideoConfig
+from gevanni.core.providers._fal_veo3 import Veo31TextToVideoConfig
 
 
 @pytest.mark.req("SP-GEVANNI-59")

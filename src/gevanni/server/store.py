@@ -8,8 +8,8 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from gevanni.auth import redact
-from gevanni.results import _redact_value
+from gevanni.core.auth import redact
+from gevanni.core.results import redact_value
 from gevanni.server.validation import resolve_path
 
 
@@ -48,7 +48,7 @@ class JobStore:
 
     @staticmethod
     def _write(connection, record: dict[str, Any], secrets: set[str]) -> None:
-        content = json.dumps(_redact_value(record, secrets), ensure_ascii=False)
+        content = json.dumps(redact_value(record, secrets), ensure_ascii=False)
         connection.execute(
             "INSERT INTO jobs (id, accepted_at, record) VALUES (?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET "

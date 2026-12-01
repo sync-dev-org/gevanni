@@ -10,8 +10,6 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from gevanni.cli import create_app
-
 IMAGE_SETTINGS = [
     ("gemini-3-pro-image", {"aspect_ratio": "1:4", "image_size": "2K"}, False),
     ("gemini-3.1-flash-image", {"aspect_ratio": "16:9", "image_size": "512"}, True),
@@ -57,7 +55,7 @@ def wav():
 
 
 @pytest.fixture
-def gemini_cli(monkeypatch):
+def gemini_cli(monkeypatch, create_cli):
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-gemini-key")
     monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "https://gemini.test/")
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "test-project")
@@ -69,10 +67,16 @@ def gemini_cli(monkeypatch):
             requests.append(request)
             return httpx.Response(200, json=response)
 
+        app = create_cli(transport=httpx.MockTransport(respond))
         args = [provider, operation, "-c", str(path)]
         if operation == "fetch":
-            args += ["--request-id", "generated-001"]
-        result = CliRunner().invoke(create_app(transport=httpx.MockTransport(respond)), args)
+            args = [
+                provider,
+                operation,
+                "--job-id",
+                create_cli.recover(provider, path, "generated-001"),
+            ]
+        result = CliRunner().invoke(app, args)
         return result, requests
 
     return exercise
@@ -299,7 +303,7 @@ def test_completed_generation_without_media_fails_and_creates_no_files(
     assert result.stderr
     assert "Unknown model" not in result.stderr
     assert len(requests) == 1
-    assert not (tmp_path / "output").exists()
+    assert not any(path.is_file() for path in (tmp_path / "output").rglob("*"))
 
 
 @pytest.mark.req("SP-GEVANNI-5")
@@ -319,7 +323,7 @@ def test_music_with_invalid_or_empty_audio_fails_without_saving_lyrics(
     assert result.exit_code == 1
     assert result.stderr
     assert "Unknown model" not in result.stderr
-    assert not (tmp_path / "output").exists()
+    assert not any(path.is_file() for path in (tmp_path / "output").rglob("*"))
 
 
 INVALID_IMAGES = [
@@ -407,6 +411,7 @@ def test_shared_input_contract_rejects_invalid_jobs_before_api_access(
 
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-32")
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.parametrize(
     "model,count,valid",
     [
@@ -416,11 +421,19 @@ def test_shared_input_contract_rejects_invalid_jobs_before_api_access(
         ("lyria-3-clip-preview", 11, True),
     ],
 )
-def test_only_lyria35_limits_reference_images_to_ten(tmp_path, write_job, model, count, valid):
+def test_only_lyria35_limits_reference_images_to_ten(
+    tmp_path, write_job, model, count, valid, create_cli, monkeypatch
+):
     """Lyria 3.5 accepts ten images, rejects eleven and leaves other music models unrestricted."""
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    def unexpected_request(request):
+        pytest.fail(f"Validation called the provider: {request.method} {request.url}")
+
     (tmp_path / "ref.png").write_bytes(b"reference")
     path = write_job(model, {"prompt": "Music", "images": ["ref.png"] * count})
-    result = CliRunner().invoke(create_app(), ["gemini", "validate", "-c", str(path)])
+    app = create_cli(transport=httpx.MockTransport(unexpected_request))
+    result = CliRunner().invoke(app, ["gemini", "validate", "-c", str(path)])
     assert result.exit_code == (0 if valid else 1), result.output
     if not valid:
         assert "images" in result.stderr

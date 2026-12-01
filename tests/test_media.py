@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from gevanni import ExternalReceipt, Output
-from gevanni import media as storage
+from gevanni.server import ExternalReceipt, Output
+from gevanni.server import media as storage
 
 
 @pytest.fixture
@@ -74,8 +74,8 @@ async def no_download(url):
 @pytest.mark.req("SP-GEVANNI-30")
 def test_shared_storage_saves_wav_and_both_mp3_mime_types_without_changing_bytes(tmp_path):
     """Shared storage preserves WAV and MP3 bytes and chooses their expected extensions."""
-    from gevanni.jobs import OutputJob
-    from gevanni.media import Media, save_media
+    from gevanni.server.media import Media, save_media
+    from gevanni.server.schema import OutputJob
 
     job = OutputJob(app_id="audio-model", output_dir=tmp_path / "output", slug="music")
     data = [b"RIFF WAV audio", b"first MP3 audio", b"second MP3 audio"]
@@ -111,8 +111,8 @@ def test_shared_storage_saves_wav_and_both_mp3_mime_types_without_changing_bytes
 )
 def test_storage_uses_parent_identity_for_media_and_external_receipts(tmp_path, folder, identity):
     """Media and delivery receipts share the parent folder identity or the job slug."""
-    from gevanni import ExternalReceipt, Output
-    from gevanni.media import Media, save_outputs
+    from gevanni.server import ExternalReceipt, Output
+    from gevanni.server.media import Media, save_outputs
 
     output = Output(output_dir=tmp_path / folder / "output", slug="music", version=2)
 
@@ -261,7 +261,7 @@ def test_new_output_directories_and_published_names_are_synced(
     """Direct saves, service reservations, matrix cells and receipts sync each new folder entry."""
     from test_matrix import MatrixProvider, matrix_job
 
-    from gevanni import Job, Session
+    from gevanni.server import Job, Session
 
     trace = storage_operations
     output = Output(output_dir=tmp_path / "new/outer/output", slug="image")

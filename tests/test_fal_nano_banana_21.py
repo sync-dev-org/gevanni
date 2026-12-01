@@ -3,9 +3,9 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni import Job
-from gevanni.models import Model
-from gevanni.providers.fal import FalProvider
+from gevanni.core.models import Model
+from gevanni.core.providers.fal import FalProvider
+from gevanni.server import Job
 
 
 @pytest.fixture(params=["google/nano-banana-2.1", "google/nano-banana-2.1/edit"])

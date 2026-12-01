@@ -7,16 +7,8 @@ from test_iterations import SeedProvider, example_session, image_payload
 from test_matrix import matrix_job
 from test_topaz import video_parameters
 
-from gevanni import (
-    AcceptedInteractionError,
-    APIError,
-    GenerationBatchError,
-    Job,
-    OperationNotSupportedError,
-    Output,
-    Session,
-    TopazConfig,
-)
+from gevanni.core import AcceptedInteractionError, APIError, OperationNotSupportedError, TopazConfig
+from gevanni.server import GenerationBatchError, Job, Output, Session
 
 
 @pytest.mark.req("SP-GEVANNI-67")
@@ -121,7 +113,7 @@ def test_synchronous_completion_and_observer_failure_preserve_the_result(
                 Job(app_id="example-image", parameters={"prompt": "image"}),
                 on_event=async_observe if asynchronous else observe,
             )
-        from gevanni import GenerationEvent
+        from gevanni.server import GenerationEvent
 
         assert isinstance(events[0], GenerationEvent)
         assert [(event.kind, event.iteration, event.cell) for event in events] == [

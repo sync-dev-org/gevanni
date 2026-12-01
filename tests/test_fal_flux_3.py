@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_flux import (
+from gevanni.core.providers._fal_flux import (
     Flux3ExtendVideoConfig,
     Flux3FirstLastFrameToVideoConfig,
     Flux3ImageToVideoConfig,
@@ -15,7 +15,7 @@ from gevanni.providers._fal_flux import (
     Flux3KeyframesToVideoConfig,
     Flux3TextToVideoConfig,
 )
-from gevanni.providers.fal import FalProvider
+from gevanni.core.providers.fal import FalProvider
 
 SUPPORTED_APP_IDS = FalProvider.models
 config_class_for_app_id = FalProvider.model_for

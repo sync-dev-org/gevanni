@@ -6,14 +6,15 @@ import pytest
 from test_iterations import SeedProvider, example_session, image_payload
 from test_matrix import MatrixProvider, matrix_job
 
-from gevanni import Job, JobValidationError, Output, Session
+from gevanni.core import JobValidationError
+from gevanni.server import Job, Output, Session
 
 
 @pytest.mark.req("SP-GEVANNI-102")
 @pytest.mark.parametrize("seed", [None, 0, 51])
 def test_expanded_units_keep_seed_and_position_after_json_round_trip(tmp_path, seed):
     """A unit keeps its assigned seed, original position and in-memory output after reload."""
-    from gevanni import GenerationUnit
+    from gevanni.server import GenerationUnit
 
     sent = []
     events = []
@@ -100,8 +101,8 @@ def test_unit_json_keeps_defaults_and_paths_and_can_restore_execution_secrets(tm
     from provider_example import ExampleConfig
     from test_matrix import MatrixModel
 
-    from gevanni import GenerationUnit
-    from gevanni.providers.topaz.models import ExternalStorage
+    from gevanni.core.providers.topaz.models import ExternalStorage
+    from gevanni.server import GenerationUnit
 
     class ContextModel(MatrixModel):
         destination_external: ExternalStorage
@@ -173,7 +174,7 @@ def test_unit_json_keeps_defaults_and_paths_and_can_restore_execution_secrets(tm
 @pytest.mark.parametrize("accepted", [False, True])
 def test_unit_errors_and_notifications_retain_original_position(tmp_path, accepted):
     """A selected iteration retains its position in submission errors and accepted timeouts."""
-    from gevanni import AcceptedInteractionError, APIError
+    from gevanni.core import AcceptedInteractionError, APIError
 
     events = []
 
@@ -205,8 +206,9 @@ def test_unit_errors_and_notifications_retain_original_position(tmp_path, accept
 @pytest.mark.req("SP-GEVANNI-102")
 def test_fetch_unit_waits_and_preserves_layout_position_and_existing_output(tmp_path):
     """Retrieval polls an accepted unit and rejoins its saved file without changing the take."""
-    from gevanni import GenerationUnit, InteractionReference
-    from gevanni.media import _output_stem
+    from gevanni.core import InteractionReference
+    from gevanni.server import GenerationUnit
+    from gevanni.server.media import _output_stem
 
     states = iter(["waiting", "ready", "ready"])
     events = []
@@ -248,7 +250,7 @@ def test_fetch_unit_waits_and_preserves_layout_position_and_existing_output(tmp_
 @pytest.mark.parametrize("wait", [False, True])
 def test_fetch_unit_deadline_includes_first_status_request(tmp_path, wait):
     """A hung first recovery query times out with its retained reference and original position."""
-    from gevanni import AcceptedInteractionError, InteractionReference
+    from gevanni.core import AcceptedInteractionError, InteractionReference
 
     async def respond(request):
         await asyncio.Event().wait()
@@ -277,7 +279,7 @@ def test_poll_failure_retains_last_observed_progress(operation):
 
     from provider_example import ExampleProvider
 
-    from gevanni import AcceptedInteractionError, InteractionReference
+    from gevanni.core import AcceptedInteractionError, InteractionReference
 
     class ProgressProvider(ExampleProvider):
         def interpret(self, payload):

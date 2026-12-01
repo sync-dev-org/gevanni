@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_kling_v3 import KlingVideoV34kTextToVideoConfig
+from gevanni.core.providers._fal_kling_v3 import KlingVideoV34kTextToVideoConfig
 
 
 @pytest.mark.req("SP-GEVANNI-59")

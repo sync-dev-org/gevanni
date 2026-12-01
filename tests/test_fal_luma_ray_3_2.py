@@ -8,7 +8,7 @@ from _fal_video_support import (
 )
 from pydantic import ValidationError
 
-from gevanni.providers._fal_luma import (
+from gevanni.core.providers._fal_luma import (
     LumaRay32EditControls,
     LumaRay32EditDepthControl,
     LumaRay32EditFaceControl,

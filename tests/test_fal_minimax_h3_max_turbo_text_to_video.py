@@ -9,7 +9,7 @@ from _fal_video_support import (
 )
 from pydantic import ValidationError
 
-from gevanni.providers._fal_minimax import MinimaxH3MaxTurboTextToVideoConfig
+from gevanni.core.providers._fal_minimax import MinimaxH3MaxTurboTextToVideoConfig
 
 APP_ID = "minimax/h3-max-turbo/text-to-video"
 

@@ -12,8 +12,8 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from gevanni import GenerationPlan, GenerationUnit, Session, write_result_helpers
-from gevanni.errors import (
+from gevanni.core import InteractionReference
+from gevanni.core.errors import (
     AcceptedInteractionError,
     APIError,
     JobValidationError,
@@ -21,10 +21,12 @@ from gevanni.errors import (
     TransportError,
     validation_error,
 )
-from gevanni.jobs import Job, Output, OutputJob, StoredJob
-from gevanni.providers.base import Provider
-from gevanni.results import GenerationEvent, InteractionReference, Result
+from gevanni.core.providers.base import Provider
+from gevanni.helper import write_result_helpers
+from gevanni.server import GenerationPlan, GenerationUnit, Session
 from gevanni.server.capacity import UnitCapacity
+from gevanni.server.results import GenerationEvent, Result
+from gevanni.server.schema import Job, Output, OutputJob, StoredJob
 from gevanni.server.store import JobStore
 from gevanni.server.validation import resolve_path
 

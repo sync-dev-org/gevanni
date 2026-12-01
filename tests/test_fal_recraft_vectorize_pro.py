@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_recraft import RecraftVectorizeProConfig
+from gevanni.core.providers._fal_recraft import RecraftVectorizeProConfig
 
 APP_ID = "recraft/vectorize/pro"
 IMAGE_URL = "https://example.com/input.png"

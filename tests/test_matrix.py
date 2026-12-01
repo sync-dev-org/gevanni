@@ -9,19 +9,10 @@ from provider_example import ExampleModel, ExampleProvider
 from pydantic import Field, ValidationInfo, field_validator
 from test_iterations import SeedProvider, example_session, image_payload
 
-from gevanni import (
-    AcceptedInteractionError,
-    APIError,
-    ExternalReceipt,
-    GenerationBatchError,
-    Job,
-    JobValidationError,
-    MatrixResult,
-    Output,
-    Session,
-)
-from gevanni.jobs import StoredJob
-from gevanni.parameters import MediaParameters
+from gevanni.core import AcceptedInteractionError, APIError, JobValidationError
+from gevanni.core.parameters import MediaParameters
+from gevanni.server import ExternalReceipt, GenerationBatchError, Job, MatrixResult, Output, Session
+from gevanni.server.schema import StoredJob
 
 
 def matrix_axes(*axes):
@@ -245,7 +236,7 @@ def test_matrix_entry_points_validate_without_authentication():
 @pytest.mark.req("SP-GEVANNI-56")
 def test_cell_jobs_keep_independent_input_and_output_directories(tmp_path):
     """Cell jobs and standalone child files replay into the actual cell output directory."""
-    from gevanni import write_result_json
+    from gevanni.helper import write_result_json
 
     inputs, outputs = tmp_path / "inputs", tmp_path / "outputs"
     inputs.mkdir()
@@ -273,7 +264,7 @@ def test_cell_jobs_keep_independent_input_and_output_directories(tmp_path):
             assert cell.result.artifacts[0].file_path.parent == folder
             assert cell.job.output_dir == folder
             assert cell.job.base_dir == inputs
-            assert MatrixProvider._local_inputs(MatrixProvider.validate(cell.job)) == (source,)
+            assert MatrixProvider.local_inputs(MatrixProvider.validate(cell.job)) == (source,)
             assert all(event.job.output_dir == folder for event in events)
             report = write_result_json(cell.job, cell.result, output=cell.job, folder=folder)
             assert not report.warnings
@@ -296,7 +287,10 @@ def test_cell_jobs_keep_independent_input_and_output_directories(tmp_path):
 @pytest.mark.req("SP-GEVANNI-45")
 @pytest.mark.parametrize("parent", ["G-0042_demo", "generic"])
 def test_saved_matrix_resumes_latest_version_take_and_writes_runnable_children(
-    tmp_path, monkeypatch, parent
+    tmp_path,
+    monkeypatch,
+    parent,
+    create_cli,
 ):
     """Pending cells share a take, then advance together, and their JSON jobs run through CLI."""
     root = tmp_path / parent / "output"
@@ -363,21 +357,20 @@ def test_saved_matrix_resumes_latest_version_take_and_writes_runnable_children(
 
     from typer.testing import CliRunner
 
-    from gevanni.cli import create_app
-    from gevanni.providers import ProviderRegistry
+    from gevanni.core.providers import ProviderRegistry
 
     monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
     registry = ProviderRegistry()
     registry.register(MatrixProvider)
     child_path = root / f"c2-v2-3/{prefix}c2-v2-3-job.json"
     outcome = CliRunner().invoke(
-        create_app(registry=registry, transport=httpx.MockTransport(respond)),
+        create_cli(registry=registry, transport=httpx.MockTransport(respond)),
         ["example", "run", "-c", str(child_path)],
     )
     assert outcome.exit_code == 0, outcome.output
     payload = json.loads(outcome.stdout)
     assert payload["status"] == "completed"
-    assert Path(payload["takes"][0]["batches"][0]["file_path"]).is_file()
+    assert (tmp_path / payload["takes"][0]["batches"][0]["file_path"]).is_file()
     assert requests[-1] == requests[-2]
 
 
@@ -548,13 +541,15 @@ def test_matrix_batch_failures_retain_coordinates_successes_and_redact_secrets(t
 @pytest.mark.req("SP-GEVANNI-42")
 @pytest.mark.parametrize("failure", [False, True])
 def test_cli_emits_matrix_cells_skips_and_preserves_partial_failures(
-    write_job, monkeypatch, failure
+    write_job,
+    monkeypatch,
+    failure,
+    create_cli,
 ):
     """The CLI reports cells and skips, ignores iterations and retains accepted failure IDs."""
     from typer.testing import CliRunner
 
-    from gevanni.cli import create_app
-    from gevanni.providers import ProviderRegistry
+    from gevanni.core.providers import ProviderRegistry
 
     monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
     path = write_job(
@@ -589,7 +584,7 @@ def test_cli_emits_matrix_cells_skips_and_preserves_partial_failures(
         return httpx.Response(200, json=image_payload(len(submitted)))
 
     result = CliRunner().invoke(
-        create_app(registry=registry, transport=httpx.MockTransport(respond)),
+        create_cli(registry=registry, transport=httpx.MockTransport(respond)),
         ["example", "run", "-c", str(path), "-n", "9", "--max-concurrency", "2"],
     )
     assert result.exit_code == (1 if failure else 0), result.output

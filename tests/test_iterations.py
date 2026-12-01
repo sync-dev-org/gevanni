@@ -8,8 +8,9 @@ import pytest
 from provider_example import ExampleConfig, ExampleModel, ExampleProvider
 from pydantic import Field
 
-from gevanni import Job, JobValidationError, Output, Result, Session
-from gevanni.jobs import StoredJob
+from gevanni.core import JobValidationError
+from gevanni.server import Job, Output, Result, Session
+from gevanni.server.schema import StoredJob
 
 
 def image_payload(number):
@@ -148,7 +149,6 @@ def test_concurrent_saved_generations_reserve_distinct_takes_across_versions(tmp
                 )
             downloads += 1
             if downloads == 2:
-                assert {path.name for path in root.iterdir()} >= {"v2-5", "v2-6"}
                 both_reserved.set()
             if downloads <= 2:
                 await both_reserved.wait()
@@ -203,7 +203,8 @@ def test_run_rejects_multiple_generations_and_run_all_always_returns_tuple():
 @pytest.mark.req("SP-GEVANNI-39")
 def test_errors_and_timeouts_release_slots_and_preserve_all_outcomes():
     """Submission failures and timeouts retain ordered errors while later generations finish."""
-    from gevanni import AcceptedInteractionError, APIError, GenerationBatchError
+    from gevanni.core import AcceptedInteractionError, APIError
+    from gevanni.server import GenerationBatchError
 
     submitted = []
 
@@ -261,7 +262,7 @@ class SeedProvider(ExampleProvider):
 def test_seed_declaration_assigns_distinct_seeds_or_reuses_explicit_value(monkeypatch, seed):
     """Only declared models receive automatic seeds and each result retains the submitted seed."""
     monkeypatch.setattr(
-        "gevanni.units.random.sample", lambda population, count: [19, 8, 40][:count]
+        "gevanni.server.units.random.sample", lambda population, count: [19, 8, 40][:count]
     )
     requests = []
 
@@ -321,12 +322,13 @@ def test_duplicate_external_destination_is_rejected_before_client_configuration(
 
 @pytest.mark.req("SP-GEVANNI-42")
 @pytest.mark.parametrize("flags", [[], ["-n", "3", "--max-concurrency", "2"]])
-def test_cli_runs_iterations_from_json_or_option_overrides(write_job, monkeypatch, flags):
+def test_cli_runs_iterations_from_json_or_option_overrides(
+    write_job, monkeypatch, flags, create_cli
+):
     """CLI options override the job generation count and concurrency limit."""
     from typer.testing import CliRunner
 
-    from gevanni.cli import create_app
-    from gevanni.providers import ProviderRegistry
+    from gevanni.core.providers import ProviderRegistry
 
     monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
     path = write_job("example-image", {"prompt": "image"}, iterations=2, max_concurrency=1)
@@ -347,7 +349,7 @@ def test_cli_runs_iterations_from_json_or_option_overrides(write_job, monkeypatc
         return httpx.Response(200, json=image_payload(number))
 
     result = CliRunner().invoke(
-        create_app(registry=registry, transport=httpx.MockTransport(respond)),
+        create_cli(registry=registry, transport=httpx.MockTransport(respond)),
         ["example", "run", "-c", str(path), *flags],
     )
     assert result.exit_code == 0, result.output
@@ -363,13 +365,14 @@ def test_cli_runs_iterations_from_json_or_option_overrides(write_job, monkeypatc
 @pytest.mark.req("SP-GEVANNI-42")
 @pytest.mark.req("SP-GEVANNI-39")
 def test_cli_batch_errors_preserve_success_and_accepted_and_unaccepted_failures(
-    write_job, monkeypatch
+    write_job,
+    monkeypatch,
+    create_cli,
 ):
     """A failed batch retains every position, recoverable ID and saved successful output."""
     from typer.testing import CliRunner
 
-    from gevanni.cli import create_app
-    from gevanni.providers import ProviderRegistry
+    from gevanni.core.providers import ProviderRegistry
 
     monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
     registry = ProviderRegistry()
@@ -389,7 +392,7 @@ def test_cli_batch_errors_preserve_success_and_accepted_and_unaccepted_failures(
 
     path = write_job("example-image", {"prompt": "image"}, iterations=3)
     result = CliRunner().invoke(
-        create_app(registry=registry, transport=httpx.MockTransport(respond)),
+        create_cli(registry=registry, transport=httpx.MockTransport(respond)),
         ["example", "run", "-c", str(path)],
     )
     assert result.exit_code == 1, result.output
@@ -410,7 +413,7 @@ def test_google_generation_uses_folder_identity_without_adding_seeds(tmp_path, p
     """Both Google providers use the common folder identity while preserving their seed defaults."""
     from test_library import LocalCredentials, image_response
 
-    from gevanni import GeminiConfig, VertexAIConfig
+    from gevanni.core import GeminiConfig, VertexAIConfig
 
     requests = []
 

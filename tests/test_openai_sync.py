@@ -7,7 +7,8 @@ from email.parser import BytesParser
 import httpx
 import pytest
 
-from gevanni import APIError, Job, JobValidationError, OperationNotSupportedError, Output, Session
+from gevanni.core import APIError, JobValidationError, OperationNotSupportedError
+from gevanni.server import Job, Output, Session
 
 IMAGE_MODELS = (
     "gpt-image-2.6-sunburst",
@@ -514,7 +515,7 @@ def test_rest_rejects_local_sync_inputs_outside_root(tmp_path, api, outside):
 def test_rest_discovers_sync_models_and_both_luna_input_schemas(tmp_path, monkeypatch):
     """REST exposes image, STT and Decisions fields from the same registered model definitions."""
     TestClient = pytest.importorskip("fastapi.testclient").TestClient
-    from gevanni.providers.openai import OpenAIProvider
+    from gevanni.core.providers.openai import OpenAIProvider
     from gevanni.server import create_app
 
     monkeypatch.delenv("OPENAI_API_KEY")

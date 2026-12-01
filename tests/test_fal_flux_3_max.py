@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_flux import (
+from gevanni.core.providers._fal_flux import (
     Flux3MaxImageToVideoConfig,
     Flux3MaxKeyframesToVideoConfig,
     Flux3MaxTextToVideoConfig,

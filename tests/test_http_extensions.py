@@ -8,7 +8,7 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
-from gevanni.http import RestClient, RetryPolicy
+from gevanni.core.http import RestClient, RetryPolicy
 
 
 @pytest.mark.req("SP-GEVANNI-24")
@@ -252,7 +252,7 @@ def test_retry_deadline_stops_before_a_wait_that_would_exceed_it(failure):
 @pytest.mark.parametrize("body_wait,expected", [(2, 3.25), (4, 4.25)])
 def test_retry_after_http_date_and_body_wait_use_the_larger_lower_bound(body_wait, expected):
     """An HTTP date and provider wait are lower bounds before the configured jitter."""
-    from gevanni.errors import HTTPErrorDetails
+    from gevanni.core.errors import HTTPErrorDetails
 
     calls, delays = [], []
 

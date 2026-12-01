@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_seedream import SeedreamV45ImageSize, SeedreamV45TextToImageConfig
+from gevanni.core.providers._fal_seedream import SeedreamV45ImageSize, SeedreamV45TextToImageConfig
 
 
 @pytest.mark.req("SP-GEVANNI-59")

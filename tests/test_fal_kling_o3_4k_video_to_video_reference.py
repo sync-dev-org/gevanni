@@ -3,8 +3,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_kling_o3 import KlingVideoO34kVideoToVideoReferenceConfig
-from gevanni.providers.fal import FalProvider
+from gevanni.core.providers._fal_kling_o3 import KlingVideoO34kVideoToVideoReferenceConfig
+from gevanni.core.providers.fal import FalProvider
 
 SUPPORTED_APP_IDS = FalProvider.models
 config_class_for_app_id = FalProvider.model_for

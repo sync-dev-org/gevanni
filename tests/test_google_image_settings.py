@@ -10,8 +10,7 @@ import pytest
 from google.auth.credentials import AnonymousCredentials
 from typer.testing import CliRunner
 
-from gevanni import Job, Session
-from gevanni.cli import create_app
+from gevanni.server import Job, Session
 
 MODELS = [
     "gemini-nano-banana-2.1",
@@ -52,7 +51,7 @@ VERTEX_SAFETY = [
 
 
 @pytest.fixture
-def image_cli(monkeypatch):
+def image_cli(monkeypatch, create_cli):
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
     monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "https://gemini.test")
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "test-project")
@@ -86,7 +85,7 @@ def image_cli(monkeypatch):
             }
         return httpx.Response(200, json=payload)
 
-    app = create_app(transport=httpx.MockTransport(respond))
+    app = create_cli(transport=httpx.MockTransport(respond))
 
     def invoke(provider, operation, path):
         return CliRunner().invoke(app, [provider, operation, "-c", str(path)])

@@ -6,7 +6,7 @@ import pytest
 from input_schema import STORED_INPUT_SCHEMA
 from pydantic import ValidationError
 
-from gevanni.providers._fal_seedream import SeedreamV45EditConfig, SeedreamV45ImageSize
+from gevanni.core.providers._fal_seedream import SeedreamV45EditConfig, SeedreamV45ImageSize
 
 
 @pytest.mark.req("SP-GEVANNI-59")

@@ -6,8 +6,9 @@ from provider_example import ExampleConfig, ExampleProvider
 from test_iterations import image_payload
 from test_topaz import video_parameters
 
-from gevanni import AcceptedInteractionError, InteractionReference, Job, Session, TopazConfig
-from gevanni.providers.topaz import TopazProvider
+from gevanni.core import AcceptedInteractionError, InteractionReference, TopazConfig
+from gevanni.core.providers.topaz import TopazProvider
+from gevanni.server import Job, Session
 
 
 @pytest.mark.req("SP-GEVANNI-109")

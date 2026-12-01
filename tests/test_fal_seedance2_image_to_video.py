@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_seedance import Seedance2ImageToVideoConfig
+from gevanni.core.providers._fal_seedance import Seedance2ImageToVideoConfig
 
 
 @pytest.mark.req("SP-GEVANNI-59")

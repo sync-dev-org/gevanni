@@ -11,7 +11,7 @@ from _fal_video_support import (
 )
 from pydantic import ValidationError
 
-from gevanni.providers import _fal_minimax as models
+from gevanni.core.providers import _fal_minimax as models
 
 APP_ID = "minimax/h3-max-turbo/reference-to-video"
 PARAMETERS = {"prompt": "Use Image 1, Video 1, and Audio 1.", "prompt_expansion_mode": "balanced"}

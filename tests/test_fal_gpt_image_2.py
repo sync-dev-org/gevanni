@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_gpt_image import GptImage2Config, ImageSize
+from gevanni.core.providers._fal_gpt_image import GptImage2Config, ImageSize
 
 
 @pytest.mark.req("SP-GEVANNI-59")

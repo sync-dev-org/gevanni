@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_kling_o3 import (
+from gevanni.core.providers._fal_kling_o3 import (
     KlingO3MultiPromptElement,
     KlingVideoO3ProImageToVideoConfig,
     KlingVideoO34kImageToVideoConfig,

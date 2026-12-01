@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_qwen_audio import QwenAudio3TtsConfig
+from gevanni.core.providers._fal_qwen_audio import QwenAudio3TtsConfig
 
 APP_ID = "alibaba/qwen-audio-3-tts"
 VOICES = [

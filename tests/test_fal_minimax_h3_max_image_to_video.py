@@ -9,7 +9,7 @@ from _fal_video_support import (
 )
 from pydantic import ValidationError
 
-from gevanni.providers._fal_minimax import MinimaxH3MaxImageToVideoConfig
+from gevanni.core.providers._fal_minimax import MinimaxH3MaxImageToVideoConfig
 
 APP_ID = "minimax/h3-max/image-to-video"
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_seedream import SeedreamV5ProLayerizeConfig
+from gevanni.core.providers._fal_seedream import SeedreamV5ProLayerizeConfig
 
 APP_ID = "bytedance/seedream/v5/pro/layerize"
 

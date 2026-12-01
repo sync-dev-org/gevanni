@@ -10,18 +10,10 @@ import pytest
 from digestore import Store
 from typer.testing import CliRunner
 
-from gevanni import (
-    AcceptedInteractionError,
-    APIError,
-    InteractionReference,
-    Job,
-    Output,
-    Session,
-    TopazConfig,
-)
-from gevanni.cli import create_app
-from gevanni.providers import default_registry
-from gevanni.providers.topaz import TopazProvider
+from gevanni.core import AcceptedInteractionError, APIError, InteractionReference, TopazConfig
+from gevanni.core.providers import default_registry
+from gevanni.core.providers.topaz import TopazProvider
+from gevanni.server import Job, Output, Session
 
 
 def video_parameters(path, **updates):
@@ -419,12 +411,13 @@ def test_topaz_error_body_retains_details_and_distinguishes_recoverable_errors(
     asyncio.run(exercise())
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-23")
 @pytest.mark.req("SP-GEVANNI-26")
 @pytest.mark.req("SP-GEVANNI-106")
 @pytest.mark.parametrize("stored", [False, True])
 def test_registration_adds_estimate_and_credits_commands_with_the_shared_transport(
-    tmp_path, monkeypatch, stored
+    tmp_path, monkeypatch, stored, create_cli
 ):
     """Topaz estimate and credits commands share configured authentication and return API values."""
     monkeypatch.setenv("TOPAZ_API_KEY", "synthetic-key")
@@ -456,7 +449,7 @@ def test_registration_adds_estimate_and_credits_commands_with_the_shared_transpo
         )
 
     assert "topaz" in {provider.name for provider in default_registry().all()}
-    app = create_app(transport=httpx.MockTransport(respond))
+    app = create_cli(transport=httpx.MockTransport(respond))
     runner = CliRunner()
     estimate = runner.invoke(app, ["topaz", "estimate", "-c", str(job)])
     assert estimate.exit_code == 0, estimate.output
@@ -498,8 +491,11 @@ def test_video_with_an_opaque_download_url_uses_the_recorded_output_container(tm
     assert paths == ["/video/video-1/status", "/video/video-1", "/id"]
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-23")
-def test_image_estimate_reads_local_dimensions_and_sends_form_fields(tmp_path, monkeypatch):
+def test_image_estimate_reads_local_dimensions_and_sends_form_fields(
+    tmp_path, monkeypatch, create_cli
+):
     """Image estimates read a real local image and send dimensions with the model's form fields."""
     from urllib.parse import parse_qs
 
@@ -523,7 +519,7 @@ def test_image_estimate_reads_local_dimensions_and_sends_form_fields(tmp_path, m
         assert form["seed"] == ["2"]
         return httpx.Response(200, json={"credits": 2, "duration": 3})
 
-    app = create_app(transport=httpx.MockTransport(respond))
+    app = create_cli(transport=httpx.MockTransport(respond))
     result = CliRunner().invoke(app, ["topaz", "estimate", "-c", str(job)])
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout) == {"credits": 2, "duration": 3}
@@ -600,7 +596,10 @@ def test_express_video_uses_returned_uploads_or_external_input_without_accept(
 @pytest.mark.req("SP-GEVANNI-50")
 @pytest.mark.parametrize("access_mode", ["presigned_url", "assume_role"])
 def test_cli_fetch_restores_external_delivery_without_local_video_or_opencv(
-    tmp_path, monkeypatch, access_mode
+    tmp_path,
+    monkeypatch,
+    access_mode,
+    create_cli,
 ):
     """Fetch recovers external receipts from JSON after source removal without decoding video."""
     import builtins
@@ -657,8 +656,8 @@ def test_cli_fetch_restores_external_delivery_without_local_video_or_opencv(
         return httpx.Response(200, json={"status": "complete"})
 
     result = CliRunner().invoke(
-        create_app(transport=httpx.MockTransport(respond)),
-        ["topaz", "fetch", "-c", str(job), "--request-id", "accepted-video"],
+        create_cli(transport=httpx.MockTransport(respond)),
+        ["topaz", "fetch", "--job-id", create_cli.recover("topaz", job, "accepted-video")],
     )
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
@@ -668,7 +667,7 @@ def test_cli_fetch_restores_external_delivery_without_local_video_or_opencv(
     assert payload["takes"][0]["batches"] == []
     from pathlib import Path
 
-    path = Path(payload["receipt"]["file_path"])
+    path = Path(payload["receipt"]["file_path"]).resolve()
     receipt = json.loads(path.read_text())
     assert path.parent == tmp_path / "output" / "v1-1"
     assert receipt["destination"] == destination

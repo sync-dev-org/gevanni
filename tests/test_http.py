@@ -7,7 +7,7 @@ import pytest
 @pytest.mark.req("SP-GEVANNI-24")
 def test_get_retries_temporary_failures_then_returns_response():
     """Status retrieval retries connection failures, 429 and 5xx before succeeding."""
-    from gevanni.http import RestClient, RetryPolicy
+    from gevanni.core.http import RestClient, RetryPolicy
 
     attempts = []
     delays = []
@@ -44,7 +44,7 @@ def test_get_retries_temporary_failures_then_returns_response():
 @pytest.mark.parametrize("failure", [429, 500, "connection"])
 def test_get_stops_at_retry_limit(failure):
     """Repeated temporary failures stop at the configured attempt limit."""
-    from gevanni.http import RestClient, RetryPolicy
+    from gevanni.core.http import RestClient, RetryPolicy
 
     attempts = []
 
@@ -71,7 +71,7 @@ def test_get_stops_at_retry_limit(failure):
 @pytest.mark.parametrize("failure", [400, 401, 404])
 def test_get_does_not_retry_permanent_failure(failure):
     """Invalid requests and denied or missing resources are returned without retries."""
-    from gevanni.http import RestClient, RetryPolicy
+    from gevanni.core.http import RestClient, RetryPolicy
 
     attempts = []
 
@@ -96,7 +96,7 @@ def test_get_does_not_retry_permanent_failure(failure):
 @pytest.mark.parametrize("failure", ["read_timeout", "connection", 429, 503])
 def test_create_is_not_resent_after_failure(failure):
     """A failed creation request is sent once, including ambiguous transport failures."""
-    from gevanni.http import RestClient, RetryPolicy
+    from gevanni.core.http import RestClient, RetryPolicy
 
     attempts = []
 
@@ -124,7 +124,7 @@ def test_create_is_not_resent_after_failure(failure):
 @pytest.mark.req("SP-GEVANNI-24")
 def test_download_does_not_send_provider_authentication():
     """Media downloads use the common client without passing API credentials to the URL."""
-    from gevanni.http import RestClient
+    from gevanni.core.http import RestClient
 
     requests = []
 
@@ -151,7 +151,7 @@ def test_download_does_not_send_provider_authentication():
 @pytest.mark.req("SP-GEVANNI-24")
 def test_retry_obtains_fresh_headers_and_download_skips_provider_authentication():
     """Each retry asks for current credentials while media downloads never request credentials."""
-    from gevanni.http import RestClient, RetryPolicy
+    from gevanni.core.http import RestClient, RetryPolicy
 
     requests = []
     header_calls = []

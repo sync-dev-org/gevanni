@@ -11,8 +11,8 @@ from pydantic import ValidationError
 @pytest.mark.parametrize("content", [b"{}", b"\xff"])
 def test_legacy_job_extensions_request_json_before_reading(tmp_path, suffix, content):
     """Legacy job files request JSON even when their contents cannot be decoded."""
-    from gevanni import JobValidationError
-    from gevanni.jobs import load_job
+    from gevanni.core import JobValidationError
+    from gevanni.server.schema import load_job
 
     path = tmp_path / f"job{suffix}"
     path.write_bytes(content)
@@ -46,8 +46,8 @@ def test_legacy_job_extensions_request_json_before_reading(tmp_path, suffix, con
 )
 def test_non_json_syntax_is_rejected_before_processing(tmp_path, content):
     """A job with invalid JSON syntax cannot silently send different parameter values."""
-    from gevanni import JobValidationError
-    from gevanni.jobs import load_job
+    from gevanni.core import JobValidationError
+    from gevanni.server.schema import load_job
 
     path = tmp_path / "job.json"
     path.write_text(content)
@@ -59,7 +59,7 @@ def test_non_json_syntax_is_rejected_before_processing(tmp_path, content):
 @pytest.mark.req("SP-GEVANNI-25")
 def test_job_resolves_output_from_json_directory_and_defaults_version(tmp_path, monkeypatch):
     """A common job resolves its output against the job directory and defaults version to one."""
-    from gevanni.jobs import load_job
+    from gevanni.server.schema import load_job
 
     path = tmp_path / "jobs" / "job.json"
     path.parent.mkdir()
@@ -122,7 +122,7 @@ def test_job_resolves_output_from_json_directory_and_defaults_version(tmp_path, 
 )
 def test_invalid_common_job_is_rejected_before_processing(tmp_path, payload):
     """Invalid common fields cannot be processed as a generation job."""
-    from gevanni.jobs import load_job
+    from gevanni.server.schema import load_job
 
     path = tmp_path / "job.json"
     path.write_text(payload)
@@ -134,8 +134,8 @@ def test_invalid_common_job_is_rejected_before_processing(tmp_path, payload):
 @pytest.mark.req("SP-GEVANNI-5")
 def test_take_continues_across_versions_and_saves_multiple_outputs(tmp_path):
     """Output paths use the job slug and increment the greatest take across versions."""
-    from gevanni.jobs import load_job
-    from gevanni.media import Media, next_take, save_media
+    from gevanni.server.media import Media, next_take, save_media
+    from gevanni.server.schema import load_job
 
     output = tmp_path / "output"
     output.mkdir()

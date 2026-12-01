@@ -7,7 +7,7 @@ import pytest
 from test_iterations import image_payload
 from test_server_jobs import job, read_records, service, submit, until
 
-from gevanni import Session
+from gevanni.server import Session
 from gevanni.server.store import JobStore
 
 
@@ -122,7 +122,7 @@ import httpx
 from test_server_jobs import service, submit, job, ServiceProvider
 from test_topaz import video_parameters
 from test_iterations import image_payload
-from gevanni.providers.topaz import TopazProvider
+from gevanni.core.providers.topaz import TopazProvider
 from gevanni.server.store import JobStore
 
 root, checkpoint, side, provider_name = (
@@ -173,7 +173,7 @@ def write(self, record, secrets):
 
 JobStore.write = write
 if checkpoint == "before_save":
-    import gevanni.runner as runner
+    import gevanni.server.execution as runner
 
     async def crash_save(*args, **kwargs):
         os._exit(91)
@@ -397,7 +397,7 @@ def test_topaz_partial_submission_queries_then_retrieves_or_replaces(
     tmp_path, monkeypatch, state, fields, cancel_outcome, resend
 ):
     """Topaz partial uploads use provider progress and keep old cancellations out of new results."""
-    from gevanni.providers.topaz import TopazProvider
+    from gevanni.core.providers.topaz import TopazProvider
 
     monkeypatch.setenv("TOPAZ_API_KEY", "synthetic-key")
     monkeypatch.setenv("TOPAZ_BASE_URL", "https://topaz.test")
@@ -455,7 +455,7 @@ def test_topaz_partial_submission_queries_then_retrieves_or_replaces(
     async def exercise():
         async with service(tmp_path, respond, TopazProvider) as (client, app):
             # Preserve the ordering, with no artificial wait between polls in this test.
-            app.state.sessions["topaz"]._poll_interval = 0
+            app.state.sessions["topaz"].core._poll_interval = 0
             body = await until(
                 client, f"/api/jobs/{record['id']}", lambda b: b["status"] != "running"
             )
@@ -487,7 +487,7 @@ def test_topaz_user_cancellation_never_replaces_previous_attempt(
     tmp_path, monkeypatch, provider_state
 ):
     """Durable user cancellation wins even when the old Topaz request is canceling or canceled."""
-    from gevanni.providers.topaz import TopazProvider
+    from gevanni.core.providers.topaz import TopazProvider
 
     monkeypatch.setenv("TOPAZ_API_KEY", "synthetic-key")
     monkeypatch.setenv("TOPAZ_BASE_URL", "https://topaz.test")
@@ -521,7 +521,7 @@ def test_topaz_user_cancellation_never_replaces_previous_attempt(
 @pytest.mark.parametrize("side", ["before", "after"])
 def test_missing_job_credentials_do_not_block_sibling_recovery(tmp_path, monkeypatch, side):
     """Missing job credentials prevent that resend while a local-input sibling recovers."""
-    from gevanni.providers.topaz import TopazProvider
+    from gevanni.core.providers.topaz import TopazProvider
 
     monkeypatch.setenv("TOPAZ_API_KEY", "synthetic-key")
     monkeypatch.setenv("TOPAZ_BASE_URL", "https://topaz.test")
@@ -550,7 +550,7 @@ def test_missing_job_credentials_do_not_block_sibling_recovery(tmp_path, monkeyp
 
     async def exercise():
         async with service(tmp_path, respond, TopazProvider) as (client, app):
-            app.state.sessions["topaz"]._poll_interval = 0
+            app.state.sessions["topaz"].core._poll_interval = 0
             body = await until(
                 client, f"/api/jobs/{record['id']}", lambda b: b["status"] != "running"
             )
@@ -701,7 +701,7 @@ def test_matrix_recovery_before_any_send_preserves_fixed_units(tmp_path, side):
 @pytest.mark.req("SP-GEVANNI-68")
 def test_user_cancel_after_recovery_query_prevents_replacement(tmp_path, monkeypatch):
     """A cancellation committed while Topaz is queried wins before any replacement starts."""
-    from gevanni.providers.topaz import TopazProvider
+    from gevanni.core.providers.topaz import TopazProvider
 
     monkeypatch.setenv("TOPAZ_API_KEY", "synthetic-key")
     monkeypatch.setenv("TOPAZ_BASE_URL", "https://topaz.test")

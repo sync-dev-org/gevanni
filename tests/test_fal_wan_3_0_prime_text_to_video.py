@@ -7,7 +7,7 @@ from _fal_video_support import (
 )
 from pydantic import ValidationError
 
-from gevanni.providers._fal_wan import Wan30PrimeTextToVideoConfig
+from gevanni.core.providers._fal_wan import Wan30PrimeTextToVideoConfig
 
 APP_ID = "alibaba/wan-3.0-prime/text-to-video"
 

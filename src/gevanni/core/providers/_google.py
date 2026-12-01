@@ -1,0 +1,256 @@
+"""Shared Google Interactions models, requests and response interpretation."""
+
+import base64
+from collections.abc import Mapping
+from typing import Any, ClassVar, Literal
+from urllib.parse import quote
+
+from pydantic import Field
+
+from gevanni.core.errors import HTTPErrorDetails
+from gevanni.core.inputs import input_mime
+from gevanni.core.jobs import Job
+from gevanni.core.media import Media
+from gevanni.core.models import Model
+from gevanni.core.parameters import ImageParameters, MediaParameters, MusicParameters, TTSParameters
+from gevanni.core.providers.base import Interaction, Provider
+from gevanni.core.results import InteractionReference
+
+
+class GeminiModel(MediaParameters):
+    output_type: ClassVar[str]
+    background: ClassVar[bool] = False
+    generation_api: ClassVar[str] = "interactions"
+
+    seed: int | None = Field(default=None, strict=True)
+
+
+class OmniFlash(GeminiModel):
+    app_id = "gemini-omni-1.2-flash"
+    output_type = "video"
+    background = True
+
+    aspect_ratio: Literal["16:9", "9:16"] | None = None
+    resolution: Literal["360p", "720p", "1080p", "4k"] | None = None
+    duration: str | None = Field(default=None, pattern=r"^(?:[3-9]|1[0-5])s$")
+
+
+class GoogleInteractionsProvider(Provider):
+    """Compose the shared Interactions protocol with provider-specific authentication."""
+
+    accepts_request_id = True
+    interactions_path = "v1beta/interactions"
+    status_map = {
+        "in_progress": "in_progress",
+        "queued": "in_progress",
+        "completed": "completed",
+        "failed": "failed",
+        "cancelled": "cancelled",
+        "canceled": "cancelled",
+        "incomplete": "incomplete",
+        "requires_action": "requires_action",
+        "requires_continuation": "requires_continuation",
+        "rejected": "rejected",
+    }
+
+    @staticmethod
+    def parse_error(status_code: int, body: Any, headers: Mapping[str, str]) -> HTTPErrorDetails:
+        details = body.get("error") if isinstance(body, dict) else None
+        details = details if isinstance(details, dict) else {}
+        code = details.get("code")
+        if type(code) not in (str, int) or code == "":
+            code = None
+        message = details.get("message")
+        message = message if isinstance(message, str) and message else None
+        return HTTPErrorDetails(
+            code=code,
+            message=message,
+            request_id=headers.get("x-goog-request-id") or headers.get("x-request-id"),
+            retryable=(status_code == 429 or 500 <= status_code < 600)
+            and code not in {"quota_exceeded", "unimplemented", "deadline_exceeded"},
+        )
+
+    @staticmethod
+    def _speech_body(parameters: TTSParameters) -> dict[str, Any]:
+        config = {}
+        if parameters.prompt is not None:
+            part = {"type": "text", "text": parameters.prompt}
+            if parameters.style is not None:
+                part["annotations"] = [{"type": "speech_metadata", "style": parameters.style}]
+            content = [part]
+            if parameters.voice is not None:
+                config["speech_config"] = [{"voice": parameters.voice}]
+        else:
+            content = [
+                {
+                    "type": "text",
+                    "text": turn.text,
+                    "annotations": [
+                        {
+                            "type": "speech_metadata",
+                            "speaker": turn.speaker,
+                            **({"style": turn.style} if turn.style is not None else {}),
+                        }
+                    ],
+                }
+                for turn in parameters.turns
+            ]
+            config["speech_config"] = {
+                "speakers": [
+                    {"speaker": speaker.name, "voice": speaker.voice}
+                    for speaker in parameters.speakers
+                ]
+            }
+        body = {
+            "model": parameters.app_id,
+            "input": [{"type": "user_input", "content": content}],
+            "response_format": {"type": "audio"},
+        }
+        if config:
+            body["generation_config"] = config
+        return body
+
+    def _request_body(
+        self, parameters: GeminiModel | TTSParameters | MusicParameters
+    ) -> dict[str, Any]:
+        if isinstance(parameters, TTSParameters):
+            return self._speech_body(parameters)
+        content = [{"type": "text", "text": parameters.prompt}]
+        inputs = [("image", parameters.images)]
+        if isinstance(parameters, MediaParameters):
+            inputs.append(("video", parameters.videos))
+        if isinstance(parameters, ImageParameters):
+            inputs.append(("document", parameters.documents))
+        for kind, paths in inputs:
+            content.extend(
+                {
+                    "type": kind,
+                    "mime_type": input_mime(path),
+                    "data": base64.b64encode(path.read_bytes()).decode("ascii"),
+                }
+                for path in paths
+            )
+        body = {
+            "model": parameters.app_id,
+            "input": [{"type": "user_input", "content": content}],
+        }
+        if isinstance(parameters, MusicParameters):
+            return body
+        fields = parameters.model_dump(exclude_none=True)
+        output = {"type": parameters.output_type}
+        output.update(
+            {
+                key: fields[key]
+                for key in ("aspect_ratio", "image_size", "resolution", "duration")
+                if key in fields
+            }
+        )
+        body["response_format"] = output
+        config = {}
+        if parameters.seed is not None:
+            config["seed"] = parameters.seed
+        if isinstance(parameters, ImageParameters):
+            if parameters.thinking_level is not None:
+                config["thinking_level"] = parameters.thinking_level
+            if parameters.tools:
+                body["tools"] = [tool.model_dump(exclude_none=True) for tool in parameters.tools]
+            if parameters.system_instruction is not None:
+                body["system_instruction"] = parameters.system_instruction
+            if parameters.safety_settings is not None:
+                body["safety_settings"] = [
+                    setting.model_dump(exclude_none=True) for setting in parameters.safety_settings
+                ]
+        if config:
+            body["generation_config"] = config
+        if parameters.background:
+            body.update(background=True, store=True)
+        return body
+
+    @classmethod
+    def _interpret(cls, payload: Any, *, model: str | None = None) -> Interaction:
+        if not isinstance(payload, dict):
+            raise ValueError("Gemini response must be an interaction object")
+        request_id, status = payload.get("id"), payload.get("status")
+        provider_status = status
+        if not isinstance(request_id, str) or not request_id:
+            raise ValueError("Gemini response has no interaction ID")
+        try:
+            status = cls.normalize_status(status)
+        except ValueError:
+            raise ValueError("Gemini response has an unknown interaction status") from None
+        media = []
+        if status == "completed":
+            response_model = cls.models.get(payload.get("model"))
+            music = response_model is not None and issubclass(response_model, MusicParameters)
+            has_audio = False
+            for step in payload.get("steps", []):
+                if step.get("type") != "model_output":
+                    continue
+                for part in step.get("content", []):
+                    kind = part.get("type")
+                    if kind == "text" and music:
+                        text = part.get("text")
+                        if not isinstance(text, str):
+                            raise ValueError("Gemini returned music text without text data")
+                        media.append(Media(mime_type="text/plain", data=text.encode("utf-8")))
+                        continue
+                    if kind not in {"image", "video", "audio"}:
+                        continue
+                    if not isinstance(part.get("data"), str):
+                        raise ValueError("Gemini returned media without inline data")
+                    data = base64.b64decode(part["data"], validate=True)
+                    if kind == "audio":
+                        if not data:
+                            raise ValueError("Gemini returned empty audio output")
+                        has_audio = True
+                    media.append(Media(mime_type=part["mime_type"], data=data))
+            if music and not has_audio:
+                raise ValueError("Gemini music completed without audio output")
+        return Interaction(
+            request_id=request_id,
+            status=status,
+            media=tuple(media),
+            reference=InteractionReference(
+                request_id,
+                model=payload.get("model") or model,
+            ),
+            provider_status=provider_status,
+            metadata={
+                key: value
+                for key, value in payload.items()
+                if key
+                not in {
+                    "id",
+                    "status",
+                    "model",
+                    "steps",
+                    "status_url",
+                    "cancel_url",
+                }
+            },
+        )
+
+    async def create(self, job: Job, parameters: Model) -> Interaction:
+        response = await self.client.request(
+            "POST", self.interactions_path, json=self._request_body(parameters), create=True
+        )
+        return self._interpret(response.json(), model=job.app_id)
+
+    async def fetch(self, request_id: InteractionReference | str) -> Interaction:
+        reference = self.operation_reference(request_id, "fetch")
+        response = await self.client.request(
+            "GET",
+            f"{self.interactions_path}/{quote(reference.request_id, safe='')}",
+            retry=True,
+        )
+        return self._interpret(response.json(), model=reference.model)
+
+    async def cancel(self, request_id: InteractionReference | str) -> Interaction | None:
+        reference = self.operation_reference(request_id, "cancel")
+        response = await self.client.request(
+            "POST",
+            f"{self.interactions_path}/{quote(reference.request_id, safe='')}/cancel",
+        )
+        if not response.content:
+            return None
+        return self._interpret(response.json(), model=reference.model)

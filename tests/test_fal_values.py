@@ -10,10 +10,10 @@ import pytest
 from input_schema import STORED_INPUT_SCHEMA
 from typer.testing import CliRunner
 
-from gevanni import FalConfig, Job, Output, Session
-from gevanni.cli import create_app
-from gevanni.errors import JobValidationError
-from gevanni.providers.fal import FalProvider
+from gevanni.core import FalConfig
+from gevanni.core.errors import JobValidationError
+from gevanni.core.providers.fal import FalProvider
+from gevanni.server import Job, Output, Session
 
 CASES = json.loads((Path(__file__).parent / "fixtures/fal/value-models.json").read_text())["models"]
 BY_APP = {case["app_id"]: case for case in CASES}
@@ -191,7 +191,7 @@ def test_vggt_without_exports_returns_values_as_json():
 @pytest.mark.req("SP-GEVANNI-75")
 def test_fal_fetch_preserves_a_text_only_completion_as_json():
     """A fetched JSON string remains a JSON string, including newlines and non-ASCII text."""
-    from gevanni import InteractionReference
+    from gevanni.core import InteractionReference
 
     text = "答え\nsynthetic-private-key"
     seen = []
@@ -275,7 +275,9 @@ def test_json_artifacts_resume_matrix_cells_and_advance_completed_takes(tmp_path
 @pytest.mark.req("SP-GEVANNI-75")
 @pytest.mark.req("SP-GEVANNI-56")
 @pytest.mark.req("SP-GEVANNI-58")
-def test_cli_helpers_write_result_json_for_json_without_image_helpers(tmp_path, monkeypatch):
+def test_cli_helpers_write_result_json_for_json_without_image_helpers(
+    tmp_path, monkeypatch, create_cli
+):
     """CLI stores value JSON and its runnable result JSON without attempting image helpers."""
     monkeypatch.setenv("FAL_KEY", "synthetic-private-key")
     monkeypatch.setenv("FAL_QUEUE_RUN_HOST", "queue.test")
@@ -294,10 +296,10 @@ def test_cli_helpers_write_result_json_for_json_without_image_helpers(tmp_path, 
     )
     value = {"text": "transcript"}
     result = CliRunner().invoke(
-        create_app(transport=value_transport(value, [])), ["fal", "run", "-c", str(path)]
+        create_cli(transport=value_transport(value, [])), ["fal", "run", "-c", str(path)]
     )
     assert result.exit_code == 0, result.output
-    payload = json.loads(result.output)
+    payload = json.loads(result.stdout)
     assert payload["status"] == "completed"
     folder = tmp_path / "out/v1-1"
     assert sorted(p.name for p in folder.iterdir()) == ["transcript.json", "transcript_v1-1-1.json"]

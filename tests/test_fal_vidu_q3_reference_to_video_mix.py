@@ -6,7 +6,7 @@ from _fal_video_support import (
 )
 from pydantic import ValidationError
 
-from gevanni.providers._fal_vidu import ViduQ3ReferenceToVideoMixConfig
+from gevanni.core.providers._fal_vidu import ViduQ3ReferenceToVideoMixConfig
 
 
 @pytest.mark.req("SP-GEVANNI-59")

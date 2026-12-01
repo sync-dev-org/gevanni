@@ -7,20 +7,17 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from gevanni import (
+from gevanni.core import (
     AcceptedInteractionError,
     APIError,
     FalConfig,
     InteractionReference,
     InteractionReferenceRequiredError,
-    Job,
     JobValidationError,
-    Output,
-    Session,
 )
-from gevanni.cli import create_app
-from gevanni.http import RestClient, RetryPolicy
-from gevanni.providers.fal import FalProvider
+from gevanni.core.http import RestClient, RetryPolicy
+from gevanni.core.providers.fal import FalProvider
+from gevanni.server import Job, Output, Session
 
 TEXT = "alibaba/qwen-image-3/text-to-image"
 EDIT = "alibaba/qwen-image-3/edit"
@@ -592,13 +589,14 @@ def test_cdn_failures_fall_back_once_and_retry_only_the_presigned_put(tmp_path, 
     assert sleeps == [2.0]
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.req("SP-GEVANNI-26")
 @pytest.mark.req("SP-GEVANNI-52")
 @pytest.mark.req("SP-GEVANNI-53")
 @pytest.mark.parametrize("interface", ["library", "cli"])
 def test_both_upload_failures_are_readable_and_redact_keys_and_cdn_tokens(
-    tmp_path, monkeypatch, interface
+    tmp_path, monkeypatch, interface, create_cli
 ):
     """Both failed backends remain visible without credentials or repeated creation requests."""
     path = tmp_path / "sample.png"
@@ -645,7 +643,7 @@ def test_both_upload_failures_are_readable_and_redact_keys_and_cdn_tokens(
     else:
         monkeypatch.setenv("FAL_KEY", "test-key")
         outcome = CliRunner().invoke(
-            create_app(transport=httpx.MockTransport(respond)), ["fal", "upload", str(path)]
+            create_cli(transport=httpx.MockTransport(respond)), ["fal", "upload", str(path)]
         )
         assert outcome.exit_code == 1
         assert outcome.stdout == ""
@@ -659,9 +657,12 @@ def test_both_upload_failures_are_readable_and_redact_keys_and_cdn_tokens(
     assert [request.method for request in requests] == ["POST", "POST", "POST"]
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.req("SP-GEVANNI-52")
-def test_upload_cli_redacts_temporary_tokens_when_multipart_fails(tmp_path, monkeypatch):
+def test_upload_cli_redacts_temporary_tokens_when_multipart_fails(
+    tmp_path, monkeypatch, create_cli
+):
     """Multipart failures on the CLI redact temporary tokens acquired after the command starts."""
     monkeypatch.setenv("FAL_KEY", "test-key")
     path = tmp_path / "large.bin"
@@ -685,7 +686,7 @@ def test_upload_cli_redacts_temporary_tokens_when_multipart_fails(tmp_path, monk
         return httpx.Response(503, json={"detail": "Unavailable synthetic-cdn-token test-key"})
 
     outcome = CliRunner().invoke(
-        create_app(transport=httpx.MockTransport(respond)), ["fal", "upload", str(path)]
+        create_cli(transport=httpx.MockTransport(respond)), ["fal", "upload", str(path)]
     )
     assert outcome.exit_code == 1
     assert outcome.stdout == ""
@@ -966,9 +967,12 @@ def test_validation_and_api_failures_redact_explicit_and_environment_keys(monkey
     asyncio.run(exercise())
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-23")
 @pytest.mark.req("SP-GEVANNI-26")
-def test_upload_cli_continues_after_a_failed_file_and_prints_successful_tsv(tmp_path, monkeypatch):
+def test_upload_cli_continues_after_a_failed_file_and_prints_successful_tsv(
+    tmp_path, monkeypatch, create_cli
+):
     """Upload returns URLs for successful files while reporting individual failures and exit 1."""
     monkeypatch.setenv("FAL_KEY", "test-key")
     good = tmp_path / "sample.png"
@@ -998,7 +1002,7 @@ def test_upload_cli_continues_after_a_failed_file_and_prints_successful_tsv(tmp_
         return httpx.Response(200, json={"access_url": "https://cdn.test/a.png"})
 
     result = CliRunner().invoke(
-        create_app(transport=httpx.MockTransport(respond)),
+        create_cli(transport=httpx.MockTransport(respond)),
         ["fal", "upload", str(missing), str(good)],
     )
     assert result.exit_code == 1, result.output
@@ -1010,7 +1014,9 @@ def test_upload_cli_continues_after_a_failed_file_and_prints_successful_tsv(tmp_
 
 @pytest.mark.req("SP-GEVANNI-23")
 @pytest.mark.req("SP-GEVANNI-47")
-def test_cli_fetch_and_cancel_route_from_a_job_without_generation_parameters(tmp_path, monkeypatch):
+def test_cli_fetch_and_cancel_route_from_a_job_without_generation_parameters(
+    tmp_path, monkeypatch, create_cli
+):
     """Recovery commands read only the retained model and do not require the original inputs."""
     monkeypatch.setenv("FAL_KEY", "test-key")
     job = tmp_path / "job.json"
@@ -1022,10 +1028,10 @@ def test_cli_fetch_and_cancel_route_from_a_job_without_generation_parameters(tmp
         assert request.url.path.startswith("/alibaba/qwen-image-3/requests/stored/")
         return httpx.Response(200, json={"status": "IN_QUEUE" if request.method == "GET" else "OK"})
 
-    app = create_app(transport=httpx.MockTransport(respond))
+    app = create_cli(transport=httpx.MockTransport(respond))
     for command in ("fetch", "cancel"):
         outcome = CliRunner().invoke(
-            app, ["fal", command, "-c", str(job), "--request-id", "stored"]
+            app, ["fal", command, "--job-id", create_cli.recover("fal", job, "stored")]
         )
         assert outcome.exit_code == (0 if command == "fetch" else 2), outcome.output
         payload = json.loads(outcome.stdout)
@@ -1120,12 +1126,13 @@ def test_generic_binary_mime_with_parameters_preserves_the_output_suffix(tmp_pat
     asyncio.run(exercise())
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-2")
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.req("SP-GEVANNI-23")
 @pytest.mark.parametrize("name", ["qwen-text", "qwen-edit", "kling-video"])
-def test_example_jobs_validate_without_credentials_or_network(monkeypatch, name):
-    """The runnable image and video examples validate offline without loading an API key."""
+def test_example_jobs_validate_without_credentials_or_network(monkeypatch, name, create_cli):
+    """The service validates the image and video examples without loading a provider API key."""
     monkeypatch.delenv("FAL_KEY", raising=False)
 
     def respond(request):
@@ -1133,7 +1140,7 @@ def test_example_jobs_validate_without_credentials_or_network(monkeypatch, name)
 
     path = Path(__file__).parent / "fixtures" / "fal" / f"{name}.json"
     result = CliRunner().invoke(
-        create_app(transport=httpx.MockTransport(respond)), ["fal", "validate", "-c", str(path)]
+        create_cli(transport=httpx.MockTransport(respond)), ["fal", "validate", "-c", str(path)]
     )
     assert result.exit_code == 0, result.output
     assert "valid:" in result.stdout

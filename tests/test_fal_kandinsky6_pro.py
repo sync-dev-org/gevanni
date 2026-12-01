@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_models import FalModel
-from gevanni.providers.fal import FalProvider
+from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers.fal import FalProvider
 
 config_class_for_app_id = FalProvider.model_for
 

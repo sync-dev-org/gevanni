@@ -10,8 +10,8 @@ import pytest
 from digestore import Store
 from typer.testing import CliRunner
 
-from gevanni import Job, Session
-from gevanni.providers import default_registry
+from gevanni.core.providers import default_registry
+from gevanni.server import Job, Session
 
 TestClient = pytest.importorskip("fastapi.testclient").TestClient
 pytest.importorskip("python_multipart")
@@ -344,9 +344,11 @@ def test_serve_listens_and_stops_cleanly_with_web_concurrency(tmp_path):
 
 
 @pytest.mark.req("SP-GEVANNI-73")
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.parametrize("missing", ["fastapi", "uvicorn", "python_multipart"])
-def test_library_and_cli_work_without_server_extra(tmp_path, missing):
-    """Missing server dependencies preserve import, help and validation and explain the extra."""
+def test_library_and_cli_work_without_server_extra(tmp_path, missing, cli_service):
+    """Missing server dependencies preserve client validation and explain the serve extra."""
+    service = cli_service(transport=httpx.MockTransport(lambda r: pytest.fail("Provider called")))
     script = """
 import importlib.abc
 import json
@@ -366,14 +368,15 @@ path.write_text(json.dumps({"app_id": "gemini-nano-banana-2.1", "parameters": {"
 runner = CliRunner()
 app = create_app()
 assert runner.invoke(app, ["--help"]).exit_code == 0
-assert runner.invoke(app, ["gemini", "validate", "-c", str(path)]).exit_code == 0
+validation = runner.invoke(app, ["gemini", "validate", "-c", str(path), "--server", sys.argv[3]])
+assert validation.exit_code == 0, (validation.output, validation.exception)
 result = runner.invoke(app, ["serve", "--root", sys.argv[1]])
 assert result.exit_code == 1, result.output
 assert "server" in result.stderr and "extra" in result.stderr, result.output
 assert "gevanni[server]" in result.stderr, result.output
 """
     result = subprocess.run(
-        [sys.executable, "-c", script, str(tmp_path), missing],
+        [sys.executable, "-c", script, str(tmp_path), missing, service.url],
         capture_output=True,
         text=True,
         timeout=15,

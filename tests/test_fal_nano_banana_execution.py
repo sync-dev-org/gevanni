@@ -5,9 +5,9 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from gevanni import FalConfig, Job, Output, Session
-from gevanni.cli import create_app
-from gevanni.providers.fal import FalProvider
+from gevanni.core import FalConfig
+from gevanni.core.providers.fal import FalProvider
+from gevanni.server import Job, Output, Session
 
 APP_IDS = [
     endpoint + suffix
@@ -25,12 +25,15 @@ APP_IDS = [
 ]
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.req("SP-GEVANNI-2")
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.parametrize("app_id", APP_IDS)
-def test_registered_schemas_and_cli_validate_without_credentials(tmp_path, monkeypatch, app_id):
-    """Every endpoint exposes image controls and validates jobs locally through the CLI."""
+def test_registered_schemas_and_cli_validate_without_credentials(
+    tmp_path, monkeypatch, app_id, create_cli
+):
+    """Every endpoint exposes image controls and validates jobs through the CLI and service."""
     monkeypatch.delenv("FAL_KEY", raising=False)
 
     def unexpected_request(request):
@@ -59,7 +62,7 @@ def test_registered_schemas_and_cli_validate_without_credentials(tmp_path, monke
         "slug": "sample",
     }
     path = tmp_path / "job.json"
-    app = create_app(transport=httpx.MockTransport(unexpected_request))
+    app = create_cli(transport=httpx.MockTransport(unexpected_request))
     for count, expected_code in [(4, 0), (5, 1)]:
         parameters["num_images"] = count
         with path.open("w") as stream:

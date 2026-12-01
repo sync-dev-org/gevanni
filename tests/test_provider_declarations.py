@@ -8,9 +8,9 @@ import pytest
 from provider_example import ExampleConfig, ExampleModel, ExampleProvider
 from typer.testing import CliRunner
 
-from gevanni import APIError, GeminiConfig, GevanniError, Job, JobValidationError, Session
-from gevanni.cli import create_app
-from gevanni.providers import ProviderRegistry
+from gevanni.core import APIError, GeminiConfig, GevanniError, JobValidationError
+from gevanni.core.providers import ProviderRegistry
+from gevanni.server import Job, Session
 
 
 @pytest.mark.req("SP-GEVANNI-26")
@@ -135,7 +135,9 @@ def test_declared_provider_secrets_redact_http_failures(monkeypatch, explicit):
 @pytest.mark.req("SP-GEVANNI-24")
 @pytest.mark.req("SP-GEVANNI-26")
 @pytest.mark.req("SP-GEVANNI-46")
-def test_one_provider_registration_adds_cli_generation_recovery_and_storage(tmp_path, monkeypatch):
+def test_one_provider_registration_adds_cli_generation_recovery_and_storage(
+    tmp_path, monkeypatch, create_cli
+):
     """One registration exposes a provider's jobs, polling, saved output and recovery commands."""
     monkeypatch.setenv("EXAMPLE_API_KEY", "environment-key")
     monkeypatch.setenv("EXAMPLE_BASE_URL", "https://example.test/")
@@ -163,7 +165,7 @@ def test_one_provider_registration_adds_cli_generation_recovery_and_storage(tmp_
         )
 
     transport = httpx.MockTransport(respond)
-    app = create_app(registry=registry, transport=transport)
+    app = create_cli(registry=registry, transport=transport)
     path = tmp_path / "job.json"
     path.write_text(
         json.dumps(
@@ -182,82 +184,47 @@ def test_one_provider_registration_adds_cli_generation_recovery_and_storage(tmp_
     for operation in ("run", "fetch"):
         arguments = ["example", operation, "-c", str(path)]
         if operation == "fetch":
-            arguments += ["--request-id", "example-1"]
+            arguments = [
+                "example",
+                operation,
+                "--job-id",
+                create_cli.recover("example", path, "example-1"),
+            ]
         outcome = runner.invoke(app, arguments)
         assert outcome.exit_code == 0, outcome.output
         payload = json.loads(outcome.stdout)
         assert (payload["request_id"], payload["status"]) == ("example-1", "completed")
-        saved = Path(payload["takes"][0]["batches"][0]["file_path"])
+        saved = Path(payload["takes"][0]["batches"][0]["file_path"]).resolve()
         assert saved.read_bytes() == b"downloaded PNG"
-    cancelled = runner.invoke(app, ["example", "cancel", "--request-id", "example-1"])
+    cancelled = runner.invoke(
+        app, ["example", "cancel", "--job-id", create_cli.recover("example", path, "example-1")]
+    )
     assert cancelled.exit_code == 0, cancelled.output
     assert json.loads(cancelled.stdout) == {
+        "id": json.loads(cancelled.stdout)["id"],
         "request_id": "example-1",
         "status": "cancelled",
     }
     assert len(list((tmp_path / "output").glob("v*/*.png"))) == 2
 
 
-@pytest.mark.req("SP-GEVANNI-23")
-@pytest.mark.req("SP-GEVANNI-26")
-def test_provider_adds_its_own_command_and_receives_the_cli_transport(monkeypatch):
-    """A provider's extra command is available beside common commands and uses its transport."""
-    monkeypatch.setenv("EXAMPLE_API_KEY", "environment-key")
-    monkeypatch.setenv("EXAMPLE_BASE_URL", "https://example.test/")
-    registry = ProviderRegistry()
-    registry.register(ExampleProvider)
-    requests = []
+@pytest.mark.req("SP-GEVANNI-100")
+@pytest.mark.req("SP-GEVANNI-111")
+def test_provider_cli_hook_is_not_executed_by_service_client(create_cli, write_job):
+    """Provider declarations cannot inject a command that bypasses the REST service."""
 
-    def respond(request):
-        requests.append(request)
-        assert request.url.path == "/upload"
-        assert request.headers["X-Example-Key"] == "environment-key"
-        assert json.loads(request.content) == {"name": "input.png"}
-        return httpx.Response(200, json={"url": "https://cdn.test/uploaded.png"})
-
-    app = create_app(registry=registry, transport=httpx.MockTransport(respond))
-    outcome = CliRunner().invoke(app, ["example", "upload", "input.png"])
-    assert outcome.exit_code == 0, outcome.output
-    assert outcome.stdout.strip() == "https://cdn.test/uploaded.png"
-    assert len(requests) == 1
-
-
-@pytest.mark.req("SP-GEVANNI-23")
-@pytest.mark.parametrize("name", ["run", "fetch", "cancel", "validate"])
-def test_provider_cannot_replace_a_common_cli_command(name):
-    """A conflicting provider command is rejected while constructing the CLI."""
-
-    class ConflictingProvider(ExampleProvider):
+    class LegacyProvider(ExampleProvider):
         @classmethod
         def configure_cli(cls, commands, *, transport):
-            @commands.command(name=name)
-            def replacement():
-                pass
+            raise AssertionError("CLI executed the provider's direct runtime hook")
 
     registry = ProviderRegistry()
-    registry.register(ConflictingProvider)
-    with pytest.raises(ValueError, match=name):
-        create_app(registry=registry)
-
-
-@pytest.mark.req("SP-GEVANNI-23")
-@pytest.mark.parametrize("named", [False, True])
-def test_provider_cannot_replace_common_commands_through_a_command_group(named):
-    """Provider command groups cannot replace common commands by naming or merging a group."""
-    import typer
-
-    class ConflictingProvider(ExampleProvider):
-        @classmethod
-        def configure_cli(cls, commands, *, transport):
-            extra = typer.Typer(name="run" if named else None)
-
-            @extra.command(name="run")
-            def replacement():
-                pass
-
-            commands.add_typer(extra)
-
-    registry = ProviderRegistry()
-    registry.register(ConflictingProvider)
-    with pytest.raises(ValueError, match="run"):
-        create_app(registry=registry)
+    registry.register(LegacyProvider)
+    app = create_cli(registry=registry)
+    path = write_job("example-image", {"prompt": "Draw"})
+    result = CliRunner().invoke(app, ["example", "validate", "-c", str(path)])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "valid: example-image\n"
+    extra = CliRunner().invoke(app, ["example", "upload", "input.png"])
+    assert extra.exit_code == 2
+    assert "No such command" in extra.stderr

@@ -5,9 +5,9 @@ import sys
 import pytest
 from pydantic import ValidationError
 
-from gevanni import Job, Session
-from gevanni.providers.topaz import TopazProvider
-from gevanni.providers.topaz.models import Bloom2, Proteus
+from gevanni.core.providers.topaz import TopazProvider
+from gevanni.core.providers.topaz.models import Bloom2, Proteus
+from gevanni.server import Job, Session
 
 
 def video_parameters(source="input.mp4", **updates):
@@ -181,9 +181,9 @@ def test_library_import_and_offline_model_schema_and_validation_without_media_ex
     script = """
 import sys
 sys.modules["cv2"] = None
-import gevanni
-from gevanni.providers.topaz import TopazProvider
-from gevanni.providers.topaz.models import Proteus
+import gevanni.core as gevanni
+from gevanni.core.providers.topaz import TopazProvider
+from gevanni.core.providers.topaz.models import Proteus
 assert {"topaz/bloom-2", "topaz/proteus"} <= set(TopazProvider.models)
 assert Proteus.model_json_schema()["properties"]["output_width"]
 job = gevanni.Job(app_id="topaz/bloom-2", parameters={"source_id": "x"})

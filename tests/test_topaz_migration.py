@@ -12,9 +12,9 @@ from input_schema import STORED_INPUT_SCHEMA
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
-from gevanni import Job, JobValidationError, Session, TopazConfig
-from gevanni.cli import create_app
-from gevanni.providers.topaz import TopazProvider
+from gevanni.core import JobValidationError, TopazConfig
+from gevanni.core.providers.topaz import TopazProvider
+from gevanni.server import Job, Session
 
 REFERENCE = json.loads(
     (Path(__file__).parent / "fixtures" / "topaz-models-d1ef1fe.json").read_text()
@@ -227,10 +227,17 @@ def test_express_video_preserves_model_filters_and_explicit_frame_rate(app_id, t
 
 
 @pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.parametrize("app_id", MODELS)
-def test_session_and_cli_validate_migrated_models_offline(app_id, tmp_path, monkeypatch):
+def test_session_and_cli_validate_migrated_models_offline(
+    app_id, tmp_path, monkeypatch, create_cli
+):
     """Library and CLI validation accept each model and reject its invalid range without a key."""
     monkeypatch.delenv("TOPAZ_API_KEY", raising=False)
+
+    def unexpected_request(request):
+        pytest.fail(f"Validation called the provider: {request.method} {request.url}")
+
     parameters = parameters_for(app_id)
     session = Session(TopazProvider)
     assert session.validate(Job(app_id=app_id, parameters=parameters)).app_id == app_id
@@ -242,7 +249,7 @@ def test_session_and_cli_validate_migrated_models_offline(app_id, tmp_path, monk
         "slug": "validated",
     }
     path.write_text(json.dumps(job_data, indent=2), encoding="utf-8")
-    app = create_app()
+    app = create_cli(transport=httpx.MockTransport(unexpected_request))
     result = CliRunner().invoke(app, ["topaz", "validate", "-c", str(path)])
     assert result.exit_code == 0, result.output
     assert app_id in result.output

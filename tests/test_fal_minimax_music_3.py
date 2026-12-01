@@ -6,7 +6,7 @@ from _fal_video_support import (
 )
 from pydantic import ValidationError
 
-from gevanni.providers._fal_minimax import MinimaxMusic3Config
+from gevanni.core.providers._fal_minimax import MinimaxMusic3Config
 
 APP_ID = "minimax/music-3"
 

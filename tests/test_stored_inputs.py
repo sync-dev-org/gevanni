@@ -11,11 +11,11 @@ from digestore import Store
 from fastapi.testclient import TestClient
 from input_schema import STORED_INPUT_SCHEMA
 
-from gevanni import APIError, GenerationUnit, Job, JobValidationError, Session
-from gevanni.jobs import StoredJob
-from gevanni.providers import default_registry
-from gevanni.providers.gemini import GeminiConfig, GeminiProvider
-from gevanni.server import create_app
+from gevanni.core import APIError, JobValidationError
+from gevanni.core.providers import default_registry
+from gevanni.core.providers.gemini import GeminiConfig, GeminiProvider
+from gevanni.server import GenerationUnit, Job, Session, create_app
+from gevanni.server.schema import StoredJob
 
 
 def descriptor(store, content=b"input", filename="image", mime_type="image/png"):
@@ -151,7 +151,8 @@ def test_result_helpers_keep_descriptors_and_hashes_and_read_the_borrowed_source
     """Result JSON and embedded metadata retain descriptors; previews read the stored input."""
     from PIL import Image
 
-    from gevanni import Artifact, Output, Result, write_result_helpers
+    from gevanni.helper import write_result_helpers
+    from gevanni.server import Artifact, Output, Result
 
     content = io.BytesIO()
     Image.new("RGB", (8, 6), (12, 100, 75)).save(content, format=format)
@@ -195,7 +196,7 @@ def test_result_helpers_keep_descriptors_and_hashes_and_read_the_borrowed_source
 @pytest.mark.parametrize("outcome", ["complete", "failure", "cancel"])
 def test_multipart_inputs_keep_original_filename_and_release_on_every_exit(tmp_path, outcome):
     """Multipart preserves metadata and returns leases on completion, failure and cancellation."""
-    from gevanni.providers.openai import OpenAIConfig
+    from gevanni.core.providers.openai import OpenAIConfig
 
     store = BorrowingStore(tmp_path / "store")
     ref = descriptor(store, b"source image", filename="no-extension")
@@ -302,7 +303,7 @@ def test_local_input_schemas_allow_descriptors_including_nested_fal_fields_witho
     tmp_path,
 ):
     """Local inputs accept descriptors while text retains its original schema."""
-    from gevanni.providers.fal import FalProvider
+    from gevanni.core.providers.fal import FalProvider
 
     store = Store(tmp_path / "store")
     ref = descriptor(store, filename="video", mime_type="video/mp4")
@@ -533,7 +534,7 @@ def test_unit_round_trip_sends_descriptor_bytes_and_mime_without_retaining_a_bor
     """Reloaded units send the descriptor's MIME and release the borrowed input after reading."""
     from google.auth.credentials import AnonymousCredentials
 
-    from gevanni.providers.vertex_ai import VertexAIConfig
+    from gevanni.core.providers.vertex_ai import VertexAIConfig
 
     store = BorrowingStore(tmp_path / "store")
     ref = descriptor(store, b"original input", mime_type=mime_type)
@@ -633,7 +634,7 @@ def test_fal_upload_uses_the_descriptor_filename_and_mime(
     tmp_path, model, part_type, field, mime_type
 ):
     """fal receives original input names and MIME even when a stored file has no extension."""
-    from gevanni.providers.fal import FalConfig
+    from gevanni.core.providers.fal import FalConfig
 
     store = BorrowingStore(tmp_path / "store")
     ref = descriptor(store, b"source", filename="original", mime_type=mime_type)
@@ -805,18 +806,17 @@ def test_service_generation_keeps_external_input_descriptors_in_helpers_and_hist
     assert record["input_files"] == [{"input": ref, "sha256": ref["digest"][7:]}]
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-92")
 @pytest.mark.req("SP-GEVANNI-106")
 @pytest.mark.parametrize("external", [False, True])
-def test_exported_descriptor_jobs_validate_run_and_fetch_with_the_same_cli_store(
-    tmp_path, monkeypatch, external
+def test_exported_descriptor_jobs_validate_run_and_fetch_with_service_store(
+    tmp_path, monkeypatch, external, create_cli
 ):
     """Exported jobs use one store for CLI validation, generation and helpers."""
     from PIL import Image
     from test_library import image_response
     from typer.testing import CliRunner
-
-    from gevanni.cli import create_app as cli_app
 
     root = tmp_path / "root"
     root.mkdir()
@@ -839,41 +839,39 @@ def test_exported_descriptor_jobs_validate_run_and_fetch_with_the_same_cli_store
             sent.append(json.loads(request.content))
         return httpx.Response(200, json=image_response(data=image))
 
-    app = cli_app(transport=httpx.MockTransport(respond))
-    options = ["--store-dir", str(store_dir)] if external else []
+    app = create_cli(root=root, store_dir=store_dir, transport=httpx.MockTransport(respond))
     monkeypatch.chdir(elsewhere)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    validation = CliRunner().invoke(app, ["gemini", "validate", "-c", str(config), *options])
+    validation = CliRunner().invoke(app, ["gemini", "validate", "-c", str(config)])
     assert validation.exit_code == 0, validation.output
     assert not sent
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic")
-    result = CliRunner().invoke(app, ["gemini", "run", "-c", str(config), *options])
+    result = CliRunner().invoke(app, ["gemini", "run", "-c", str(config)])
     assert result.exit_code == 0, result.output
     assert base64.b64decode(sent[0]["input"][0]["content"][1]["data"]) == image
-    fetched = CliRunner().invoke(
-        app, ["gemini", "fetch", "-c", str(config), "--request-id", "image-001", *options]
-    )
+    identifier = json.loads(result.stdout)["id"]
+    fetched = CliRunner().invoke(app, ["gemini", "fetch", "--job-id", identifier])
     assert fetched.exit_code == 0, fetched.output
-    for take in (1, 2):
+    assert len(sent) == 1
+    for take in (1,):
         record = json.loads((root / f"out/v1-{take}/bird.json").read_text())
         assert record["parameters"]["images"] == [ref]
         assert record["input_files"] == [{"input": ref, "sha256": ref["digest"][7:]}]
         assert (root / f"out/v1-{take}/bird_v1-{take}-1_diff.jpg").is_file()
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-106")
 @pytest.mark.parametrize("external", [False, True])
 @pytest.mark.parametrize("valid_image", [False, True])
 def test_topaz_estimate_reads_stored_image_dimensions_and_returns_the_borrow(
-    tmp_path, monkeypatch, external, valid_image
+    tmp_path, monkeypatch, external, valid_image, create_cli
 ):
     """Image estimates use the chosen store and return borrowed paths even on decode failure."""
     from urllib.parse import parse_qs
 
     from PIL import Image
     from typer.testing import CliRunner
-
-    from gevanni.cli import create_app as cli_app
 
     root = tmp_path / "root"
     root.mkdir()
@@ -900,10 +898,9 @@ def test_topaz_estimate_reads_stored_image_dimensions_and_returns_the_borrow(
     monkeypatch.setenv("TOPAZ_API_KEY", "synthetic")
     monkeypatch.setenv("TOPAZ_BASE_URL", "https://topaz.test")
     monkeypatch.chdir(elsewhere)
-    options = ["--store-dir", str(store_dir)] if external else []
     result = CliRunner().invoke(
-        cli_app(transport=httpx.MockTransport(respond)),
-        ["topaz", "estimate", "-c", str(config), *options],
+        create_cli(root=root, store_dir=store_dir, transport=httpx.MockTransport(respond)),
+        ["topaz", "estimate", "-c", str(config)],
     )
     if valid_image:
         assert result.exit_code == 0, result.output

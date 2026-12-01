@@ -11,7 +11,7 @@ from _fal_video_support import (
 )
 from pydantic import ValidationError
 
-from gevanni.providers import _fal_minimax as models
+from gevanni.core.providers import _fal_minimax as models
 
 APP_IDS = {
     "minimax/h3-image/edit": "MinimaxH3ImageEditConfig",

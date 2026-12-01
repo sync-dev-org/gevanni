@@ -4,11 +4,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from gevanni.errors import validation_error
-from gevanni.inputs import InputFile
-from gevanni.jobs import StoredJob
-from gevanni.providers.base import Provider
-from gevanni.session import Session
+from gevanni.core.errors import validation_error
+from gevanni.core.inputs import InputFile
+from gevanni.core.providers.base import Provider
+from gevanni.server.schema import StoredJob
+from gevanni.server.session import Session
 
 
 def resolve_path(root: Path, path: str | Path) -> Path:
@@ -32,7 +32,7 @@ def validate_job(
         resolve_path(root, job.output_dir)
         plan = Session(provider, store=store).expand(job)
         for unit in plan.units:
-            for path in provider._local_inputs(unit.parameters):
+            for path in provider.local_inputs(unit.parameters):
                 if not isinstance(path, InputFile):
                     resolve_path(root, path)
         return job

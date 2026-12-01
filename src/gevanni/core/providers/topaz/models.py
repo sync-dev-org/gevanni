@@ -1,0 +1,1040 @@
+"""Topaz image and video model parameters and request mappings."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any, ClassVar, Literal, cast
+from urllib.parse import urlsplit, urlunsplit
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+
+from gevanni.core.inputs import InputFile, LocalFile, materialize
+from gevanni.core.models import Model
+
+
+class TopazModel(Model):
+    api_family: ClassVar[str]
+
+    @field_validator("source_path", mode="before", check_fields=False)
+    @classmethod
+    def resolve_source_path(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None or isinstance(value, dict | InputFile):
+            return value
+        base_dir = (info.context or {}).get("base_dir", Path.cwd())
+        return str((Path(base_dir) / Path(value)).resolve())
+
+    @field_validator("source_path", check_fields=False)
+    @classmethod
+    def stored_media_type(cls, value):
+        if isinstance(value, InputFile) and not value.mime_type.startswith(f"{cls.api_family}/"):
+            raise ValueError(f"Input must have a known {cls.api_family} MIME type")
+        return value
+
+
+class ImageJobConfig(TopazModel):
+    """Common wrapper and API fields for Topaz Image API jobs."""
+
+    api_family: ClassVar[str] = "image"
+    poll_interval: ClassVar[float] = 2.0
+    poll_timeout: ClassVar[float] = 1800.0
+
+    source_path: str | InputFile | None = Field(
+        default=None,
+        description="Local image path to upload as multipart form-data image.",
+    )
+    source_url: str | None = Field(default=None, description="Public URL of the source image.")
+    source_id: str | None = Field(default=None, description="Topaz source image identifier.")
+    output_height: int | None = Field(default=None, ge=1, le=32000)
+    output_width: int | None = Field(default=None, ge=1, le=32000)
+    crop_to_fill: bool = False
+    output_format: Literal["jpeg", "jpg", "png", "tiff", "tif"] = "jpeg"
+    webhook_url: str | None = None
+
+    @model_validator(mode="after")
+    def require_one_image_source(self) -> ImageJobConfig:
+        sources = [self.source_path, self.source_url, self.source_id]
+        if sum(value is not None for value in sources) != 1:
+            raise ValueError("exactly one of source_path, source_url, or source_id is required")
+        return self
+
+    @property
+    def source_file(self) -> LocalFile | None:
+        if self.source_path is None:
+            return None
+        return (
+            self.source_path if isinstance(self.source_path, InputFile) else Path(self.source_path)
+        )
+
+    @staticmethod
+    def _stringify(value: Any) -> str:
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        return str(value)
+
+    def _base_form_fields(self) -> dict[str, str]:
+        fields: dict[str, str] = {"model": self.model_name}
+        for name in (
+            "source_url",
+            "source_id",
+            "output_height",
+            "output_width",
+            "crop_to_fill",
+            "output_format",
+            "webhook_url",
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                fields[name] = self._stringify(value)
+        return fields
+
+
+class Bloom2(ImageJobConfig):
+    """Bloom 2 image enhancement config.
+
+    Raw source: developer.topazlabs.com/image-models/bloom/bloom-2.md
+    The source overview gives creativity as 1..10, while its parameter table gives
+    1..9; validation follows the parameter table.
+    """
+
+    app_id: ClassVar[str] = "topaz/bloom-2"
+    model_name: ClassVar[str] = "Bloom 2"
+    form_parameter_names: ClassVar[tuple[str, ...]] = (
+        "color_preservation",
+        "creativity",
+        "grain",
+        "grain_density",
+        "grain_model",
+        "grain_size",
+        "grain_strength",
+        "input_height",
+        "input_width",
+        "prompt",
+        "seed",
+    )
+
+    color_preservation: bool = True
+    creativity: int = Field(default=3, ge=1, le=9)
+    grain: bool = False
+    grain_density: float = Field(default=0.5, ge=0, le=1)
+    grain_model: Literal["silver", "gaussian", "grey"] = "silver"
+    grain_size: float = Field(default=1.0, ge=1, le=5)
+    grain_strength: float = Field(default=0.5, ge=0, le=1)
+    input_height: int | None = None
+    input_width: int | None = None
+    prompt: str = Field(default="", max_length=1024)
+    seed: int = Field(default=2, ge=1, le=2000)
+
+    def to_form_fields(self) -> dict[str, str]:
+        fields = self._base_form_fields()
+        for name in self.form_parameter_names:
+            value: Any = getattr(self, name)
+            if value is not None:
+                fields[name] = self._stringify(value)
+        return fields
+
+
+SourceContainer = Literal[
+    "3gp",
+    "avi",
+    "dv",
+    "flv",
+    "m1v",
+    "m2t",
+    "m2ts",
+    "m2v",
+    "m4v",
+    "mkv",
+    "mov",
+    "mp4",
+    "mpeg",
+    "mpg",
+    "mts",
+    "mxf",
+    "ser",
+    "ts",
+    "vob",
+    "webm",
+    "wmv",
+]
+OutputContainer = Literal["mp4", "mov", "mkv", "avi", "webm"]
+VideoEncoder = Literal["AV1", "H264", "H265", "ProRes", "VP9"]
+
+_SUPPORTED_SOURCE_CONTAINERS: set[str] = {
+    "3gp",
+    "avi",
+    "dv",
+    "flv",
+    "m1v",
+    "m2t",
+    "m2ts",
+    "m2v",
+    "m4v",
+    "mkv",
+    "mov",
+    "mp4",
+    "mpeg",
+    "mpg",
+    "mts",
+    "mxf",
+    "ser",
+    "ts",
+    "vob",
+    "webm",
+    "wmv",
+}
+_ENCODER_PROFILES: dict[str, tuple[str, ...]] = {
+    "AV1": ("8-bit", "10-bit"),
+    "H264": ("High",),
+    "H265": ("Main", "Main10"),
+    "ProRes": ("422 Proxy", "422 LT", "422 Std", "422 HQ"),
+    "VP9": ("Good", "Best"),
+}
+_ENCODER_CONTAINERS: dict[str, tuple[OutputContainer, ...]] = {
+    "AV1": ("mp4",),
+    "H264": ("mp4", "mov", "mkv"),
+    "H265": ("mp4", "mov", "mkv"),
+    "ProRes": ("mov",),
+    "VP9": ("mp4",),
+}
+_ENCODER_MAX_RESOLUTION: dict[str, tuple[int, int]] = {
+    "AV1": (16384, 8704),
+    "H264": (4096, 4096),
+    "H265": (8192, 8192),
+    "ProRes": (16386, 16386),
+    "VP9": (8192, 8192),
+}
+_ENCODER_MAX_BITRATE_KBPS: dict[str, int | None] = {
+    "AV1": 800_000,
+    "H264": 2_000_000,
+    "H265": 2_000_000,
+    "ProRes": None,
+    "VP9": 2_000_000,
+}
+_DYNAMIC_COMPRESSION_ENCODERS = {"AV1", "H264", "H265"}
+_VIDEO_BITRATE_PATTERN = re.compile(r"([0-9]+)([km])")
+
+
+class S3Credentials(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role_arn: str
+    external_id: str
+    duration: int | None = Field(default=None, ge=1)
+
+    def to_api_payload(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {"roleArn": self.role_arn, "externalId": self.external_id}
+        if self.duration is not None:
+            payload["duration"] = self.duration
+        return payload
+
+
+class ExternalStorage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["s3"] = "s3"
+    presigned_url: str | None = None
+    bucket_name: str | None = None
+    key: str | None = None
+    aws_credentials: S3Credentials | None = None
+
+    @model_validator(mode="after")
+    def validate_access_mode(self) -> ExternalStorage:
+        has_presigned_url = self.presigned_url is not None
+        role_fields = (self.bucket_name, self.key, self.aws_credentials)
+        has_any_role_field = any(value is not None for value in role_fields)
+        has_all_role_fields = all(value is not None for value in role_fields)
+        if (has_presigned_url and has_any_role_field) or (
+            not has_presigned_url and not has_all_role_fields
+        ):
+            raise ValueError(
+                "exactly one external storage access mode is required: presigned_url alone, "
+                "or bucket_name + key + aws_credentials together"
+            )
+        return self
+
+    def to_api_payload(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {"provider": self.provider}
+        if self.presigned_url is not None:
+            payload["presignedUrl"] = self.presigned_url
+            return payload
+
+        if self.aws_credentials is not None:
+            payload["awsCredentials"] = self.aws_credentials.to_api_payload()
+        if self.bucket_name is not None:
+            payload["bucketName"] = self.bucket_name
+        if self.key is not None:
+            payload["key"] = self.key
+        return payload
+
+    def public_descriptor(self) -> dict[str, Any]:
+        descriptor: dict[str, Any] = {
+            "kind": "external",
+            "provider": self.provider,
+            "access_mode": "presigned_url" if self.presigned_url is not None else "assume_role",
+        }
+        if self.presigned_url is None:
+            descriptor["bucket_name"] = self.bucket_name
+            descriptor["key"] = self.key
+        return descriptor
+
+    def destination_identity(self) -> tuple[str, ...]:
+        if self.presigned_url is not None:
+            return ("presigned_url", self.presigned_url)
+        return ("assume_role", self.provider, self.bucket_name or "", self.key or "")
+
+    def configured_secret_values(self) -> tuple[str, ...]:
+        values: list[str] = []
+        if self.presigned_url is not None:
+            values.append(self.presigned_url)
+        if self.aws_credentials is not None:
+            values.extend([self.aws_credentials.role_arn, self.aws_credentials.external_id])
+        return tuple(values)
+
+
+class VideoJobConfig(TopazModel):
+    """Common wrapper and API fields for Topaz Video API jobs."""
+
+    api_family: ClassVar[str] = "video"
+    poll_interval: ClassVar[float] = 15.0
+    poll_timeout: ClassVar[float] = 64800.0
+
+    express: bool = False
+    source_path: str | InputFile | None = None
+    source_external: ExternalStorage | None = None
+    destination_external: ExternalStorage | None = None
+    source_container: SourceContainer | None = None
+    source_size: int | None = Field(default=None, ge=1)
+    duration: float | None = Field(default=None, gt=0)
+    frame_count: int | None = Field(default=None, ge=1)
+    frame_rate: float | None = Field(default=None, gt=0)
+    input_width: int | None = Field(default=None, ge=1)
+    input_height: int | None = Field(default=None, ge=1)
+    output_width: int = Field(ge=1)
+    output_height: int = Field(ge=1)
+
+    output_container: OutputContainer | None = None
+    audio_codec: Literal["AAC", "AC3", "PCM"] = "AAC"
+    audio_transfer: Literal["Copy", "Convert", "None"] = "Copy"
+    audio_bitrate: str | None = None
+    output_frame_rate: float | None = Field(default=None, gt=0)
+    dynamic_compression_level: Literal["Low", "Mid", "High"] | None = "High"
+    video_bitrate: str | None = Field(
+        default=None, json_schema_extra=lambda schema: schema.pop("default", None)
+    )
+    video_encoder: VideoEncoder | None = None
+    video_profile: str | None = None
+    codec_id: str | None = None
+    crop_to_fit: bool | None = None
+    webhook_url: str | None = None
+
+    def external_destination(self) -> str | None:
+        external = self.destination_external
+        if external is None:
+            return None
+        external = ExternalStorage.model_validate(external)
+        if external.presigned_url is not None:
+            url = urlsplit(external.presigned_url)
+            host = url.hostname or ""
+            if url.port is not None:
+                host += f":{url.port}"
+            return urlunsplit((url.scheme, host, url.path, "", ""))
+        return f"s3://{external.bucket_name}/{external.key}"
+
+    @property
+    def source_file(self) -> LocalFile | None:
+        if self.source_path is None:
+            return None
+        return (
+            self.source_path if isinstance(self.source_path, InputFile) else Path(self.source_path)
+        )
+
+    @model_validator(mode="after")
+    def autofill_source_metadata(self) -> VideoJobConfig:
+        if self.source_external is not None:
+            if not self.express:
+                raise ValueError("source_external requires express to be true")
+            if self.source_container is None:
+                raise ValueError("source_external requires an explicit source_container")
+            return self
+
+        source = self.source_file
+        if source is None:
+            raise ValueError("source_path is required when source_external is not set")
+
+        if self.express:
+            if not source.exists():
+                raise ValueError(f"{source}: source_path does not exist")
+            if self.source_container is None:
+                object.__setattr__(self, "source_container", _container_from_path(source))
+            return self
+
+        if not self._needs_source_metadata_autofill():
+            return self
+
+        if not source.exists():
+            raise ValueError(f"{source}: source_path does not exist")
+
+        if self.source_container is None:
+            object.__setattr__(self, "source_container", _container_from_path(source))
+        if self.source_size is None:
+            object.__setattr__(self, "source_size", source.stat().st_size)
+            if self.source_size <= 0:
+                raise ValueError(f"{source}: source_size has invalid stat value {self.source_size}")
+
+        capture_fields = {
+            "frame_count": self.frame_count is None,
+            "frame_rate": self.frame_rate is None,
+            "input_width": self.input_width is None,
+            "input_height": self.input_height is None,
+        }
+        if any(capture_fields.values()):
+            metadata = _read_capture_metadata(source, capture_fields)
+            if self.frame_count is None:
+                object.__setattr__(self, "frame_count", int(metadata["frame_count"]))
+            if self.frame_rate is None:
+                object.__setattr__(self, "frame_rate", metadata["frame_rate"])
+            if self.input_width is None:
+                object.__setattr__(self, "input_width", int(metadata["input_width"]))
+            if self.input_height is None:
+                object.__setattr__(self, "input_height", int(metadata["input_height"]))
+
+        if self.duration is None:
+            if self.frame_count is None:
+                raise ValueError(f"{source}: frame_count is required to calculate duration")
+            if self.frame_rate is None:
+                raise ValueError(f"{source}: frame_rate is required to calculate duration")
+            object.__setattr__(self, "duration", self.frame_count / self.frame_rate)
+
+        return self
+
+    def _needs_source_metadata_autofill(self) -> bool:
+        return any(
+            value is None
+            for value in (
+                self.source_container,
+                self.source_size,
+                self.duration,
+                self.frame_count,
+                self.frame_rate,
+                self.input_width,
+                self.input_height,
+            )
+        )
+
+    @field_validator("video_bitrate", mode="before")
+    @classmethod
+    def validate_video_bitrate_syntax(cls, value: Any) -> Any:
+        if value is not None:
+            _parse_video_bitrate_kbps(value)
+        return value
+
+    @model_validator(mode="after")
+    def validate_output_settings(self) -> VideoJobConfig:
+        encoder = self.video_encoder or "H265"
+        allowed_profiles = _ENCODER_PROFILES[encoder]
+        if self.video_profile is not None and self.video_profile.casefold() not in {
+            profile.casefold() for profile in allowed_profiles
+        }:
+            allowed = ", ".join(allowed_profiles)
+            raise ValueError(
+                f"video_profile must be one of [{allowed}] for video_encoder {encoder}"
+            )
+
+        allowed_containers = _ENCODER_CONTAINERS[encoder]
+        if self.output_container is not None and self.output_container not in allowed_containers:
+            allowed = ", ".join(allowed_containers)
+            raise ValueError(
+                f"output_container must be one of [{allowed}] for video_encoder {encoder}"
+            )
+
+        bitrate_is_explicit = "video_bitrate" in self.model_fields_set
+        compression_is_explicit = "dynamic_compression_level" in self.model_fields_set
+        if encoder not in _DYNAMIC_COMPRESSION_ENCODERS and compression_is_explicit:
+            allowed = ", ".join(sorted(_DYNAMIC_COMPRESSION_ENCODERS))
+            raise ValueError(
+                "dynamic_compression_level is not allowed for "
+                f"video_encoder {encoder}; allowed encoders: {allowed}"
+            )
+        if bitrate_is_explicit and compression_is_explicit:
+            raise ValueError(
+                "video_bitrate and dynamic_compression_level are mutually exclusive; "
+                "only one may be explicitly set"
+            )
+
+        if encoder == "VP9" and self.video_bitrate is None:
+            raise ValueError("video_bitrate is required for video_encoder VP9")
+        if self.video_bitrate is not None:
+            bitrate_kbps = _parse_video_bitrate_kbps(self.video_bitrate)
+            limit_kbps = _ENCODER_MAX_BITRATE_KBPS[encoder]
+            if limit_kbps is not None and bitrate_kbps > limit_kbps:
+                raise ValueError(
+                    f"video_bitrate must be at most {limit_kbps // 1000}m "
+                    f"for video_encoder {encoder}"
+                )
+
+        max_width, max_height = _ENCODER_MAX_RESOLUTION[encoder]
+        actual_long, actual_short = sorted((self.output_width, self.output_height), reverse=True)
+        maximum_long, maximum_short = sorted((max_width, max_height), reverse=True)
+        if actual_long > maximum_long or actual_short > maximum_short:
+            raise ValueError(
+                "output_width and output_height exceed the maximum "
+                f"{max_width}x{max_height} in either orientation for video_encoder {encoder}"
+            )
+
+        if self.audio_bitrate is not None and self.audio_transfer == "None":
+            raise ValueError("audio_bitrate requires audio_transfer to be one of [Copy, Convert]")
+        return self
+
+    def _source_payload(self) -> dict[str, Any]:
+        return {
+            "container": self.source_container,
+            "size": self.source_size,
+            "duration": self.duration,
+            "frameCount": self.frame_count,
+            "frameRate": self.frame_rate,
+            "resolution": {"width": self.input_width, "height": self.input_height},
+        }
+
+    def _output_payload(self, *, include_source_frame_rate: bool = True) -> dict[str, Any]:
+        encoder = self.video_encoder or "H265"
+        payload: dict[str, Any] = {
+            "resolution": {"width": self.output_width, "height": self.output_height},
+        }
+        if self.output_frame_rate is not None:
+            payload["frameRate"] = self.output_frame_rate
+        elif include_source_frame_rate:
+            payload["frameRate"] = self.frame_rate
+        payload.update(
+            audioCodec=self.audio_codec,
+            audioTransfer=self.audio_transfer,
+            container=self._effective_output_container(),
+        )
+        optional_map = {
+            "audioBitrate": self.audio_bitrate,
+            "videoBitrate": self.video_bitrate,
+            "videoEncoder": self.video_encoder,
+            "videoProfile": self.video_profile,
+            "codecId": self.codec_id,
+            "cropToFit": self.crop_to_fit,
+        }
+        payload.update({key: value for key, value in optional_map.items() if value is not None})
+        if (
+            encoder in _DYNAMIC_COMPRESSION_ENCODERS
+            and "video_bitrate" not in self.model_fields_set
+            and self.dynamic_compression_level is not None
+        ):
+            payload["dynamicCompressionLevel"] = self.dynamic_compression_level
+        return payload
+
+    def _with_destination(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if self.destination_external is not None:
+            payload["destination"] = {"external": self.destination_external.to_api_payload()}
+        return payload
+
+    def to_create_express_request_payload(self) -> dict[str, Any]:
+        payload = self.to_create_request_payload()
+        source: dict[str, Any] = {"container": self.source_container}
+        if self.source_external is not None:
+            source["external"] = self.source_external.to_api_payload()
+        payload["source"] = source
+        payload["output"] = self._output_payload(include_source_frame_rate=False)
+        for filter_payload in payload["filters"]:
+            filter_payload.pop("input_width", None)
+            filter_payload.pop("input_height", None)
+        return payload
+
+    def _effective_output_container(self) -> OutputContainer:
+        if self.output_container is not None:
+            return self.output_container
+        if self.video_encoder == "ProRes":
+            return "mov"
+        return "mp4"
+
+
+def _container_from_path(source: LocalFile) -> SourceContainer:
+    with materialize(source) as path:
+        container = path.suffix.removeprefix(".").lower()
+    if container not in _SUPPORTED_SOURCE_CONTAINERS:
+        supported = ", ".join(sorted(_SUPPORTED_SOURCE_CONTAINERS))
+        raise ValueError(
+            f"{source}: unsupported source container {container!r}; supported: {supported}"
+        )
+    return cast(SourceContainer, container)
+
+
+def _parse_video_bitrate_kbps(value: object) -> int:
+    match = _VIDEO_BITRATE_PATTERN.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        raise ValueError(
+            "video_bitrate must use an integer followed by k or m; "
+            "allowed formats: <integer>k, <integer>m"
+        )
+    amount = int(match.group(1))
+    return amount * 1000 if match.group(2) == "m" else amount
+
+
+def _read_capture_metadata(source: LocalFile, required_fields: dict[str, bool]) -> dict[str, float]:
+    cv2 = _opencv()
+    with materialize(source) as path:
+        return _capture_metadata(cv2, path, required_fields)
+
+
+def _capture_metadata(cv2, source, required_fields):
+    capture = cv2.VideoCapture(str(source))
+    try:
+        if not capture.isOpened():
+            raise ValueError(f"{source}: could not open video source")
+
+        metadata = {
+            "frame_count": capture.get(cv2.CAP_PROP_FRAME_COUNT),
+            "frame_rate": capture.get(cv2.CAP_PROP_FPS),
+            "input_width": capture.get(cv2.CAP_PROP_FRAME_WIDTH),
+            "input_height": capture.get(cv2.CAP_PROP_FRAME_HEIGHT),
+        }
+    finally:
+        capture.release()
+
+    for field, required in required_fields.items():
+        if required and metadata[field] <= 0:
+            raise ValueError(f"{source}: {field} has invalid cv2 value {metadata[field]!r}")
+    return metadata
+
+
+class Proteus(VideoJobConfig):
+    """Proteus general-purpose video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/proteus/proteus.md
+    """
+
+    app_id: ClassVar[str] = "topaz/proteus"
+    model_code: ClassVar[str] = "prob-4"
+
+    video_type: Literal["Progressive", "Interlaced", "ProgressiveInterlaced"] | None = None
+    auto: Literal["Auto", "Manual", "Relative"] | None = None
+    field_order: Literal["TopFirst", "BottomFirst", "Auto"] | None = None
+    focus_fix_level: Literal["None", "Normal", "Strong"] | None = None
+    grain_type: Literal["silver_rich", "gaussian", "grey"] | None = None
+    compression: float | None = Field(default=None, ge=-1, le=1)
+    details: float | None = Field(default=None, ge=-1, le=1)
+    noise: float | None = Field(default=None, ge=-1, le=1)
+    halo: float | None = Field(default=None, ge=-1, le=1)
+    preblur: float | None = Field(default=None, ge=-1, le=1)
+    blur: float | None = Field(default=None, ge=-1, le=1)
+    prenoise: float | None = Field(default=None, ge=0, le=0.1)
+    grain: float | None = Field(default=None, ge=0, le=0.1)
+    grain_sigma: float | None = Field(default=None, ge=0, le=1)
+    recover_original_detail_value: float | None = Field(default=None, ge=0, le=1)
+    grain_size: float | None = Field(default=None, ge=0, le=5)
+
+    def to_create_request_payload(self) -> dict[str, Any]:
+        filter_payload: dict[str, Any] = {"model": self.model_code}
+        for name in (
+            "video_type",
+            "auto",
+            "field_order",
+            "focus_fix_level",
+            "grain_type",
+            "compression",
+            "details",
+            "noise",
+            "halo",
+            "preblur",
+            "blur",
+            "prenoise",
+            "grain",
+            "grain_sigma",
+            "recover_original_detail_value",
+            "grain_size",
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                filter_payload[name] = value
+
+        payload: dict[str, Any] = {
+            "source": self._source_payload(),
+            "filters": [filter_payload],
+            "output": self._output_payload(),
+        }
+        if self.webhook_url is not None:
+            payload["notifications"] = {"webhookUrl": self.webhook_url}
+        return self._with_destination(payload)
+
+
+def _opencv():
+    try:
+        import cv2
+    except ModuleNotFoundError:
+        raise ValueError("Install gevanni[media] to read local media metadata") from None
+    return cv2
+
+
+# Model parameters and mappings migrated from topazx d1ef1fe.
+
+
+class BloomCommon(ImageJobConfig):
+    """Shared Bloom generative image enhancement parameters."""
+
+    model_name: ClassVar[str]
+    form_parameter_names: ClassVar[tuple[str, ...]] = (
+        "face_enhancement",
+        "face_enhancement_strength",
+        "face_enhancement_creativity",
+        "subject_detection",
+        "prompt",
+        "autoprompt",
+        "creativity",
+        "texture",
+        "sharpen",
+        "denoise",
+        "detail",
+        "detail_strength",
+        "seed",
+    )
+
+    face_enhancement: bool = False
+    face_enhancement_strength: float | None = Field(default=None, ge=0, le=1)
+    face_enhancement_creativity: float | None = Field(default=None, ge=0, le=1)
+    subject_detection: Literal["foreground", "background", "all"] | None = None
+    prompt: str = Field(default="", max_length=1024)
+    autoprompt: bool = False
+    creativity: int
+    texture: int | None = Field(default=None, ge=1, le=5)
+    sharpen: float | None = Field(default=None, ge=0, le=1)
+    denoise: float | None = Field(default=None, ge=0, le=1)
+    detail: bool = False
+    detail_strength: float | None = Field(default=None, ge=0, le=10)
+
+    seed: int = Field(default=1, ge=1, le=2000)
+
+    @model_validator(mode="after")
+    def validate_dependent_fields(self) -> BloomCommon:
+        if self.face_enhancement and (
+            self.face_enhancement_strength is None or self.face_enhancement_creativity is None
+        ):
+            raise ValueError(
+                "face_enhancement_strength and face_enhancement_creativity are required "
+                "when face_enhancement=true"
+            )
+        if self.detail and self.detail_strength is None:
+            raise ValueError("detail_strength is required when detail=true")
+        return self
+
+    def to_form_fields(self) -> dict[str, str]:
+        fields = self._base_form_fields()
+        for name in self.form_parameter_names:
+            value: Any = getattr(self, name)
+            if value is not None:
+                fields[name] = self._stringify(value)
+        return fields
+
+
+class BloomCreative(BloomCommon):
+    """Bloom Creative image enhancement config.
+
+    Raw source: developer.topazlabs.com/image-models/bloom/bloom-creative.md
+    """
+
+    app_id: ClassVar[str] = "topaz/bloom-creative"
+    model_name: ClassVar[str] = "Bloom"
+    form_parameter_names: ClassVar[tuple[str, ...]] = BloomCommon.form_parameter_names + (
+        "face_preservation",
+        "color_preservation",
+        "creativity_boost",
+        "grain",
+        "grain_model",
+        "grain_strength",
+        "grain_density",
+        "grain_size",
+        "mask_uri",
+    )
+
+    creativity: int = Field(default=3, ge=1, le=9)
+    face_preservation: bool = True
+    color_preservation: bool = True
+    creativity_boost: bool = False
+    grain: bool = False
+    grain_model: Literal["silver rich", "gaussian", "grey"] | None = None
+    grain_strength: float | None = Field(default=None, ge=0, le=1)
+    grain_density: float | None = Field(default=None, ge=0, le=1)
+    grain_size: float | None = Field(default=None, ge=1, le=5)
+    mask_uri: str | None = None
+
+    @model_validator(mode="after")
+    def validate_bloom_creative_dependent_fields(self) -> BloomCreative:
+        if self.grain and (
+            self.grain_model is None
+            or self.grain_strength is None
+            or self.grain_density is None
+            or self.grain_size is None
+        ):
+            raise ValueError(
+                "grain_model, grain_strength, grain_density, and grain_size are required "
+                "when grain=true"
+            )
+        return self
+
+
+class BloomRealism(BloomCommon):
+    """Bloom Realism image enhancement config.
+
+    Raw source: developer.topazlabs.com/image-models/bloom/bloom-realism.md
+    """
+
+    app_id: ClassVar[str] = "topaz/bloom-realism"
+    model_name: ClassVar[str] = "Bloom Realism"
+    creativity: int = Field(default=2, ge=1, le=4)
+
+
+class Astra2(VideoJobConfig):
+    """Astra 2 creative video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/astra/astra-2.md
+    """
+
+    app_id: ClassVar[str] = "topaz/astra-2"
+    model_code: ClassVar[str] = "ast-2"
+
+    input_frame_count: int | None = Field(default=None, ge=1)
+    input_frame_rate: float | None = Field(default=None, gt=0)
+    video_bit_depth: int | None = Field(default=None, ge=1)
+    video_codec: Literal["ffv1", "prores", "vp9"] | None = None
+    astra_video_profile: Literal["420", "422", "444"] | None = None
+    watermark: bool | None = None
+    creativity: float | None = Field(default=None, ge=0, le=1)
+    realism: float | None = Field(default=None, ge=0, le=1)
+    sharp: float | None = Field(default=None, ge=0, le=1)
+    prompt: str | None = None
+
+    def to_create_request_payload(self) -> dict[str, Any]:
+        filter_payload: dict[str, Any] = {"model": self.model_code}
+        for name in (
+            "input_frame_count",
+            "input_frame_rate",
+            "input_height",
+            "input_width",
+            "output_height",
+            "output_width",
+            "video_bit_depth",
+            "video_codec",
+            "astra_video_profile",
+            "watermark",
+            "creativity",
+            "realism",
+            "sharp",
+            "prompt",
+        ):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            api_name = "video_profile" if name == "astra_video_profile" else name
+            filter_payload[api_name] = value
+
+        payload: dict[str, Any] = {
+            "source": self._source_payload(),
+            "filters": [filter_payload],
+            "output": self._output_payload(),
+        }
+        if self.webhook_url is not None:
+            payload["notifications"] = {"webhookUrl": self.webhook_url}
+        return self._with_destination(payload)
+
+
+class StarlightCommon(VideoJobConfig):
+    """Shared Starlight generative video enhancement parameters."""
+
+    model_code: ClassVar[str]
+    filter_parameter_names: ClassVar[tuple[str, ...]] = (
+        "start_idx",
+        "end_idx",
+        "upscaling_factor",
+        "ffmpeg_encoding",
+        "ffmpeg_preproc_filters",
+    )
+
+    start_idx: int | None = Field(default=None, ge=0)
+    end_idx: float | None = Field(default=None, ge=0)
+    upscaling_factor: float | None = Field(default=None, gt=0)
+    ffmpeg_encoding: str | None = None
+    ffmpeg_preproc_filters: str | None = None
+
+    def _filter_payload(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {"model": self.model_code}
+        for name in self.filter_parameter_names:
+            value = getattr(self, name)
+            if value is not None:
+                payload[name] = value
+        return payload
+
+    def to_create_request_payload(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "source": self._source_payload(),
+            "filters": [self._filter_payload()],
+            "output": self._output_payload(),
+        }
+        if self.webhook_url is not None:
+            payload["notifications"] = {"webhookUrl": self.webhook_url}
+        return self._with_destination(payload)
+
+
+class StarlightPrecise25(StarlightCommon):
+    """Starlight Precise 2.5 video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/starlight/starlight-precise-2.5.md
+    """
+
+    app_id: ClassVar[str] = "topaz/starlight-precise-2.5"
+    model_code: ClassVar[str] = "slp-2.5"
+
+    input_frame_count: int | None = Field(default=None, ge=1, le=9000)
+    input_frame_rate: float | None = Field(default=None, gt=0)
+    video_bit_depth: int | None = Field(default=None, ge=1)
+    precise_video_profile: str | None = None
+    video_codec: str | None = None
+
+    def to_create_request_payload(self) -> dict[str, Any]:
+        filter_payload = self._filter_payload()
+        for name in (
+            "input_frame_count",
+            "input_frame_rate",
+            "input_height",
+            "input_width",
+            "output_height",
+            "output_width",
+            "video_bit_depth",
+            "precise_video_profile",
+            "video_codec",
+        ):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            api_name = "video_profile" if name == "precise_video_profile" else name
+            filter_payload[api_name] = value
+
+        payload: dict[str, Any] = {
+            "source": self._source_payload(),
+            "filters": [filter_payload],
+            "output": self._output_payload(),
+        }
+        if self.webhook_url is not None:
+            payload["notifications"] = {"webhookUrl": self.webhook_url}
+        return self._with_destination(payload)
+
+
+class StarlightPrecise26(StarlightPrecise25):
+    """Starlight Precise 2.6 video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/starlight/starlight-precise-2.6.md
+    """
+
+    app_id: ClassVar[str] = "topaz/starlight-precise-2.6"
+    model_code: ClassVar[str] = "slp-2.6"
+
+    sharpness: float | None = Field(default=None, ge=1, le=5)
+
+    def to_create_request_payload(self) -> dict[str, Any]:
+        payload = super().to_create_request_payload()
+        if self.sharpness is not None:
+            payload["filters"][0]["sharpness"] = self.sharpness
+        return payload
+
+
+class StarlightFast2(StarlightCommon):
+    """Starlight Fast 2 video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/starlight/starlight-fast-2.md
+    """
+
+    app_id: ClassVar[str] = "topaz/starlight-fast-2"
+    model_code: ClassVar[str] = "slf-2"
+    filter_parameter_names: ClassVar[tuple[str, ...]] = (
+        "input_frame_count",
+        "start_idx",
+        "end_idx",
+        "upscaling_factor",
+        "low_sharpness",
+        "keep_original",
+        "ffmpeg_encoding",
+        "wm_path",
+        "ffmpeg_preproc_filters",
+    )
+
+    input_frame_count: int | None = Field(default=None, ge=1, le=9000)
+    start_idx: int = Field(default=0, ge=0)
+    end_idx: float = Field(default=1000000.0, ge=0)
+    upscaling_factor: float = Field(default=1.0, gt=0)
+    low_sharpness: bool = False
+    keep_original: bool = False
+    ffmpeg_preproc_filters: str = ""
+    wm_path: str | None = None
+
+
+class StarlightHQ(StarlightCommon):
+    """Starlight HQ video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/starlight/starlight-hq.md
+    """
+
+    app_id: ClassVar[str] = "topaz/starlight-hq"
+    model_code: ClassVar[str] = "slhq-1"
+    filter_parameter_names: ClassVar[tuple[str, ...]] = (
+        "start_idx",
+        "end_idx",
+        "upscaling_factor",
+        "low_sharpness",
+        "keep_original",
+        "ffmpeg_encoding",
+        "ffmpeg_preproc_filters",
+    )
+
+    start_idx: int = Field(default=0, ge=0)
+    end_idx: float = Field(default=1000000.0, ge=0)
+    upscaling_factor: float = Field(default=1.0, gt=0)
+    low_sharpness: bool = False
+    keep_original: bool = False
+    ffmpeg_preproc_filters: str = ""
+
+
+class StarlightMini(StarlightCommon):
+    """Starlight Mini video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/starlight/starlight-mini.md
+    """
+
+    app_id: ClassVar[str] = "topaz/starlight-mini"
+    model_code: ClassVar[str] = "slm-1"
+
+    start_idx: int = Field(default=0, ge=0)
+    # The Topaz docs describe the API default as infinity. Omitting it lets the
+    # API apply that default without serializing a non-finite JSON number.
+    end_idx: float | None = Field(default=None, ge=0)
+    upscaling_factor: float = Field(default=1.0, gt=0)
+    ffmpeg_preproc_filters: str = ""
+
+
+class StarlightSharp(StarlightCommon):
+    """Starlight Sharp video enhancement config.
+
+    Raw source: developer.topazlabs.com/video-models/starlight/starlight-sharp.md
+    """
+
+    app_id: ClassVar[str] = "topaz/starlight-sharp"
+    model_code: ClassVar[str] = "wonder-1"
+    filter_parameter_names: ClassVar[tuple[str, ...]] = (
+        "start_idx",
+        "end_idx",
+        "upscaling_factor",
+        "low_sharpness",
+        "keep_original",
+        "ffmpeg_encoding",
+        "wm_path",
+        "ffmpeg_preproc_filters",
+    )
+
+    start_idx: int = Field(default=0, ge=0)
+    end_idx: float = Field(default=1000000.0, ge=0)
+    upscaling_factor: float = Field(default=1.0, gt=0)
+    low_sharpness: bool = False
+    keep_original: bool = False
+    ffmpeg_preproc_filters: str = ""
+    wm_path: str | None = None

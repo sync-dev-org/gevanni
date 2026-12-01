@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_grok import (
+from gevanni.core.providers._fal_grok import (
     GrokImagineVideoV15LiteImageToVideoConfig,
     GrokImagineVideoV15LiteTextToVideoConfig,
 )

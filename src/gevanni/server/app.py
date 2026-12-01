@@ -15,11 +15,13 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from gevanni import JobValidationError, Session
-from gevanni.auth import redact
-from gevanni.providers import ProviderRegistry, default_registry
-from gevanni.providers.base import Provider
-from gevanni.server.jobs import JobService
+from gevanni.core import APIError, GevanniError, JobValidationError, TransportError
+from gevanni.core.auth import redact
+from gevanni.core.providers import ProviderRegistry, default_registry
+from gevanni.core.providers.base import Provider
+from gevanni.server import Session
+from gevanni.server.jobs import JobService, error_payload
+from gevanni.server.provider_operations import account_credits, estimate_job, upload_file
 from gevanni.server.validation import resolve_path, validate_job
 
 WEBUI_DIR = Path(__file__).resolve().with_name("webui")
@@ -135,6 +137,14 @@ def create_app(
             status_code=422,
         )
 
+    @app.exception_handler(GevanniError)
+    async def provider_error(request: Request, error: GevanniError):
+        return json_response(
+            app,
+            {"error": error_payload(error)},
+            status_code=502 if isinstance(error, APIError | TransportError) else 500,
+        )
+
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, error: StarletteHTTPException):
         return json_response(
@@ -180,6 +190,29 @@ def create_app(
         finally:
             await file.close()
         return json_response(app, payload, status_code=201)
+
+    @app.post("/api/providers/fal/uploads", status_code=201)
+    async def fal_upload(file: Annotated[UploadFile, File()]):
+        try:
+            payload = await upload_file(get_provider("fal"), file, transport=transport)
+        finally:
+            await file.close()
+        return json_response(app, payload, status_code=201)
+
+    @app.post("/api/providers/topaz/jobs/estimate")
+    async def topaz_estimate(payload: Annotated[dict[str, Any], Body()]):
+        result = await estimate_job(
+            get_provider("topaz"),
+            payload,
+            root=app.state.root,
+            store=app.state.input_store,
+            transport=transport,
+        )
+        return json_response(app, result)
+
+    @app.get("/api/providers/topaz/credits")
+    async def topaz_credits():
+        return json_response(app, await account_credits(get_provider("topaz"), transport=transport))
 
     @app.post("/api/providers/{provider}/jobs", status_code=202)
     async def submit(provider: str, payload: Annotated[dict[str, Any], Body()]):

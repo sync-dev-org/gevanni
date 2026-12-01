@@ -4,12 +4,13 @@ import httpx
 import pytest
 from provider_example import ExampleConfig, ExampleModel, ExampleProvider
 
-from gevanni import APIError, Job, Session
+from gevanni.core import APIError
+from gevanni.server import Job, Session
 
 
 def sample_parser(shape, calls):
     def parse(status, body, headers):
-        from gevanni.errors import HTTPErrorDetails
+        from gevanni.core.errors import HTTPErrorDetails
 
         calls.append((status, body, dict(headers)))
         request_id = headers.get("x-request-id")
@@ -136,8 +137,8 @@ def test_same_parsed_error_controls_retries_and_final_public_attributes(
     shape, status, body, headers, code, message, retryable, wait
 ):
     """A parsed provider failure controls retry eligibility and is reused for the public error."""
-    from gevanni.errors import public_error
-    from gevanni.http import RestClient, RetryPolicy
+    from gevanni.core.errors import public_error
+    from gevanni.core.http import RestClient, RetryPolicy
 
     requests, calls, delays = [], [], []
 
@@ -178,8 +179,8 @@ def test_same_parsed_error_controls_retries_and_final_public_attributes(
 @pytest.mark.req("SP-GEVANNI-52")
 def test_parsed_error_attributes_and_accepted_causes_redact_provider_secrets(monkeypatch):
     """New request IDs and provider details are redacted even inside accepted failures."""
-    from gevanni import AcceptedInteractionError
-    from gevanni.errors import HTTPErrorDetails
+    from gevanni.core import AcceptedInteractionError
+    from gevanni.core.errors import HTTPErrorDetails
 
     key = "synthetic-private-key"
 
@@ -228,8 +229,8 @@ def test_parsed_error_attributes_and_accepted_causes_redact_provider_secrets(mon
 )
 def test_google_declarations_preserve_existing_error_details(provider_name, body, code, message):
     """Both Google providers preserve code and message and expose provider request IDs."""
-    from gevanni.providers.gemini import GeminiProvider
-    from gevanni.providers.vertex_ai import VertexAIProvider
+    from gevanni.core.providers.gemini import GeminiProvider
+    from gevanni.core.providers.vertex_ai import VertexAIProvider
 
     provider = GeminiProvider if provider_name == "gemini" else VertexAIProvider
     details = provider.parse_error(401, body, httpx.Headers({"x-request-id": "google-id"}))
@@ -257,10 +258,10 @@ def test_google_error_codes_control_retries_and_public_failure_details(
     provider_name, status, code, retryable
 ):
     """Google parsers retry rate limits and reject quota, capability and deadline failures."""
-    from gevanni.errors import public_error
-    from gevanni.http import RestClient, RetryPolicy
-    from gevanni.providers.gemini import GeminiProvider
-    from gevanni.providers.vertex_ai import VertexAIProvider
+    from gevanni.core.errors import public_error
+    from gevanni.core.http import RestClient, RetryPolicy
+    from gevanni.core.providers.gemini import GeminiProvider
+    from gevanni.core.providers.vertex_ai import VertexAIProvider
 
     provider = GeminiProvider if provider_name == "gemini" else VertexAIProvider
     requests, waits = [], []
@@ -307,7 +308,8 @@ def test_batch_transport_failures_keep_single_generation_types_and_other_results
     """Communication failures retain their typed cause alongside other completed generations."""
     import base64
 
-    from gevanni import AcceptedInteractionError, GenerationBatchError, TransportError
+    from gevanni.core import AcceptedInteractionError, TransportError
+    from gevanni.server import GenerationBatchError
 
     key = "synthetic-private-key"
 
@@ -385,13 +387,9 @@ def test_batch_transport_failures_keep_single_generation_types_and_other_results
 @pytest.mark.parametrize("kind", ["transport", "api", "accepted", "batch"])
 def test_repeated_public_error_redaction_preserves_types_attributes_and_secrets(kind):
     """Repeated redaction retains typed facts and removes secrets from nested outcomes."""
-    from gevanni import (
-        AcceptedInteractionError,
-        GenerationBatchError,
-        Result,
-        TransportError,
-    )
-    from gevanni.errors import public_error
+    from gevanni.core import AcceptedInteractionError, TransportError
+    from gevanni.server import GenerationBatchError, Result
+    from gevanni.server.errors import public_error
 
     key = "synthetic-private-key"
     transport = TransportError("ConnectError")

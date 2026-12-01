@@ -6,7 +6,7 @@ import pytest
 from input_schema import STORED_INPUT_SCHEMA
 from pydantic import ValidationError
 
-from gevanni.providers._fal_seedream import SeedreamV5ProEditConfig, SeedreamV5ProImageSize
+from gevanni.core.providers._fal_seedream import SeedreamV5ProEditConfig, SeedreamV5ProImageSize
 
 APP_ID = "bytedance/seedream/v5/pro/edit"
 

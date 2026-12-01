@@ -12,8 +12,9 @@ from provider_example import ExampleProvider
 from test_iterations import image_payload
 from test_matrix import MatrixModel
 
-from gevanni import ExternalReceipt, InteractionReference
-from gevanni.providers import ProviderRegistry
+from gevanni.core import InteractionReference
+from gevanni.core.providers import ProviderRegistry
+from gevanni.server import ExternalReceipt
 
 pytest.importorskip("fastapi")
 from gevanni.server import create_app
@@ -674,7 +675,7 @@ def test_topaz_records_before_upload_and_keeps_reference_after_upload_failure(
     """Topaz's early reference survives a later upload error and is recoverable after restart."""
     from test_topaz import video_parameters
 
-    from gevanni.providers.topaz import TopazProvider
+    from gevanni.core.providers.topaz import TopazProvider
 
     monkeypatch.setenv("TOPAZ_API_KEY", "synthetic-key")
     monkeypatch.setenv("TOPAZ_BASE_URL", "https://topaz.test")

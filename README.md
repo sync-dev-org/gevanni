@@ -29,7 +29,23 @@ Python 3.12 以上と uv を使う。
 
 ## Python から使う
 
-公開 API は `gevanni` の top level から import する。ほかの module は内部の実装である。
+Python の公開の入口は、provider を呼ぶ `gevanni.core` と、保存した file を扱う
+`gevanni.helper` である。全体の job の展開と保存は `gevanni.server` が扱う。
+各入口は `__all__` で公開名を示す。package の root の `gevanni` は公開名を持たず、
+import しても三つの部品を読み込まない。旧い top level と module の import は、
+以下の対応に変更する。
+
+| 以前の import と操作 | 現在の場所 |
+|---|---|
+| `gevanni.Job`、保存先を渡さない `gevanni.Session.run` と `fetch`、`cancel` | `gevanni.core.Job`、`gevanni.core.Session` |
+| config、provider の参照、結果、例外、知らせ | `gevanni.core` |
+| `Output`、`OutputJob`、全体の `Job` と `StoredJob` | `gevanni.server` |
+| 保存先を持つ実行、`run_all`、`run_matrix`、展開と単位の実行 | `gevanni.server.Session` |
+| `GenerationPlan`、`GenerationUnit`、`CellResult`、`MatrixResult`、`GenerationBatchError` | `gevanni.server` |
+| 保存した `Artifact`、`ExternalReceipt`、生成の位置を持つ `Result` と `GenerationEvent` | `gevanni.server` |
+| `gevanni.providers`、`gevanni.models`、`gevanni.http`、`gevanni.inputs` | 各 module を `gevanni.core` 配下へ移す |
+| file の補助操作 | `gevanni.helper` |
+
 既存の event loop の中から、次の `generate` を `await generate()` で呼べる。
 `Session` は `async with` で開いて閉じ、同じ event loop の複数の task から共有できる。
 認証情報と HTTP client は最初の request の時に用意し、終了時に client を閉じる。
@@ -37,7 +53,7 @@ Python 3.12 以上と uv を使う。
 ```python
 from pathlib import Path
 
-from gevanni import Job, Output, Session
+from gevanni.core import Job, Session
 
 
 async def generate():
@@ -50,49 +66,75 @@ async def generate():
     )
     async with Session("gemini") as session:
         validation = session.validate(job)  # 認証も通信も不要
-        result = await session.run(job)  # 保存せず、生成物を bytes で返す
+        result = await session.run(job)
         for artifact in result.artifacts:
             print(artifact.mime_type, len(artifact.data))
-
-        # local に保存する時だけ、保存先の情報を渡す。
-        saved = await session.run(
-            job,
-            output=Output(output_dir=Path.cwd() / "output", slug="robot", version=1),
-        )
-        for artifact in saved.artifacts:
-            print(saved.take, artifact.file_path)
-        return validation, result, saved
+        return validation, result
 ```
 
-`Job` は生成に要る `app_id` と `parameters`、`Output` は保存用の `output_dir`、`slug`、
-`version` を持つ。`Job.from_json(Path("job.json"))` と `Job.from_mapping(..., base_dir=...)`
-は同じ検証を行い、相対 path の入力をそれぞれ JSON の directory と指定した directory から解決する。
-CLI の保存先を含む JSON も読める。保存先は `Output.from_json(...)` で別に取り出し、
-保存する呼び出しにだけ渡す。`session.validate(job)` は session を開く前にも使える。
+`gevanni.core.Job` は一回の生成の `app_id` と `parameters` を持つ。
+`Job.from_json(Path("job.json"))` と `Job.from_mapping(..., base_dir=...)` は同じ検証を行い、
+相対 path の入力をそれぞれ JSON の directory と指定した directory から解決する。
+全体の job の `iterations`、matrix、保存先は `gevanni.server.Job` で読む。
+`session.validate(job)` は session を開く前にも使える。
 
-`await session.fetch(request_id, output=...)` は interaction を一回取得する。
-`output` を省くと生成物を bytes で返し、生成時の job と入力 file は要求しない。
-`await session.cancel(request_id)` は interaction ID だけで取り消す。
-`run` は完了まで poll する。`fetch` は未完了なら `status: in_progress` を返す。
+`gevanni.core.JobFields` は JSON と mapping の読み込みと入力の基準の directory を持つ
+公開の基底型で、`ModelJobFields` は model の `app_id` と検証した入力の記録を加える。
+`gevanni.server` は、この二つの型を継承して全体の job と保存先の schema を作る。
+
+`await session.fetch(reference)` は interaction を一回取得し、未完了なら
+`status: in_progress` を返す。`wait=True` なら完了まで poll する。
+`await session.cancel(reference)` は保持した参照で取り消す。
+ID だけで経路が決まる provider では、参照の代わりに ID の文字列も使える。
+生成時の job と入力 file は要求しない。`run` は完了まで poll する。
 
 `ValidationResult` は `app_id`、`status`、`request_id` を持つ。
-`Result` は `status`、nullable の `request_id`、順序を保つ `artifacts`、
-local に保存した時だけの `take` を持つ。各 `Artifact` は `mime_type` と、
-保存しない時の `data` (bytes)、または保存した時の `file_path` (Path) を持つ。
+`gevanni.core.Result` は `status`、nullable の `request_id`、順序を保つ `artifacts`、
+参照、metadata と外部出力の受領を持つ。各 `Artifact` は `mime_type`、`data` (bytes) と
+provider の `extension_hint` を持つ。core の job、結果、例外、知らせは、take、iteration、
+cell と保存した file の path を持たない。
 歌詞と説明も `text/plain` の bytes として、音声と同じ並びに入る。
 provider が file も外部への出力も返さずに値だけを返して完了した時は、text だけの値も含め、
-完了の応答の値を JSON の生成物 (`application/json`) として返す。保存する時は、
-ほかの生成物と同じ名前の規則で `.json` の file に残す (例 `robot_v1-1-1.json`)。
-JSON の生成物も matrix の再実行で済みの証拠になり、既知の秘密値は伏せる。
+完了の応答の値を JSON の生成物 (`application/json`) として返す。
 file も値も外部への出力も無い完了は、受理の後の失敗として知らせる。
+
+全体の job を直接展開して保存する Python の application は、`gevanni.server` の操作を使える。
+これらの操作の import に FastAPI と uvicorn は不要である。保存した型は core の型を継承し、
+`Artifact` と受領に `file_path`、`Result` に `take`、`iteration`、`cell` を加える。
+保存した `Artifact` は bytes を保持しない。CLI の生成の操作は、
+REST の API を通してこの service に job を送る。
+
+```python
+from pathlib import Path
+from gevanni.server import Job, Session
+
+
+async def generate_and_save():
+    job = Job.from_mapping(
+        {
+            "app_id": "gemini-nano-banana-2.1",
+            "parameters": {"prompt": "A friendly robot"},
+            "output_dir": "output",
+            "slug": "robot",
+            "iterations": 2,
+        },
+        base_dir=Path.cwd(),
+    )
+    async with Session("gemini") as session:
+        return await session.run_all(job, output=job)
+```
+
+`gevanni.server.Session.run` と `fetch` は別の `Output` を受け取ることもできる。
 同じ event loop の task が同じ保存先を並行に使う時も、各生成物を保存する。
 `run_matrix` は、同じ event loop で実体の保存先と version が同じ呼び出しを、
 take の選択から保存の終わりまで順番に処理する。別の `Session` からの呼び出しも同じ順番に従う。
 後続の呼び出しは、先行の全 cell が済んでいれば次の take を使い、一部だけ済んでいれば
-同じ take の残りの cell を送る。別の保存先、別の version、保存先を持たない呼び出しは待たせない。
+同じ take の残りの cell を送る。別の保存先と version は待たせない。
 この調停は同じ event loop の task の間に適用し、別の event loop や process の間には適用しない。
-`MatrixResult.cells` の各 `CellResult.job` は、cell の JSON と同じ parameter と保存先を持つ単独実行用の job で、既知の秘密値を伏せる。保存先を省く呼び出しでは保存先を持たない job を返す。
+`MatrixResult.cells` の各 `CellResult.job` は単独実行用の全体の job で、既知の秘密値を伏せる。
+JSON の生成物もほかの生成物と同じ規則で保存し、matrix の再実行で済みの証拠になる。
 
+以下の展開と単位の実行は `gevanni.server.Session` の操作である。
 生成を一つずつ実行する呼び出し側は、`Session.expand(job, output=...)` と
 `await Session.run_unit(unit, on_event=..., stop=...)` を使える。`expand` は認証や通信をせずに
 全 cell と外部の出力先の重複を検証し、parameter と自動の seed を確定した `GenerationPlan` を返す。
@@ -102,7 +144,7 @@ take の選択から保存の終わりまで順番に処理する。別の `Sess
 `run_all`、`run_matrix` と REST の service も、同じ展開と単位の実行を使う。
 
 ```python
-from gevanni import GenerationUnit
+from gevanni.server import GenerationUnit
 
 
 async def run_individually(session, job, output=None):
@@ -136,7 +178,7 @@ Python の呼び出し側は `Session(..., store=Store(...))` に、その内容
 from pathlib import Path
 
 from digestore import Store
-from gevanni import Job, Session
+from gevanni.core import Job, Session
 
 store = Store(Path("shared-inputs"))
 with Path("reference.png").open("rb") as source:
@@ -162,17 +204,15 @@ job、生成の単位の JSON、matrix の cell の job、結果の JSON と画�
 入力の記述をそのまま残す。結果の `input_files` には `input` の記述と `sha256` を記録する。
 公開された結果の helper に未検証の job を渡す時も、`store=store` を渡せる。
 
-CLI の `gev <provider> run`、`validate`、`fetch` と `gev topaz estimate` は
-`--store-dir <path>` を受け取り、
-既定は job の file の基準 directory の `store` とする。WebUI で書き出した job を
-service の root に置くと、既定で `gev serve` と同じ保管庫を使う。外部の保管庫を使う時は、
-例えば `gev gemini run -c workspace/job.json --store-dir /data/shared-inputs` と指定する。
+CLI の検証、見積もり、生成の入力は service に設定した保管庫を使う。外部の保管庫は、例えば
+`gev serve --root workspace --store-dir /data/shared-inputs` で指定する。
+保管庫の既定は `<root>/store` であり、client の command は `--store-dir` を受け取らない。
 
 `Session("gemini", config=GeminiConfig(...))` と
 `Session("vertex-ai", config=VertexAIConfig(...))` に明示の設定を渡せる。
 `GeminiConfig` の欄は `api_key` と `base_url`、`VertexAIConfig` の欄は
 `project`、`location`、`base_url`、`credentials` (google-auth の Credentials) である。
-設定の型も top level から import する。渡した項目が環境変数より優先し、`None` の項目だけを
+設定の型も `gevanni.core` から import する。渡した項目が環境変数より優先し、`None` の項目だけを
 下記の環境変数で補う。`credentials=None` は ADC の通常の探索を使う。
 環境変数を書き換える必要はなく、別の session と値を共有しない。
 同じ session の ADC の初期化と token の refresh は直列に行い、HTTP request は並行に送れる。
@@ -185,19 +225,31 @@ HTTP の失敗は `APIError` の `status_code`、provider の `code` と `messag
 例外の message と構造化した詳細は、その session の API キーと取得した token を伏せる。
 provider が返す `failed` や `cancelled` は例外にせず `Result.status` で返す。
 
-`run`、`run_all`、`run_matrix` の任意の `on_event` は、`GenerationEvent` を受け取る
+`gevanni.core.Session.run` の任意の `on_event` は、`gevanni.core.GenerationEvent` を受け取る
 同期または非同期の callable である。`kind == "accepted"` は provider の受理の ID が
-分かった時点、`kind == "finished"` は一つの生成の結果または例外が確定した時点で呼ばれる。
+分かった時点、`submitted` は upload を含む全ての作成の要求を送り終えた時点、
+`finished` は一回の生成の結果または例外が確定した時点で呼ばれる。
 Topaz の動画も、accept と upload の前に受理を知らせる。同期の API が ID を返さない時は
-`finished` だけを知らせる。兄弟の生成が動いている間も、終わった生成の通知が届く。
+`submitted` と `finished` を知らせる。`event.job` は元の provider の job、
+`event.result` は結果、`event.error` は確定した型付きの例外である。
+呼び出し側は callback の閉包を使って自分が管理する生成と知らせを対応づけられる。
+非同期の通知は待ってから処理を続ける。通知先の例外は生成の結果と参照を変えず、
+通知には既知の秘密値を伏せた値を渡す。
 
-`GenerationEvent.iteration` は 1 から数える生成の番号 (`run` では 1)、matrix では
-`GenerationEvent.cell` が元の cell の番号で、もう一方は `None` になる。
-`event.job` は自動の seed を含む単独実行用の job で、matrix では `CellResult.job` と同じ形を持つ。
-`event.result` は既知の `Result`、`event.error` は確定した型付きの例外 (それ以外は `None`) である。
-受理の後の例外では、`result` に最後の状態と参照も入る。受理の結果の metadata には
-自動の seed と `submitted_at` も入る。通知には既知の秘密値を伏せた値を渡す。
-非同期の通知は待ってから処理を続ける。通知先の例外は生成の結果と参照を変えない。
+`gevanni.server.Session` は通知を元の単位へ対応づけ、`GenerationEvent.iteration` と
+`cell` を加える。`event.job` は自動の seed を含む単独実行用の全体の job である。
+server は保存まで終えてから `finished` を知らせる。REST の service はその後に
+helper と sha256 の確定を終えてから生成物を公開し、同時の数の枠を解放する。
+server は、単位の確定した model の parameter を、公開の
+`core.Session.run(job, parameters=validated_model, on_event=...)` へ渡す。
+`parameters` を渡さない時は core が検証し、渡した時は provider と model に対応する
+parameter の型を確かめ、違う型を送る前に拒む。これにより、再開時も既定値と seed を割り当て直さない。
+
+呼び出し側が記録から復元した秘密値は、`core.Session.register_secrets(values)` に登録できる。
+core は parameter と provider の設定から分かった秘密値、provider が更新した token、
+登録した値を一つの集合に持ち、結果、JSON の生成物、知らせと例外から除く。
+`gevanni.server` は、単位の JSON を読み戻した時の context の秘密値もこの操作で登録する。
+`Session.secrets` は、呼び出し側の表示のために、登録した集合の copy を返す。
 
 `run_all` と `run_matrix` の任意の `stop` には `asyncio.Event` を渡せる。
 呼び出し側が `stop.set()` を呼ぶと、実行枠を得た後の未送信の生成は provider へ送られず、
@@ -209,13 +261,15 @@ Topaz の動画も、accept と upload の前に受理を知らせる。同期�
 
 ## 保存した結果の helper
 
-ライブラリの `run`、`run_all`、`run_matrix`、`fetch` は helper を呼ばずに生成物を保存する。
-保存した結果に補助の画像と結果の JSON を加え、PNG と JPEG に結果の記録を埋め込む時は、公開関数 `write_result_helpers` を呼ぶ。
-CLI の `run` と `fetch` は保存の後にこの関数を呼ぶ。
+`gevanni.core` は生成物を bytes で返す。`gevanni.server.Session` の保存の操作は、
+helper を呼ばずに生成物を保存し、REST の service が保存の後に helper を使う。
+保存した結果に補助の画像と結果の JSON を加え、PNG と JPEG に結果の記録を埋め込む時は、`gevanni.helper` の公開関数 `write_result_helpers` を呼ぶ。
+CLI の `run` と `fetch` は、service が保存と helper を終えた結果を表示する。
 matrix の `run` も、新たに保存した成功の cell ごとに helper を呼ぶ。一部の cell が失敗しても成功の cell に helper を使い、再開で送らなかった cell の補助 file は書き直さない。
 
 ```python
-from gevanni import Session, write_result_helpers
+from gevanni.server import Session
+from gevanni.helper import write_result_helpers
 
 
 async def generate_with_helpers(job, output):
@@ -273,13 +327,13 @@ REST の API の service では、相対 path の基準は service の root と�
 入力の file を読めない時は、結果の JSON と画像への埋め込みの記録を書かず、警告を返す。
 `write_result_json` と `write_result_helpers` の任意の引数 `identity_output` は、
 結果の JSON の名前だけを決めるために使う。省略時は `output` の identity を使う。
-CLI の matrix は元の job を `identity_output` に渡し、cell の job を `output` に渡す。
+service の matrix は元の job を `identity_output` に渡し、cell の job を `output` に渡す。
 JSON の中の保存先、slug、version と parameter は cell の内容を保つ。
-再投入では同じ基準の directory と入力の file を使う。CLI がライブラリを直接呼ぶ現在の形では、
-take の folder にある結果の JSON をそのまま config に渡しても、相対 path の基準が元の job と異なる。
-`fetch` の config が元の `parameters` の欄を欠く時は、
+再投入では同じ service の root と入力の file を使う。take の folder にある結果の JSON を
+CLI の config に渡した時も、入力と保存先の相対 path は service の root から解決する。
+helper に渡す job が元の `parameters` の欄を欠く時は、
 再実行できる job の内容を作る入力が無いため、結果の JSON を書かずに警告を返す。
-`parameters: {}` を明示した config は結果の JSON を書く。
+`parameters: {}` を明示した job は結果の JSON を書く。
 生成ごとの送信と完了の時刻は `Result.metadata` に UTC の時差付き ISO 8601 で入る。
 `fetch` で元の送信時刻を得られない時、JSON の `submitted_at` は `null` とする。
 `write_result_json` と `write_result_helpers` は、時刻を明示する `submitted_at` と `completed_at` も受け付ける。
@@ -329,6 +383,7 @@ PNG と JPEG 以外の生成物や補助の preview には埋め込まない。
 結果の JSON の file が書けない時も、画像には今の生成の記録を埋め込める。
 読み戻した記録から job を再実行する時は、`schema`、`schema_version`、`generator` を除いた JSON を job の file として渡す。
 
+`HelperReport`、`HelperWarning` と個別の関数も `gevanni.helper` から import する。
 各関数は `HelperReport` を返す。`paths` は書いた補助 file と metadata を更新した生成物の Path の tuple、
 `warnings` は書けなかった file の `HelperWarning(file_path, message)` の tuple。
 元の `Result` と生成の状態は変えず、CLI は警告を stderr に示す。
@@ -364,10 +419,10 @@ service は一つの process で動き、`WEB_CONCURRENCY` の指定があって
 task を止めることは、provider の生成を取り消すことではない。
 
 service は、その host の利用者と WebUI が使う local の API であり、利用者の認証を持たない。
-provider の資格情報は CLI と同じ環境変数から読む。開発では、例えば
+provider の資格情報は service の process が環境変数から読む。開発では、例えば
 `nf secret exec --key GEMINI_API_KEY -- uv run --extra server gev serve --root ./workspace`
 で child process にだけ渡す。一覧、schema と job の検証には資格情報も接続先も要らない。
-`server` extra を省いた環境でも、ライブラリと既存の CLI の command は使える。
+`server` extra を省いた環境でも、`gevanni.core` と REST client としての CLI を使える。
 
 | 操作 | HTTP | 応答 |
 |---|---|---|
@@ -375,6 +430,9 @@ provider の資格情報は CLI と同じ環境変数から読む。開発では
 | model の一覧 | `GET /api/providers/{provider}/models` | `{"models": ["app_id", ...]}` |
 | parameter の schema | `GET /api/providers/{provider}/schema?model=<app_id>` | model の定義から得た JSON Schema |
 | job の検証 | `POST /api/providers/{provider}/jobs/validate` | `{"status": "valid", "app_id": "..."}` |
+| fal の CDN への upload | `POST /api/providers/fal/uploads` | multipart の `file` を受け取り、HTTP 201 と `{"url": "..."}` |
+| Topaz の費用の見積もり | `POST /api/providers/topaz/jobs/estimate` | JSON の job を受け取り、provider の見積もりの JSON |
+| Topaz の残高 | `GET /api/providers/topaz/credits` | provider の残高の JSON |
 | 生成の受け付け | `POST /api/providers/{provider}/jobs` | HTTP 202 と `{"id": "...", "status_url": "/api/jobs/..."}` |
 | 状態と結果の取得 | `GET /api/jobs/{id}` | 全体の状態と、生成ごとの位置、job、結果、例外、helper の警告 |
 | 取り消し | `POST /api/jobs/{id}/cancel` | 更新した状態と、生成ごとの取り消しの結果または例外 |
@@ -403,7 +461,7 @@ file の `sha256` と `size_bytes` を持つ。生成物はこれらの値の確
 ほかの生成が動いていても、確定した生成物は取得できる。helper の警告があっても残った file の値を返す。
 file を読めない時は、その生成の `artifact_errors` に path と理由を返し、生成の状態を保つ。
 外部の出力先への受領の記録には生成物の sha256 と byte 数を付けない。
-ライブラリを直接呼ぶ時の保存先や入力には、この REST の制限を加えない。
+`gevanni.core` の入力と、Python から直接呼ぶ `gevanni.server.Session` の保存先には、この REST の制限を加えない。
 
 生成は、検証が通った時点で HTTP 202 と受け付けの `id` を返す。これは provider の
 `request_id` とは別の ID である。例えば、上の検証の例の URL を
@@ -556,19 +614,42 @@ Python の wheel と sdist の build は Node.js や npm を呼ばず、保存�
 
 ## CLI から使う
 
-job は JSON の file で渡す。`.yaml` と `.yml` の job は受け付けず、JSON の file を求める error を返す。
+`gev serve` を除く全ての command は、先に起動した `gev serve` の REST client である。
+CLI の process は provider の資格情報を読まず、service が資格情報を使う。
+service に接続できない時は、接続先と `gev serve` の起動案内を示して失敗する。
+
+service の URL は `--server <URL>`、環境変数 `GEVANNI_SERVER_URL`、
+既定の `http://127.0.0.1:8000` の順で決まる。
+job は JSON の file で渡し、入力と保存先の相対 path は service の root を基準に書く。
+CLI は job の path を書き換えずに送る。root の外の path は service が拒む。
+WebUI が書き出した job を root に置いて `run` に渡すと、同じ入力と保存先で生成する。
+`validate` も同じ service の root と保管庫を使い、provider を呼ばずに全体の job を検証する。
 
 ```bash
-uv sync
-uv run gev gemini validate -c job.json
-uv run gev gemini run -c job.json
-uv run gev gemini fetch -c job.json --request-id <interaction-id>
-uv run gev gemini cancel --request-id <interaction-id>
-uv run gev vertex-ai validate -c job.json
-uv run gev vertex-ai run -c job.json
-uv run gev vertex-ai fetch -c job.json --request-id <interaction-id>
-uv run gev vertex-ai cancel --request-id <interaction-id>
+uv sync --extra server
+uv run --extra server gev serve --root ./workspace
+# 別の terminal から操作する
+uv run gev gemini validate -c workspace/job.json
+uv run gev gemini run -c workspace/job.json
+uv run gev gemini fetch --job-id <service-job-id>
+uv run gev gemini cancel --job-id <service-job-id>
+uv run gev vertex-ai validate -c workspace/job.json
+uv run gev vertex-ai run -c workspace/job.json --server http://127.0.0.1:8000
+uv run gev vertex-ai fetch --job-id <service-job-id>
+uv run gev vertex-ai cancel --job-id <service-job-id>
 ```
+
+`run` は受け付けの ID を stderr に出し、service の処理が終わるまで状態を取得する。
+CLI の生成も WebUI と同じ受け付けの記録と同時の数の上限に載る。
+`--iterations` (`-n`) と `--max-concurrency` は、送る job の値を上書きする。
+Ctrl-C は CLI の待機を止め、受け付けの ID を表示して終了する。生成の取り消しは
+`cancel --job-id` で明示する。`fetch` と `cancel` は service に記録した job と provider の参照を使う。
+
+`fetch` と `cancel` は `--request-id`、`--config`、`--store-dir` を受け取らない。
+`run`、`validate`、`estimate` も `--store-dir` を受け取らない。`--job-id` は service の受け付けの ID であり、
+結果の provider の `request_id` とは別の値である。stdout は最後の結果の JSON 一つで、
+`id`、生成ごとの状態と保存先を持つ。結果の `file_path` は service の root を基準にした相対 path である。
+保存の後の helper は service が使い、警告は CLI の stderr に表示する。
 
 画像の job の例 (`images` は参照画像がある時に指定する):
 
@@ -606,7 +687,7 @@ uv run gev vertex-ai cancel --request-id <interaction-id>
 ```
 
 入力の `images` と `videos` は、local の file の path または入力の記述の配列であり、
-内容を inline の data として送る。入力と `output_dir` の相対 path は、job の JSON の directory から解決する。
+内容を inline の data として送る。生成の入力と `output_dir` の相対 path は、service の root から解決する。
 `version` は省略時 1。Interactions API では、`seed` を指定すると `generation_config.seed` に渡す。
 `gev vertex-ai` の画像の model は `seed` に対応せず、指定すると API を呼ぶ前に
 検証のエラーになる。`gev gemini` の画像の `seed` は引き続き指定できる。
@@ -765,30 +846,26 @@ text の content ごとに一つの `.txt` を作り、同じ content に届い�
 音声が返らない音楽の応答はエラーになる。`gev vertex-ai` の streaming は、
 `interaction.complete` の前に切れた場合もエラーになる。
 
-`run` は生成から保存までを行い、`fetch` は指定した interaction を一回取得する。
+`run` は service に生成から保存までを依頼し、`fetch` は受け付けの未完了の生成を一回取得する。
 未完了の `fetch` は file を作らず `status: in_progress` を返す。
-`fetch` は model の登録と保存先の欄を検証し、生成時の入力 file が移動・削除されても取得できる。
-`cancel` は interaction ID だけで呼べる。`-c` は省略可能で、job の存在や内容に依存しない。
-`validate` は API や認証情報を使わずに job と model の値を検証する。
-`run` と `fetch` は model の media を保存した後に、結果の JSON と、条件に合う補助の画像を作る。
+`fetch` と `cancel` は service の記録を使い、手元の job の file を要求しない。
+`validate` は service の API を通して、provider の API や認証情報を使わずに job と model の値を検証する。
+service は model の media を保存した後に、結果の JSON と、条件に合う補助の画像を作る。
 stdout は model の生成物の path と状態を indent を付けた JSON で返す。
 
-`gev vertex-ai` の画像・TTS・Lyria 2 の `run` は、同期の応答から生成物を保存する。この応答には
-`fetch` と `cancel` に使える interaction ID が無いため、同期の画像・TTS・Lyria 2 は両 command の対象にならない。
-stdout の `request_id` は、top level と `takes` の中で `null` になる。
-API の `responseId` は interaction ID ではないため、`request_id` に使わない。
-`gev vertex-ai` の Lyria 3 も `store: false` のため、`request_id` は top level と `takes` の中で `null` になる。
-`gev vertex-ai` の Lyria 3 の生成結果は `fetch` で取り直せず、`cancel` に使える interaction ID も無い。
-
-`gev gemini` の追加の画像・TTS・Lyria は `store` を送らず、応答の `id` を `request_id` に返す。
-`fetch` はこの ID で画像・WAV・MP3 と歌詞の text を `run` と同じ扱いで保存する。
-例えば `gev gemini fetch -c music.json --request-id <interaction-id>` で Lyria の生成物を取り直せる。
-`cancel` も既存の Interactions API の経路を使うが、完了済みの同期の生成を取り消せるとは限らない。
+`gev vertex-ai` の画像・TTS・Lyria 2 と Lyria 3 では、provider の結果に
+取得や取り消しのための interaction ID が無く、結果の `request_id` は `null` になる。
+service の受け付けの `id` は、同期の API でも必ず持つ。`fetch` は完了して保存済みの
+生成物をそのまま返し、新しい take を作らない。`cancel` も完了済みの結果を保つ。
+受理済みで未完了の生成の取得と取り消しには、service が記録した provider の参照を使う。
+Python から provider を直接使う時は `gevanni.core.Session.fetch` と `cancel` に
+`Result.reference` を渡す。同期の API の参照では、その操作が使えないことを示す例外になる。
 
 Interactions API の結果の例:
 
 ```json
 {
+  "id": "service-job-id",
   "request_id": "image-001",
   "takes": [
     {
@@ -797,7 +874,7 @@ Interactions API の結果の例:
       "batches": [
         {
           "batch": 1,
-          "file_path": "/path/to/output/v1-1/robot_v1-1-1.png"
+          "file_path": "output/v1-1/robot_v1-1-1.png"
         }
       ]
     }
@@ -807,19 +884,16 @@ Interactions API の結果の例:
 ```
 
 take は出力先の既存の take folder の最大値に 1 を足す。version が変わっても通算する。
-CLI は job を書き換えず、interaction の state を保存しない。呼び出す側は、`request_id` が
-`null` になりうることを考慮し、ID がある場合は後の `fetch` と `cancel` のために保存する。
-`run` の受付後に状態の取得や保存が失敗した場合も、stdout の JSON に `request_id`、
-最後に確認できた API の `status`、空の `takes` を返す。終了 code 1 と stderr が処理の失敗を示す。
-保存に失敗した時は API の `status` が `completed` の場合もあるため、呼び出す側は終了 code も確認する。
-`gev vertex-ai` の同期の画像・TTS・Lyria 2 と、Lyria 3 の保存失敗でも
-`request_id: null`、`status: completed`、`takes: []` を返す。
-`gev vertex-ai` のこれらの model の生成結果は `fetch` で取り直せない。もう一度 `run` を実行すると新しい生成になる。
-CLI は、保存失敗や通信のエラーで生成の POST を自動で繰り返さない。
-検証や通信のエラーは終了 code 1、生成の `failed` や `cancelled` などは終了 code 2 で返す。
-`cancel` は API が返した状態を報告し、取り消しが完了した場合は終了 code 0 で返す。
+CLI は job の file を書き換えず、受け付けと provider の参照は service の SQLite に記録する。
+呼び出す側は `id` を後の `fetch --job-id` と `cancel --job-id` のために保存する。
+受け付け後の生成や保存が失敗した時も、結果の JSON は `id` と分かった provider の
+`request_id`、状態、保存先を持つ。保存に失敗した時は provider の状態が `completed` の
+場合もあるため、呼び出す側は終了 code も確認する。
+CLI は、通信の失敗で job の送信を自動で繰り返さない。
+検証や通信、保存の失敗は終了 code 1、生成の `failed` や `cancelled` などは終了 code 2 で返す。
+`cancel` は完了済みの結果を保ち、取り消せた生成と未送信の生成も正常な終了として返す。
 
-接続先と認証の設定:
+service の process に渡す provider の接続先と認証の設定:
 
 | subcommand | 認証 | 接続先を差し替える環境変数 | 既定の接続先 |
 |---|---|---|---|
@@ -838,15 +912,17 @@ CLI は、保存失敗や通信のエラーで生成の POST を自動で繰り�
 gcloud auth application-default login --no-launch-browser
 gcloud auth application-default set-quota-project <project-id>
 export GOOGLE_CLOUD_PROJECT=<project-id>
-uv run gev vertex-ai run -c job.json
+uv run --extra server gev serve --root ./workspace
 ```
 
 利用者の account には対象 project の Agent Platform API の利用権限が必要である。
 資格情報は gcloud が管理する file に置かれ、gevanni は `google-auth` で ADC を読む。
 長い生成の待ち時間の間も、gevanni は request の前に access token を必要に応じて更新する。
 gevanni は認証情報を file や keychain に書き込まない。
-Gemini の API キーは、秘密値の管理の仕組みから `gev` の process の環境変数にだけ渡す。
-CLI は API キーと、その command が取得した access token を出力から伏せる。
+生成に使う Gemini の API キーは、秘密値の管理の仕組みから `gev serve` の process の環境変数にだけ渡す。
+service は API キーと access token を応答から伏せ、CLI は service の応答を表示する。
+`validate`、fal の `upload`、Topaz の `estimate` と `credits` も service の REST client である。
+fal と Topaz の資格情報も `gev serve` の process に渡す。
 
 ## Topaz の画像と動画を加工する
 
@@ -891,22 +967,25 @@ Bloom 2 の `seed` は省略時 2、Bloom Creative と Bloom Realism の `seed` 
 入力の大きさ、frame rate、frame 数、長さ、file の大きさと container は、明示した値を保ち、
 足りない値を local の動画から補う。動画の読み取りと画像の費用の見積もりには、`media` extra を使う。
 extra を省いても library の import、model の schema の取得、動画の情報をすべて明示した job の検証は動く。
+生成に使う `media` extra は service の環境にも入れ、例えば
+`uv run --extra server --extra media gev serve --root ./workspace` で起動する。
 
 ```bash
-uv sync --extra media
-uv run --extra media gev topaz validate -c job.json
-uv run --extra media gev topaz estimate -c job.json
-uv run --extra media gev topaz credits
-uv run --extra media gev topaz run -c job.json
-uv run --extra media gev topaz fetch -c job.json --request-id <request-id>
-uv run --extra media gev topaz cancel -c job.json --request-id <request-id>
+uv run gev topaz validate -c job.json
+uv run gev topaz estimate -c job.json
+uv run gev topaz credits
+uv run gev topaz run -c job.json
+uv run gev topaz fetch --job-id <service-job-id>
+uv run gev topaz cancel --job-id <service-job-id>
 ```
 
-`gev topaz estimate` も `source_path` に入力の記述を受け付ける。保管庫は既定で job の
-基準 directory の `store` を使い、`--store-dir /data/shared-inputs` で差し替えられる。
+`gev topaz estimate` も `source_path` に入力の記述を受け付ける。保管庫と local の入力は
+service の設定を使う。画像の大きさの読み取りも service が行い、画像の見積もりには
+service に `media` extra を入れる。非 express 動画の見積もりは Topaz の `POST video/` を使い、
+応答の `requestId` や `estimates` をそのまま返す。
 
 `TOPAZ_BASE_URL` は画像、動画、account の接続先をまとめて差し替える。
-Python では `from gevanni import TopazConfig` で設定の型を読み込み、
+Python では `from gevanni.core import TopazConfig` で設定の型を読み込み、
 `Session("topaz", config=TopazConfig(api_key=..., base_url=...))` に明示の値を渡せる。
 明示した欄は環境変数より優先し、`None` の欄だけを環境変数で補う。
 画像は 2 秒ごとに最大 1800 秒、動画は 15 秒ごとに最大 64800 秒待つ。
@@ -961,15 +1040,17 @@ express の費用は送信後に API が返す `estimates` で調べる。
 ```bash
 uv run gev fal validate -c job.json
 uv run gev fal run -c job.json
-uv run gev fal fetch -c job.json --request-id <request-id>
-uv run gev fal cancel -c job.json --request-id <request-id>
+uv run gev fal fetch --job-id <service-job-id>
+uv run gev fal cancel --job-id <service-job-id>
 uv run gev fal upload reference.png reference.mp4
 ```
 
 `parameters` の `image_urls`、`video_urls`、`start_image_url` や、`elements` の中の URL の欄には、
 公開 URL、local の file の path、または入力の記述を指定する。
 gevanni は local の入力を CDN に upload して、
-得た URL を送る。相対 path は job の JSON の directory から解決する。`upload` command は、
+得た URL を送る。生成の相対 path は service の root から解決する。`upload` command は
+CLI の local の file の bytes を multipart で service に渡し、service が fal へ送る。
+`upload` の file は service の root の外にあってもよい。`upload` command は、
 成功した file ごとに元の path と CDN の URL をタブで区切って stdout に返す。個々の失敗は
 stderr に示し、残りの file を続け、一つでも失敗があれば終了 code 1 を返す。
 CDN の file 名は ASCII 化し、残る文字が無い名前には hash を使う。local の file 名は変えない。
@@ -979,7 +1060,7 @@ REST API が返す presigned URL への PUT に切り替える。
 
 `FAL_QUEUE_RUN_HOST` は scheme を含まない host 名で指定する。省略時は
 `FAL_RUN_HOST` (既定 `fal.run`) に `queue.` を付ける。Python からは
-`from gevanni import FalConfig` で設定の型を読み、`Session("fal", config=FalConfig(...))`
+`from gevanni.core import FalConfig` で設定の型を読み、`Session("fal", config=FalConfig(...))`
 に渡す。`api_key` と `base_url` の明示の値は環境変数より優先する。
 `upload_base_url` は CDN の token の取得と fallback の upload の開始に使う REST の接続先で、
 既定は `https://rest.fal.ai`。

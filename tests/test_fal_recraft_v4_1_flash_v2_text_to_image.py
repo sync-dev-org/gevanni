@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_recraft import (
+from gevanni.core.providers._fal_recraft import (
     RecraftV41FlashV2ImageSize,
     RecraftV41FlashV2RGBColor,
     RecraftV41FlashV2TextToImageConfig,

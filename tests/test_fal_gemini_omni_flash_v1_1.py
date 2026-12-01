@@ -7,14 +7,14 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from gevanni import Job
-from gevanni.providers._fal_gemini_omni import (
+from gevanni.core.providers._fal_gemini_omni import (
     GeminiOmniFlashV11EditConfig,
     GeminiOmniFlashV11ImageToVideoConfig,
     GeminiOmniFlashV11ReferenceToVideoConfig,
     GeminiOmniFlashV11TextToVideoConfig,
 )
-from gevanni.providers.fal import FalProvider
+from gevanni.core.providers.fal import FalProvider
+from gevanni.server import Job
 
 SUPPORTED_APP_IDS = FalProvider.models
 config_class_for_app_id = FalProvider.model_for

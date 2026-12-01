@@ -1,5 +1,13 @@
 import json
+import socket
+import threading
+import time
+from contextlib import ExitStack
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
@@ -28,3 +36,99 @@ def write_job(tmp_path):
         return path
 
     return write
+
+
+@pytest.fixture
+def cli_service(tmp_path):
+    """Run the real REST service on a private port with only provider HTTP replaced."""
+    import httpx
+
+    uvicorn = pytest.importorskip("uvicorn")
+    pytest.importorskip("fastapi")
+    from gevanni.server import create_app
+
+    with ExitStack() as stack:
+
+        def start(*, root=None, registry=None, transport=None, **options):
+            app = create_app(root or tmp_path, registry=registry, transport=transport, **options)
+            sock = stack.enter_context(socket.socket())
+            sock.bind(("127.0.0.1", 0))
+            server = uvicorn.Server(
+                uvicorn.Config(app, log_level="error", access_log=False, ws="none")
+            )
+            thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+            thread.start()
+
+            def stop():
+                server.should_exit = True
+                thread.join(timeout=15)
+                assert not thread.is_alive(), "CLI test service did not shut down"
+
+            stack.callback(stop)
+            deadline = time.monotonic() + 15
+            while not server.started:
+                assert thread.is_alive() and time.monotonic() < deadline, "Service did not start"
+                time.sleep(0.01)
+            url = f"http://127.0.0.1:{sock.getsockname()[1]}"
+            client = stack.enter_context(httpx.Client(base_url=url, timeout=15))
+            return SimpleNamespace(app=app, url=url, client=client)
+
+        yield start
+
+
+@pytest.fixture
+def create_cli(cli_service, monkeypatch, tmp_path):
+    """Use the CLI through a live service with only provider HTTP replaced."""
+    from gevanni.cli import create_app
+
+    monkeypatch.chdir(tmp_path)
+    current = None
+
+    def create(*, registry=None, transport=None, **service_options):
+        nonlocal current
+        service = cli_service(registry=registry, transport=transport, **service_options)
+        current = service
+        monkeypatch.setenv("GEVANNI_SERVER_URL", service.url)
+        return create_app(registry=registry)
+
+    def recover(provider, config, request_id):
+        """Arrange a recorded provider acceptance for explicit retrieval or cancellation."""
+        from gevanni.core.jobs import parameter_secrets
+        from gevanni.server import GenerationUnit, OutputJob, Result
+
+        jobs = current.app.state.jobs
+        payload = json.loads(config.read_text()) if isinstance(config, Path) else config
+        job = OutputJob.from_mapping(payload, base_dir=jobs.root)
+        reference = current.app.state.providers[provider].resolve_reference(
+            request_id, model=job.app_id
+        )
+        model = current.app.state.providers[provider].model_for(job.app_id)
+        reference = replace(
+            reference,
+            external_destination=model.model_construct(**job.parameters).external_destination(),
+        )
+        jobs.sessions[provider].core.register_secrets(parameter_secrets(job.parameters))
+        generation = jobs._generation(1, None, job)
+        generation["unit"] = json.loads(GenerationUnit(job=job, output=job).to_json())
+        generation["job"] = payload
+        generation["unit"]["job"] = payload
+        generation["result"] = jobs._result_payload(
+            Result(request_id, "in_progress", reference=reference)
+        )
+        record = {
+            "id": uuid4().hex,
+            "accepted_at": datetime.now(UTC).isoformat(),
+            "provider": provider,
+            "job": payload,
+            "error": None,
+            "cancel_requested": False,
+            "generations": [generation],
+        }
+        jobs.store.write(record, jobs.secrets)
+        jobs.store.records[record["id"]] = record
+        return record["id"]
+
+    create.recover = recover
+    create.service = lambda: current
+
+    return create

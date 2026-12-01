@@ -1,0 +1,811 @@
+"""Flux endpoint parameters migrated from falx (00425e8)."""
+
+from __future__ import annotations
+
+from typing import ClassVar, Literal, Self
+
+from pydantic import ConfigDict, Field, model_validator
+
+from gevanni.core.inputs import FileURLFields
+from gevanni.core.providers._fal_models import FalModel
+
+Flux3Resolution = Literal["720p", "1080p", "1440p", "2160p"]
+
+
+Flux3AspectRatio = Literal["auto", "21:9", "2:1", "16:9", "4:3", "1:1", "3:4", "9:16"]
+
+
+Flux3FlexibleDuration = Literal["auto", 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+
+
+Flux3FixedDuration = Literal[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+
+
+class Flux3BaseConfig(FalModel):
+    seed_field: ClassVar[str | None] = None
+
+    prompt: str = Field(
+        ...,
+        description="The text prompt describing the video you want to generate.",
+    )
+    resolution: Flux3Resolution = Field(
+        default="720p",
+        description=(
+            "Resolution of the generated video. `1080p`, `1440p` (2K) and `2160p` (4K) "
+            "are finished by the video upsampler; exact dimensions depend on the aspect ratio."
+        ),
+    )
+    safety_tolerance: int = Field(
+        default=2,
+        ge=0,
+        le=4,
+        description=(
+            "The safety tolerance level for the generated video. "
+            "0 is the strictest and 4 is the most permissive."
+        ),
+    )
+    generate_audio: bool = Field(
+        default=True,
+        description="Whether to generate audio for the video.",
+    )
+    aspect_ratio: Flux3AspectRatio = Field(
+        default="auto",
+        description="Aspect ratio of the generated video. `auto` lets the model choose.",
+    )
+
+
+class Flux3Keyframe(FileURLFields):
+    model_config = ConfigDict(extra="forbid")
+
+    image_url: str = Field(
+        ...,
+        description="URL of the keyframe image (PNG, JPEG, or WebP).",
+    )
+    frame_index: int = Field(
+        ...,
+        ge=0,
+        description=(
+            "Frame position of this keyframe in the generated 24 fps video. "
+            "Must be unique and at most `duration * 24`."
+        ),
+    )
+
+
+def validate_flux_3_keyframe_positions(keyframes: list[Flux3Keyframe], duration: int) -> None:
+    frame_indexes = [keyframe.frame_index for keyframe in keyframes]
+    if len(set(frame_indexes)) != len(frame_indexes):
+        raise ValueError("keyframe frame_index values must be unique")
+    if any(frame_index > duration * 24 for frame_index in frame_indexes):
+        raise ValueError("keyframe frame_index must be at most duration * 24")
+
+
+class Flux3DraftBaseConfig(FalModel):
+    prompt: str = Field(
+        ...,
+        description="The text prompt describing the draft video.",
+    )
+    aspect_ratio: Flux3AspectRatio = Field(
+        default="auto",
+        description="Aspect ratio of the generated draft. `auto` lets the model choose.",
+    )
+    duration: Flux3FlexibleDuration = Field(
+        default="auto",
+        description="Draft duration in whole seconds from 5 through 20, or `auto`.",
+    )
+    generate_audio: bool = Field(
+        default=True,
+        description="Whether to generate audio for the draft video.",
+    )
+    safety_tolerance: int = Field(
+        default=2,
+        ge=0,
+        le=4,
+        description=(
+            "The safety tolerance level for the generated video. "
+            "0 is the strictest and 4 is the most permissive."
+        ),
+    )
+
+
+class Flux3DraftEnhanceConfig(FalModel):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/draft-enhance"
+    draft_cache_url: str = Field(
+        ...,
+        description="URL or data URI of the encrypted draft cache bundle to enhance.",
+    )
+    safety_tolerance: int = Field(
+        default=2,
+        ge=0,
+        le=4,
+        description=(
+            "The safety tolerance level for the generated video. "
+            "0 is the strictest and 4 is the most permissive."
+        ),
+    )
+
+
+class Flux3EditVideoConfig(FalModel):
+    seed_field: ClassVar[str | None] = None
+
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/edit-video"
+    prompt: str = Field(
+        ...,
+        max_length=4096,
+        description=(
+            "The text prompt describing how to change the input video. "
+            "The clip is re-rendered preserving motion, timing, and framing."
+        ),
+    )
+    video_url: str = Field(
+        ...,
+        description="URL of the input video. MP4, under 50 MB and under 15 seconds.",
+    )
+    safety_tolerance: int = Field(
+        default=2,
+        ge=0,
+        le=4,
+        description=(
+            "The safety tolerance level for the generated video. "
+            "0 is the strictest and 4 is the most permissive."
+        ),
+    )
+
+
+class Flux3ExtendVideoConfig(Flux3BaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/extend-video"
+    prompt: str = Field(
+        ...,
+        description=(
+            "The text prompt describing how the video continues from the source clip's "
+            "final frames."
+        ),
+    )
+    duration: Flux3FlexibleDuration = Field(
+        default="auto",
+        description=("Duration of the generated video in seconds. `auto` lets the model choose."),
+    )
+    video_url: str = Field(
+        ...,
+        description="URL of the input video. MP4, under 50 MB and under 15 seconds.",
+    )
+
+
+class Flux3ExtendVideoDraftConfig(Flux3DraftBaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/extend-video/draft"
+    video_url: str = Field(
+        ...,
+        description="URL or data URI of the source MP4, at most 50 MiB.",
+    )
+
+
+class Flux3FirstLastFrameToVideoConfig(Flux3BaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/first-last-frame-to-video"
+    duration: Flux3FixedDuration = Field(
+        default=5,
+        description=(
+            "Duration of the generated video in seconds. "
+            "An explicit duration is required to place the end frame."
+        ),
+    )
+    start_image_url: str = Field(
+        ...,
+        description=("URL of the image used as the first frame of the video (PNG, JPEG, or WebP)."),
+    )
+    end_image_url: str = Field(
+        ...,
+        description=("URL of the image used as the last frame of the video (PNG, JPEG, or WebP)."),
+    )
+
+
+class Flux3FirstLastFrameToVideoDraftConfig(Flux3DraftBaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/first-last-frame-to-video/draft"
+    duration: Flux3FixedDuration = Field(
+        default=5,
+        description=(
+            "Draft duration in whole seconds from 5 through 20. "
+            "An explicit duration pins the two images to the video boundaries."
+        ),
+    )
+    start_image_url: str = Field(
+        ...,
+        description="URL or data URI of the image used as the first frame of the draft.",
+    )
+    end_image_url: str = Field(
+        ...,
+        description="URL or data URI of the image used as the last frame of the draft.",
+    )
+
+
+Flux3ImageAspectRatio = Literal[
+    "auto",
+    "21:9",
+    "2:1",
+    "16:9",
+    "3:2",
+    "7:5",
+    "4:3",
+    "5:4",
+    "1:1",
+    "4:5",
+    "3:4",
+    "5:7",
+    "2:3",
+    "9:16",
+    "1:2",
+]
+
+
+class Flux3ImageBaseConfig(FalModel):
+    prompt: str = Field(
+        ...,
+        description="The prompt to generate an image from.",
+    )
+    aspect_ratio: Flux3ImageAspectRatio = Field(
+        default="auto",
+        description="Output aspect ratio. Auto uses the first reference image when editing.",
+    )
+    resolution: Literal["768sq", "1k", "1.5k", "2k", "4k"] = Field(
+        default="1k",
+        description="Output resolution tier. 4k can take several minutes.",
+    )
+    enable_prompt_expansion: bool = Field(
+        default=False,
+        description="Expand the prompt while preserving its intent and reference roles.",
+    )
+    safety_tolerance: int = Field(
+        default=2,
+        ge=0,
+        le=4,
+        description="Safety tolerance, from 0 (strictest) to 4.",
+    )
+    output_format: Literal["jpeg", "png"] = Field(
+        default="jpeg",
+        description="The format of the generated image.",
+    )
+    sync_mode: bool = Field(
+        default=False,
+        description="Return the image as a data URI instead of storing it in request history.",
+    )
+    version: Literal["latest"] = Field(
+        default="latest",
+        description="The model version.",
+    )
+
+
+class Flux3ImageToVideoConfig(Flux3BaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/image-to-video"
+    duration: Flux3FlexibleDuration = Field(
+        default="auto",
+        description=("Duration of the generated video in seconds. `auto` lets the model choose."),
+    )
+    image_url: str = Field(
+        ...,
+        description="URL of the image the video starts from (PNG, JPEG, or WebP).",
+    )
+
+
+class Flux3ImageToVideoDraftConfig(Flux3DraftBaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/image-to-video/draft"
+    image_url: str = Field(
+        ...,
+        description="URL or data URI of the opening keyframe image.",
+    )
+
+
+class Flux3KeyframesToVideoConfig(Flux3BaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/keyframes-to-video"
+    duration: Flux3FixedDuration = Field(
+        default=5,
+        description=(
+            "Duration of the generated video in seconds. "
+            "An explicit duration is required to validate keyframe positions."
+        ),
+    )
+    keyframes: list[Flux3Keyframe] = Field(
+        ...,
+        min_length=1,
+        max_length=10,
+        description=(
+            "Keyframe images pinned to frame positions in the generated video. "
+            "Up to 10 keyframes with unique `frame_index` values."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def validate_keyframe_positions(self) -> Self:
+        validate_flux_3_keyframe_positions(self.keyframes, self.duration)
+        return self
+
+
+class Flux3KeyframesToVideoDraftConfig(Flux3DraftBaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/keyframes-to-video/draft"
+    duration: Flux3FixedDuration = Field(
+        default=5,
+        description=(
+            "Draft duration in whole seconds from 5 through 20. "
+            "An explicit duration is required to validate keyframe positions."
+        ),
+    )
+    keyframes: list[Flux3Keyframe] = Field(
+        ...,
+        min_length=1,
+        max_length=10,
+        description=(
+            "Keyframe images pinned to frame positions in the generated draft. "
+            "Up to 10 keyframes with unique `frame_index` values."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def validate_keyframe_positions(self) -> Self:
+        validate_flux_3_keyframe_positions(self.keyframes, self.duration)
+        return self
+
+
+Flux3KleinImageSizePreset = Literal[
+    "square_hd",
+    "square",
+    "portrait_4_3",
+    "portrait_16_9",
+    "landscape_4_3",
+    "landscape_16_9",
+]
+
+
+FLUX3_KLEIN_IMAGE_SIZE_LIMITS = {
+    "min_width": 256,
+    "max_width": 4096,
+    "min_height": 256,
+    "max_height": 4096,
+    "max_area": 16777216,
+    "multiple_of": 16,
+}
+
+
+class Flux3KleinImageSize(FalModel):
+    width: int = Field(
+        default=512,
+        gt=0,
+        le=14142,
+        description="The width of the generated image.",
+    )
+    height: int = Field(
+        default=512,
+        gt=0,
+        le=14142,
+        description="The height of the generated image.",
+    )
+
+
+class Flux3KleinBox(FalModel):
+    x_min: float = Field(
+        ...,
+        ge=0,
+        le=1,
+        description="Left edge as a fraction of the image width (0-1).",
+    )
+    y_min: float = Field(
+        ...,
+        ge=0,
+        le=1,
+        description="Top edge as a fraction of the image height (0-1).",
+    )
+    x_max: float = Field(
+        ...,
+        ge=0,
+        le=1,
+        description="Right edge as a fraction of the image width (0-1).",
+    )
+    y_max: float = Field(
+        ...,
+        ge=0,
+        le=1,
+        description="Bottom edge as a fraction of the image height (0-1).",
+    )
+
+
+class Flux3KleinBoundingBoxBase(FalModel):
+    label: str | None = Field(
+        default=None,
+        max_length=64,
+        pattern=r"^[A-Za-z][A-Za-z0-9_]*$",
+        description=(
+            "Short name for the object in this box, e.g. `fox`. Write `<fox>` in the prompt "
+            "to tie the box to those words; a box the prompt doesn't name is added to the scene. "
+            "Defaults to `obj_<n>`."
+        ),
+    )
+    description: str = Field(
+        ...,
+        max_length=500,
+        description="What to draw in this box: the object and its look.",
+    )
+
+
+class Flux3KleinBoundingBox(Flux3KleinBoundingBoxBase):
+    box: Flux3KleinBox = Field(
+        ...,
+        description="Where the object goes in the output image.",
+    )
+
+
+class Flux3KleinEditBoundingBox(Flux3KleinBoundingBoxBase):
+    label: str | None = Field(
+        default=None,
+        max_length=64,
+        pattern=r"^[A-Za-z][A-Za-z0-9_]*$",
+        description=(
+            "Short name for the object in this box, e.g. `dragon`. Write `<dragon>` in the "
+            "prompt to tie the box to those words; a box the prompt doesn't name is added to "
+            "the scene. Defaults to `obj_<n>`."
+        ),
+    )
+    box: Flux3KleinBox | None = Field(
+        default=None,
+        description=(
+            "Where the object goes in the output image, as on text-to-image. "
+            "Use instead of `source_box`/`target_box`."
+        ),
+    )
+    source_image_index: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "0-based index into `image_urls` of the reference the object comes from. "
+            "Leave unset for a new object."
+        ),
+    )
+    source_box: Flux3KleinBox | None = Field(
+        default=None,
+        description="Where the object is in the reference image. Requires `source_image_index`.",
+    )
+    target_box: Flux3KleinBox | None = Field(
+        default=None,
+        description=(
+            "Where the object goes in the output image. Leave unset to remove a referenced "
+            "object; set both boxes to move or resize it."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def validate_source_image_index(self) -> Self:
+        if self.source_box is not None and self.source_image_index is None:
+            raise ValueError("source_box requires source_image_index")
+        return self
+
+
+class Flux3KleinLoRAInput(FalModel):
+    path: str = Field(
+        ...,
+        description=(
+            "URL to a FLUX 3 Klein LoRA (.safetensors), e.g. from flux-3-image-klein-trainer."
+        ),
+    )
+    scale: float = Field(
+        default=1.0,
+        ge=0,
+        le=4,
+        description="Scale factor for LoRA application (0.0 to 4.0).",
+    )
+
+
+class Flux3KleinCommon(FalModel):
+    seed_field: ClassVar[str | None] = "seed"
+
+    prompt: str = Field(
+        ...,
+        description=(
+            "The prompt to generate an image from. The model is trained on detailed captions: "
+            "describe framing, subject, background and lighting."
+        ),
+    )
+    enable_prompt_expansion: bool = Field(
+        default=True,
+        description=(
+            "If set to true, the prompt is expanded into a detailed caption "
+            "(grounded in the reference images when editing) before generation."
+        ),
+    )
+    seed: int | None = Field(
+        default=None,
+        description=(
+            "The same seed and the same prompt given to the same version of the model will "
+            "output the same image every time."
+        ),
+    )
+    num_images: int = Field(
+        default=1,
+        ge=1,
+        le=4,
+        description="The number of images to generate.",
+    )
+    enable_safety_checker: bool = Field(
+        default=True,
+        description="If set to true, the safety checker will be enabled.",
+    )
+    output_format: Literal["jpeg", "png", "webp"] = Field(
+        default="png",
+        description="The format of the generated image.",
+    )
+    sync_mode: bool = Field(
+        default=False,
+        description=(
+            "If `True`, the media will be returned as a data URI and the output data won't "
+            "be available in the request history."
+        ),
+    )
+
+
+class Flux3KleinLoraConfig(FalModel):
+    loras: list[Flux3KleinLoRAInput] = Field(
+        default_factory=list,
+        max_length=3,
+        description="LoRA weights to apply (maximum 3).",
+    )
+
+
+class Flux3KleinBaseLoraConfig(Flux3KleinLoraConfig):
+    negative_prompt: str = Field(
+        default="",
+        description=(
+            "The negative prompt to use. "
+            "Use it to address details that you don't want in the image."
+        ),
+    )
+    num_inference_steps: int = Field(
+        default=50,
+        ge=4,
+        le=50,
+        description="The number of inference steps to perform.",
+    )
+    guidance_scale: float = Field(
+        default=3.5,
+        ge=0,
+        le=20,
+        description="How closely the model should stick to your prompt (classifier-free guidance).",
+    )
+
+
+class Flux3KleinEditImageConfig(Flux3KleinCommon):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/klein/edit-image"
+    prompt: str = Field(
+        ...,
+        description=(
+            "A complete caption of the target image with the edit folded in. Refer to the "
+            "references by their order: the first image, the second image."
+        ),
+    )
+    image_urls: list[str] = Field(
+        ...,
+        min_length=1,
+        max_length=10,
+        description="The reference images to edit or compose from (up to 10).",
+    )
+    image_size: Flux3KleinImageSize | Flux3KleinImageSizePreset | None = Field(
+        default=None,
+        description=(
+            "The size of the generated image, 256 to 4096 pixels per side. If not set, a single "
+            "reference image's own size (scaled to at most 4 megapixels) is used, or the first "
+            "reference image's size (at most 1 megapixel) when several are given."
+        ),
+        json_schema_extra={"x-fal": FLUX3_KLEIN_IMAGE_SIZE_LIMITS},
+    )
+    bounding_boxes: list[Flux3KleinEditBoundingBox] | None = Field(
+        default=None,
+        max_length=32,
+        description=(
+            "Optional layout, with (0, 0) at the top-left of each image: keep, move, resize or "
+            "remove objects from the references, or place new ones. Name boxes in the prompt "
+            "by label, e.g. `<dragon>`."
+        ),
+    )
+
+
+class Flux3KleinEditImageLoraConfig(Flux3KleinEditImageConfig, Flux3KleinLoraConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/klein/edit-image/lora"
+
+
+class Flux3KleinBaseEditImageLoraConfig(Flux3KleinEditImageConfig, Flux3KleinBaseLoraConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/klein/base/edit-image/lora"
+
+
+class Flux3KleinTextToImageConfig(Flux3KleinCommon):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/klein/text-to-image"
+    image_size: Flux3KleinImageSize | Flux3KleinImageSizePreset = Field(
+        default="square_hd",
+        description=(
+            "The size of the generated image. Each side can be 256 to 4096 pixels (native 4K)."
+        ),
+        json_schema_extra={"x-fal": FLUX3_KLEIN_IMAGE_SIZE_LIMITS},
+    )
+    bounding_boxes: list[Flux3KleinBoundingBox] | None = Field(
+        default=None,
+        max_length=32,
+        description=(
+            "Optional layout: draw each described object inside its box. Box edges are "
+            "fractions of the image size, with (0, 0) at the top-left. Name boxes in the prompt "
+            "by label, e.g. `A red fox <fox> sits under a red umbrella <umbrella>`."
+        ),
+    )
+
+
+class Flux3KleinTextToImageLoraConfig(Flux3KleinTextToImageConfig, Flux3KleinLoraConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/klein/text-to-image/lora"
+
+
+class Flux3KleinBaseTextToImageLoraConfig(Flux3KleinTextToImageConfig, Flux3KleinBaseLoraConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/klein/base/text-to-image/lora"
+
+
+class Flux3MaxBaseConfig(FalModel):
+    seed_field: ClassVar[str | None] = "seed"
+
+    prompt: str = Field(
+        ...,
+        min_length=1,
+        description="The text prompt describing the video you want to generate.",
+    )
+    duration: Flux3FixedDuration = Field(
+        default=5,
+        description="Duration of the generated video in seconds.",
+    )
+    resolution: Literal["720p", "1080p", "2K", "4K"] = Field(
+        default="720p",
+        description=(
+            "Resolution of the generated video. `1080p`, `2K` (1440p) and `4K` (2160p) "
+            "are upscaled from the 720p generation; exact dimensions depend on the aspect ratio."
+        ),
+    )
+    reasoning_level: Literal["low", "high"] = Field(
+        default="high",
+        description=(
+            "How much effort the harness spends reasoning about the given prompt. "
+            "Higher reasoning effort means slower generation time."
+        ),
+    )
+    aspect_ratio: Flux3AspectRatio = Field(
+        default="auto",
+        description=(
+            "Aspect ratio of the generated video. `auto` uses 16:9 for text prompts "
+            "and follows the first image otherwise."
+        ),
+    )
+    generate_audio: bool = Field(
+        default=True,
+        description="Whether to generate audio for the video.",
+    )
+    seed: int | None = Field(
+        default=None,
+        description="The seed to use for the generation. Random when not provided.",
+    )
+
+
+class Flux3MaxImageToVideoConfig(Flux3MaxBaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3-max/image-to-video"
+    prompt: str = Field(
+        ...,
+        min_length=1,
+        description="The text prompt describing how the video unfolds from the image.",
+    )
+    image_url: str = Field(
+        ...,
+        description="URL of the image the video starts from (PNG, JPEG, or WebP).",
+    )
+    end_image_url: str | None = Field(
+        default=None,
+        description=(
+            "Optional URL of the image used as the last frame of the video (PNG, JPEG, or WebP)."
+        ),
+    )
+
+
+class Flux3MaxKeyframesToVideoConfig(Flux3MaxBaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3-max/keyframes-to-video"
+    prompt: str = Field(
+        ...,
+        min_length=1,
+        description="The text prompt describing how the video moves between keyframes.",
+    )
+    keyframes: list[Flux3Keyframe] = Field(
+        ...,
+        min_length=1,
+        max_length=10,
+        description=(
+            "Keyframe images pinned to frame positions in the generated video. "
+            "Up to 10 keyframes with unique `frame_index` values."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def validate_keyframe_positions(self) -> Self:
+        frame_indexes = [keyframe.frame_index for keyframe in self.keyframes]
+        if len(set(frame_indexes)) != len(frame_indexes):
+            raise ValueError("keyframe frame_index values must be unique")
+        if any(frame_index > self.duration * 24 for frame_index in frame_indexes):
+            raise ValueError("keyframe frame_index must be at most duration * 24")
+        return self
+
+
+class Flux3MaxTextToVideoConfig(Flux3MaxBaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3-max/text-to-video"
+
+
+class Flux3TextToImageConfig(Flux3ImageBaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/text-to-image"
+    bounding_boxes: list[Flux3KleinBoundingBox] | None = Field(
+        default=None,
+        max_length=32,
+        description=(
+            "Optional layout: draw each described object inside its box. Box edges are "
+            "fractions of the image size, with (0, 0) at the top-left. Name boxes in the prompt "
+            "by label, e.g. `A red fox <fox> sits under a red umbrella <umbrella>`."
+        ),
+    )
+
+
+class Flux3TextToVideoConfig(Flux3BaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/text-to-video"
+    duration: Flux3FlexibleDuration = Field(
+        default="auto",
+        description=("Duration of the generated video in seconds. `auto` lets the model choose."),
+    )
+
+
+class Flux3TextToVideoDraftConfig(Flux3DraftBaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/text-to-video/draft"
+
+
+class FluxVideoUpscaleConfig(FalModel):
+    seed_field: ClassVar[str | None] = None
+
+    app_id: ClassVar[str] = "blackforestlabs/flux-video-upscale"
+    video_url: str = Field(
+        ...,
+        description=(
+            "URL of the MP4 video to upscale. The video must be at most 20 seconds and 50 MB."
+        ),
+    )
+    upscale_factor: float = Field(
+        default=2,
+        ge=1.5,
+        le=3,
+        description="Output scaling factor. The source aspect ratio is preserved.",
+    )
+    creativity: Literal[0, 1] = Field(
+        default=1,
+        description=("Use 0 for a source-faithful upscale or 1 for creative detail enhancement."),
+    )
+    prompt: str | None = Field(
+        default=None,
+        description="Optional description used to guide creative detail enhancement.",
+    )
+    safety_tolerance: int = Field(
+        default=2,
+        ge=0,
+        le=4,
+        description="Moderation strictness. Lower values are stricter.",
+    )
+
+
+class Flux3EditImageConfig(Flux3ImageBaseConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3/edit-image"
+    bounding_boxes: list[Flux3KleinEditBoundingBox] | None = Field(
+        default=None,
+        max_length=32,
+        description=(
+            "Optional layout, with (0, 0) at the top-left of each image: keep, move, resize or "
+            "remove objects from the references, or place new ones. Name boxes in the prompt "
+            "by label, e.g. `<dragon>`."
+        ),
+    )
+    image_urls: list[str] = Field(
+        ...,
+        min_length=1,
+        max_length=10,
+        description=(
+            "Reference image URLs or data URIs, in image 1 through image 10 order. "
+            "Each must be at least 256 pixels per dimension. Oversized images are "
+            "automatically downscaled to at most 4 megapixels while preserving aspect ratio. "
+            "The first controls auto aspect ratio."
+        ),
+    )

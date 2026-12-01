@@ -94,7 +94,7 @@ def music_stream():
 @pytest.mark.parametrize("provider", ["gemini", "vertex-ai"])
 def test_validation_uses_no_authentication_connection_or_storage(tmp_path, credentials, provider):
     """Jobs can be validated inside a session without configuring credentials or an endpoint."""
-    from gevanni import Job, JobValidationError, Session, ValidationResult
+    from gevanni.core import Job, JobValidationError, Session, ValidationResult
 
     def respond(request):
         raise AssertionError("Validation must not connect")
@@ -122,7 +122,8 @@ def test_validation_uses_no_authentication_connection_or_storage(tmp_path, crede
 @pytest.mark.parametrize("provider", ["gemini", "vertex-ai"])
 def test_generation_poll_fetch_and_cancel_return_typed_results(tmp_path, credentials, provider):
     """Both APIs poll generation and support retrieval and cancellation through one session."""
-    from gevanni import GeminiConfig, Job, Output, Result, Session, VertexAIConfig
+    from gevanni.core import GeminiConfig, VertexAIConfig
+    from gevanni.server import Job, Output, Result, Session
 
     requests = []
 
@@ -189,7 +190,7 @@ def test_generation_poll_fetch_and_cancel_return_typed_results(tmp_path, credent
 @pytest.mark.parametrize("kind", ["synchronous", "stream", "music", "url"])
 def test_generation_returns_ordered_bytes_without_destination_or_take(tmp_path, credentials, kind):
     """Synchronous, streamed, music and downloaded output preserve bytes and MIME without files."""
-    from gevanni import GeminiConfig, Job, Session, VertexAIConfig
+    from gevanni.core import GeminiConfig, Job, Session, VertexAIConfig
 
     requests = []
 
@@ -242,9 +243,9 @@ def test_generation_returns_ordered_bytes_without_destination_or_take(tmp_path, 
         )
     )
     if kind == "url":
-        from gevanni.media import Media
-        from gevanni.providers.base import Interaction
-        from gevanni.providers.gemini import GeminiProvider
+        from gevanni.core import Media
+        from gevanni.core.providers.base import Interaction
+        from gevanni.core.providers.gemini import GeminiProvider
 
         class DownloadProvider(GeminiProvider):
             @classmethod
@@ -276,8 +277,8 @@ def test_generation_returns_ordered_bytes_without_destination_or_take(tmp_path, 
         assert result.request_id == (
             "image-001" if kind == "music" else "remote-001" if kind == "url" else None
         )
-        assert result.take is None
-        assert all(item.file_path is None for item in result.artifacts)
+        assert not hasattr(result, "take")
+        assert all(not hasattr(item, "file_path") for item in result.artifacts)
         assert [(item.mime_type, item.data) for item in result.artifacts] == (
             [("text/plain", b"A song\n"), ("audio/mpeg", b"MP3")]
             if kind in {"stream", "music"}
@@ -292,7 +293,8 @@ def test_generation_returns_ordered_bytes_without_destination_or_take(tmp_path, 
 @pytest.mark.req("SP-GEVANNI-36")
 def test_concurrent_requests_keep_distinct_ids_and_save_distinct_takes(tmp_path):
     """Concurrent generations save every output under a different take and submit only once each."""
-    from gevanni import GeminiConfig, Job, Output, Session
+    from gevanni.core import GeminiConfig
+    from gevanni.server import Job, Output, Session
 
     async def exercise():
         both_submitted = asyncio.Event()
@@ -336,7 +338,7 @@ def test_concurrent_requests_keep_distinct_ids_and_save_distinct_takes(tmp_path)
 @pytest.mark.req("SP-GEVANNI-37")
 def test_explicit_settings_override_environment_per_field_and_sessions_do_not_mix(monkeypatch):
     """Explicit fields override environment values; omitted fields fall back independently."""
-    from gevanni import GeminiConfig, Session, VertexAIConfig
+    from gevanni.core import GeminiConfig, Session, VertexAIConfig
 
     monkeypatch.setenv("GEMINI_API_KEY", "environment-key")
     monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "https://environment.test/prefix")
@@ -414,7 +416,7 @@ def test_explicit_settings_override_environment_per_field_and_sessions_do_not_mi
 @pytest.mark.req("SP-GEVANNI-37")
 def test_concurrent_requests_initialize_and_refresh_credentials_once(monkeypatch):
     """Credential initialization and refresh are serialized while HTTP requests can overlap."""
-    from gevanni import Session, VertexAIConfig
+    from gevanni.core import Session, VertexAIConfig
 
     credentials = LocalCredentials(expired=True)
     initialized = []
@@ -456,7 +458,7 @@ def test_concurrent_requests_initialize_and_refresh_credentials_once(monkeypatch
 @pytest.mark.req("SP-GEVANNI-38")
 def test_json_and_mapping_use_the_same_validation_and_relative_inputs(tmp_path):
     """JSON and mapping jobs send identical requests using the supplied base directory."""
-    from gevanni import GeminiConfig, Job, JobValidationError, Session
+    from gevanni.core import GeminiConfig, Job, JobValidationError, Session
 
     (tmp_path / "reference.png").write_bytes(b"reference")
     path = tmp_path / "job.json"
@@ -509,7 +511,8 @@ def test_job_schema_errors_are_typed_and_cli_jobs_split_into_generation_and_outp
     tmp_path, write_job
 ):
     """CLI jobs yield separate generation and output values with the same schema validation."""
-    from gevanni import Job, JobValidationError, Output
+    from gevanni.core import JobValidationError
+    from gevanni.server import Job, Output
 
     path = write_job()
     job = Job.from_json(path)
@@ -540,7 +543,7 @@ def test_job_schema_errors_are_typed_and_cli_jobs_split_into_generation_and_outp
 @pytest.mark.parametrize("accepted", [False, True])
 def test_http_failures_expose_structured_safe_details(accepted):
     """HTTP errors retain structured details and the last accepted state after polling."""
-    from gevanni import AcceptedInteractionError, APIError, GeminiConfig, Job, Session
+    from gevanni.core import AcceptedInteractionError, APIError, GeminiConfig, Job, Session
 
     key = "synthetic-private-key"
     requests = []
@@ -585,7 +588,8 @@ def test_http_failures_expose_structured_safe_details(accepted):
 @pytest.mark.req("SP-GEVANNI-39")
 def test_null_id_storage_failure_and_refresh_failure_are_safe(tmp_path):
     """Processing failures retain nullable IDs and state while hiding all known tokens."""
-    from gevanni import AcceptedInteractionError, GevanniError, Job, Output, Session, VertexAIConfig
+    from gevanni.core import AcceptedInteractionError, GevanniError, VertexAIConfig
+    from gevanni.server import Job, Output, Session
 
     credentials = LocalCredentials(expired=True)
     credentials.fail_refresh = True
@@ -648,7 +652,7 @@ def test_null_id_storage_failure_and_refresh_failure_are_safe(tmp_path):
 @pytest.mark.parametrize("status", ["failed", "cancelled", "incomplete"])
 def test_provider_terminal_states_are_results(status):
     """Provider terminal failures remain result states rather than processing exceptions."""
-    from gevanni import GeminiConfig, Job, Session
+    from gevanni.core import GeminiConfig, Job, Session
 
     async def exercise():
         transport = httpx.MockTransport(
@@ -660,10 +664,9 @@ def test_provider_terminal_states_are_results(status):
             result = await session.run(
                 Job(app_id="gemini-nano-banana-2.1", parameters={"prompt": "A robot"})
             )
-            assert (result.status, result.request_id, result.take, result.artifacts) == (
+            assert (result.status, result.request_id, result.artifacts) == (
                 status,
                 "image-001",
-                None,
                 (),
             )
 
@@ -673,7 +676,7 @@ def test_provider_terminal_states_are_results(status):
 @pytest.mark.req("SP-GEVANNI-35")
 def test_session_closes_transport_after_await_and_after_failure():
     """The public session works within an existing loop and releases its transport on exit."""
-    from gevanni import APIError, GeminiConfig, Session
+    from gevanni.core import APIError, GeminiConfig, Session
 
     class Transport(httpx.MockTransport):
         closed = False
@@ -709,7 +712,7 @@ def no_auth(*args, **kwargs):
     raise AssertionError("Unexpected ADC during import")
 google.auth.default = no_auth
 assert "typer" not in sys.modules
-import gevanni
+import gevanni.core as gevanni
 assert "typer" not in sys.modules
 assert "gevanni.cli" not in sys.modules
 assert gevanni.Session

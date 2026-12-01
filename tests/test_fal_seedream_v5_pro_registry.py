@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from gevanni.providers._fal_seedream import (
+from gevanni.core.providers._fal_seedream import (
     SeedreamV5ProEditConfig,
     SeedreamV5ProLayerizeConfig,
     SeedreamV5ProTextToImageConfig,
 )
-from gevanni.providers.fal import FalProvider
+from gevanni.core.providers.fal import FalProvider
 
 APP_IDS = {
     "bytedance/seedream/v5/pro/edit",

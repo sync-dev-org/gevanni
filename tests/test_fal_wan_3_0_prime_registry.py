@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from _fal_video_support import SUPPORTED_APP_IDS, config_class_for_app_id
 
-from gevanni.providers._fal_wan import (
+from gevanni.core.providers._fal_wan import (
     Wan30PrimeImageToVideoConfig,
     Wan30PrimeReferenceToVideoConfig,
     Wan30PrimeTextToVideoConfig,

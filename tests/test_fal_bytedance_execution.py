@@ -7,9 +7,9 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from gevanni import FalConfig, Job, Output, Session
-from gevanni.cli import create_app
-from gevanni.providers.fal import FalProvider
+from gevanni.core import FalConfig
+from gevanni.core.providers.fal import FalProvider
+from gevanni.server import Job, Output, Session
 
 SEEDREAM_IDS = [
     "fal-ai/bytedance/seedream/v4.5/edit",
@@ -51,12 +51,13 @@ def parameters_for(app_id):
     return parameters
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize("app_id", APP_IDS)
 def test_bytedance_jobs_validate_in_session_and_cli_without_credentials(
-    app_id, tmp_path, monkeypatch
+    app_id, tmp_path, monkeypatch, create_cli
 ):
-    """Every migrated endpoint validates locally and rejects unknown parameters."""
+    """The service validates every migrated endpoint and rejects unknown parameters."""
     monkeypatch.delenv("FAL_KEY", raising=False)
     assert app_id in FalProvider.models
     parameters = parameters_for(app_id)
@@ -67,7 +68,7 @@ def test_bytedance_jobs_validate_in_session_and_cli_without_credentials(
     def unexpected_request(request):
         pytest.fail(f"Validation sent {request.method} {request.url}")
 
-    app = create_app(transport=httpx.MockTransport(unexpected_request))
+    app = create_cli(transport=httpx.MockTransport(unexpected_request))
     path = tmp_path / "job.json"
     for extra, expected_code in [({}, 0), ({"unknown_parameter": True}, 1)]:
         with path.open("w") as stream:
@@ -128,13 +129,16 @@ def test_bytedance_parameters_reach_the_requested_endpoint(app_id):
     asyncio.run(exercise())
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize("prefix", ["fal-ai/", ""])
 @pytest.mark.parametrize(
     ("return_urls", "expected"),
     [("true", True), ("false", False), ("1", True), ("0", False), (True, True), (False, False)],
 )
-def test_seedream_lite_preserves_boolean_url_preference(prefix, return_urls, expected, tmp_path):
+def test_seedream_lite_preserves_boolean_url_preference(
+    prefix, return_urls, expected, tmp_path, create_cli
+):
     """Boolean values and strings become the same preference in validation and requests."""
     app_id = prefix + "bytedance/seedream/v5/lite/text-to-image"
     parameters = {"prompt": "A crane.", "return_byteplus_urls": return_urls}
@@ -163,7 +167,7 @@ def test_seedream_lite_preserves_boolean_url_preference(prefix, return_urls, exp
             indent=2,
         )
     result = CliRunner().invoke(
-        create_app(transport=httpx.MockTransport(respond)), ["fal", "validate", "-c", str(path)]
+        create_cli(transport=httpx.MockTransport(respond)), ["fal", "validate", "-c", str(path)]
     )
     assert result.exit_code == 0, result.output
     assert submissions == []

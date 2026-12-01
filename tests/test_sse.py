@@ -7,7 +7,7 @@ import pytest
 @pytest.mark.req("SP-GEVANNI-24")
 def test_json_events_decode_names_multiline_data_comments_and_done_records():
     """SSE supplies event names and JSON objects, ignoring keepalive and done records."""
-    from gevanni.sse import json_events
+    from gevanni.core.sse import json_events
 
     class Body(httpx.AsyncByteStream):
         async def __aiter__(self):
@@ -44,7 +44,7 @@ def test_json_events_decode_names_multiline_data_comments_and_done_records():
 )
 def test_json_events_reject_malformed_or_unterminated_records(content, reason):
     """Malformed JSON, absent event names and incomplete SSE records remain processing failures."""
-    from gevanni.sse import json_events
+    from gevanni.core.sse import json_events
 
     async def exercise():
         response = httpx.Response(200, content=content)

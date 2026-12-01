@@ -12,7 +12,7 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from gevanni import Artifact, Job, Output, Result
+from gevanni.server import Artifact, Job, Output, Result
 
 
 def decoded_image(data):
@@ -43,7 +43,7 @@ def saved_images(tmp_path, count=2):
 @pytest.mark.req("SP-GEVANNI-54")
 def test_contact_sheet_uses_half_size_grid_and_batch_order(tmp_path):
     """Three still outputs form a half-size two-column JPEG with an empty last cell."""
-    from gevanni import write_contact_sheet
+    from gevanni.helper import write_contact_sheet
 
     cv2 = pytest.importorskip("cv2")
     np = pytest.importorskip("numpy")
@@ -63,7 +63,7 @@ def test_contact_sheet_uses_half_size_grid_and_batch_order(tmp_path):
 @pytest.mark.parametrize("other_mime", [None, "video/mp4", "audio/wav", "text/plain"])
 def test_contact_sheet_requires_multiple_still_outputs(tmp_path, other_mime):
     """A single image or a take containing non-image output has no contact sheet."""
-    from gevanni import write_contact_sheet
+    from gevanni.helper import write_contact_sheet
 
     _, folder, result = saved_images(tmp_path)
     artifacts = result.artifacts[:1]
@@ -77,7 +77,7 @@ def test_contact_sheet_requires_multiple_still_outputs(tmp_path, other_mime):
 @pytest.mark.req("SP-GEVANNI-55")
 def test_thumbnails_and_center_crop_comparison_stay_beside_each_output(tmp_path):
     """Output and source previews fit 1024 pixels and the comparison places source first."""
-    from gevanni import write_thumbnails
+    from gevanni.helper import write_thumbnails
 
     cv2 = pytest.importorskip("cv2")
     np = pytest.importorskip("numpy")
@@ -114,7 +114,7 @@ def test_thumbnails_and_center_crop_comparison_stay_beside_each_output(tmp_path)
 @pytest.mark.req("SP-GEVANNI-55")
 def test_thumbnails_preserve_small_image_size_and_skip_video(tmp_path):
     """Small previews are not enlarged and a video source produces no previews."""
-    from gevanni import write_thumbnails
+    from gevanni.helper import write_thumbnails
 
     cv2 = pytest.importorskip("cv2")
 
@@ -132,7 +132,7 @@ def test_thumbnails_preserve_small_image_size_and_skip_video(tmp_path):
 @pytest.mark.parametrize("suffix", [".tif", ".tiff", ".dat"])
 def test_tiff_outputs_create_contact_sheet_from_extension_or_declared_mime(tmp_path, suffix):
     """Two TIFF outputs form a contact sheet, including TIFF identified only by its MIME."""
-    from gevanni import write_contact_sheet
+    from gevanni.helper import write_contact_sheet
 
     cv2 = pytest.importorskip("cv2")
     np = pytest.importorskip("numpy")
@@ -158,7 +158,7 @@ def test_tiff_outputs_create_contact_sheet_from_extension_or_declared_mime(tmp_p
 @pytest.mark.parametrize("suffix", [".tif", ".tiff"])
 def test_explicit_tiff_source_gets_thumbnails_and_comparison(tmp_path, suffix):
     """An explicitly supplied TIFF source produces all three previews beside a PNG output."""
-    from gevanni import write_thumbnails
+    from gevanni.helper import write_thumbnails
 
     cv2 = pytest.importorskip("cv2")
     np = pytest.importorskip("numpy")
@@ -187,10 +187,14 @@ def test_explicit_tiff_source_gets_thumbnails_and_comparison(tmp_path, suffix):
     [(".png", "tif"), (".png", "tiff"), (".tif", "png"), (".tiff", "png")],
 )
 def test_cli_topaz_fetch_previews_png_to_tiff_and_tiff_to_png(
-    tmp_path, write_job, monkeypatch, source_suffix, output_format
+    tmp_path,
+    write_job,
+    monkeypatch,
+    source_suffix,
+    output_format,
+    create_cli,
 ):
     """Topaz fetch creates previews for real TIFF inputs and outputs without an API call."""
-    from gevanni.cli import create_app
 
     cv2 = pytest.importorskip("cv2")
     np = pytest.importorskip("numpy")
@@ -217,8 +221,8 @@ def test_cli_topaz_fetch_previews_png_to_tiff_and_tiff_to_png(
         return httpx.Response(200, content=encoded)
 
     outcome = CliRunner().invoke(
-        create_app(transport=httpx.MockTransport(respond)),
-        ["topaz", "fetch", "-c", str(path), "--request-id", "accepted"],
+        create_cli(transport=httpx.MockTransport(respond)),
+        ["topaz", "fetch", "--job-id", create_cli.recover("topaz", path, "accepted")],
     )
     assert outcome.exit_code == 0, outcome.output
     assert outcome.stderr == ""
@@ -227,7 +231,7 @@ def test_cli_topaz_fetch_previews_png_to_tiff_and_tiff_to_png(
         f"demo_v1-1-1_{kind}.jpg" for kind in ("thumb", "diff", "source_thumb")
     }
     payload = json.loads(outcome.stdout)
-    generated = Path(payload["takes"][0]["batches"][0]["file_path"])
+    generated = Path(payload["takes"][0]["batches"][0]["file_path"]).resolve()
     assert np.array_equal(decoded_image(generated.read_bytes()), decoded_image(encoded))
     assert generated.suffix == (".png" if output_format == "png" else ".tiff")
     comparison = cv2.imread(str(folder / "demo_v1-1-1_diff.jpg"))
@@ -243,7 +247,7 @@ def test_cli_topaz_fetch_previews_png_to_tiff_and_tiff_to_png(
 @pytest.mark.req("SP-GEVANNI-97")
 def test_undecodable_static_source_returns_warnings_without_silent_omission(tmp_path):
     """An SVG input that OpenCV cannot decode reports both missing source-dependent previews."""
-    from gevanni import write_result_helpers
+    from gevanni.helper import write_result_helpers
 
     source = tmp_path / "source.svg"
     source.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>')
@@ -269,7 +273,7 @@ def test_undecodable_static_source_returns_warnings_without_silent_omission(tmp_
 @pytest.mark.req("SP-GEVANNI-57")
 def test_undecodable_static_outputs_warn_instead_of_skipping_contact_sheet(tmp_path):
     """Static image MIME outputs with no OpenCV decoder report a missing contact sheet."""
-    from gevanni import write_contact_sheet
+    from gevanni.helper import write_contact_sheet
 
     folder = tmp_path / "v1-1"
     folder.mkdir()
@@ -294,8 +298,8 @@ def test_undecodable_static_outputs_warn_instead_of_skipping_contact_sheet(tmp_p
 @pytest.mark.parametrize("parent,identity", [("G-0001_demo", "G-0001_demo"), ("other", "demo")])
 def test_result_json_retains_written_inputs_seed_and_metadata(tmp_path, parent, identity):
     """The result JSON retains one generation's job, times and redacted metadata."""
-    from gevanni import write_result_json
-    from gevanni.jobs import load_job
+    from gevanni.helper import write_result_json
+    from gevanni.server.schema import load_job
 
     source = tmp_path / "inputs/source.png"
     image(source)
@@ -353,8 +357,8 @@ def test_result_json_retains_written_inputs_seed_and_metadata(tmp_path, parent, 
 @pytest.mark.parametrize("loading", ["mapping", "json", "constructor"])
 def test_result_json_preserves_paths_and_hashes_local_file_contents(tmp_path, monkeypatch, loading):
     """Result records retain written paths and hash local inputs while excluding remote URLs."""
-    from gevanni import write_result_json
-    from gevanni.jobs import StoredJob, load_job
+    from gevanni.helper import write_result_json
+    from gevanni.server.schema import StoredJob, load_job
 
     (tmp_path / "inputs").mkdir()
     source = tmp_path / "inputs/source.bin"
@@ -421,7 +425,7 @@ def test_result_json_preserves_paths_and_hashes_local_file_contents(tmp_path, mo
 @pytest.mark.req("SP-GEVANNI-56")
 def test_unreadable_input_skips_result_json_without_changing_existing_record(tmp_path):
     """A missing input leaves any existing result record intact and reports a warning."""
-    from gevanni import write_result_json
+    from gevanni.helper import write_result_json
 
     source = tmp_path / "source.bin"
     source.write_bytes(b"input")
@@ -444,7 +448,7 @@ def test_unreadable_input_skips_result_json_without_changing_existing_record(tmp
 @pytest.mark.req("SP-GEVANNI-56")
 def test_non_json_metadata_warns_without_writing_or_changing_result(tmp_path):
     """A non-finite seed skips the JSON file and warns while keeping the completed generation."""
-    from gevanni import write_result_json
+    from gevanni.helper import write_result_json
 
     output = Output(output_dir=tmp_path, slug="image")
     job = Job(app_id="example-image", parameters={"prompt": "A"})
@@ -462,7 +466,7 @@ def test_non_json_metadata_warns_without_writing_or_changing_result(tmp_path):
 @pytest.mark.req("SP-GEVANNI-97")
 def test_unreadable_image_and_json_write_failure_leave_generation_unchanged(tmp_path):
     """Invalid outputs warn while a valid image receives metadata despite a blocked JSON file."""
-    from gevanni import write_result_helpers
+    from gevanni.helper import write_result_helpers
 
     output, folder, result = saved_images(tmp_path)
     result.artifacts[1].file_path.write_bytes(b"invalid image")
@@ -490,7 +494,7 @@ def test_unreadable_image_and_json_write_failure_leave_generation_unchanged(tmp_
 @pytest.mark.req("SP-GEVANNI-97")
 def test_missing_media_extra_warns_for_images_and_still_writes_json(tmp_path, monkeypatch):
     """Without media every image helper warns while the independent JSON is written."""
-    from gevanni import write_result_helpers
+    from gevanni.helper import write_result_helpers
 
     output, folder, result = saved_images(tmp_path)
     source = tmp_path / "source.png"
@@ -521,7 +525,8 @@ sys.modules["cv2"] = None
 import base64
 import httpx
 from pathlib import Path
-from gevanni import GeminiConfig, Job, Output, Session
+from gevanni.core import GeminiConfig
+from gevanni.server import Job, Output, Session
 
 def respond(request):
     return httpx.Response(200, json={"id": "accepted", "status": "completed", "steps": [
@@ -573,10 +578,13 @@ def response_images(data, count=1, **metadata):
 @pytest.mark.req("SP-GEVANNI-58")
 @pytest.mark.parametrize("operation", ["run", "fetch"])
 def test_cli_writes_previews_and_original_job_paths_after_saving(
-    tmp_path, write_job, monkeypatch, operation
+    tmp_path,
+    write_job,
+    monkeypatch,
+    operation,
+    create_cli,
 ):
     """CLI run and fetch retain the written paths and input hashes beside saved previews."""
-    from gevanni.cli import create_app
 
     source = tmp_path / "source.png"
     image(source)
@@ -588,14 +596,18 @@ def test_cli_writes_previews_and_original_job_paths_after_saving(
         requests.append(request)
         return httpx.Response(200, json=response_images(data, count=2, seed=37))
 
-    app = create_app(transport=httpx.MockTransport(respond))
+    app = create_cli(transport=httpx.MockTransport(respond))
     path = write_job(parameters={"prompt": "image", "images": ["source.png"]})
     args = ["gemini", operation, "-c", str(path)]
     if operation == "fetch":
-        args += ["--request-id", "accepted"]
+        args = ["gemini", "fetch", "--job-id", create_cli.recover("gemini", path, "accepted")]
     outcome = CliRunner().invoke(app, args)
     assert outcome.exit_code == 0, outcome.output
-    assert outcome.stderr == ""
+    assert (
+        outcome.stderr == ""
+        if operation == "fetch"
+        else outcome.stderr.startswith("Job accepted: ")
+    )
     folder = tmp_path / "output/v1-1"
     assert len(list(folder.glob("*.jpg"))) == 7
     sidecar = folder / "robot.json"
@@ -624,10 +636,14 @@ def test_cli_writes_previews_and_original_job_paths_after_saving(
     "parent,identity", [("generic", "different"), ("G-0042_demo", "G-0042_demo")]
 )
 def test_cli_matrix_writes_cell_previews_and_retains_each_cells_input_paths(
-    tmp_path, write_job, monkeypatch, parent, identity
+    tmp_path,
+    write_job,
+    monkeypatch,
+    parent,
+    identity,
+    create_cli,
 ):
     """Each cell retains its written inputs, input hashes, seed and single-generation settings."""
-    from gevanni.cli import create_app
 
     cv2 = pytest.importorskip("cv2")
     np = pytest.importorskip("numpy")
@@ -663,10 +679,10 @@ def test_cli_matrix_writes_cell_previews_and_retains_each_cells_input_paths(
             ],
         },
     )
-    app = create_app(transport=httpx.MockTransport(respond))
+    app = create_cli(transport=httpx.MockTransport(respond))
     outcome = CliRunner().invoke(app, ["gemini", "run", "-c", str(path)])
     assert outcome.exit_code == 0, outcome.output
-    assert outcome.stderr == ""
+    assert outcome.stderr.startswith("Job accepted: ")
     payload = json.loads(outcome.stdout)
     assert payload["matrix"] is True and payload["status"] == "completed"
     assert len(requests) == 2
@@ -679,7 +695,8 @@ def test_cli_matrix_writes_cell_previews_and_retains_each_cells_input_paths(
         if identity != "different":
             assert not (folder / "different.json").exists()
         generated = [
-            Path(item["file_path"]) for item in payload["cells"][number - 1]["takes"][0]["batches"]
+            Path(item["file_path"]).resolve()
+            for item in payload["cells"][number - 1]["takes"][0]["batches"]
         ]
         assert all(
             item.parent == folder
@@ -723,10 +740,14 @@ def test_cli_matrix_writes_cell_previews_and_retains_each_cells_input_paths(
 @pytest.mark.parametrize("failure", [False, True])
 @pytest.mark.parametrize("helper_failure", ["media", "json"])
 def test_cli_matrix_helpers_keep_skips_partial_results_and_warning_exit_codes(
-    tmp_path, write_job, monkeypatch, failure, helper_failure
+    tmp_path,
+    write_job,
+    monkeypatch,
+    failure,
+    helper_failure,
+    create_cli,
 ):
     """Only new successful cells get helpers, while warnings preserve matrix output and failures."""
-    from gevanni.cli import create_app
 
     key = "synthetic-private-key"
     monkeypatch.setenv("GEMINI_API_KEY", key)
@@ -757,12 +778,12 @@ def test_cli_matrix_helpers_keep_skips_partial_results_and_warning_exit_codes(
         return httpx.Response(200, json=response_images(data, count=2))
 
     outcome = CliRunner().invoke(
-        create_app(transport=httpx.MockTransport(respond)),
+        create_cli(transport=httpx.MockTransport(respond)),
         ["gemini", "run", "-c", str(path)],
     )
     assert outcome.exit_code == (1 if failure else 0), outcome.output
     payload = json.loads(outcome.stdout)
-    assert set(payload) == {"matrix", "status", "cells", "skipped_cells"}
+    assert set(payload) == {"id", "matrix", "status", "cells", "skipped_cells"}
     assert payload["status"] == ("failed" if failure else "completed")
     assert payload["skipped_cells"] == [{"cell": 1, "take": 1}]
     assert [item["cell"] for item in payload["cells"]] == [2, 3]
@@ -793,8 +814,9 @@ def test_library_matrix_returns_cell_jobs_without_writing_result_helpers(
     tmp_path, monkeypatch, saved, failure
 ):
     """Matrix outcomes retain redacted standalone cell jobs without running helpers."""
-    from gevanni import GeminiConfig, GenerationBatchError, Session
-    from gevanni.jobs import load_job
+    from gevanni.core import GeminiConfig
+    from gevanni.server import GenerationBatchError, Session
+    from gevanni.server.schema import load_job
 
     monkeypatch.setitem(sys.modules, "cv2", None)
     key = "synthetic-private-key"
@@ -859,15 +881,16 @@ def test_library_matrix_returns_cell_jobs_without_writing_result_helpers(
 
 @pytest.mark.req("SP-GEVANNI-55")
 @pytest.mark.req("SP-GEVANNI-58")
-def test_multiple_local_inputs_do_not_get_single_input_previews(tmp_path, write_job, monkeypatch):
+def test_multiple_local_inputs_do_not_get_single_input_previews(
+    tmp_path, write_job, monkeypatch, create_cli
+):
     """Two local input images still get a result JSON without single-source comparisons."""
-    from gevanni.cli import create_app
 
     for name in ("one.png", "two.png"):
         image(tmp_path / name)
     data = base64.b64encode((tmp_path / "one.png").read_bytes()).decode()
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
-    app = create_app(
+    app = create_cli(
         transport=httpx.MockTransport(
             lambda request: httpx.Response(200, json=response_images(data))
         )
@@ -889,16 +912,18 @@ def test_multiple_local_inputs_do_not_get_single_input_previews(tmp_path, write_
 
 @pytest.mark.req("SP-GEVANNI-57")
 def test_cli_warns_on_stderr_without_changing_success_or_generated_bytes(
-    tmp_path, write_job, monkeypatch
+    tmp_path,
+    write_job,
+    monkeypatch,
+    create_cli,
 ):
     """A missing media extra prints redacted warnings while the completed command succeeds."""
-    from gevanni.cli import create_app
 
     key = "synthetic-private-key"
     monkeypatch.setenv("GEMINI_API_KEY", key)
     monkeypatch.setitem(sys.modules, "cv2", None)
     data = base64.b64encode(b"generated").decode()
-    app = create_app(
+    app = create_cli(
         transport=httpx.MockTransport(
             lambda request: httpx.Response(200, json=response_images(data, count=2))
         )
@@ -916,10 +941,13 @@ def test_cli_warns_on_stderr_without_changing_success_or_generated_bytes(
 @pytest.mark.req("SP-GEVANNI-57")
 @pytest.mark.req("SP-GEVANNI-56")
 def test_fetch_with_missing_secret_named_input_cannot_leak_decoder_diagnostics(
-    tmp_path, write_job, monkeypatch, capfd
+    tmp_path,
+    write_job,
+    monkeypatch,
+    capfd,
+    create_cli,
 ):
     """A missing source file is a redacted warning and native decoder logs cannot disclose it."""
-    from gevanni.cli import create_app
 
     key = "synthetic-input-key"
     source = tmp_path / "available.png"
@@ -927,13 +955,13 @@ def test_fetch_with_missing_secret_named_input_cannot_leak_decoder_diagnostics(
     data = base64.b64encode(source.read_bytes()).decode()
     monkeypatch.setenv("GEMINI_API_KEY", key)
     path = write_job(parameters={"prompt": "image", "images": [f"missing-{key}.png"]})
-    app = create_app(
+    app = create_cli(
         transport=httpx.MockTransport(
             lambda request: httpx.Response(200, json=response_images(data))
         )
     )
     outcome = CliRunner().invoke(
-        app, ["gemini", "fetch", "-c", str(path), "--request-id", "accepted"]
+        app, ["gemini", "fetch", "--job-id", create_cli.recover("gemini", path, "accepted")]
     )
     assert outcome.exit_code == 0, outcome.output
     assert "Could not write" in outcome.stderr
@@ -947,10 +975,13 @@ def test_fetch_with_missing_secret_named_input_cannot_leak_decoder_diagnostics(
 @pytest.mark.req("SP-GEVANNI-97")
 @pytest.mark.parametrize("include_parameters", [False, True])
 def test_fetch_without_original_job_warns_and_keeps_saved_generation(
-    tmp_path, raw_response, monkeypatch, include_parameters
+    tmp_path,
+    raw_response,
+    monkeypatch,
+    include_parameters,
+    create_cli,
 ):
     """Missing original parameters skip the job JSON; an explicit empty mapping is retained."""
-    from gevanni.cli import create_app
 
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
     path = tmp_path / "fetch.json"
@@ -963,13 +994,13 @@ def test_fetch_without_original_job_warns_and_keeps_saved_generation(
         payload["parameters"] = {}
     with path.open("w") as file:
         json.dump(payload, file, indent=2)
-    app = create_app(
+    app = create_cli(
         transport=httpx.MockTransport(
             lambda request: httpx.Response(200, json=raw_response("image_create"))
         )
     )
     outcome = CliRunner().invoke(
-        app, ["gemini", "fetch", "-c", str(path), "--request-id", "image-001"]
+        app, ["gemini", "fetch", "--job-id", create_cli.recover("gemini", path, "image-001")]
     )
     assert outcome.exit_code == 0, outcome.output
     assert json.loads(outcome.stdout)["status"] == "completed"
@@ -987,20 +1018,24 @@ def test_fetch_without_original_job_warns_and_keeps_saved_generation(
 @pytest.mark.req("SP-GEVANNI-97")
 @pytest.mark.parametrize("parameters", [{"images": ["http://["]}, {"nested": {"1": "value"}}])
 def test_fetch_preserves_original_parameters_without_revalidating_them(
-    tmp_path, write_job, raw_response, monkeypatch, parameters
+    tmp_path,
+    write_job,
+    raw_response,
+    monkeypatch,
+    parameters,
+    create_cli,
 ):
     """Helpers do not reject retained parameters when fetching an already accepted generation."""
-    from gevanni.cli import create_app
 
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
     path = write_job(parameters=parameters)
-    app = create_app(
+    app = create_cli(
         transport=httpx.MockTransport(
             lambda request: httpx.Response(200, json=raw_response("image_create"))
         )
     )
     outcome = CliRunner().invoke(
-        app, ["gemini", "fetch", "-c", str(path), "--request-id", "image-001"]
+        app, ["gemini", "fetch", "--job-id", create_cli.recover("gemini", path, "image-001")]
     )
     assert outcome.exit_code == 0, outcome.output
     assert "image metadata" in outcome.stderr
@@ -1012,7 +1047,8 @@ def test_fetch_preserves_original_parameters_without_revalidating_them(
 @pytest.mark.req("SP-GEVANNI-56")
 def test_each_generation_has_its_own_utc_submission_and_completion_times():
     """Sequential iterations record their own send and completion instants in UTC."""
-    from gevanni import GeminiConfig, Session
+    from gevanni.core import GeminiConfig
+    from gevanni.server import Session
 
     observed = []
 
@@ -1054,7 +1090,8 @@ def test_each_generation_has_its_own_utc_submission_and_completion_times():
 @pytest.mark.parametrize("submitted", [None, "2026-11-29T01:00:00+00:00"])
 def test_fetch_retains_provider_submission_time_and_never_invents_it(submitted):
     """Fetch retains an available send time and otherwise leaves it unknown."""
-    from gevanni import GeminiConfig, Session
+    from gevanni.core import GeminiConfig
+    from gevanni.server import Session
 
     def respond(request):
         metadata = {"submitted_at": submitted} if submitted else {}

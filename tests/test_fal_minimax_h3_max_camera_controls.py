@@ -9,7 +9,10 @@ from _fal_video_support import (
 )
 from pydantic import ValidationError
 
-from gevanni.providers._fal_minimax import H3MaxCameraKeyframe, MinimaxH3MaxCameraControlsConfig
+from gevanni.core.providers._fal_minimax import (
+    H3MaxCameraKeyframe,
+    MinimaxH3MaxCameraControlsConfig,
+)
 
 APP_ID = "minimax/h3-max/camera-controls"
 DEFAULT_PROMPT = (

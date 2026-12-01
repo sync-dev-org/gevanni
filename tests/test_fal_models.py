@@ -2,8 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from gevanni import Job, JobValidationError, Session
-from gevanni.providers.fal import FalProvider
+from gevanni.core import JobValidationError
+from gevanni.core.providers.fal import FalProvider
+from gevanni.server import Job, Session
 
 TEXT = "alibaba/qwen-image-3/text-to-image"
 EDIT = "alibaba/qwen-image-3/edit"

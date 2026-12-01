@@ -3,9 +3,48 @@
 from importlib import import_module
 from pathlib import Path
 
-from gevanni.server.app import create_app
+from gevanni.server.errors import GenerationBatchError
+from gevanni.server.results import (
+    Artifact,
+    CellResult,
+    ExternalReceipt,
+    GenerationEvent,
+    GenerationObserver,
+    MatrixResult,
+    Result,
+    SkippedCell,
+)
+from gevanni.server.schema import Job, Output, OutputJob, StoredJob
+from gevanni.server.session import Session
+from gevanni.server.units import GenerationPlan, GenerationUnit
 
-__all__ = ["create_app"]
+
+def create_app(*args, **kwargs):
+    """Load optional REST dependencies only when creating the HTTP application."""
+    from gevanni.server.app import create_app as factory
+
+    return factory(*args, **kwargs)
+
+
+__all__ = [
+    "create_app",
+    "Job",
+    "Output",
+    "OutputJob",
+    "StoredJob",
+    "Artifact",
+    "ExternalReceipt",
+    "Result",
+    "GenerationEvent",
+    "GenerationObserver",
+    "CellResult",
+    "MatrixResult",
+    "SkippedCell",
+    "GenerationBatchError",
+    "Session",
+    "GenerationPlan",
+    "GenerationUnit",
+]
 
 
 def serve(

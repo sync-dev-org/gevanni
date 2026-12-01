@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.providers._fal_ideogram import IdeogramV4Config, IdeogramV4ImageSize
+from gevanni.core.providers._fal_ideogram import IdeogramV4Config, IdeogramV4ImageSize
 
 APP_ID = "ideogram/v4"
 

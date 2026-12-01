@@ -5,9 +5,9 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from gevanni import FalConfig, Job, JobValidationError, Output, Session
-from gevanni.cli import create_app
-from gevanni.providers.fal import FalProvider
+from gevanni.core import FalConfig, JobValidationError
+from gevanni.core.providers.fal import FalProvider
+from gevanni.server import Job, Output, Session
 
 APP_IDS = [
     *[
@@ -64,10 +64,11 @@ def parameters_for(app_id):
     return parameters
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize("app_id", APP_IDS)
 def test_kling_endpoints_validate_locally_and_reject_unknown_parameters(
-    tmp_path, monkeypatch, app_id
+    tmp_path, monkeypatch, app_id, create_cli
 ):
     """Each Kling endpoint accepts its inputs and rejects unknown fields before authentication."""
     monkeypatch.delenv("FAL_KEY", raising=False)
@@ -79,7 +80,7 @@ def test_kling_endpoints_validate_locally_and_reject_unknown_parameters(
     model = FalProvider.model_for(app_id)
     assert model.seed_field is None
     assert "app_id" not in model.model_json_schema()["properties"]
-    app = create_app(transport=httpx.MockTransport(unexpected_request))
+    app = create_cli(transport=httpx.MockTransport(unexpected_request))
     job = {
         "app_id": app_id,
         "parameters": parameters_for(app_id),

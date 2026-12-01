@@ -8,10 +8,9 @@ from test_iterations import example_session, image_payload
 from test_matrix import MatrixProvider, matrix_axes, matrix_job
 from typer.testing import CliRunner
 
-from gevanni import GenerationBatchError, Output
-from gevanni.cli import create_app
-from gevanni.jobs import StoredJob
-from gevanni.providers import ProviderRegistry
+from gevanni.core.providers import ProviderRegistry
+from gevanni.server import GenerationBatchError, Output
+from gevanni.server.schema import StoredJob
 
 
 async def expect_waiting(task):
@@ -489,7 +488,10 @@ class ConnectionProvider(ExampleProvider):
 @pytest.mark.req("SP-GEVANNI-44")
 @pytest.mark.parametrize("provider", [ExampleProvider, ConnectionProvider])
 def test_cli_matrix_reports_every_invalid_cell_before_loading_credentials(
-    write_job, monkeypatch, provider
+    write_job,
+    monkeypatch,
+    provider,
+    create_cli,
 ):
     """Matrix input errors are reported for all cells before credentials or connection settings."""
     monkeypatch.delenv("EXAMPLE_API_KEY", raising=False)
@@ -507,7 +509,7 @@ def test_cli_matrix_reports_every_invalid_cell_before_loading_credentials(
         return httpx.Response(500)
 
     result = CliRunner().invoke(
-        create_app(registry=registry, transport=httpx.MockTransport(respond)),
+        create_cli(registry=registry, transport=httpx.MockTransport(respond)),
         ["example", "run", "-c", str(path), "-n", "5", "--max-concurrency", "1"],
     )
     assert result.exit_code == 1
@@ -519,15 +521,17 @@ def test_cli_matrix_reports_every_invalid_cell_before_loading_credentials(
 
 
 @pytest.mark.req("SP-GEVANNI-35")
-def test_non_matrix_run_preserves_credential_diagnostics_before_invalid_job_input(
-    write_job, monkeypatch
+def test_non_matrix_run_validates_job_before_service_credentials(
+    write_job,
+    monkeypatch,
+    create_cli,
 ):
-    """A non-matrix run keeps its credential diagnostic ahead of malformed job fields."""
+    """The service rejects malformed job fields before resolving provider credentials."""
     monkeypatch.delenv("EXAMPLE_API_KEY", raising=False)
     path = write_job("example-image", [])
     registry = ProviderRegistry()
     registry.register(ExampleProvider)
-    result = CliRunner().invoke(create_app(registry=registry), ["example", "run", "-c", str(path)])
+    result = CliRunner().invoke(create_cli(registry=registry), ["example", "run", "-c", str(path)])
     assert result.exit_code == 1
-    assert "EXAMPLE_API_KEY" in result.stderr
-    assert "parameters" not in result.stderr
+    assert "EXAMPLE_API_KEY" not in result.stderr
+    assert "parameters" in result.stderr

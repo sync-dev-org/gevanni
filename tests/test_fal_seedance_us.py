@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-import gevanni.providers._fal_seedance as models
-from gevanni import Job
-from gevanni.providers.fal import FalProvider
+import gevanni.core.providers._fal_seedance as models
+from gevanni.core.providers.fal import FalProvider
+from gevanni.server import Job
 
 
 def validate_parameters(app_id, parameters):

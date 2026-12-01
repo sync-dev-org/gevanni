@@ -7,9 +7,9 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from gevanni import FalConfig, Job, JobValidationError, Output, Session
-from gevanni.cli import create_app
-from gevanni.providers.fal import FalProvider
+from gevanni.core import FalConfig, JobValidationError
+from gevanni.core.providers.fal import FalProvider
+from gevanni.server import Job, Output, Session
 
 ENDPOINTS = [
     ("fal-ai/gemini-3.1-flash-tts", {"prompt": "A friendly robot"}, None),
@@ -195,12 +195,13 @@ ENDPOINTS = [
 ]
 
 
+@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize(("app_id", "parameters", "seed_field"), ENDPOINTS)
 def test_migrated_endpoints_validate_locally_and_reject_unknown_fields(
-    tmp_path, monkeypatch, app_id, parameters, seed_field
+    tmp_path, monkeypatch, app_id, parameters, seed_field, create_cli
 ):
-    """Every registered endpoint validates locally, with the same automatic seed eligibility."""
+    """Every registered endpoint validates through the service with unchanged seed eligibility."""
     monkeypatch.delenv("FAL_KEY", raising=False)
 
     def unexpected_request(request):
@@ -216,7 +217,7 @@ def test_migrated_endpoints_validate_locally_and_reject_unknown_fields(
     assert any(issue.location == ("unknown_parameter",) for issue in error.value.issues)
 
     path = tmp_path / "job.json"
-    app = create_app(transport=httpx.MockTransport(unexpected_request))
+    app = create_cli(transport=httpx.MockTransport(unexpected_request))
     for extra, code in [({}, 0), ({"unknown_parameter": True}, 1)]:
         with path.open("w") as stream:
             json.dump(

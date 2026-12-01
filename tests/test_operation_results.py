@@ -7,10 +7,11 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from gevanni import GeminiConfig, Job, Output, Session
-from gevanni.media import Media
-from gevanni.models import Model
-from gevanni.providers.base import Interaction, Provider
+from gevanni.core import GeminiConfig
+from gevanni.core.models import Model
+from gevanni.core.providers.base import Interaction, Provider
+from gevanni.server import Job, Output, Session
+from gevanni.server.media import Media
 
 
 class TestModel(Model):
@@ -44,7 +45,7 @@ class ContractProvider(Provider):
 
     @staticmethod
     def parse_error(status_code, body, headers):
-        from gevanni.errors import HTTPErrorDetails
+        from gevanni.core.errors import HTTPErrorDetails
 
         detail = body.get("error", {}) if isinstance(body, dict) else {}
         return HTTPErrorDetails(
@@ -59,7 +60,7 @@ class ContractProvider(Provider):
 
     @classmethod
     def interpret(cls, payload, reference=None):
-        from gevanni import ExternalReceipt, InteractionReference
+        from gevanni.core import ExternalReceipt, InteractionReference
 
         request_id = payload.get("id")
         reference = reference or InteractionReference(
@@ -91,7 +92,7 @@ class ContractProvider(Provider):
         return replace(interaction, value=payload["value"]) if "value" in payload else interaction
 
     async def create(self, job, parameters):
-        from gevanni import AcceptedInteractionError
+        from gevanni.core import AcceptedInteractionError
 
         response = await self.client.request("POST", "create", json={"model": job.app_id})
         payload = response.json()
@@ -149,7 +150,7 @@ def completed(**values):
 )
 def test_provider_status_is_retained_and_only_in_progress_is_polled(raw, expected):
     """Provider spellings remain available and only queued generation triggers a poll."""
-    from gevanni import InteractionReference
+    from gevanni.core import InteractionReference
 
     requests = []
 
@@ -184,7 +185,7 @@ def test_provider_status_is_retained_and_only_in_progress_is_polled(raw, expecte
 @pytest.mark.req("SP-GEVANNI-47")
 def test_reference_retains_model_and_urls_across_polls_and_other_sessions():
     """A retained reference routes later fetch and cancellation to the accepted URLs."""
-    from gevanni import InteractionReference
+    from gevanni.core import InteractionReference
 
     requests = []
     reference = InteractionReference(
@@ -239,7 +240,7 @@ def test_reference_retains_model_and_urls_across_polls_and_other_sessions():
 @pytest.mark.parametrize("accepted", [False, True])
 def test_submission_failure_preserves_acceptance_only_after_an_id_is_obtained(accepted):
     """An upload failure retains its accepted reference, state and HTTP cause without nesting."""
-    from gevanni import AcceptedInteractionError, APIError
+    from gevanni.core import AcceptedInteractionError, APIError
 
     requests = []
 
@@ -282,11 +283,10 @@ def test_submission_failure_preserves_acceptance_only_after_an_id_is_obtained(ac
 
 
 @pytest.mark.req("SP-GEVANNI-47")
-def test_provider_requires_reference_for_bare_id_but_cli_uses_job_model(tmp_path):
+def test_provider_requires_reference_for_bare_id_but_cli_uses_job_model(tmp_path, create_cli):
     """Model-dependent operations reject bare IDs and accept the CLI job's model."""
-    from gevanni import InteractionReferenceRequiredError
-    from gevanni.cli import create_app
-    from gevanni.providers import ProviderRegistry
+    from gevanni.core import InteractionReferenceRequiredError
+    from gevanni.core.providers import ProviderRegistry
 
     requests = []
 
@@ -314,10 +314,11 @@ def test_provider_requires_reference_for_bare_id_but_cli_uses_job_model(tmp_path
     )
     registry = ProviderRegistry()
     registry.register(ContractProvider)
-    app = create_app(registry=registry, transport=httpx.MockTransport(respond))
+    app = create_cli(registry=registry, transport=httpx.MockTransport(respond))
     for operation in ("fetch", "cancel"):
         result = CliRunner().invoke(
-            app, ["contract", operation, "-c", str(path), "--request-id", "accepted-1"]
+            app,
+            ["contract", operation, "--job-id", create_cli.recover("contract", path, "accepted-1")],
         )
         assert result.exit_code == 0, result.output
     assert [request.url.path for request in requests] == ["/test-model/get", "/test-model/cancel"]
@@ -326,7 +327,7 @@ def test_provider_requires_reference_for_bare_id_but_cli_uses_job_model(tmp_path
 @pytest.mark.req("SP-GEVANNI-48")
 def test_synchronous_reference_disallows_both_operations_without_connecting():
     """Synchronous completion returns bytes once and its reference rejects fetch and cancel."""
-    from gevanni import OperationNotSupportedError
+    from gevanni.core import OperationNotSupportedError
 
     requests = []
 
@@ -356,7 +357,7 @@ def test_synchronous_reference_disallows_both_operations_without_connecting():
 @pytest.mark.parametrize("confirmed", ["queued", "canceled"])
 def test_cancel_acknowledgement_requires_a_status_fetch(confirmed):
     """An empty cancellation acknowledgement returns only the state confirmed by fetching."""
-    from gevanni import InteractionReference
+    from gevanni.core import InteractionReference
 
     requests = []
 
@@ -383,7 +384,7 @@ def test_cancel_acknowledgement_requires_a_status_fetch(confirmed):
 @pytest.mark.req("SP-GEVANNI-48")
 def test_result_capabilities_apply_to_the_generation_not_the_provider():
     """Two accepted generations from one provider can expose different cancellation operations."""
-    from gevanni import InteractionReference, OperationNotSupportedError
+    from gevanni.core import InteractionReference, OperationNotSupportedError
 
     requests = []
 
@@ -392,7 +393,7 @@ def test_result_capabilities_apply_to_the_generation_not_the_provider():
         return httpx.Response(400, json={"error": {"code": "STARTED"}})
 
     async def exercise():
-        from gevanni import APIError
+        from gevanni.core import APIError
 
         async with Session(ContractProvider, transport=httpx.MockTransport(respond)) as session:
             unsupported = InteractionReference("one", TestModel.app_id, can_cancel=False)
@@ -411,7 +412,7 @@ def test_result_capabilities_apply_to_the_generation_not_the_provider():
 @pytest.mark.parametrize("fail_poll", [False, True])
 def test_metadata_and_references_are_retained_and_redacted_recursively(fail_poll):
     """Seed, expiry and request metadata survive polling while all returned strings hide secrets."""
-    from gevanni import AcceptedInteractionError
+    from gevanni.core import AcceptedInteractionError
 
     def respond(request):
         if request.url.path == "/create":
@@ -459,7 +460,7 @@ def test_metadata_and_references_are_retained_and_redacted_recursively(fail_poll
 @pytest.mark.parametrize("stored", [False, True])
 def test_external_receipt_is_returned_or_saved_without_media(tmp_path, stored):
     """External completion returns a typed receipt or saves it as evidence in a new take."""
-    from gevanni import ExternalReceipt
+    from gevanni.core import ExternalReceipt
 
     def respond(request):
         assert request.url.path == "/create"
@@ -511,7 +512,7 @@ def test_external_receipt_is_returned_or_saved_without_media(tmp_path, stored):
 @pytest.mark.req("SP-GEVANNI-75")
 def test_completed_without_media_or_receipt_is_an_accepted_failure():
     """Completion without files, values or external delivery retains its accepted reference."""
-    from gevanni import AcceptedInteractionError
+    from gevanni.core import AcceptedInteractionError
 
     async def exercise():
         async with Session(
@@ -629,7 +630,7 @@ def test_values_do_not_replace_files_receipts_or_unfinished_states(kind):
 )
 def test_provider_extension_falls_back_only_for_unknown_mime(tmp_path, mime, hint, suffix):
     """Storage falls back to a provider extension while recognized MIME still takes precedence."""
-    from gevanni.media import save_media
+    from gevanni.server.media import save_media
 
     async def download(url):
         raise AssertionError("Inline media should not download")
@@ -654,7 +655,7 @@ def test_google_results_preserve_response_metadata_without_media_payloads(api):
 
     from google.auth.credentials import AnonymousCredentials
 
-    from gevanni import VertexAIConfig
+    from gevanni.core import VertexAIConfig
 
     metadata = {"request_id": "provider-2", "usage": {"tokens": 5}}
     if api == "gemini":
@@ -783,10 +784,11 @@ def test_external_receipts_skip_media_and_reserve_distinct_takes(tmp_path, store
 
 @pytest.mark.req("SP-GEVANNI-49")
 @pytest.mark.req("SP-GEVANNI-50")
-def test_cli_returns_receipts_and_preserves_the_output_without_result_metadata(tmp_path):
+def test_cli_returns_receipts_and_preserves_the_output_without_result_metadata(
+    tmp_path, create_cli
+):
     """The CLI adds an external receipt and keeps result metadata in the library only."""
-    from gevanni.cli import create_app
-    from gevanni.providers import ProviderRegistry
+    from gevanni.core.providers import ProviderRegistry
 
     registry = ProviderRegistry()
     registry.register(ContractProvider)
@@ -807,7 +809,7 @@ def test_cli_returns_receipts_and_preserves_the_output_without_result_metadata(t
         )
     )
     result = CliRunner().invoke(
-        create_app(registry=registry, transport=transport),
+        create_cli(registry=registry, transport=transport),
         ["contract", "run", "-c", str(path)],
     )
     assert result.exit_code == 0, result.output
@@ -818,7 +820,9 @@ def test_cli_returns_receipts_and_preserves_the_output_without_result_metadata(t
     assert payload["receipt"] == {
         "destination": "s3://bucket/output",
         "metadata": {"etag": "etag-1"},
-        "file_path": str(tmp_path / "out/v1-1/result_v1-1.external.json"),
+        "file_path": (tmp_path / "out/v1-1/result_v1-1.external.json")
+        .relative_to(tmp_path)
+        .as_posix(),
     }
     assert "synthetic-private-key" not in result.stdout
 
@@ -833,7 +837,7 @@ def test_google_operations_ignore_reference_urls_and_keep_credentials_on_configu
     """Google operations use their configured routes even when references name another host."""
     from google.oauth2.credentials import Credentials
 
-    from gevanni import InteractionReference, VertexAIConfig
+    from gevanni.core import InteractionReference, VertexAIConfig
 
     requests = []
 
@@ -890,7 +894,7 @@ def test_google_responses_do_not_add_urls_to_references(provider):
     """Google response URL fields do not become routing values, regardless of their types."""
     from google.oauth2.credentials import Credentials
 
-    from gevanni import VertexAIConfig
+    from gevanni.core import VertexAIConfig
 
     def respond(request):
         return httpx.Response(
@@ -928,10 +932,10 @@ def test_google_responses_do_not_add_urls_to_references(provider):
 @pytest.mark.parametrize("operation", ["fetch", "cancel"])
 def test_empty_reference_id_is_rejected_before_http_just_like_a_bare_id(operation):
     """Both forms of an empty ID raise the same ValueError before sending a request."""
-    from gevanni import InteractionReference
-    from gevanni.http import RestClient
-    from gevanni.providers.gemini import GeminiProvider
-    from gevanni.runner import Runner
+    from gevanni.core import InteractionReference
+    from gevanni.core.http import RestClient
+    from gevanni.core.providers.gemini import GeminiProvider
+    from gevanni.core.runner import Runner
 
     requests = []
 
@@ -948,7 +952,7 @@ def test_empty_reference_id_is_rejected_before_http_just_like_a_bare_id(operatio
             for request in ("", InteractionReference("")):
                 with pytest.raises(ValueError) as caught:
                     if operation == "fetch":
-                        await runner.fetch(None, request)
+                        await runner.fetch(request)
                     else:
                         await runner.cancel(request)
                 errors.append(str(caught.value))
@@ -963,7 +967,7 @@ def test_empty_reference_id_is_rejected_before_http_just_like_a_bare_id(operatio
 @pytest.mark.parametrize("operation", ["run", "fetch", "cancel"])
 def test_result_keeps_the_accepted_id_when_the_provider_response_id_changes(operation):
     """Results and their references use the accepted ID even when a later response differs."""
-    from gevanni import InteractionReference
+    from gevanni.core import InteractionReference
 
     def respond(request):
         if request.url.path == "/create":

@@ -6,20 +6,12 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from gevanni import (
-    AcceptedInteractionError,
-    APIError,
-    GevanniError,
-    Job,
-    JobValidationError,
-    Output,
-    Session,
-)
-from gevanni.cli import create_app
-from gevanni.http import RestClient, RetryPolicy
-from gevanni.providers import default_registry
-from gevanni.results import InteractionReference
-from gevanni.runner import Runner
+from gevanni.core import AcceptedInteractionError, APIError, GevanniError, JobValidationError
+from gevanni.core.http import RestClient, RetryPolicy
+from gevanni.core.providers import default_registry
+from gevanni.core.results import InteractionReference
+from gevanni.core.runner import Runner
+from gevanni.server import Job, Output, Session
 
 MODELS = (
     "gpt-6.2-astra",
@@ -234,8 +226,8 @@ def test_cancel_does_not_claim_cancellation_when_response_has_already_completed(
 @pytest.mark.parametrize("explicit", ["none", "key", "url", "both"])
 def test_connection_settings_override_only_supplied_environment_fields(explicit):
     """Supplied key and base URL independently override their environment defaults."""
-    from gevanni import OpenAIConfig
-    from gevanni.config import OpenAIConfig as Settings
+    from gevanni.core import OpenAIConfig
+    from gevanni.core.config import OpenAIConfig as Settings
 
     assert OpenAIConfig is Settings
 
@@ -270,7 +262,7 @@ def test_connection_settings_override_only_supplied_environment_fields(explicit)
 @pytest.mark.req("SP-GEVANNI-6")
 def test_default_connection_uses_the_openai_api_version_path(monkeypatch):
     """Without a URL override, OpenAI settings retain the documented /v1 base URL."""
-    from gevanni.providers.openai import OpenAIConfig
+    from gevanni.core.providers.openai import OpenAIConfig
 
     monkeypatch.delenv("OPENAI_BASE_URL")
     assert OpenAIConfig().resolved().base_url == "https://api.openai.com/v1/"
@@ -316,7 +308,7 @@ ERRORS = [
 @pytest.mark.parametrize("status,code,retryable", ERRORS)
 def test_status_retries_follow_openai_errors_and_retain_the_public_details(status, code, retryable):
     """Only recoverable status failures retry, keeping code, message and server request ID."""
-    from gevanni.providers.openai import OpenAIConfig, OpenAIProvider
+    from gevanni.core.providers.openai import OpenAIConfig, OpenAIProvider
 
     requests, delays = [], []
 
@@ -342,8 +334,8 @@ def test_status_retries_follow_openai_errors_and_retain_the_public_details(statu
         ) as client:
             runner = Runner(OpenAIProvider(client, config=OpenAIConfig().resolved()))
             with pytest.raises(httpx.HTTPStatusError) as caught:
-                await runner.fetch(None, "resp-1")
-            from gevanni.errors import public_error
+                await runner.fetch("resp-1")
+            from gevanni.core.errors import public_error
 
             error = public_error(caught.value, ())
             assert isinstance(error, APIError)
@@ -377,7 +369,7 @@ def test_creation_is_never_retried(failure):
         )
 
     async def exercise():
-        from gevanni import TransportError
+        from gevanni.core import TransportError
 
         async with Session("openai", transport=httpx.MockTransport(respond)) as session:
             with pytest.raises(TransportError if failure == "transport" else APIError):
@@ -402,7 +394,7 @@ def test_creation_is_never_retried(failure):
 )
 def test_optional_or_unknown_error_fields_are_safe(body, code, message, retryable):
     """Missing and malformed error fields keep HTTP facts; quota types prevent retries."""
-    from gevanni.providers.openai import OpenAIProvider
+    from gevanni.core.providers.openai import OpenAIProvider
 
     details = OpenAIProvider.parse_error(429, body, {"X-Request-ID": "request-id"})
     assert (details.code, details.message, details.request_id, details.retryable) == (
@@ -419,7 +411,7 @@ def test_optional_or_unknown_error_fields_are_safe(body, code, message, retryabl
 @pytest.mark.parametrize("kind", ["completed", "http_error", "accepted_error"])
 def test_credentials_are_removed_from_results_exceptions_and_saved_files(tmp_path, kind):
     """Both supplied and environment credentials are removed even when the API echoes them."""
-    from gevanni.providers.openai import OpenAIConfig
+    from gevanni.core.providers.openai import OpenAIConfig
 
     secrets = ("openai-test-secret", "explicit-key")
     echoed = " ".join(secrets)
@@ -474,7 +466,7 @@ def test_credentials_are_removed_from_results_exceptions_and_saved_files(tmp_pat
 
 @pytest.mark.req("SP-GEVANNI-23")
 @pytest.mark.req("SP-GEVANNI-77")
-def test_openai_cli_runs_through_the_default_registry(write_job, tmp_path):
+def test_openai_cli_runs_through_the_default_registry(write_job, tmp_path, create_cli):
     """The registered openai subcommand validates and generates a saved answer through the CLI."""
     requests = []
 
@@ -483,7 +475,7 @@ def test_openai_cli_runs_through_the_default_registry(write_job, tmp_path):
         return httpx.Response(200, json=response())
 
     path = write_job(MODELS[0], {"input": "Question"})
-    app = create_app(transport=httpx.MockTransport(respond))
+    app = create_cli(transport=httpx.MockTransport(respond))
     cli = CliRunner()
     assert "openai" in cli.invoke(app, ["--help"]).output
     valid = cli.invoke(app, ["openai", "validate", "--config", str(path)])
