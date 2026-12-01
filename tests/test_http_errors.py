@@ -3,12 +3,14 @@ import asyncio
 import httpx
 import pytest
 from provider_example import ExampleConfig, ExampleModel, ExampleProvider
+from task_support import run_task
 
-from gevanni.core import APIError
-from gevanni.server import Job, Session
+from gevanni.core import APIError, Session
+from gevanni.server import Job
 
 
 def sample_parser(shape, calls):
+
     def parse(status, body, headers):
         from gevanni.core.errors import HTTPErrorDetails
 
@@ -116,7 +118,9 @@ def test_declared_error_formats_become_typed_session_failures(
             transport=httpx.MockTransport(respond),
         ) as session:
             with pytest.raises(APIError) as caught:
-                await session.run(Job(app_id=ExampleModel.app_id, parameters={"prompt": "draw"}))
+                await run_task(
+                    session, Job(app_id=ExampleModel.app_id, parameters={"prompt": "draw"})
+                )
         error = caught.value
         assert (error.status_code, error.code, error.message) == (status, code, message)
         assert (error.request_id, error.retryable, error.retry_after) == (
@@ -140,7 +144,7 @@ def test_same_parsed_error_controls_retries_and_final_public_attributes(
     from gevanni.core.errors import public_error
     from gevanni.core.http import RestClient, RetryPolicy
 
-    requests, calls, delays = [], [], []
+    (requests, calls, delays) = ([], [], [])
 
     async def sleep(delay):
         delays.append(delay)
@@ -206,7 +210,9 @@ def test_parsed_error_attributes_and_accepted_causes_redact_provider_secrets(mon
             transport=httpx.MockTransport(respond),
         ) as session:
             with pytest.raises(AcceptedInteractionError) as caught:
-                await session.run(Job(app_id=ExampleModel.app_id, parameters={"prompt": "draw"}))
+                await run_task(
+                    session, Job(app_id=ExampleModel.app_id, parameters={"prompt": "draw"})
+                )
         cause = caught.value.cause
         assert isinstance(cause, APIError)
         assert (cause.code, cause.message, cause.request_id) == ("[REDACTED]",) * 3
@@ -264,7 +270,7 @@ def test_google_error_codes_control_retries_and_public_failure_details(
     from gevanni.core.providers.vertex_ai import VertexAIProvider
 
     provider = GeminiProvider if provider_name == "gemini" else VertexAIProvider
-    requests, waits = [], []
+    (requests, waits) = ([], [])
 
     async def sleep(delay):
         waits.append(delay)
@@ -303,93 +309,11 @@ def test_google_error_codes_control_retries_and_public_failure_details(
 
 
 @pytest.mark.req("SP-GEVANNI-39")
-@pytest.mark.parametrize("accepted", [False, True])
-def test_batch_transport_failures_keep_single_generation_types_and_other_results(accepted):
-    """Communication failures retain their typed cause alongside other completed generations."""
-    import base64
-
-    from gevanni.core import AcceptedInteractionError, TransportError
-    from gevanni.server import GenerationBatchError
-
-    key = "synthetic-private-key"
-
-    async def run(batch):
-        submitted = 0
-
-        def respond(request):
-            nonlocal submitted
-            if request.method == "GET":
-                raise httpx.ConnectError(f"poll failed with {key}", request=request)
-            submitted += 1
-            if submitted == 1:
-                if accepted:
-                    return httpx.Response(200, json={"id": f"accepted-{key}", "state": "waiting"})
-                raise httpx.ConnectError(f"submission failed with {key}", request=request)
-            return httpx.Response(
-                200,
-                json={
-                    "id": f"completed-{key}",
-                    "state": "ready",
-                    "images": [{"data": base64.b64encode(b"other generation").decode()}],
-                },
-            )
-
-        async with Session(
-            ExampleProvider,
-            config=ExampleConfig(api_key=key),
-            transport=httpx.MockTransport(respond),
-            poll_interval=0,
-        ) as session:
-            job = Job(
-                app_id=ExampleModel.app_id,
-                parameters={"prompt": "draw"},
-                iterations=2 if batch else 1,
-                max_concurrency=1,
-            )
-            if batch:
-                with pytest.raises(GenerationBatchError) as caught:
-                    await session.run_all(job)
-                error = caught.value
-                assert submitted == 2
-                assert error.results[0] is None
-                assert error.errors[1] is None
-                result = error.results[1]
-                assert result.status == "completed"
-                assert result.artifacts[0].data == b"other generation"
-                assert result.request_id == "completed-[REDACTED]"
-                assert key not in repr(result)
-                return error.errors[0]
-            with pytest.raises(AcceptedInteractionError if accepted else TransportError) as caught:
-                await session.run(job)
-            assert submitted == 1
-            return caught.value
-
-    async def exercise():
-        single = await run(False)
-        batched = await run(True)
-        assert type(batched) is type(single)
-        for error in (single, batched):
-            if accepted:
-                assert error.request_id == "accepted-[REDACTED]"
-                assert error.status == "in_progress"
-                assert key not in repr(error.result)
-                cause = error.cause
-            else:
-                cause = error
-            assert isinstance(cause, TransportError)
-            assert cause.kind == "ConnectError"
-            assert key not in str(cause)
-
-    asyncio.run(exercise())
-
-
-@pytest.mark.req("SP-GEVANNI-39")
-@pytest.mark.parametrize("kind", ["transport", "api", "accepted", "batch"])
+@pytest.mark.parametrize("kind", ["transport", "api", "accepted"])
 def test_repeated_public_error_redaction_preserves_types_attributes_and_secrets(kind):
     """Repeated redaction retains typed facts and removes secrets from nested outcomes."""
     from gevanni.core import AcceptedInteractionError, TransportError
-    from gevanni.server import GenerationBatchError, Result
-    from gevanni.server.errors import public_error
+    from gevanni.core.errors import public_error
 
     key = "synthetic-private-key"
     transport = TransportError("ConnectError")
@@ -406,10 +330,6 @@ def test_repeated_public_error_redaction_preserves_types_attributes_and_secrets(
         "accepted": AcceptedInteractionError(
             f"accepted-{key}", "in_progress", transport, metadata={"detail": [key]}
         ),
-        "batch": GenerationBatchError(
-            (None, Result(f"completed-{key}", "completed", metadata={"detail": [key]})),
-            (transport, None),
-        ),
     }
 
     def facts(value):
@@ -417,7 +337,7 @@ def test_repeated_public_error_redaction_preserves_types_attributes_and_secrets(
             return (
                 type(value),
                 value.args,
-                {name: facts(item) for name, item in vars(value).items()},
+                {name: facts(item) for (name, item) in vars(value).items()},
             )
         if isinstance(value, tuple):
             return tuple(facts(item) for item in value)

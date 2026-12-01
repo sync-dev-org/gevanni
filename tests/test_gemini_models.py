@@ -77,6 +77,7 @@ def gemini_cli(monkeypatch, create_cli):
                 create_cli.recover(provider, path, "generated-001"),
             ]
         result = CliRunner().invoke(app, args)
+        result.client = create_cli.service().client
         return result, requests
 
     return exercise
@@ -85,13 +86,12 @@ def gemini_cli(monkeypatch, create_cli):
 def saved(result):
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
-    assert payload["status"] == "completed"
-    assert payload["request_id"] == "generated-001"
-    take = payload["takes"][0]
-    assert take["request_id"] == "generated-001"
-    paths = [Path(batch["file_path"]) for batch in take["batches"]]
-    assert sorted(paths[0].parent.iterdir()) == sorted([*paths, paths[0].parent / "robot.json"])
-    return [(path.suffix, path.read_bytes()) for path in paths]
+    task = payload["tasks"][0]
+    assert task["status"] == "completed"
+    assert task["provider_result"]["request_id"] == "generated-001"
+    return [
+        (Path(a["filename"]).suffix, result.client.get(a["url"]).content) for a in task["artifacts"]
+    ]
 
 
 @pytest.mark.req("SP-GEVANNI-4")

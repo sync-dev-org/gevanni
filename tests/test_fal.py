@@ -5,6 +5,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from task_support import run_task
 from typer.testing import CliRunner
 
 from gevanni.core import (
@@ -14,10 +15,11 @@ from gevanni.core import (
     InteractionReference,
     InteractionReferenceRequiredError,
     JobValidationError,
+    Session,
 )
 from gevanni.core.http import RestClient, RetryPolicy
 from gevanni.core.providers.fal import FalProvider
-from gevanni.server import Job, Output, Session
+from gevanni.server import Job
 
 TEXT = "alibaba/qwen-image-3/text-to-image"
 EDIT = "alibaba/qwen-image-3/edit"
@@ -135,10 +137,7 @@ def test_representative_models_submit_poll_retrieve_and_save(
             parameters = {"prompt": "Draw", **extra}
             if app_id != VIDEO:
                 parameters["seed"] = 17
-            result = await session.run(
-                Job(app_id=app_id, parameters=parameters),
-                output=Output(output_dir=tmp_path / "output", slug="sample"),
-            )
+            result = await run_task(session, Job(app_id=app_id, parameters=parameters))
             assert (result.request_id, result.status, result.provider_status) == (
                 "generation-1",
                 "completed",
@@ -151,8 +150,7 @@ def test_representative_models_submit_poll_retrieve_and_save(
             assert result.metadata["metrics"] == {"inference_time": 1.2}
             artifact = result.artifacts[0]
             assert artifact.mime_type == mime
-            assert artifact.file_path == tmp_path / f"output/v1-1/sample_v1-1-1{suffix}"
-            assert artifact.file_path.read_bytes() == b"generated media"
+            assert artifact.data == b"generated media"
 
     asyncio.run(exercise())
     assert [r.method for r in requests] == ["POST", "GET", "GET", "GET", "GET"]
@@ -255,7 +253,7 @@ def test_result_failure_retains_the_accepted_reference_and_completed_state():
 
 
 @pytest.mark.req("SP-GEVANNI-51")
-def test_nested_binary_outputs_use_the_provider_extension_hint(tmp_path):
+def test_nested_binary_outputs_use_the_provider_extension_hint(tmp_path, monkeypatch, create_cli):
     """A nested GLB with a generic MIME is saved using its file suffix instead of .bin."""
 
     def respond(request):
@@ -280,16 +278,23 @@ def test_nested_binary_outputs_use_the_provider_extension_hint(tmp_path):
         async with Session(
             "fal", config=FalConfig(api_key="test-key"), transport=httpx.MockTransport(respond)
         ) as session:
-            result = await session.fetch(
-                InteractionReference("stored", model=TEXT),
-                output=Output(output_dir=tmp_path / "output", slug="mesh"),
-            )
+            result = await session.fetch(InteractionReference("stored", model=TEXT))
             artifact = result.artifacts[0]
-            assert artifact.file_path.suffix == ".glb"
             assert artifact.mime_type is None
-            assert artifact.file_path.read_bytes() == b"GLB"
+            assert artifact.data == b"GLB"
 
     asyncio.run(exercise())
+
+    monkeypatch.setenv("FAL_KEY", "test-key")
+    cli = create_cli(transport=httpx.MockTransport(respond))
+    identifier = create_cli.recover("fal", {"app_id": TEXT, "parameters": {}}, "stored")
+    fetched = CliRunner().invoke(cli, ["fal", "fetch", "--job-id", identifier])
+    assert fetched.exit_code == 0, fetched.output
+    artifact = json.loads(fetched.stdout)["tasks"][0]["artifacts"][0]
+    assert artifact["filename"].endswith(".glb")
+    delivered = create_cli.service().client.get(artifact["url"])
+    assert artifact["filename"] in delivered.headers["content-disposition"]
+    assert delivered.content == b"GLB"
 
 
 @pytest.mark.req("SP-GEVANNI-38")
@@ -429,7 +434,7 @@ def test_local_job_input_uses_a_cdn_token_and_submits_the_uploaded_url(tmp_path)
                 {"app_id": EDIT, "parameters": {"prompt": "Edit", "image_urls": [path.name]}},
                 base_dir=tmp_path,
             )
-            result = await session.run(job)
+            result = await run_task(session, job)
             assert result.status == "completed"
             assert result.artifacts[0].data == b"PNG"
 
@@ -629,8 +634,9 @@ def test_both_upload_failures_are_readable_and_redact_keys_and_cdn_tokens(
             "fal", config=FalConfig(api_key="test-key"), transport=httpx.MockTransport(respond)
         ) as session:
             with pytest.raises(APIError) as caught:
-                await session.run(
-                    Job(app_id=EDIT, parameters={"prompt": "Edit", "image_urls": [str(path)]})
+                await run_task(
+                    session,
+                    Job(app_id=EDIT, parameters={"prompt": "Edit", "image_urls": [str(path)]}),
                 )
             assert caught.value.status_code == 400
             assert caught.value.code == "invalid_storage"
@@ -960,7 +966,7 @@ def test_validation_and_api_failures_redact_explicit_and_environment_keys(monkey
             ),
         ) as session:
             with pytest.raises(APIError) as caught:
-                await session.run(Job(app_id=TEXT, parameters={"prompt": "Draw"}))
+                await run_task(session, Job(app_id=TEXT, parameters={"prompt": "Draw"}))
             assert caught.value.code == "[REDACTED]"
             assert caught.value.message == "invalid [REDACTED]"
 
@@ -1020,7 +1026,7 @@ def test_cli_fetch_and_cancel_route_from_a_job_without_generation_parameters(
     """Recovery commands read only the retained model and do not require the original inputs."""
     monkeypatch.setenv("FAL_KEY", "test-key")
     job = tmp_path / "job.json"
-    job.write_text(json.dumps({"app_id": TEXT, "output_dir": "output", "slug": "recovered"}))
+    job.write_text(json.dumps({"app_id": TEXT}))
     requests = []
 
     def respond(request):
@@ -1035,8 +1041,8 @@ def test_cli_fetch_and_cancel_route_from_a_job_without_generation_parameters(
         )
         assert outcome.exit_code == (0 if command == "fetch" else 2), outcome.output
         payload = json.loads(outcome.stdout)
-        assert payload["request_id"] == "stored"
-        assert payload["status"] == "in_progress"
+        assert payload["tasks"][0]["provider_result"]["request_id"] == "stored"
+        assert payload["tasks"][0]["provider_result"]["status"] == "in_progress"
     assert [r.method for r in requests] == ["GET", "PUT", "GET"]
 
 
@@ -1086,7 +1092,7 @@ def test_invalid_acceptance_status_keeps_the_new_request_reference():
             "fal", config=FalConfig(api_key="test-key"), transport=httpx.MockTransport(respond)
         ) as session:
             with pytest.raises(AcceptedInteractionError) as caught:
-                await session.run(Job(app_id=TEXT, parameters={"prompt": "Draw"}))
+                await run_task(session, Job(app_id=TEXT, parameters={"prompt": "Draw"}))
             assert caught.value.request_id == "accepted"
             assert caught.value.reference.model == TEXT
             assert caught.value.reference.status_url == "https://queue.fal.run/retained/status"
@@ -1095,7 +1101,9 @@ def test_invalid_acceptance_status_keeps_the_new_request_reference():
 
 
 @pytest.mark.req("SP-GEVANNI-51")
-def test_generic_binary_mime_with_parameters_preserves_the_output_suffix(tmp_path):
+def test_generic_binary_mime_with_parameters_preserves_the_output_suffix(
+    tmp_path, monkeypatch, create_cli
+):
     """MIME parameters do not make a generic binary response lose its useful file extension."""
 
     def respond(request):
@@ -1117,13 +1125,18 @@ def test_generic_binary_mime_with_parameters_preserves_the_output_suffix(tmp_pat
         async with Session(
             "fal", config=FalConfig(api_key="test-key"), transport=httpx.MockTransport(respond)
         ) as session:
-            result = await session.fetch(
-                InteractionReference("stored", model=TEXT),
-                output=Output(output_dir=tmp_path / "output", slug="mesh"),
-            )
-            assert result.artifacts[0].file_path.suffix == ".glb"
+            await session.fetch(InteractionReference("stored", model=TEXT))
 
     asyncio.run(exercise())
+
+    monkeypatch.setenv("FAL_KEY", "test-key")
+    cli = create_cli(transport=httpx.MockTransport(respond))
+    identifier = create_cli.recover("fal", {"app_id": TEXT, "parameters": {}}, "stored")
+    fetched = CliRunner().invoke(cli, ["fal", "fetch", "--job-id", identifier])
+    assert fetched.exit_code == 0, fetched.output
+    artifact = json.loads(fetched.stdout)["tasks"][0]["artifacts"][0]
+    assert artifact["filename"].endswith(".glb")
+    assert create_cli.service().client.get(artifact["url"]).content == b"GLB"
 
 
 @pytest.mark.req("SP-GEVANNI-100")
@@ -1182,7 +1195,7 @@ def test_queue_client_cancellation_returns_a_cancelled_result(operation, cancell
             poll_interval=0,
         ) as session:
             if operation == "run":
-                result = await session.run(Job(app_id=TEXT, parameters={"prompt": "Draw"}))
+                result = await run_task(session, Job(app_id=TEXT, parameters={"prompt": "Draw"}))
             else:
                 result = await getattr(session, operation)(reference)
             assert result.status == "cancelled"
@@ -1242,7 +1255,7 @@ def test_queue_detail_error_type_becomes_the_nonretryable_api_error_code():
             "fal", config=FalConfig(api_key="test-key"), transport=httpx.MockTransport(respond)
         ) as session:
             with pytest.raises(APIError) as caught:
-                await session.run(Job(app_id=TEXT, parameters={"prompt": "Draw"}))
+                await run_task(session, Job(app_id=TEXT, parameters={"prompt": "Draw"}))
             assert caught.value.status_code == 401
             assert caught.value.code == "rejected_key"
             assert caught.value.message == "Invalid credentials"

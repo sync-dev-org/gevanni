@@ -1,15 +1,16 @@
-"""Run migrated Google, OpenAI and xAI fal jobs through shared validation and storage."""
+"Run migrated Google, OpenAI and xAI fal jobs through shared validation and storage."
 
 import asyncio
 import json
 
 import httpx
 import pytest
+from task_support import run_task
 from typer.testing import CliRunner
 
-from gevanni.core import FalConfig, JobValidationError
+from gevanni.core import FalConfig, JobValidationError, Session
 from gevanni.core.providers.fal import FalProvider
-from gevanni.server import Job, Output, Session
+from gevanni.server import Job
 
 ENDPOINTS = [
     ("fal-ai/gemini-3.1-flash-tts", {"prompt": "A friendly robot"}, None),
@@ -215,21 +216,11 @@ def test_migrated_endpoints_validate_locally_and_reject_unknown_fields(
     with pytest.raises(JobValidationError) as error:
         session.validate(Job(app_id=app_id, parameters={**parameters, "unknown_parameter": True}))
     assert any(issue.location == ("unknown_parameter",) for issue in error.value.issues)
-
     path = tmp_path / "job.json"
     app = create_cli(transport=httpx.MockTransport(unexpected_request))
     for extra, code in [({}, 0), ({"unknown_parameter": True}, 1)]:
         with path.open("w") as stream:
-            json.dump(
-                {
-                    "app_id": app_id,
-                    "parameters": {**parameters, **extra},
-                    "output_dir": str(tmp_path / "output"),
-                    "slug": "sample",
-                },
-                stream,
-                indent=2,
-            )
+            json.dump({"app_id": app_id, "parameters": {**parameters, **extra}}, stream, indent=2)
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == code, result.output
         assert ("unknown_parameter" if code else app_id) in result.output
@@ -255,7 +246,7 @@ def test_migrated_endpoints_send_parameters_to_the_requested_route(app_id, param
             config=FalConfig(api_key="test-key", base_url="https://queue.test"),
             transport=httpx.MockTransport(respond),
         ) as session:
-            result = await session.run(Job(app_id=app_id, parameters=parameters))
+            result = await run_task(session, Job(app_id=app_id, parameters=parameters))
         assert result.artifacts[0].data == b"result"
         assert result.reference.model == app_id
         expected = FalProvider.validate(Job(app_id=app_id, parameters=parameters)).model_dump(
@@ -314,25 +305,22 @@ def test_media_outputs_and_image_batches_use_shared_storage(
         return httpx.Response(200, json={"outputs": files})
 
     async def exercise():
-        output = Output(output_dir=tmp_path / "G-0001_demo" / "output", slug="sample")
         async with Session(
             "fal",
             config=FalConfig(api_key="test-key", base_url="https://queue.test"),
             transport=httpx.MockTransport(respond),
         ) as session:
-            result = await session.run(
-                Job(app_id=app_id, parameters={"prompt": "A friendly robot", **parameters}),
-                output=output,
+            result = await run_task(
+                session, Job(app_id=app_id, parameters={"prompt": "A friendly robot", **parameters})
             )
         assert len(submissions) == 1
         assert len(result.artifacts) == len(files)
-        for batch, (artifact, suffix) in enumerate(zip(result.artifacts, suffixes, strict=True), 1):
-            assert artifact.file_path == (
-                output.output_dir / f"v1-1/G-0001_demo_v1-1-{batch}{suffix}"
-            )
+        for batch, (artifact, _suffix) in enumerate(
+            zip(result.artifacts, suffixes, strict=True), 1
+        ):
             url = files[batch - 1]["url"]
             expected = b"<svg/>" if url.startswith("https:") else url.split(",", 1)[1].encode()
-            assert artifact.file_path.read_bytes() == expected
+            assert artifact.data == expected
         assert submissions[0].get("num_images", 1) == parameters.get("num_images", 1)
 
     asyncio.run(exercise())

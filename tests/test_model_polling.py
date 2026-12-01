@@ -5,8 +5,8 @@ import httpx
 import pytest
 from provider_example import ExampleConfig, ExampleModel, ExampleProvider
 
-from gevanni.core import AcceptedInteractionError, InteractionReference
-from gevanni.server import Job, Session
+from gevanni.core import AcceptedInteractionError, InteractionReference, Session
+from gevanni.server import Job
 
 
 class SlowModel(ExampleModel):

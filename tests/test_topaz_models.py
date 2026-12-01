@@ -5,9 +5,10 @@ import sys
 import pytest
 from pydantic import ValidationError
 
+from gevanni.core import Session
 from gevanni.core.providers.topaz import TopazProvider
 from gevanni.core.providers.topaz.models import Bloom2, Proteus
-from gevanni.server import Job, Session
+from gevanni.server import Job
 
 
 def video_parameters(source="input.mp4", **updates):
@@ -31,8 +32,7 @@ def video_parameters(source="input.mp4", **updates):
 def test_bloom_defaults_and_form_preserve_seed_and_sources(tmp_path):
     """Bloom sends its existing seed and form defaults and resolves job-relative input files."""
     job = Job.from_mapping(
-        {"app_id": "topaz/bloom-2", "parameters": {"source_path": "input.png"}},
-        base_dir=tmp_path,
+        {"app_id": "topaz/bloom-2", "parameters": {"source_path": "input.png"}}, base_dir=tmp_path
     )
     model = TopazProvider.validate(job)
     assert isinstance(model, Bloom2)
@@ -136,11 +136,9 @@ def test_proteus_rejects_invalid_filters_codecs_and_external_storage(updates):
 def test_local_video_metadata_is_read_from_a_real_video_without_overwriting_values(tmp_path):
     """Local video dimensions, frame rate, frames, size and duration fill only absent fields."""
     cv2 = pytest.importorskip("cv2")
-
     source = tmp_path / "source.avi"
     writer = cv2.VideoWriter(str(source), cv2.VideoWriter_fourcc(*"MJPG"), 12, (32, 24))
     assert writer.isOpened()
-    # Decode a small real PPM image to obtain an input frame without a NumPy API dependency.
     image = tmp_path / "frame.ppm"
     image.write_bytes(b"P6\n32 24\n255\n" + bytes([30, 60, 90]) * 32 * 24)
     frame = cv2.imread(str(image))
@@ -171,23 +169,27 @@ def test_missing_media_extra_only_blocks_metadata_that_needs_video_decoding(monk
     Session(TopazProvider).validate(Job(app_id="topaz/proteus", parameters=video_parameters()))
     source = tmp_path / "input.mp4"
     source.write_bytes(b"video")
-    with pytest.raises(ValueError, match=r"gevanni\[media\]"):
+    with pytest.raises(ValueError, match="gevanni\\[media\\]"):
         Proteus(source_path=str(source), output_width=64, output_height=48)
 
 
 @pytest.mark.req("SP-GEVANNI-26")
 def test_library_import_and_offline_model_schema_and_validation_without_media_extra():
     """Imports, model inspection and validation with explicit metadata need no OpenCV."""
-    script = """
-import sys
-sys.modules["cv2"] = None
-import gevanni.core as gevanni
-from gevanni.core.providers.topaz import TopazProvider
-from gevanni.core.providers.topaz.models import Proteus
-assert {"topaz/bloom-2", "topaz/proteus"} <= set(TopazProvider.models)
-assert Proteus.model_json_schema()["properties"]["output_width"]
-job = gevanni.Job(app_id="topaz/bloom-2", parameters={"source_id": "x"})
-gevanni.Session(TopazProvider).validate(job)
-"""
+    script = (
+        "\n"
+        "import sys\n"
+        'sys.modules["cv2"] = None\n'
+        "import gevanni.core as gevanni\n"
+        "from gevanni.core.providers.topaz import TopazProvider\n"
+        "from gevanni.core.providers.topaz.models import Proteus\n"
+        'assert {"topaz/bloom-2", "topaz/proteus"} <= set(TopazProvid'
+        "er.models)\n"
+        'assert Proteus.model_json_schema()["properties"]["output_wid'
+        'th"]\n'
+        'job = gevanni.Job(app_id="topaz/bloom-2", parameters={"sourc'
+        'e_id": "x"})\n'
+        "gevanni.Session(TopazProvider).validate(job)\n"
+    )
     completed = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
     assert completed.returncode == 0, completed.stderr

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Artifact } from './types'
-import { errorMessage, fileUrl } from './api'
+import { errorMessage } from './api'
 import { downloadBlob } from './download'
 import { Button } from './ui/Button'
 
@@ -8,9 +8,10 @@ export function ArtifactView({ artifact }: { artifact: Artifact }) {
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [downloading, setDownloading] = useState(false)
-  const url = fileUrl(artifact.path)
-  const filename = artifact.path.split('/').at(-1) ?? 'artifact'
-  const json = artifact.mime_type.includes('json')
+  const url = artifact.url
+  const mime = artifact.mime_type ?? 'application/octet-stream'
+  const filename = artifact.filename ?? `${artifact.digest.slice(7, 19)}-${artifact.number}${artifact.extension_hint ? '.' + artifact.extension_hint.replace(/^\./, '') : ''}`
+  const json = mime.includes('json')
 
   useEffect(() => {
     if (!json) return
@@ -35,11 +36,11 @@ export function ArtifactView({ artifact }: { artifact: Artifact }) {
   }
 
   return <figure className="artifact">
-    {artifact.mime_type.startsWith('image/') && <img src={url} alt={filename} loading="lazy" />}
-    {artifact.mime_type.startsWith('video/') && <video controls src={url} preload="metadata" aria-label={filename} />}
-    {artifact.mime_type.startsWith('audio/') && <audio controls src={url} preload="metadata" aria-label={filename} />}
+    {mime.startsWith('image/') && <img src={url} alt={filename} loading="lazy" />}
+    {mime.startsWith('video/') && <video controls src={url} preload="metadata" aria-label={filename} />}
+    {mime.startsWith('audio/') && <audio controls src={url} preload="metadata" aria-label={filename} />}
     {json && <pre className="artifact-json">{text || 'Loading JSON…'}</pre>}
-    <figcaption><span title={artifact.path}>{filename}</span><Button variant="ghost" disabled={downloading} onClick={() => void download()} aria-label={`Download ${filename}`}>{downloading ? 'Downloading…' : 'Download'}</Button></figcaption>
+    <figcaption><span title={artifact.digest}>{filename}</span><Button variant="ghost" disabled={downloading} onClick={() => void download()} aria-label={`Download ${filename}`}>{downloading ? 'Downloading…' : 'Download'}</Button></figcaption>
     {error && <p className="ui-error" role="alert">{error}</p>}
   </figure>
 }

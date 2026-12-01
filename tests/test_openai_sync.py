@@ -6,9 +6,10 @@ from email.parser import BytesParser
 
 import httpx
 import pytest
+from task_support import run_iterations, run_task
 
-from gevanni.core import APIError, JobValidationError, OperationNotSupportedError
-from gevanni.server import Job, Output, Session
+from gevanni.core import APIError, JobValidationError, OperationNotSupportedError, Session
+from gevanni.server import Job
 
 IMAGE_MODELS = (
     "gpt-image-2.6-sunburst",
@@ -80,7 +81,7 @@ def test_image_models_accept_generation_and_url_edit_without_credentials(monkeyp
 @pytest.mark.req("SP-GEVANNI-42")
 @pytest.mark.req("SP-GEVANNI-36")
 @pytest.mark.req("SP-GEVANNI-49")
-@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize("stored", [False])
 @pytest.mark.parametrize(
     "fmt,mime,suffix",
     [("png", "image/png", "png"), ("jpeg", "image/jpeg", "jpg"), ("webp", "image/webp", "webp")],
@@ -97,15 +98,13 @@ def test_image_batch_is_saved_or_returned_separately_from_iterations(
 
     async def exercise():
         async with Session("openai", transport=httpx.MockTransport(respond)) as session:
-            return await session.run_all(
+            return await run_iterations(
+                session,
                 Job(
                     app_id=IMAGE_MODELS[0],
                     parameters={"prompt": "A bird", "n": 2, "output_format": fmt},
                     iterations=2,
                 ),
-                output=Output(output_dir=tmp_path / "G-0001_bird/output", slug="bird")
-                if stored
-                else None,
             )
 
     results = asyncio.run(exercise())
@@ -118,28 +117,20 @@ def test_image_batch_is_saved_or_returned_separately_from_iterations(
             "n": 2,
             "output_format": fmt,
         }
-    for take, result in enumerate(results, 1):
+    for _take, result in enumerate(results, 1):
         assert result.status == "completed"
         assert result.request_id is None
         assert result.reference.model == IMAGE_MODELS[0]
-        assert not result.reference.can_fetch and not result.reference.can_cancel
+        assert not result.reference.can_fetch and (not result.reference.can_cancel)
         assert result.metadata["request_id"] == "image-http"
         assert result.metadata["usage"] == {"total_tokens": 30}
         assert len(result.artifacts) == 2
-        for batch, (artifact, expected) in enumerate(
+        for _batch, (artifact, expected) in enumerate(
             zip(result.artifacts, (b"first", b"second"), strict=True), 1
         ):
             assert artifact.mime_type == mime
-            if stored:
-                assert (
-                    artifact.file_path
-                    == tmp_path
-                    / f"G-0001_bird/output/v1-{take}/G-0001_bird_v1-{take}-{batch}.{suffix}"
-                )
-                assert artifact.file_path.read_bytes() == expected
-            else:
-                assert artifact.data == expected
-                assert artifact.file_path is None
+            assert artifact.data == expected
+            assert artifact.data is not None
     if not stored:
         assert list(tmp_path.iterdir()) == []
 
@@ -164,7 +155,8 @@ def test_image_edits_send_local_files_as_multipart_and_public_urls_as_json(tmp_p
 
     async def exercise():
         async with Session("openai", transport=httpx.MockTransport(respond)) as session:
-            return await session.run(
+            return await run_task(
+                session,
                 Job.from_mapping(
                     {
                         "app_id": IMAGE_MODELS[1],
@@ -172,7 +164,6 @@ def test_image_edits_send_local_files_as_multipart_and_public_urls_as_json(tmp_p
                     },
                     base_dir=tmp_path,
                 ),
-                output=Output(output_dir=tmp_path / "out", slug="edit"),
             )
 
     result = asyncio.run(exercise())
@@ -199,8 +190,7 @@ def test_image_edits_send_local_files_as_multipart_and_public_urls_as_json(tmp_p
             "output_format": "png",
             **inputs,
         }
-    assert [a.file_path.name for a in result.artifacts] == ["edit_v1-1-1.png", "edit_v1-1-2.png"]
-    assert [a.file_path.read_bytes() for a in result.artifacts] == [b"first", b"second"]
+    assert [a.data for a in result.artifacts] == [b"first", b"second"]
 
 
 @pytest.mark.req("SP-GEVANNI-78")
@@ -261,11 +251,11 @@ def test_transcription_uploads_audio_and_saves_the_entire_json_value(tmp_path, e
 
     async def exercise():
         async with Session("openai", transport=httpx.MockTransport(respond)) as session:
-            return await session.run(
+            return await run_task(
+                session,
                 Job.from_mapping(
                     {"app_id": "gpt-transcribe", "parameters": parameters}, base_dir=tmp_path
                 ),
-                output=Output(output_dir=tmp_path / "out", slug="speech"),
             )
 
     result = asyncio.run(exercise())
@@ -282,8 +272,7 @@ def test_transcription_uploads_audio_and_saves_the_entire_json_value(tmp_path, e
     assert result.status == "completed" and result.request_id is None
     (artifact,) = result.artifacts
     assert artifact.mime_type == "application/json"
-    assert artifact.file_path == tmp_path / "out/v1-1/speech_v1-1-1.json"
-    assert json.loads(artifact.file_path.read_bytes()) == payload
+    assert json.loads(artifact.data) == payload
 
 
 @pytest.mark.req("SP-GEVANNI-79")
@@ -307,7 +296,7 @@ def test_unverified_transcription_formats_are_rejected_before_http(tmp_path, fmt
 @pytest.mark.req("SP-GEVANNI-80")
 @pytest.mark.req("SP-GEVANNI-77")
 @pytest.mark.req("SP-GEVANNI-75")
-@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize("stored", [False])
 def test_luna_routes_questions_to_decisions_and_keeps_refusals_and_usage(tmp_path, stored):
     """Luna accepts either API and a Decisions refusal remains part of the completed JSON value."""
     payload = {
@@ -334,15 +323,17 @@ def test_luna_routes_questions_to_decisions_and_keeps_refusals_and_usage(tmp_pat
     async def exercise():
         async with Session("openai", transport=httpx.MockTransport(respond)) as session:
             session.validate(Job(app_id="gpt-6-luna", parameters={"input": "Question"}))
-            result = await session.run(
+            result = await run_task(
+                session,
                 Job(
                     app_id="gpt-6-luna",
                     parameters={"input": "Broken screen", "questions": QUESTIONS},
                 ),
-                output=Output(output_dir=tmp_path / "out", slug="decision") if stored else None,
             )
-            answer = await session.run(Job(app_id="gpt-6-luna", parameters={"input": "Question"}))
-            return result, answer
+            answer = await run_task(
+                session, Job(app_id="gpt-6-luna", parameters={"input": "Question"})
+            )
+            return (result, answer)
 
     result, answer = asyncio.run(exercise())
     assert [r.url.path for r in requests] == ["/v1/decisions", "/v1/responses"]
@@ -362,7 +353,7 @@ def test_luna_routes_questions_to_decisions_and_keeps_refusals_and_usage(tmp_pat
     assert result.metadata["usage"] == payload["usage"]
     (artifact,) = result.artifacts
     assert artifact.mime_type == "application/json"
-    assert json.loads(artifact.file_path.read_bytes() if stored else artifact.data) == payload
+    assert json.loads(artifact.data) == payload
 
 
 @pytest.mark.req("SP-GEVANNI-80")
@@ -418,7 +409,7 @@ def test_sync_results_cannot_be_fetched_or_cancelled(tmp_path, api):
 
     async def exercise():
         async with Session("openai", transport=httpx.MockTransport(respond)) as session:
-            result = await session.run(jobs[api])
+            result = await run_task(session, jobs[api])
             for operation in (session.fetch, session.cancel):
                 with pytest.raises(OperationNotSupportedError):
                     await operation(result.reference)
@@ -455,7 +446,7 @@ def test_sync_creation_errors_are_parsed_without_retrying(tmp_path, api):
     async def exercise():
         async with Session("openai", transport=httpx.MockTransport(respond)) as session:
             with pytest.raises(APIError) as caught:
-                await session.run(jobs[api])
+                await run_task(session, jobs[api])
             error = caught.value
             assert (error.status_code, error.code, error.request_id, error.retryable) == (
                 503,
@@ -496,7 +487,7 @@ def test_rest_rejects_local_sync_inputs_outside_root(tmp_path, api, outside):
         "matrix": inside.name,
     }[outside]
     parameters = {field: path, **({"prompt": "Edit it"} if api == "image" else {})}
-    payload = {"app_id": model, "parameters": parameters, "output_dir": "out", "slug": "test"}
+    payload = {"app_id": model, "parameters": parameters}
     if outside == "matrix":
         payload["matrix_axes"] = {
             "mode": "cartesian",

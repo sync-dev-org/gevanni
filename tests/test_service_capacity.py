@@ -129,7 +129,7 @@ def test_job_limit_does_not_reserve_unused_service_slots_and_waiting_cancel_stop
             release.set()
             body = await until(client, a, lambda b: b["status"] != "running")
             assert sent.count("A") == 1
-            assert all(g["result"]["status"] == "not_submitted" for g in body["generations"][1:])
+            assert all(g["status"] == "not_submitted" for g in body["tasks"][1:])
             await until(client, b, lambda b: b["status"] != "running")
 
     asyncio.run(exercise())
@@ -189,11 +189,11 @@ def test_every_unit_outcome_releases_the_service_slot(tmp_path, monkeypatch, out
             url = await submit(client, job(iterations=2))
             body = await until(client, url, lambda b: b["status"] != "running")
             assert len(sent) == 2
-            assert body["generations"][1]["result"]["status"] == "completed"
+            assert body["tasks"][1]["provider_result"]["status"] == "completed"
             if outcome in {"exception", "timeout"}:
-                assert body["generations"][0]["error"]
+                assert body["tasks"][0]["error"]
             else:
-                assert body["generations"][0]["result"]["status"] == (
+                assert body["tasks"][0]["provider_result"]["status"] == (
                     "completed" if outcome == "ready" else "failed"
                 )
 
@@ -240,7 +240,7 @@ def test_explicit_fetch_waits_for_service_capacity_and_uses_integrity_finalizati
         async with service(tmp_path, respond, 1) as (client, app):
             a = await submit(client, job(parameters={"prompt": "A"}))
             first = await until(client, a, lambda b: b["status"] != "running")
-            assert first["generations"][0]["error"]
+            assert first["tasks"][0]["error"]
             b = await submit(client, job(parameters={"prompt": "B"}))
             await asyncio.wait_for(downloading.wait(), 2)
             recovering = True
@@ -253,13 +253,13 @@ def test_explicit_fetch_waits_for_service_capacity_and_uses_integrity_finalizati
             release.set()
             result = await asyncio.wait_for(fetch, 3)
             assert result.status_code == 200, result.text
-            generation = result.json()["generations"][0]
-            artifact = generation["result"]["artifacts"][0]
-            assert artifact["sha256"] == hashlib.sha256(b"recovered").hexdigest()
+            generation = result.json()["tasks"][0]
+            artifact = generation["artifacts"][0]
+            assert artifact["digest"] == "sha256:" + hashlib.sha256(b"recovered").hexdigest()
             assert artifact["size_bytes"] == 9
             assert generation["error"] is None
             after = (await client.post(a + "/cancel")).json()
-            assert after["generations"][0]["result"]["artifacts"] == [artifact]
+            assert after["tasks"][0]["artifacts"] == [artifact]
             await until(client, b, lambda b: b["status"] != "running")
 
     asyncio.run(exercise())
@@ -317,9 +317,9 @@ def test_fetch_still_in_progress_does_not_mark_generation_finished(tmp_path, mon
             recovering = True
             fetched = await client.post(url + "/fetch")
             assert fetched.status_code == 200
-            generation = fetched.json()["generations"][0]
-            assert generation["result"]["status"] == "in_progress"
-            assert generation["finished"] is False
+            generation = fetched.json()["tasks"][0]
+            assert generation["provider_result"]["status"] == "in_progress"
+            assert generation["status"] == "in_progress"
             assert generation["error"] is None
 
     asyncio.run(exercise())
@@ -333,6 +333,13 @@ def test_cancel_interrupts_fetch_waiting_for_capacity_without_retrieving_or_savi
     tmp_path, monkeypatch, restart
 ):
     """Cancel a queued fetch before another job releases capacity, including restored records."""
+    if restart:
+        from test_task_recovery_matrix import cancel_recovery_waiting_for_capacity
+
+        monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
+        asyncio.run(cancel_recovery_waiting_for_capacity(tmp_path))
+        return
+
     monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
 
     async def exercise():
@@ -375,8 +382,7 @@ def test_cancel_interrupts_fetch_waiting_for_capacity_without_retrieving_or_savi
                 response = await asyncio.wait_for(asyncio.shield(cancel), 0.2)
                 assert response.status_code == 200, response.text
                 assert (
-                    response.json()["generations"][0]["cancellation"]["result"]["status"]
-                    == "cancelled"
+                    response.json()["tasks"][0]["cancellation"]["result"]["status"] == "cancelled"
                 )
                 assert ("POST", "/generations/A/cancel") in requests
                 assert (await client.get(b)).json()["status"] == "running"
@@ -387,18 +393,14 @@ def test_cancel_interrupts_fetch_waiting_for_capacity_without_retrieving_or_savi
             assert fetched.status_code == cancelled.status_code == 200
             assert ("GET", "/generations/A") not in requests
             assert requests.count(("GET", "/A")) == 1
-            generation = (await client.get(a)).json()["generations"][0]
-            assert generation["result"]["artifacts"] == []
+            generation = (await client.get(a)).json()["tasks"][0]
+            assert generation["artifacts"] == []
             await until(client, b, lambda body: body["status"] != "running")
 
         async with service(tmp_path, respond, 1) as (client, app):
             a = await submit(client, job(parameters={"prompt": "A"}))
             initial = await until(client, a, lambda body: body["status"] != "running")
-            assert initial["generations"][0]["error"]["type"] == "accepted_interaction"
-            if not restart:
-                await cancel_queued_fetch(client, a)
-        if restart:
-            async with service(tmp_path, respond, 1) as (client, app):
-                await cancel_queued_fetch(client, a)
+            assert initial["tasks"][0]["error"]["type"] == "accepted_interaction"
+            await cancel_queued_fetch(client, a)
 
     asyncio.run(exercise())

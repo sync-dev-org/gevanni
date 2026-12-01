@@ -1,340 +1,270 @@
-"""Whole-job execution, fixed units and saved provider outcomes."""
+"""Perform provider/file I/O and hand each outcome to the committed task change entry."""
 
-import asyncio
-from dataclasses import replace
+import copy
+from dataclasses import asdict, replace
+from datetime import UTC, datetime
 
-from gevanni.core import AcceptedInteractionError, InteractionReference
-from gevanni.core import Job as CoreJob
-from gevanni.core import Result as CoreResult
-from gevanni.core.errors import validation_error
-from gevanni.server.errors import GenerationBatchError, public_error
-from gevanni.server.media import Media, next_take, save_outputs
-from gevanni.server.notifications import notify as _notify
-from gevanni.server.results import (
-    Artifact,
-    CellResult,
-    ExternalReceipt,
-    GenerationEvent,
-    GenerationObserver,
-    MatrixResult,
-    Result,
-    SkippedCell,
-    _redact_matrix_result,
+from gevanni.core import (
+    AcceptedInteractionError,
+    InteractionReference,
+    redact_value,
+    validation_error,
 )
-from gevanni.server.schema import Job, Output, OutputJob
-from gevanni.server.units import GenerationPlan, GenerationUnit, _replay_parameters, _require_plain
+from gevanni.server.artifacts import file_work, store_artifacts
+from gevanni.server.failures import RecordWriteError, error_payload
+from gevanni.server.records import CONFIRMED_FAILURE, task_operation
+from gevanni.server.schema import Job
+from gevanni.server.units import GenerationUnit, prepare_unit
 
 
-class Runner:
-    def __init__(self, session):
-        self.session = session
-        self.provider = session.provider_type
-        self.store = session.store
+def now():
+    return datetime.now(UTC).isoformat()
 
-    async def run(
-        self,
-        job: Job,
-        *,
-        output: Output | None = None,
-        plan: GenerationPlan | None = None,
-        on_event: GenerationObserver | None = None,
-    ) -> Result:
-        _require_plain(job, single=True)
-        async with plan or GenerationPlan(
-            self.provider, job, output=output, secrets=self.session.secrets, store=self.store
-        ) as units:
-            return await self.run_unit(units[0], on_event=on_event)
 
-    async def run_all(
-        self,
-        job: Job,
-        *,
-        output: Output | None = None,
-        plan: GenerationPlan | None = None,
-        on_event: GenerationObserver | None = None,
-        stop: asyncio.Event | None = None,
-    ) -> tuple[Result, ...]:
-        _require_plain(job)
-        async with plan or GenerationPlan(
-            self.provider, job, output=output, secrets=self.session.secrets, store=self.store
-        ) as units:
-            return await self._run_batch(units, job.max_concurrency, on_event=on_event, stop=stop)
-
-    async def run_matrix(
-        self,
-        job: Job,
-        *,
-        output: Output | None = None,
-        on_event: GenerationObserver | None = None,
-        stop: asyncio.Event | None = None,
-        plan: GenerationPlan | None = None,
-    ) -> MatrixResult:
-        if job.matrix_axes is None:
-            raise validation_error(ValueError("Use run_all for jobs without matrix_axes"))
-        async with plan or GenerationPlan(
-            self.provider, job, output=output, secrets=self.session.secrets, store=self.store
-        ) as units:
-            pending = tuple(unit for unit in units if not unit.skipped)
-
-            def matrix_result(results):
-                return _redact_matrix_result(
-                    MatrixResult(
-                        tuple(
-                            CellResult(u.cell, u.coords, r, u.job)
-                            for u, r in zip(pending, results, strict=True)
-                        ),
-                        tuple(SkippedCell(u.cell, u.take) for u in units if u.skipped),
-                    ),
-                    self.session.secrets,
-                )
-
-            try:
-                results = await self._run_batch(
-                    pending, job.max_concurrency, on_event=on_event, stop=stop
-                )
-            except GenerationBatchError as error:
-                error.matrix_result = matrix_result(error.results)
-                raise
-            return matrix_result(results)
-
-    async def _run_batch(self, units, max_concurrency, *, on_event=None, stop=None):
-        slots = asyncio.Semaphore(max_concurrency)
-
-        async def generate(unit):
-            async with slots:
-                return await self.run_unit(unit, on_event=on_event, stop=stop)
-
-        outcomes = await asyncio.gather(*(generate(u) for u in units), return_exceptions=True)
-        for item in outcomes:
-            if isinstance(item, asyncio.CancelledError):
-                raise item
-        if any(isinstance(item, Exception) for item in outcomes):
-            raise GenerationBatchError(
-                tuple(item if isinstance(item, Result) else None for item in outcomes),
-                tuple(
-                    public_error(item, self.session.secrets)
-                    if isinstance(item, Exception)
-                    else None
-                    for item in outcomes
-                ),
-            )
-        return tuple(outcomes)
-
-    async def run_unit(self, unit: GenerationUnit, *, on_event=None, stop=None) -> Result:
-        self.session.core.register_secrets(unit._secrets)
-        parameters = (
-            unit.parameters
-            if unit.parameters is not None
-            else self.provider.validate(unit.job, store=self.store)
+def result_payload(result):
+    return {
+        name: asdict(result)[name]
+        for name in (
+            "request_id",
+            "status",
+            "reference",
+            "provider_status",
+            "metadata",
+            "submission",
         )
-        if unit._parameter_values is not None:
-            paths = {str(path) for path in self.provider.local_inputs(parameters)}
-            parameters = _replay_parameters(parameters, unit._parameter_values, paths)
-        if unit.cell is not None and unit.output is not None and unit.take is None:
-            raise validation_error(
-                ValueError("Enter the generation plan before executing saved matrix units")
-            )
-        if unit.skipped:
-            raise validation_error(ValueError("A completed matrix cell is skipped, not executed"))
-        if stop is not None and stop.is_set():
-            result = Result(
-                None,
-                "not_submitted",
-                reference=InteractionReference(None, model=unit.job.app_id),
-                iteration=unit.iteration,
-                cell=unit.cell,
-            )
-            await _notify(
-                on_event,
-                GenerationEvent(
-                    "finished", unit.job, result=result, iteration=unit.iteration, cell=unit.cell
-                ),
-                self.session.secrets,
-            )
-            return result
-        return await self._run_one(
-            unit.job,
-            unit.output,
-            parameters,
-            cell=unit.cell,
-            take=unit.take,
-            on_event=on_event,
-            iteration=unit.iteration,
+    }
+
+
+class TaskExecutor:
+    def __init__(self, root, sessions, records, storage, capacity):
+        self.root, self.sessions, self.records = root, sessions, records
+        self.storage, self.capacity = storage, capacity
+
+    @property
+    def secrets(self):
+        return set().union(*(session.secrets for session in self.sessions.values()))
+
+    def change(self, record, task, operation, value=None, *, attempt=None, sent_at=None):
+        return self.records.change(
+            record["id"],
+            task["number"],
+            operation,
+            value,
+            attempt=attempt,
+            secrets=self.secrets,
+            sent_at=sent_at,
         )
 
-    async def _run_one(
-        self,
-        job,
-        output,
-        parameters,
-        *,
-        cell=None,
-        take=None,
-        on_event=None,
-        iteration=1,
-    ):
-        core_job = CoreJob.from_mapping(
-            {"app_id": job.app_id, "parameters": job.parameters}, base_dir=job.base_dir
+    def unit(self, record, task):
+        payload = {
+            "number": task["number"],
+            "label": task["label"],
+            "job": {"app_id": record["job"]["app_id"], "parameters": task["parameters"]},
+        }
+        return GenerationUnit(
+            task["number"], Job.from_mapping(payload["job"], base_dir=self.root), task["label"]
         )
+
+    async def cancel_task(self, record, task):
+        if task["status"] in {"completed", "cancelled"} or (
+            task["provider_result"] and task["provider_result"]["status"] in CONFIRMED_FAILURE
+        ):
+            return
+        trial = len(task["attempts"])
+        reference = task["attempts"][-1]["reference"] if trial else None
+        if not reference or reference["request_id"] is None:
+            self.change(record, task, "unsent", attempt=trial)
+            return
+        try:
+            result = await self.sessions[record["provider"]].cancel(
+                InteractionReference(**reference)
+            )
+            reply = {"result": result_payload(result), "error": None}
+        except Exception as error:
+            reply = {"result": None, "error": error_payload(error)}
+        self.change(record, task, "cancellation", reply, attempt=trial)
+
+    async def send(self, record, task, unit, stop):
+        begun = self.change(
+            record,
+            task,
+            "begin",
+            {"started_at": now(), "submitted_at": None, "reference": None, "cancellation": None},
+            attempt=len(task["attempts"]),
+        )
+        if begun is None:
+            return None
+        trial = len(begun["attempts"])
 
         async def observe(event):
-            if event.kind == "finished":
+            if event.kind not in {"accepted", "submitted"}:
                 return
-            result = self._located(event.result, iteration, cell)
-            await _notify(
-                on_event,
-                GenerationEvent(event.kind, job, result=result, iteration=iteration, cell=cell),
-                self.session.secrets,
+            self.change(
+                record,
+                task,
+                "notice",
+                {
+                    "kind": event.kind,
+                    "result": result_payload(event.result),
+                    "submitted_at": now() if event.kind == "submitted" else None,
+                },
+                attempt=trial,
             )
+            if event.kind == "accepted" and record["cancel_requested"]:
+                await self.cancel_task(record, task)
 
+        session = self.sessions[record["provider"]]
+        return await session.run_unit(unit, on_event=observe)
+
+    def for_sending(self, record, task, unit):
+        session = self.sessions[record["provider"]]
+        session.register_secrets(unit.secrets)
+        try:
+            return prepare_unit(
+                unit, session.provider_type, store=self.storage, original_job=record["job"]
+            )
+        except ValueError as error:
+            raise validation_error(error, self.secrets) from None
+
+    def record_failure(self, record, task, trial, error, result, sent_at=None):
+        self.change(
+            record,
+            task,
+            "failure",
+            {
+                "status": "record_failed",
+                "result": result_payload(result) if result is not None else None,
+                "error": {
+                    "type": "record_error",
+                    "message": f"Could not persist task record ({error})",
+                },
+            },
+            attempt=trial,
+            sent_at=sent_at,
+        )
+
+    async def run(self, record, task, stop, *, unit=None, retrieve_only=False, retry_failed=False):
+        if task["status"] == "completed":
+            return
+        session = self.sessions[record["provider"]]
         result = None
+        sent_at = None
+        trial = len(task["attempts"])
         try:
-            result = await self.session.core.run(core_job, parameters=parameters, on_event=observe)
-            result = await self._save(result, output, cell=cell, take=take)
-            result = self._located(result, iteration, cell)
-        except Exception as error:
-            if result is not None and not isinstance(error, AcceptedInteractionError):
-                error = AcceptedInteractionError(
-                    result.request_id,
-                    result.status,
-                    error,
-                    reference=result.reference,
-                    provider_status=result.provider_status,
-                    metadata=result.metadata,
-                    receipt=result.receipt,
+            async with self.capacity.acquire(
+                record["id"], record["job"].get("max_concurrency", 8), stop
+            ) as acquired:
+                if not acquired:
+                    await self.cancel_task(record, task)
+                    return
+                current = task["attempts"][-1] if task["attempts"] else None
+                ref = current["reference"] if current else None
+                reference = (
+                    InteractionReference(**ref)
+                    if task_operation(task, retry_failed=retry_failed) == "fetch"
+                    else None
                 )
-            error.iteration, error.cell = iteration, cell
-            error = public_error(error, self.session.secrets)
-            await _notify(
-                on_event,
-                GenerationEvent(
-                    "finished",
-                    job,
-                    result=error.result if isinstance(error, AcceptedInteractionError) else None,
-                    error=error,
-                    iteration=iteration,
-                    cell=cell,
-                ),
-                self.session.secrets,
-            )
-            raise error from None
-        await _notify(
-            on_event,
-            GenerationEvent("finished", job, result=result, iteration=iteration, cell=cell),
-            self.session.secrets,
-        )
-        return result
-
-    @staticmethod
-    def _located(result, iteration=None, cell=None):
-        if result is None:
-            return None
-        if not isinstance(result, Result):
-            receipt = result.receipt
-            result = Result(
-                **{
-                    **vars(result),
-                    "receipt": ExternalReceipt(**vars(receipt)) if receipt else None,
-                    "artifacts": tuple(Artifact(**vars(a)) for a in result.artifacts),
-                }
-            )
-        return replace(result, iteration=iteration, cell=cell)
-
-    async def _save(self, result, output, *, cell=None, take=None):
-        result = self._located(result)
-        if output is None or result.status != "completed":
-            return result
-        reuse = take is not None
-        take = next_take(output.output_dir) if take is None else take
-        media = tuple(
-            Media(a.mime_type, data=a.data, extension_hint=a.extension_hint)
-            for a in result.artifacts
-        )
-
-        async def no_download(url):
-            raise AssertionError("Core already returned the output bytes")
-
-        paths, receipt = await save_outputs(
-            output,
-            media,
-            take=take,
-            download=no_download,
-            receipt=result.receipt,
-            request_id=result.request_id,
-            cell=cell,
-            reuse=reuse,
-        )
-        return replace(
-            result,
-            take=take,
-            receipt=receipt,
-            artifacts=tuple(
-                Artifact(mime_type=a.mime_type, extension_hint=a.extension_hint, file_path=p)
-                for a, p in zip(result.artifacts, paths, strict=True)
-            ),
-        )
-
-    async def fetch_unit(self, unit, reference, *, wait=True, on_event=None, stop=None):
-        self.session.core.register_secrets(unit._secrets)
-        reference = self.provider.operation_reference(reference, "fetch", model=unit.job.app_id)
-        result = None
-        result = CoreResult(reference.request_id, "in_progress", reference=reference)
-        try:
-            result = await self.session.core.fetch(reference, wait=wait, stop=stop)
-            result = await self._save(result, unit.output, cell=unit.cell, take=unit.take)
-            result = self._located(result, unit.iteration, unit.cell)
-        except Exception as error:
-            if result is not None and not isinstance(error, AcceptedInteractionError):
-                error = AcceptedInteractionError(
-                    result.request_id,
-                    result.status,
-                    error,
-                    reference=result.reference,
-                    provider_status=result.provider_status,
-                    metadata=result.metadata,
-                    receipt=result.receipt,
+                unit = unit or self.unit(record, task)
+                if reference:
+                    submitted = bool(current["submitted_at"])
+                    result = await session.fetch(
+                        reference, wait=not retrieve_only and submitted, stop=stop
+                    )
+                    if not submitted and not retrieve_only:
+                        if (
+                            result.status == "requires_continuation"
+                            or result.status == "in_progress"
+                            and result.submission in {"incomplete", "canceling"}
+                        ):
+                            if result.submission != "canceling":
+                                try:
+                                    cancelled = await session.cancel(reference)
+                                    reply = {"result": result_payload(cancelled), "error": None}
+                                except Exception as error:
+                                    reply = {"result": None, "error": error_payload(error)}
+                                self.change(
+                                    record, task, "replacement_cancellation", reply, attempt=trial
+                                )
+                            unit = self.for_sending(record, task, unit)
+                            result = await self.send(record, task, unit, stop)
+                            sent_at = now() if result is not None else None
+                            trial = len(task["attempts"])
+                        elif result.status == "in_progress" and result.submission == "complete":
+                            result = await session.fetch(reference, wait=True, stop=stop)
+                        elif result.status == "in_progress":
+                            unit = self.for_sending(record, task, unit)
+                            result = await self.send(record, task, unit, stop)
+                            sent_at = now() if result is not None else None
+                            trial = len(task["attempts"])
+                elif retrieve_only:
+                    return
+                else:
+                    unit = self.for_sending(record, task, unit)
+                    result = await self.send(record, task, unit, stop)
+                    sent_at = now() if result is not None else None
+                    trial = len(task["attempts"])
+                if result is None:
+                    return
+                adopted = self.change(
+                    record, task, "result", result_payload(result), attempt=trial, sent_at=sent_at
                 )
-            error.iteration, error.cell = unit.iteration, unit.cell
-            error = public_error(error, self.session.secrets)
-            await _notify(
-                on_event,
-                GenerationEvent(
-                    "finished",
-                    unit.job,
-                    error=error,
-                    result=error.result if isinstance(error, AcceptedInteractionError) else None,
-                    iteration=unit.iteration,
-                    cell=unit.cell,
-                ),
-                self.session.secrets,
-            )
-            raise error from None
-        await _notify(
-            on_event,
-            GenerationEvent(
-                "finished", unit.job, result=result, iteration=unit.iteration, cell=unit.cell
-            ),
-            self.session.secrets,
-        )
-        return result
-
-    async def fetch(self, job, request_id, *, output=None):
-        output = job if job is not None else output
-        model = output.app_id if isinstance(output, OutputJob) else None
-        reference = self.provider.operation_reference(request_id, "fetch", model=model)
-        result = await self.session.core.fetch(reference)
-        try:
-            return await self._save(result, output)
+                if result.status != "completed" or adopted["status"] == "completed":
+                    return
+                frozen_result = replace(
+                    result, metadata=copy.deepcopy(adopted["provider_result"]["metadata"])
+                )
+                frozen_record = {"provider": record["provider"]}
+                try:
+                    artifacts, warnings = await file_work(
+                        store_artifacts,
+                        self.storage,
+                        frozen_record,
+                        adopted,
+                        unit.job,
+                        frozen_result,
+                        secrets=self.secrets,
+                    )
+                except Exception as error:
+                    self.change(
+                        record,
+                        task,
+                        "failure",
+                        {
+                            "status": "storage_failed",
+                            "error": {
+                                "type": "storage_error",
+                                "message": f"Could not store task artifacts "
+                                f"({type(error).__name__})",
+                            },
+                        },
+                        attempt=trial,
+                    )
+                    return
+                try:
+                    self.records.complete_task(
+                        record, task, artifacts, self.secrets, attempt=trial, warnings=warnings
+                    )
+                except Exception as error:
+                    raise RecordWriteError(type(error).__name__) from error
+        except RecordWriteError as error:
+            trial = len(task["attempts"])
+            self.record_failure(record, task, trial, error, result, sent_at)
         except Exception as error:
-            raise AcceptedInteractionError(
-                result.request_id,
-                result.status,
-                error,
-                reference=result.reference,
-                provider_status=result.provider_status,
-                metadata=result.metadata,
-                receipt=result.receipt,
-            ) from None
-
-    async def cancel(self, reference):
-        return self._located(await self.session.core.cancel(reference))
+            trial = len(task["attempts"])
+            if isinstance(error, AcceptedInteractionError):
+                result = error.result
+            try:
+                self.change(
+                    record,
+                    task,
+                    "failure",
+                    {
+                        "status": "failed",
+                        "result": result_payload(result) if result is not None else None,
+                        "error": redact_value(error_payload(error), self.secrets),
+                    },
+                    attempt=trial,
+                    sent_at=sent_at,
+                )
+            except RecordWriteError as write_error:
+                self.record_failure(record, task, trial, write_error, result, sent_at)

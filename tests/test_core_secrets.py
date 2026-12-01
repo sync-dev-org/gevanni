@@ -181,6 +181,6 @@ def test_restored_unit_credentials_are_removed_before_returning_provider_json(tm
         assert result.metadata["restored"] == "[REDACTED]"
         assert json.loads(result.artifacts[0].data)["restored"] == "[REDACTED]"
         assert result.status == "completed"
-        assert result.iteration == 1
+        assert loaded.number == 1
 
     asyncio.run(exercise())

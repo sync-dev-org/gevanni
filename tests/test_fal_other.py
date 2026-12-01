@@ -1,4 +1,4 @@
-"""Fal model contracts migrated from falx 00425e8 tests/models."""
+"Fal model contracts migrated from falx 00425e8 tests/models."
 
 import asyncio
 import json
@@ -7,12 +7,13 @@ from pathlib import Path
 import httpx
 import pytest
 from pydantic import ValidationError
+from task_support import run_iterations, run_task
 from typer.testing import CliRunner
 
-from gevanni.core import FalConfig
+from gevanni.core import FalConfig, Session
 from gevanni.core.errors import JobValidationError
 from gevanni.core.providers.fal import FalProvider
-from gevanni.server import Job, Output, Session
+from gevanni.server import Job
 
 MODELS = json.loads((Path(__file__).parent / "fixtures/fal/other-models.json").read_text())[
     "models"
@@ -64,11 +65,7 @@ def test_session_and_cli_validate_all_migrated_endpoints_without_credentials(
     for extra, exit_code in [({}, 0), ({"unexpected": True}, 1)]:
         parameters = {**case["parameters"], **extra}
         with path.open("w") as file:
-            json.dump(
-                {"app_id": app_id, "parameters": parameters, "output_dir": "out", "slug": "x"},
-                file,
-                indent=2,
-            )
+            json.dump({"app_id": app_id, "parameters": parameters}, file, indent=2)
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == exit_code, result.output
         if extra:
@@ -111,7 +108,7 @@ def test_requests_send_defaults_to_the_selected_endpoint_and_preserve_results(ap
             config=FalConfig(api_key="test-key", base_url="https://queue.test"),
             transport=httpx.MockTransport(respond),
         ) as session:
-            result = await session.run(Job(app_id=app_id, parameters=parameters))
+            result = await run_task(session, Job(app_id=app_id, parameters=parameters))
         assert sent == [expected]
         assert result.status == "completed"
         assert result.artifacts[0].data == b"sound"
@@ -122,7 +119,6 @@ def test_requests_send_defaults_to_the_selected_endpoint_and_preserve_results(ap
     asyncio.run(exercise())
 
 
-# Numeric, string, and enum boundaries from falx's corresponding model tests.
 BOUNDS = [
     ("elevenlabs/sound-effects/v3", "duration_seconds", 0.5, 30),
     ("elevenlabs/sound-effects/v3", "prompt_influence", 0, 1),
@@ -297,11 +293,7 @@ def test_model_relationships_and_nested_constraints_reject_invalid_requests(
         Session("fal").validate(Job(app_id=app_id, parameters=parameters))
     path = tmp_path / "invalid.json"
     with path.open("w") as file:
-        json.dump(
-            {"app_id": app_id, "parameters": parameters, "output_dir": "out", "slug": "x"},
-            file,
-            indent=2,
-        )
+        json.dump({"app_id": app_id, "parameters": parameters}, file, indent=2)
     result = CliRunner().invoke(create_cli(), ["fal", "validate", "-c", str(path)])
     assert result.exit_code == 1, result.output
     assert needle in result.output
@@ -405,9 +397,8 @@ def test_nested_3d_files_and_audio_batches_are_saved_for_each_iteration(tmp_path
             config=FalConfig(api_key="test-key", base_url="https://queue.test"),
             transport=httpx.MockTransport(respond),
         ) as session:
-            results = await session.run_all(
-                Job(app_id=app_id, parameters=parameters, iterations=2),
-                output=Output(output_dir=tmp_path / "out", slug="sample"),
+            results = await run_iterations(
+                session, Job(app_id=app_id, parameters=parameters, iterations=2)
             )
         assert len(results) == 2
         if audio:
@@ -418,14 +409,9 @@ def test_nested_3d_files_and_audio_batches_are_saved_for_each_iteration(tmp_path
             ]
         else:
             assert all("seed" not in item for item in sent)
-        for take, result in enumerate(results, 1):
+        for _take, result in enumerate(results, 1):
             assert len(result.artifacts) == 2
-            extensions = [".wav", ".wav"] if audio else [".glb", ".fbx"]
-            assert [artifact.file_path for artifact in result.artifacts] == [
-                tmp_path / f"out/v1-{take}/sample_v1-{take}-{batch}{extension}"
-                for batch, extension in enumerate(extensions, 1)
-            ]
             contents = [b"wind-1", b"wind-2"] if audio else [b"/mesh", b"/anim"]
-            assert [artifact.file_path.read_bytes() for artifact in result.artifacts] == contents
+            assert [artifact.data for artifact in result.artifacts] == contents
 
     asyncio.run(exercise())

@@ -116,7 +116,7 @@ test('[SP-GEVANNI-90] trial settings return to the form and cancel and delete up
   await within(rows[0]).findByRole('button', { name: 'form に戻す' })
   await userEvent.click(within(rows[0]).getByRole('button', { name: 'form に戻す' }))
   await waitFor(() => expect((screen.getByRole('textbox', { name: /^Prompt/ }) as HTMLInputElement).value).toBe(savedJob.parameters.prompt))
-  expect((screen.getByRole('textbox', { name: '保存先' }) as HTMLInputElement).value).toBe(savedJob.output_dir)
+  expect((screen.getByRole('spinbutton', { name: '生成の回数' }) as HTMLInputElement).value).toBe(String(savedJob.iterations))
   await userEvent.click(within(rows[1]).getByRole('button', { name: '取り消す' }))
   expect(await within(rows[1]).findAllByText('取り消し済み', { exact: true })).toHaveLength(2)
   expect(api.mock.calls.some(([url, init]) => url === '/api/jobs/oldest/cancel' && init?.method === 'POST')).toBe(true)
@@ -145,7 +145,7 @@ test('[SP-GEVANNI-90] status polling stops on interruption and explicit fetch re
   expect(polls).toBe(2)
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '生成を取得' })) })
   expect(screen.getAllByText('完了', { exact: true })).toHaveLength(2)
-  expect(screen.getByRole('img').getAttribute('src')).toBe('/api/files/output/active.png')
+  expect(screen.getByRole('img').getAttribute('src')).toBe('/api/jobs/active/tasks/1/artifacts/1')
 })
 
 test('[SP-GEVANNI-90] a refused deletion keeps the trial and shows the API error', async () => {

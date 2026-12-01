@@ -7,20 +7,9 @@ from typer.testing import CliRunner
 
 _INVALID_JOBS = {
     "empty_schema": "{}\n",
-    "unknown_model": (
-        json.dumps({"app_id": "unknown", "parameters": {}, "output_dir": "output", "slug": "image"})
-    ),
+    "unknown_model": json.dumps({"app_id": "unknown", "parameters": {}}),
     "invalid_json": '{"broken": [\n',
-    "invalid_parameters": (
-        json.dumps(
-            {
-                "app_id": "gemini-nano-banana-2.1",
-                "parameters": {},
-                "output_dir": "output",
-                "slug": "image",
-            }
-        )
-    ),
+    "invalid_parameters": json.dumps({"app_id": "gemini-nano-banana-2.1", "parameters": {}}),
 }
 
 
@@ -42,7 +31,7 @@ def offline_cli(monkeypatch, create_cli):
         raise AssertionError("Diagnostics must not authenticate or send requests")
 
     monkeypatch.setattr(google.auth, "default", forbidden)
-    return create_cli(transport=httpx.MockTransport(forbidden)), calls
+    return (create_cli(transport=httpx.MockTransport(forbidden)), calls)
 
 
 @pytest.mark.req("SP-GEVANNI-38")
@@ -75,52 +64,6 @@ def offline_cli(monkeypatch, create_cli):
                 (("unknown",), "Extra inputs are not permitted"),
             ],
         ),
-        (
-            "output",
-            {"output_dir": "out", "slug": "../escape"},
-            [(("slug",), "Value error, slug must be a single filename component")],
-        ),
-        (
-            "output",
-            {"output_dir": "out", "slug": "../escape", "version": 0},
-            [
-                (("slug",), "Value error, slug must be a single filename component"),
-                (("version",), "Input should be greater than or equal to 1"),
-            ],
-        ),
-        (
-            "output",
-            {},
-            [(("output_dir",), "Field required"), (("slug",), "Field required")],
-        ),
-        (
-            "stored_job",
-            {},
-            [
-                (("app_id",), "Field required"),
-                (("output_dir",), "Field required"),
-                (("slug",), "Field required"),
-                (("parameters",), "Field required"),
-            ],
-        ),
-        (
-            "stored_job",
-            {"app_id": "", "output_dir": "out", "slug": "../escape", "parameters": []},
-            [
-                (("app_id",), "String should have at least 1 character"),
-                (("slug",), "Value error, slug must be a single filename component"),
-                (("parameters",), "Input should be a valid dictionary"),
-            ],
-        ),
-        (
-            "output_job",
-            {},
-            [
-                (("app_id",), "Field required"),
-                (("output_dir",), "Field required"),
-                (("slug",), "Field required"),
-            ],
-        ),
     ],
 )
 def test_schema_failures_preserve_each_field_reason_and_order(
@@ -128,12 +71,9 @@ def test_schema_failures_preserve_each_field_reason_and_order(
 ):
     """Each input route preserves known field names, failure reasons and their schema order."""
     from gevanni.core import JobValidationError
-    from gevanni.server import Job, Output
-    from gevanni.server.schema import OutputJob, StoredJob
+    from gevanni.server import Job
 
-    schema = {"job": Job, "output": Output, "stored_job": StoredJob, "output_job": OutputJob}[
-        schema_name
-    ]
+    schema = Job
     with pytest.raises(JobValidationError) as caught:
         if route == "constructor":
             schema(**payload)
@@ -157,12 +97,12 @@ def test_cli_lists_missing_schema_fields_in_the_original_order(
     """CLI diagnostics retain each missing field and its original order after configuration."""
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "synthetic-project")
-    app, calls = offline_cli
+    (app, calls) = offline_cli
     path = tmp_path / "job.json"
     path.write_text("{}\n")
     args = [provider, operation, "-c", str(path)]
     result = CliRunner().invoke(app, args)
-    expected = "app_id: Field required\noutput_dir: Field required\nslug: Field required\n"
+    expected = "app_id: Field required\n"
     expected += "parameters: Field required\n"
     assert result.exit_code == 1 and result.stdout == ""
     assert result.stderr.endswith(expected)
@@ -185,7 +125,7 @@ def test_cli_reports_invalid_job_before_service_provider_configuration(
     tmp_path, offline_cli, provider, operation, job_failure
 ):
     """The service validates a submitted job before resolving its provider configuration."""
-    app, calls = offline_cli
+    (app, calls) = offline_cli
     path = tmp_path / "job.json"
     path.write_text(_INVALID_JOBS[job_failure])
     args = [provider, operation, "-c", str(path)]
@@ -209,7 +149,7 @@ def test_cli_reports_empty_job_id_before_configuration_or_job(
     tmp_path, offline_cli, provider, operation
 ):
     """An empty service job ID is rejected before contacting the service."""
-    app, calls = offline_cli
+    (app, calls) = offline_cli
     args = [provider, operation, "--job-id", ""]
     result = CliRunner().invoke(app, args)
     assert (result.exit_code, result.stdout, result.stderr) == (

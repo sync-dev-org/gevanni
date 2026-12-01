@@ -52,6 +52,46 @@ def _provider_app(provider_type: type[Provider]) -> typer.Typer:
         service_command(provider_type.name, "cancel", server=server, job_id=job_id)
 
     @commands.command()
+    def retry(job_id: JobId, server: Server = None) -> None:
+        """Retry unfinished tasks of an existing service job."""
+        service_command(provider_type.name, "retry", server=server, job_id=job_id)
+
+    @commands.command()
+    def export(
+        job_id: JobId,
+        directory: Annotated[
+            str,
+            typer.Option(
+                "--directory", help="Directory relative to the service root, on the server"
+            ),
+        ],
+        server: Server = None,
+    ) -> None:
+        """Copy a job's stored artifacts to a directory on the service host."""
+        service_command(
+            provider_type.name, "export", server=server, job_id=job_id, directory=directory
+        )
+
+    @commands.command()
+    def download(
+        job_id: JobId,
+        task: Annotated[int, typer.Option("--task", min=1)],
+        artifact: Annotated[int, typer.Option("--artifact", min=1)],
+        output: Annotated[Path, typer.Option("--output", dir_okay=False)],
+        server: Server = None,
+    ) -> None:
+        """Download one task artifact to a new local file."""
+        service_command(
+            provider_type.name,
+            "download",
+            server=server,
+            job_id=job_id,
+            destination=output,
+            task_number=task,
+            artifact_number=artifact,
+        )
+
+    @commands.command()
     def validate(config: ConfigPath, server: Server = None) -> None:
         """Validate the job using the service's root and input store."""
         service_command(provider_type.name, "validate", server=server, config=config)
@@ -98,7 +138,9 @@ def create_app(
         ] = 8,
         store_dir: Annotated[
             Path | None,
-            typer.Option("--store-dir", help="Input store directory (default: <root>/store)"),
+            typer.Option(
+                "--store-dir", help="Artifact and input store directory (default: <root>/store)"
+            ),
         ] = None,
     ) -> None:
         """Start the Playground and REST API with the optional server extra."""

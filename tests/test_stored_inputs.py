@@ -15,7 +15,6 @@ from gevanni.core import APIError, JobValidationError
 from gevanni.core.providers import default_registry
 from gevanni.core.providers.gemini import GeminiConfig, GeminiProvider
 from gevanni.server import GenerationUnit, Job, Session, create_app
-from gevanni.server.schema import StoredJob
 
 
 def descriptor(store, content=b"input", filename="image", mime_type="image/png"):
@@ -78,7 +77,7 @@ def test_stored_inputs_validate_without_credentials_and_keep_original_metadata(
     plan = session.expand(instance)
     payload = json.loads(plan.units[0].to_json())
     assert {name: payload["job"]["parameters"][name] for name in parameters} == parameters
-    assert payload["parameters"][field] == parameters[field]
+    assert payload["job"]["parameters"][field] == parameters[field]
     assert str(tmp_path / "store") not in json.dumps(payload)
     assert store.active == 0
 
@@ -140,7 +139,7 @@ def test_video_validation_infers_the_container_from_a_borrowed_input(
     assert store.paths
     assert {path.suffix for path in store.paths} == {f".{container}"}
     assert all(not path.exists() for path in store.paths)
-    assert json.loads(unit.to_json())["parameters"]["source_path"] == ref
+    assert json.loads(unit.to_json())["job"]["parameters"]["source_path"] == ref
 
 
 @pytest.mark.req("SP-GEVANNI-106")
@@ -151,8 +150,13 @@ def test_result_helpers_keep_descriptors_and_hashes_and_read_the_borrowed_source
     """Result JSON and embedded metadata retain descriptors; previews read the stored input."""
     from PIL import Image
 
-    from gevanni.helper import write_result_helpers
-    from gevanni.server import Artifact, Output, Result
+    from gevanni.core import InputFile, Result
+    from gevanni.helper import (
+        build_result_record,
+        embed_result_metadata,
+        write_comparison,
+        write_result_json,
+    )
 
     content = io.BytesIO()
     Image.new("RGB", (8, 6), (12, 100, 75)).save(content, format=format)
@@ -161,35 +165,32 @@ def test_result_helpers_keep_descriptors_and_hashes_and_read_the_borrowed_source
         store, content.getvalue(), mime_type="image/png" if format == "PNG" else "image/jpeg"
     )
     instance = Job.from_mapping(job({"prompt": "Bird", "images": [ref]}), base_dir=tmp_path)
-    output = Output(output_dir=tmp_path / "out", slug="bird")
-    folder = output.output_dir / "v1-1"
-    folder.mkdir(parents=True)
-    target = folder / ("bird_v1-1-1.png" if format == "PNG" else "bird_v1-1-1.jpg")
+    target = tmp_path / ("image.png" if format == "PNG" else "image.jpg")
     target.write_bytes(content.getvalue())
-    result = Result(
-        "accepted", "completed", (Artifact(ref["mime_type"], file_path=target),), take=1
-    )
-    report = write_result_helpers(
-        instance, result, provider="gemini", output=output, folder=folder, store=store
-    )
+    result = Result("accepted", "completed")
+    record = build_result_record(instance, result, provider="gemini", store=store)
+    report = write_result_json(record, path=tmp_path / "chosen.json")
     assert not report.warnings
-    record = json.loads((folder / "bird.json").read_text())
+    assert json.loads(report.paths[0].read_text()) == record
     assert record["parameters"]["images"] == [ref]
     assert record["input_files"] == [{"input": ref, "sha256": ref["digest"][7:]}]
     assert "schema_version" not in record
-    with Image.open(target) as image:
+    report = embed_result_metadata(target.read_bytes(), record)
+    assert not report.warnings
+    with Image.open(io.BytesIO(report.data)) as image:
         image.load()
         embedded = json.loads(
             image.info["gevanni"]
             if format == "PNG"
-            else image.getexif().get_ifd(0x8769)[0x9286][8:].decode("ascii")
+            else image.getexif().get_ifd(34665)[37510][8:].decode("ascii")
         )
-    assert embedded["schema_version"] == 2
+    assert embedded["schema_version"] == 3
     assert embedded["parameters"]["images"] == [ref]
     assert embedded["input_files"] == record["input_files"]
-    assert (folder / f"{target.stem}_diff.jpg").is_file()
-    assert store.borrowed > 0
-    assert store.active == 0
+    report = write_comparison(InputFile(ref, store), target, path=tmp_path / "comparison.jpg")
+    assert not report.warnings and report.paths == (tmp_path / "comparison.jpg",)
+    assert target.read_bytes() == content.getvalue()
+    assert store.borrowed > 0 and store.active == 0
 
 
 @pytest.mark.req("SP-GEVANNI-106")
@@ -271,29 +272,22 @@ def test_matrix_validates_missing_last_reference_before_any_request_and_preserve
     payload = job(
         {"prompt": "Bird", "images": ["path.png"]},
         matrix_axes={"mode": "cartesian", "axes": [axis]},
-        output_dir="output",
-        slug="bird",
     )
     session = Session("gemini", store=store)
     with pytest.raises(JobValidationError) as error:
         session.expand(Job.from_mapping(payload, base_dir=tmp_path))
     assert any(issue.location[:3] == ("cells", 3, "images") for issue in error.value.issues)
     assert not (tmp_path / "output").exists()
-    # Remove the missing final cell and inspect independently executable child jobs.
     if grouped:
         axis["value_set"].pop()
     else:
         axis["values"].pop()
 
-    async def exercise():
-        async with session.expand(StoredJob.from_mapping(payload, base_dir=tmp_path)) as units:
-            assert units[0].job.parameters["images"] == [ref]
-            assert units[1].job.parameters["images"] == ["path.png"]
-            first = next((tmp_path / "output/c1-v1-1").glob("*-job.json"))
-            assert json.loads(first.read_text())["parameters"]["images"] == [ref]
-            assert str(tmp_path / "store") not in units[0].to_json()
-
-    asyncio.run(exercise())
+    units = session.expand(Job.from_mapping(payload, base_dir=tmp_path)).units
+    assert units[0].job.parameters["images"] == [ref]
+    assert units[1].job.parameters["images"] == ["path.png"]
+    assert not (tmp_path / "output").exists()
+    assert str(tmp_path / "store") not in units[0].to_json()
     assert store.active == 0
 
 
@@ -315,7 +309,7 @@ def test_local_input_schemas_allow_descriptors_including_nested_fal_fields_witho
         base_dir=tmp_path,
     )
     unit = Session("fal", store=store).expand(instance).units[0]
-    assert json.loads(unit.to_json())["parameters"]["elements"][0]["video_url"] == ref
+    assert json.loads(unit.to_json())["job"]["parameters"]["elements"][0]["video_url"] == ref
     assert unit.parameters.prompt == instance.parameters["prompt"]
     schema = FalProvider.model_for(instance.app_id).model_json_schema()
     assert schema["properties"]["prompt"]["type"] == "string"
@@ -440,7 +434,7 @@ def test_external_store_inputs_run_and_survive_failure_and_record_deletion(tmp_p
     with TestClient(
         create_app(root, store_dir=external, transport=httpx.MockTransport(respond))
     ) as client:
-        payload = job({"prompt": "Bird", "images": [ref]}, output_dir="out", slug="bird")
+        payload = job({"prompt": "Bird", "images": [ref]})
         assert client.post("/api/providers/gemini/jobs/validate", json=payload).status_code == 200
         escaped = {**payload, "parameters": {"prompt": "Bird", "images": [str(private)]}}
         assert client.post("/api/providers/gemini/jobs/validate", json=escaped).status_code == 422
@@ -509,9 +503,7 @@ def test_uploads_deduplicate_content_and_keep_each_upload_metadata(tmp_path):
     }
     assert [p for p in external.rglob("*") if p.is_file()] == [external / key[:2] / key]
     with TestClient(create_app(tmp_path / "second", store_dir=external)) as client:
-        payload = job(
-            {"prompt": "Bird", "images": [first.json()["input"]]}, output_dir="out", slug="bird"
-        )
+        payload = job({"prompt": "Bird", "images": [first.json()["input"]]})
         assert client.post("/api/providers/gemini/jobs/validate", json=payload).status_code == 200
     assert Store(external).exists(key)
 
@@ -559,7 +551,7 @@ def test_unit_round_trip_sends_descriptor_bytes_and_mime_without_retaining_a_bor
                                 ]
                             }
                         }
-                    ],
+                    ]
                 },
             )
         return httpx.Response(
@@ -586,24 +578,19 @@ def test_unit_round_trip_sends_descriptor_bytes_and_mime_without_retaining_a_bor
         async with Session(
             provider,
             store=store,
-            config=(
-                GeminiConfig("synthetic", "https://provider.test")
-                if provider == "gemini"
-                else VertexAIConfig(
-                    project="test",
-                    base_url="https://provider.test",
-                    credentials=AnonymousCredentials(),
-                )
+            config=GeminiConfig("synthetic", "https://provider.test")
+            if provider == "gemini"
+            else VertexAIConfig(
+                project="test", base_url="https://provider.test", credentials=AnonymousCredentials()
             ),
             transport=httpx.MockTransport(respond),
         ) as session:
             instance = Job.from_mapping(
-                {"app_id": model, "parameters": {"prompt": "Bird", field: [ref]}},
-                base_dir=tmp_path,
+                {"app_id": model, "parameters": {"prompt": "Bird", field: [ref]}}, base_dir=tmp_path
             )
             unit = session.expand(instance).units[0]
             restored = GenerationUnit.from_json(unit.to_json(), base_dir=tmp_path)
-            result = await session.run_unit(restored)
+            result = await session.run(restored.job)
             assert result.artifacts[0].data == b"result"
 
     asyncio.run(exercise())
@@ -699,8 +686,7 @@ def test_fal_upload_uses_the_descriptor_filename_and_mime(
                     ],
                 )
             instance = Job.from_mapping(
-                {"app_id": model, "parameters": parameters},
-                base_dir=tmp_path,
+                {"app_id": model, "parameters": parameters}, base_dir=tmp_path
             )
             assert (await session.run(instance)).status == "completed"
 
@@ -769,7 +755,7 @@ def test_descriptor_mime_rejects_unsupported_media_despite_a_supported_filename(
 def test_service_generation_keeps_external_input_descriptors_in_helpers_and_history(
     tmp_path, monkeypatch
 ):
-    """Submitted descriptors survive generation, saved helpers and service history."""
+    """Submitted descriptors survive generation, embedded metadata and service history."""
     import time
 
     from PIL import Image
@@ -791,7 +777,7 @@ def test_service_generation_keeps_external_input_descriptors_in_helpers_and_hist
         ref = client.post("/api/uploads", files={"file": ("image", image, "image/png")}).json()[
             "input"
         ]
-        payload = job({"prompt": "Bird", "images": [ref]}, output_dir="out", slug="bird")
+        payload = job({"prompt": "Bird", "images": [ref]})
         identifier = client.post("/api/providers/gemini/jobs", json=payload).json()["id"]
         for _ in range(200):
             status = client.get(f"/api/jobs/{identifier}").json()
@@ -799,9 +785,15 @@ def test_service_generation_keeps_external_input_descriptors_in_helpers_and_hist
                 break
             time.sleep(0.01)
         assert status["status"] == "completed", status
-        assert status["generations"][0]["helper_warnings"] == []
-        assert status["generations"][0]["job"]["parameters"]["images"] == [ref]
-    record = json.loads((root / "out/v1-1/bird.json").read_text())
+        assert status["tasks"][0]["helper_warnings"] == []
+        assert status["tasks"][0]["parameters"]["images"] == [ref]
+    with (
+        Store(store_dir).open(status["tasks"][0]["artifacts"][0]["digest"][7:]) as file,
+        Image.open(file) as generated,
+    ):
+        generated.load()
+        record = json.loads(generated.info["gevanni"])
+    assert not (root / "out/v1-1/bird.json").exists()
     assert record["parameters"]["images"] == [ref]
     assert record["input_files"] == [{"input": ref, "sha256": ref["digest"][7:]}]
 
@@ -813,7 +805,7 @@ def test_service_generation_keeps_external_input_descriptors_in_helpers_and_hist
 def test_exported_descriptor_jobs_validate_run_and_fetch_with_service_store(
     tmp_path, monkeypatch, external, create_cli
 ):
-    """Exported jobs use one store for CLI validation, generation and helpers."""
+    """Exported jobs use one store for CLI validation, generation and embedded metadata."""
     from PIL import Image
     from test_library import image_response
     from typer.testing import CliRunner
@@ -829,9 +821,7 @@ def test_exported_descriptor_jobs_validate_run_and_fetch_with_service_store(
     image = content.getvalue()
     ref = descriptor(store, image)
     config = root / "exported.json"
-    config.write_text(
-        json.dumps(job({"prompt": "Bird", "images": [ref]}, output_dir="out", slug="bird"))
-    )
+    config.write_text(json.dumps(job({"prompt": "Bird", "images": [ref]})))
     sent = []
 
     def respond(request):
@@ -853,11 +843,15 @@ def test_exported_descriptor_jobs_validate_run_and_fetch_with_service_store(
     fetched = CliRunner().invoke(app, ["gemini", "fetch", "--job-id", identifier])
     assert fetched.exit_code == 0, fetched.output
     assert len(sent) == 1
-    for take in (1,):
-        record = json.loads((root / f"out/v1-{take}/bird.json").read_text())
-        assert record["parameters"]["images"] == [ref]
-        assert record["input_files"] == [{"input": ref, "sha256": ref["digest"][7:]}]
-        assert (root / f"out/v1-{take}/bird_v1-{take}-1_diff.jpg").is_file()
+    artifact = json.loads(fetched.stdout)["tasks"][0]["artifacts"][0]
+    with Image.open(
+        io.BytesIO(create_cli.service().client.get(artifact["url"]).content)
+    ) as generated:
+        generated.load()
+        record = json.loads(generated.info["gevanni"])
+    assert record["parameters"]["images"] == [ref]
+    assert record["input_files"] == [{"input": ref, "sha256": ref["digest"][7:]}]
+    assert not (root / "out").exists()
 
 
 @pytest.mark.req("SP-GEVANNI-100")

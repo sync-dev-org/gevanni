@@ -9,11 +9,12 @@ from pathlib import Path
 
 import httpx
 import pytest
+from task_support import run_iterations, run_task
 from typer.testing import CliRunner
 
-from gevanni.core import FalConfig, JobValidationError
+from gevanni.core import FalConfig, JobValidationError, Session
 from gevanni.core.providers.fal import FalProvider
-from gevanni.server import Job, Output, Session
+from gevanni.server import Job
 
 CASES = json.loads((Path(__file__).parent / "fixtures/fal/media-models.json").read_text())
 
@@ -60,16 +61,7 @@ def test_library_and_cli_validate_endpoints_without_credentials(
                 session.validate(Job(app_id=app_id, parameters=parameters))
             assert any("unsupported_option" in issue.location for issue in failure.value.issues)
         with path.open("w") as stream:
-            json.dump(
-                {
-                    "app_id": app_id,
-                    "parameters": parameters,
-                    "output_dir": str(tmp_path / "output"),
-                    "slug": "sample",
-                },
-                stream,
-                indent=2,
-            )
+            json.dump({"app_id": app_id, "parameters": parameters}, stream, indent=2)
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == int(invalid), result.output
         if invalid:
@@ -116,14 +108,13 @@ def test_representative_outputs_use_job_endpoint_and_shared_storage(
         return httpx.Response(200, json={"outputs": [file, file]})
 
     async def exercise():
-        output = Output(output_dir=tmp_path / "output", slug="sample")
         async with Session(
             "fal",
             config=FalConfig(api_key="test-key", base_url="https://queue.test"),
             transport=httpx.MockTransport(respond),
         ) as session:
-            results = await session.run_all(
-                Job(app_id=app_id, parameters=parameters, iterations=2), output=output
+            results = await run_iterations(
+                session, Job(app_id=app_id, parameters=parameters, iterations=2)
             )
         assert len(results) == len(submissions) == 2
         expected = {key: value for key, value in case["expected"].items() if value is not None}
@@ -139,14 +130,10 @@ def test_representative_outputs_use_job_endpoint_and_shared_storage(
             if case["seed_field"]:
                 sent.pop(case["seed_field"])
             assert sent == expected
-        for take, result in enumerate(results, 1):
+        for _take, result in enumerate(results, 1):
             assert len(result.artifacts) == 2
-            for batch, artifact in enumerate(result.artifacts, 1):
-                assert (
-                    artifact.file_path
-                    == output.output_dir / f"v1-{take}/sample_v1-{take}-{batch}{extension}"
-                )
-                assert artifact.file_path.read_bytes() == b"result"
+            for _batch, artifact in enumerate(result.artifacts, 1):
+                assert artifact.data == b"result"
 
     asyncio.run(exercise())
 
@@ -175,7 +162,7 @@ def test_guided_background_removal_preserves_inline_images_and_rejects_bare_base
                 session.validate(Job(app_id=app_id, parameters={"image_url": "aW1hZ2U="}))
             assert "public URL or local file path" in failure.value.issues[0].message
             assert submissions == []
-            result = await session.run(Job(app_id=app_id, parameters={"image_url": image}))
+            result = await run_task(session, Job(app_id=app_id, parameters={"image_url": image}))
         assert result.artifacts[0].data == b"result"
         assert submissions == [{"image_url": image, "autocrop": False, "sync_mode": False}]
 

@@ -98,7 +98,13 @@ def test_validate_returns_safe_service_validation_errors(
     )
     assert result.exit_code == 1, result.output
     assert "422" in result.stderr
-    assert ("image_size" if invalid == "parameters" else "service root") in result.stderr
+    assert (
+        "image_size"
+        if invalid == "parameters"
+        else "output_dir"
+        if invalid == "output"
+        else "service root"
+    ) in result.stderr
     assert key not in result.stdout + result.stderr
     assert calls == []
 
@@ -285,6 +291,7 @@ def test_estimate_rejects_invalid_job_before_contacting_topaz(
         else:
             parameters["source_path"] = str(outside)
     elif invalid == "output":
+        expected = "output_dir"
         payload.update(output_dir="../outside", slug="estimate")
     elif invalid == "express":
         parameters["express"] = True
@@ -305,30 +312,38 @@ def test_estimate_rejects_invalid_job_before_contacting_topaz(
 @pytest.mark.req("SP-GEVANNI-73")
 def test_all_client_commands_run_without_application_imports_or_server_extra():
     """Client commands execute their HTTP failure path with all application imports blocked."""
-    script = """
-import importlib.abc
-import sys
-class BlockApplication(importlib.abc.MetaPathFinder):
-    def find_spec(self, fullname, *args):
-        if fullname.startswith(('gevanni.server', 'gevanni.helper')) or fullname in {
-            'fastapi', 'starlette', 'uvicorn', 'python_multipart', 'multipart', 'cv2'
-        }:
-            raise AssertionError('Client imported ' + fullname)
-sys.meta_path.insert(0, BlockApplication())
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from typer.testing import CliRunner
-from gevanni.cli import create_app
-with TemporaryDirectory() as directory:
-    path = Path(directory) / 'job.json'
-    path.write_text('{}')
-    for args in (['gemini', 'validate', '-c', str(path)],
-                 ['fal', 'upload', str(path)],
-                 ['topaz', 'estimate', '-c', str(path)], ['topaz', 'credits']):
-        result = CliRunner().invoke(create_app(), [*args, '--server', 'http://127.0.0.1:1'])
-        assert result.exit_code == 1, (args, result.output, result.exception)
-        assert 'gev serve' in result.stderr, (args, result.stderr, result.exception)
-"""
+    script = (
+        "\n"
+        "import importlib.abc\n"
+        "import sys\n"
+        "class BlockApplication(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, fullname, *args):\n"
+        "        if fullname.startswith(('gevanni.server', 'gevanni.h"
+        "elper')) or fullname in {\n"
+        "            'fastapi', 'starlette', 'uvicorn', 'python_multi"
+        "part', 'multipart', 'cv2'\n"
+        "        }:\n"
+        "            raise AssertionError('Client imported ' + fullna"
+        "me)\n"
+        "sys.meta_path.insert(0, BlockApplication())\n"
+        "from pathlib import Path\n"
+        "from tempfile import TemporaryDirectory\n"
+        "from typer.testing import CliRunner\n"
+        "from gevanni.cli import create_app\n"
+        "with TemporaryDirectory() as directory:\n"
+        "    path = Path(directory) / 'job.json'\n"
+        "    path.write_text('{}')\n"
+        "    for args in (['gemini', 'validate', '-c', str(path)],\n"
+        "                 ['fal', 'upload', str(path)],\n"
+        "                 ['topaz', 'estimate', '-c', str(path)], ['t"
+        "opaz', 'credits']):\n"
+        "        result = CliRunner().invoke(create_app(), [*args, '-"
+        "-server', 'http://127.0.0.1:1'])\n"
+        "        assert result.exit_code == 1, (args, result.output, "
+        "result.exception)\n"
+        "        assert 'gev serve' in result.stderr, (args, result.s"
+        "tderr, result.exception)\n"
+    )
     result = subprocess.run(
         [sys.executable, "-c", script], capture_output=True, text=True, timeout=30
     )

@@ -17,5 +17,5 @@ export function downloadBlob(blob: Blob, filename: string) {
 }
 
 export function exportJob(job: Job) {
-  downloadBlob(new Blob([jobJSON(job)], { type: 'application/json' }), `${job.slug || 'job'}.json`)
+  downloadBlob(new Blob([jobJSON(job)], { type: 'application/json' }), 'job.json')
 }

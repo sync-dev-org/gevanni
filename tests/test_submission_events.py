@@ -6,9 +6,9 @@ from provider_example import ExampleConfig, ExampleProvider
 from test_iterations import image_payload
 from test_topaz import video_parameters
 
-from gevanni.core import AcceptedInteractionError, InteractionReference, TopazConfig
+from gevanni.core import AcceptedInteractionError, InteractionReference, Session, TopazConfig
 from gevanni.core.providers.topaz import TopazProvider
-from gevanni.server import Job, Session
+from gevanni.server import Job
 
 
 @pytest.mark.req("SP-GEVANNI-109")
@@ -76,7 +76,7 @@ def test_submitted_event_follows_all_video_requests(tmp_path, route, failure):
         expected = 0 if failure and route != "external" else 1
         assert len(submitted) == expected
         if expected:
-            assert (submitted[0].iteration, submitted[0].cell) == (1, None)
+            assert submitted[0].job.app_id == "topaz/proteus"
             assert submitted[0].result.reference.model == "topaz/proteus"
             assert (
                 checkpoints[0][-1]
@@ -95,14 +95,19 @@ def test_submitted_event_follows_all_video_requests(tmp_path, route, failure):
 
 
 @pytest.mark.req("SP-GEVANNI-109")
-def test_synchronous_submission_event_preserves_result_when_observer_fails():
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("failure", [RuntimeError, asyncio.CancelledError])
+def test_synchronous_submission_event_preserves_result_when_observer_fails(asynchronous, failure):
     """A synchronous completed response reports submission before its final result."""
     events = []
 
     def observe(event):
         events.append(event)
         if event.kind == "submitted":
-            raise RuntimeError("cannot persist")
+            raise failure("cannot persist")
+
+    async def async_observe(event):
+        observe(event)
 
     async def exercise():
         async with Session(
@@ -113,7 +118,8 @@ def test_synchronous_submission_event_preserves_result_when_observer_fails():
             ),
         ) as session:
             result = await session.run(
-                Job(app_id="example-image", parameters={"prompt": "Bird"}), on_event=observe
+                Job(app_id="example-image", parameters={"prompt": "Bird"}),
+                on_event=async_observe if asynchronous else observe,
             )
         assert [e.kind for e in events] == ["submitted", "finished"]
         assert events[0].result.request_id is None

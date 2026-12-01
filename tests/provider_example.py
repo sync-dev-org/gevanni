@@ -6,9 +6,9 @@ from dataclasses import dataclass, field
 
 from pydantic import field_validator
 
+from gevanni.core import Media
 from gevanni.core.models import Model
 from gevanni.core.providers.base import Interaction, Provider
-from gevanni.server.media import Media
 
 
 @dataclass(frozen=True)

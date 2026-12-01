@@ -10,7 +10,8 @@ import pytest
 from google.auth.credentials import AnonymousCredentials
 from typer.testing import CliRunner
 
-from gevanni.server import Job, Session
+from gevanni.core import Session
+from gevanni.server import Job
 
 MODELS = [
     "gemini-nano-banana-2.1",
@@ -90,7 +91,7 @@ def image_cli(monkeypatch, create_cli):
     def invoke(provider, operation, path):
         return CliRunner().invoke(app, [provider, operation, "-c", str(path)])
 
-    return invoke, requests
+    return (invoke, requests)
 
 
 @pytest.mark.req("SP-GEVANNI-4")

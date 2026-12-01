@@ -28,8 +28,9 @@ assert not any(
     for module in helper_modules
 ), "Package import loaded saved-file helpers"
 public_names = {
-    "HelperReport", "HelperWarning", "write_contact_sheet", "write_thumbnails",
-    "write_result_json", "embed_result_metadata", "write_result_helpers",
+    "EmbeddingReport", "HelperReport", "HelperWarning", "build_result_record",
+    "write_contact_sheet", "write_thumbnail", "write_comparison",
+    "write_result_json", "embed_result_metadata",
 }
 assert public_names.isdisjoint(gevanni.__all__)
 assert all(not hasattr(gevanni, name) for name in public_names)
@@ -53,16 +54,18 @@ assert not any(
 
 @pytest.mark.req("SP-GEVANNI-58")
 def test_helper_declares_public_saved_file_operations():
-    """The helper entry point declares its reports, warnings and five saved-file operations."""
+    """The helper entry point declares its reports, warnings and standalone media operations."""
     from gevanni import helper
 
     assert set(helper.__all__) == {
+        "EmbeddingReport",
+        "build_result_record",
         "HelperReport",
         "HelperWarning",
         "write_contact_sheet",
-        "write_thumbnails",
+        "write_thumbnail",
+        "write_comparison",
         "write_result_json",
         "embed_result_metadata",
-        "write_result_helpers",
     }
     assert all(callable(getattr(helper, name)) for name in helper.__all__)

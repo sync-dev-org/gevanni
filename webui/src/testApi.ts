@@ -9,9 +9,9 @@ export const uploadedInput = { digest: `sha256:${"a".repeat(64)}`, filename: "re
 
 export const imageModel = 'alibaba/qwen-image-3/text-to-image'
 export const editModel = 'alibaba/qwen-image-3/edit'
-export const savedJob: Job = { app_id: imageModel, parameters: { prompt: 'A kingfisher', image_size: { width: 768, height: 512 } }, output_dir: 'output/birds', slug: 'kingfisher', iterations: 2, max_concurrency: 2 }
+export const savedJob: Job = { app_id: imageModel, parameters: { prompt: 'A kingfisher', image_size: { width: 768, height: 512 } }, iterations: 2, max_concurrency: 2 }
 export function trial(id = 'latest', status = 'completed', accepted_at: string | null = '2026-11-30T01:02:00Z'): Trial {
-  return { id, provider: 'fal', accepted_at, status, job: structuredClone(savedJob), generations: [{ iteration: 1, cell: null, finished: status === 'completed', skipped: false, error: null, result: { status: status === 'completed' ? 'completed' : 'in_progress', artifacts: status === 'completed' ? [{ path: `output/${id}.png`, mime_type: 'image/png' }] : [], metadata: { seed: 23 }, reference: { request_id: id } } }] }
+  return { id, provider: 'fal', accepted_at, status, job: structuredClone(savedJob), tasks: [{ number: 1, label: null, status: status === 'completed' ? 'completed' : 'in_progress', error: null, artifacts: status === 'completed' ? [{ number: 1, digest: `sha256:${'a'.repeat(64)}`, mime_type: 'image/png', size_bytes: 5, url: `/api/jobs/${id}/tasks/1/artifacts/1` }] : [], provider_result: { status: status === 'completed' ? 'completed' : 'in_progress', metadata: { seed: 23 }, reference: { request_id: id } } }] }
 }
 export function json(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
@@ -28,7 +28,7 @@ export function mockApi(records: Trial[] = [], intercept?: (url: string, init?: 
       const model = new URL(url, 'http://localhost').searchParams.get('model')
       return json(model === imageModel ? falImage : model === editModel ? falEdit : model === 'gpt-6-luna' ? openaiDecisions : openaiText)
     }
-    if (url === '/api/jobs') return json({ jobs: records.map(({ job, generations, ...item }) => ({ ...item, model: job!.app_id, generations: generations.map(({ result, ...g }) => ({ ...g, status: result?.status })) })) })
+    if (url === '/api/jobs') return json({ jobs: records.map(item => ({ ...item, model: item.job!.app_id })) })
     if (url.endsWith('/jobs/validate')) return json({ status: 'valid', app_id: imageModel })
     if (url === '/api/providers/fal/jobs') {
       const item = trial('submitted', 'running', '2026-11-30T01:03:00Z')
@@ -36,7 +36,7 @@ export function mockApi(records: Trial[] = [], intercept?: (url: string, init?: 
       records.unshift(item)
       return json({ id: item.id, status_url: `/api/jobs/${item.id}` }, 202)
     }
-    const match = url.match(/^\/api\/jobs\/([^/]+)(?:\/(cancel|fetch))?$/)
+    const match = url.match(/^\/api\/jobs\/([^/]+)(?:\/(cancel|fetch|retry))?$/)
     if (match) {
       const item = records.find(record => record.id === match[1])!
       if (init?.method === 'DELETE') {
@@ -45,7 +45,7 @@ export function mockApi(records: Trial[] = [], intercept?: (url: string, init?: 
       }
       if (match[2]) {
         item.status = match[2] === 'fetch' ? 'completed' : 'cancelled'
-        item.generations = item.generations.map(generation => ({ ...generation, finished: true, result: generation.result ? { ...generation.result, status: item.status, artifacts: match[2] === 'fetch' ? [{ path: `output/${item.id}.png`, mime_type: 'image/png' }] : generation.result.artifacts } : null }))
+        item.tasks = item.tasks.map(task => ({ ...task, status: item.status, artifacts: match[2] === 'fetch' ? [{ number: 1, digest: `sha256:${'a'.repeat(64)}`, size_bytes: 5, url: `/api/jobs/${item.id}/tasks/1/artifacts/1`, mime_type: 'image/png' }] : task.artifacts, provider_result: task.provider_result ? { ...task.provider_result, status: item.status } : null }))
       }
       return json(item)
     }

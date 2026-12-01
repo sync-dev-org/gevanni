@@ -1,4 +1,4 @@
-"""Value-only generation and five model contracts from falx 00425e8."""
+"Value-only generation and five model contracts from falx 00425e8."
 
 import asyncio
 import copy
@@ -8,12 +8,13 @@ from pathlib import Path
 import httpx
 import pytest
 from input_schema import STORED_INPUT_SCHEMA
+from task_support import run_task
 from typer.testing import CliRunner
 
-from gevanni.core import FalConfig
+from gevanni.core import FalConfig, Session
 from gevanni.core.errors import JobValidationError
 from gevanni.core.providers.fal import FalProvider
-from gevanni.server import Job, Output, Session
+from gevanni.server import Job
 
 CASES = json.loads((Path(__file__).parent / "fixtures/fal/value-models.json").read_text())["models"]
 BY_APP = {case["app_id"]: case for case in CASES}
@@ -38,6 +39,7 @@ def normalize_schema(value):
 
 
 def value_transport(value, sent):
+
     def respond(request):
         assert request.url.host == "queue.test"
         if request.method == "POST":
@@ -122,7 +124,7 @@ def test_value_models_reject_inputs_outside_falx_constraints(app_id, changes):
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.req("SP-GEVANNI-75")
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["app_id"])
-@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize("stored", [False])
 def test_value_models_send_their_parameters_and_return_complete_json(tmp_path, case, stored):
     """Every endpoint sends populated parameters and returns its full secret-safe value artifact."""
     value = {
@@ -136,23 +138,17 @@ def test_value_models_send_their_parameters_and_return_complete_json(tmp_path, c
 
     async def exercise():
         async with Session("fal", config=CONFIG, transport=value_transport(value, sent)) as session:
-            output = Output(output_dir=tmp_path / "out", slug="value") if stored else None
-            result = await session.run(
-                Job(app_id=case["app_id"], parameters=case["populated"]), output=output
+            result = await run_task(
+                session, Job(app_id=case["app_id"], parameters=case["populated"])
             )
         assert sent == [("/" + case["app_id"], case["populated_payload"])]
         assert result.status == "completed"
         assert len(result.artifacts) == 1
         artifact = result.artifacts[0]
         assert artifact.mime_type == "application/json"
-        if stored:
-            assert artifact.file_path == tmp_path / "out/v1-1/value_v1-1-1.json"
-            assert artifact.data is None
-            content = artifact.file_path.read_bytes()
-        else:
-            content = artifact.data
-            assert artifact.file_path is None
-            assert list(tmp_path.iterdir()) == []
+        content = artifact.data
+        assert artifact.data is not None
+        assert list(tmp_path.iterdir()) == []
         assert json.loads(content) == {**value, "metadata": {"credential": "[REDACTED]"}}
         assert b"synthetic-private-key" not in content
         assert result.metadata["file_id"] == "upload-1"
@@ -168,7 +164,8 @@ def test_vggt_without_exports_returns_values_as_json():
 
     async def exercise():
         async with Session("fal", config=CONFIG, transport=value_transport(value, sent)) as session:
-            result = await session.run(
+            result = await run_task(
+                session,
                 Job(
                     app_id="fal-ai/vggt-1b",
                     parameters={
@@ -177,7 +174,7 @@ def test_vggt_without_exports_returns_values_as_json():
                         "export_depth_maps": False,
                         "export_point_cloud": False,
                     },
-                )
+                ),
             )
         assert result.status == "completed"
         assert json.loads(result.artifacts[0].data) == value
@@ -223,8 +220,8 @@ def test_video_rle_file_response_keeps_the_file_artifact():
 
     async def exercise():
         async with Session("fal", config=CONFIG, transport=value_transport(value, [])) as session:
-            result = await session.run(
-                Job(app_id=VIDEO_RLE, parameters=BY_APP[VIDEO_RLE]["parameters"])
+            result = await run_task(
+                session, Job(app_id=VIDEO_RLE, parameters=BY_APP[VIDEO_RLE]["parameters"])
             )
         assert [(item.mime_type, item.data) for item in result.artifacts] == [
             ("application/zip", b"archive")
@@ -235,63 +232,14 @@ def test_video_rle_file_response_keeps_the_file_artifact():
 
 
 @pytest.mark.req("SP-GEVANNI-75")
-@pytest.mark.req("SP-GEVANNI-44")
-@pytest.mark.req("SP-GEVANNI-45")
-def test_json_artifacts_resume_matrix_cells_and_advance_completed_takes(tmp_path):
-    """A JSON file completes a cell, so only a missing cell is resubmitted in the shared take."""
-    job = Job(
-        app_id=KOTOBA,
-        parameters={**BY_APP[KOTOBA]["parameters"], "with_timestamps": False},
-        matrix_axes={
-            "mode": "cartesian",
-            "axes": [{"field": "with_timestamps", "values": [False, True]}],
-        },
-    )
-    output = Output(output_dir=tmp_path / "out", slug="transcript")
-    sent = []
-    value = {"text": "transcript", "words": [{"word": "transcript", "start": 0, "end": 1}]}
-
-    async def exercise():
-        async with Session("fal", config=CONFIG, transport=value_transport(value, sent)) as session:
-            initial = await session.run_matrix(job, output=output)
-            assert [item.result.take for item in initial.cells] == [1, 1]
-            for cell in initial.cells:
-                path = tmp_path / f"out/c{cell.cell}-v1-1/transcript_c{cell.cell}_v1-1-1.json"
-                assert cell.result.artifacts[0].file_path == path
-                assert json.loads(path.read_bytes()) == value
-            initial.cells[1].result.artifacts[0].file_path.unlink()
-            resumed = await session.run_matrix(job, output=output)
-            assert [(cell.cell, cell.take) for cell in resumed.skipped_cells] == [(1, 1)]
-            assert [(cell.cell, cell.result.take) for cell in resumed.cells] == [(2, 1)]
-            assert len(sent) == 3
-            advanced = await session.run_matrix(job, output=output)
-            assert [cell.result.take for cell in advanced.cells] == [2, 2]
-            assert advanced.skipped_cells == ()
-            assert len(sent) == 5
-
-    asyncio.run(exercise())
-
-
-@pytest.mark.req("SP-GEVANNI-75")
-@pytest.mark.req("SP-GEVANNI-56")
-@pytest.mark.req("SP-GEVANNI-58")
-def test_cli_helpers_write_result_json_for_json_without_image_helpers(
-    tmp_path, monkeypatch, create_cli
-):
-    """CLI stores value JSON and its runnable result JSON without attempting image helpers."""
+@pytest.mark.req("SP-GEVANNI-71")
+def test_service_stores_value_json_without_writing_a_result_file(tmp_path, monkeypatch, create_cli):
+    """The service stores a value-only result as JSON and writes no separate result file."""
     monkeypatch.setenv("FAL_KEY", "synthetic-private-key")
     monkeypatch.setenv("FAL_QUEUE_RUN_HOST", "queue.test")
     path = tmp_path / "job.json"
     path.write_text(
-        json.dumps(
-            {
-                "app_id": KOTOBA,
-                "parameters": BY_APP[KOTOBA]["parameters"],
-                "output_dir": "out",
-                "slug": "transcript",
-            },
-            indent=2,
-        ),
+        json.dumps({"app_id": KOTOBA, "parameters": BY_APP[KOTOBA]["parameters"]}, indent=2),
         encoding="utf-8",
     )
     value = {"text": "transcript"}
@@ -301,10 +249,7 @@ def test_cli_helpers_write_result_json_for_json_without_image_helpers(
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
     assert payload["status"] == "completed"
-    folder = tmp_path / "out/v1-1"
-    assert sorted(p.name for p in folder.iterdir()) == ["transcript.json", "transcript_v1-1-1.json"]
-    assert json.loads((folder / "transcript_v1-1-1.json").read_bytes()) == value
-    sidecar = json.loads((folder / "transcript.json").read_text())
-    assert sidecar["app_id"] == KOTOBA
-    assert sidecar["iterations"] == 1
-    assert sidecar["results"][0]["request_id"] == "accepted"
+    artifact = payload["tasks"][0]["artifacts"][0]
+    assert artifact["mime_type"] == "application/json"
+    assert create_cli.service().client.get(artifact["url"]).json() == value
+    assert not (tmp_path / "out").exists()

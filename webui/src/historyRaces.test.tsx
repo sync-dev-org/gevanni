@@ -16,7 +16,7 @@ function summary(records: Trial[]) {
   return json({ jobs: records.map(record => ({
     id: record.id, provider: record.provider, model: record.job!.app_id,
     accepted_at: record.accepted_at, status: record.status,
-    generations: record.generations.map(({ iteration, cell, finished, skipped, error, result }) => ({ iteration, cell, finished, skipped, error, status: result?.status ?? null })),
+    tasks: record.tasks,
   })) })
 }
 

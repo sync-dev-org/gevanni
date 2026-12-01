@@ -12,6 +12,7 @@ import google.auth
 import httpx
 import pytest
 from google.auth.credentials import Credentials
+from task_support import run_task
 
 
 class LocalCredentials(Credentials):
@@ -25,7 +26,6 @@ class LocalCredentials(Credentials):
 
     def refresh(self, request):
         self.refreshes += 1
-        # A second caller would enter refresh while this external operation is pending.
         self.refresh_entered.wait(0.05)
         self.refresh_entered.set()
         previous = self.token
@@ -42,7 +42,7 @@ def credentials(monkeypatch):
 
     def default(**kwargs):
         calls.append(kwargs)
-        return value, "unused-adc-project"
+        return (value, "unused-adc-project")
 
     monkeypatch.setattr(google.auth, "default", default)
     for name in (
@@ -53,7 +53,7 @@ def credentials(monkeypatch):
         "GOOGLE_VERTEX_BASE_URL",
     ):
         monkeypatch.delenv(name, raising=False)
-    return value, calls
+    return (value, calls)
 
 
 def image_response(request_id="image-001", data=b"generated image", status="completed"):
@@ -122,8 +122,8 @@ def test_validation_uses_no_authentication_connection_or_storage(tmp_path, crede
 @pytest.mark.parametrize("provider", ["gemini", "vertex-ai"])
 def test_generation_poll_fetch_and_cancel_return_typed_results(tmp_path, credentials, provider):
     """Both APIs poll generation and support retrieval and cancellation through one session."""
-    from gevanni.core import GeminiConfig, VertexAIConfig
-    from gevanni.server import Job, Output, Result, Session
+    from gevanni.core import GeminiConfig, Session, VertexAIConfig
+    from gevanni.server import Job, Result
 
     requests = []
 
@@ -158,21 +158,12 @@ def test_generation_poll_fetch_and_cancel_return_typed_results(tmp_path, credent
         async with Session(
             provider, config=config, transport=httpx.MockTransport(respond), poll_interval=0
         ) as session:
-            generated = await session.run(job)
+            generated = await run_task(session, job)
             assert isinstance(generated, Result)
-            assert (generated.request_id, generated.status, generated.take) == (
-                "video-001",
-                "completed",
-                None,
-            )
             assert generated.artifacts[0].data == b"generated image"
             reference.unlink()
-            retrieved = await session.fetch(
-                "video-001", output=Output(output_dir=tmp_path / "output", slug="robot", version=2)
-            )
-            assert retrieved.take == 1
-            assert retrieved.artifacts[0].file_path == tmp_path / "output/v2-1/robot_v2-1-1.png"
-            assert retrieved.artifacts[0].file_path.read_bytes() == b"generated image"
+            retrieved = await session.fetch("video-001")
+            assert retrieved.artifacts[0].data == b"generated image"
             cancelled = await session.cancel("video-001")
             assert (cancelled.request_id, cancelled.status, cancelled.artifacts) == (
                 "video-001",
@@ -224,7 +215,6 @@ def test_generation_returns_ordered_bytes_without_destination_or_take(tmp_path, 
                 },
             )
         if kind == "url":
-            # A provider can return a remote artifact to the shared download path.
             return httpx.Response(200, json={"asset": "https://cdn.test/image"})
         payload = image_response()
         payload["model"] = "lyria-3.5"
@@ -250,7 +240,7 @@ def test_generation_returns_ordered_bytes_without_destination_or_take(tmp_path, 
         class DownloadProvider(GeminiProvider):
             @classmethod
             def connection(cls):
-                return "https://provider.test/", {}
+                return ("https://provider.test/", {})
 
             async def create(self, job, parameters):
                 response = await self.client.request("POST", "generate")
@@ -258,11 +248,13 @@ def test_generation_returns_ordered_bytes_without_destination_or_take(tmp_path, 
                     "remote-001", "completed", (Media("image/png", url=response.json()["asset"]),)
                 )
 
-        provider, config = DownloadProvider, None
+        provider, config = (DownloadProvider, None)
     app_id = (
         "lyria-3-pro-preview"
         if kind == "stream"
-        else ("lyria-3.5" if kind == "music" else "gemini-nano-banana-2.1")
+        else "lyria-3.5"
+        if kind == "music"
+        else "gemini-nano-banana-2.1"
     )
     job = Job.from_mapping(
         {"app_id": app_id, "parameters": {"prompt": "Generate"}}, base_dir=tmp_path
@@ -272,7 +264,7 @@ def test_generation_returns_ordered_bytes_without_destination_or_take(tmp_path, 
         async with Session(
             provider, config=config, transport=httpx.MockTransport(respond)
         ) as session:
-            result = await session.run(job)
+            result = await run_task(session, job)
         assert result.status == "completed"
         assert result.request_id == (
             "image-001" if kind == "music" else "remote-001" if kind == "url" else None
@@ -293,8 +285,8 @@ def test_generation_returns_ordered_bytes_without_destination_or_take(tmp_path, 
 @pytest.mark.req("SP-GEVANNI-36")
 def test_concurrent_requests_keep_distinct_ids_and_save_distinct_takes(tmp_path):
     """Concurrent generations save every output under a different take and submit only once each."""
-    from gevanni.core import GeminiConfig
-    from gevanni.server import Job, Output, Session
+    from gevanni.core import GeminiConfig, Session
+    from gevanni.server import Job
 
     async def exercise():
         both_submitted = asyncio.Event()
@@ -311,25 +303,14 @@ def test_concurrent_requests_keep_distinct_ids_and_save_distinct_takes(tmp_path)
             )
 
         job = Job(app_id="gemini-nano-banana-2.1", parameters={"prompt": "A robot"})
-        output = Output(output_dir=tmp_path / "output", slug="robot", version=3)
         async with Session(
             "gemini",
             config=GeminiConfig(api_key="synthetic-key"),
             transport=httpx.MockTransport(respond),
         ) as session:
-            results = await asyncio.gather(
-                session.run(job, output=output), session.run(job, output=output)
-            )
+            results = await asyncio.gather(run_task(session, job), run_task(session, job))
         assert {result.request_id for result in results} == {"id-1", "id-2"}
-        assert {result.take for result in results} == {1, 2}
-        assert {result.artifacts[0].file_path.read_bytes() for result in results} == {
-            b"image 1",
-            b"image 2",
-        }
-        assert {result.artifacts[0].file_path.name for result in results} == {
-            "robot_v3-1-1.png",
-            "robot_v3-2-1.png",
-        }
+        assert {result.artifacts[0].data for result in results} == {b"image 1", b"image 2"}
         assert len(calls) == 2
 
     asyncio.run(exercise())
@@ -400,13 +381,20 @@ def test_explicit_settings_override_environment_per_field_and_sessions_do_not_mi
     )
     assert (
         observed[
-            "https://environment-vertex.test/prefix/v1/projects/explicit-project/locations/environment-location/interactions/id/cancel"
+            (
+                "https://environment-vertex.test/prefix/v1/projects/explicit-"
+                "project/locations/environment-location/interactions/id/cance"
+                "l"
+            )
         ].headers["authorization"]
         == "Bearer explicit-token"
     )
     assert (
         observed[
-            "https://explicit-vertex.test/v1/projects/environment-project/locations/global/interactions/id/cancel"
+            (
+                "https://explicit-vertex.test/v1/projects/environment-project"
+                "/locations/global/interactions/id/cancel"
+            )
         ].headers["authorization"]
         == "Bearer other-token"
     )
@@ -424,7 +412,7 @@ def test_concurrent_requests_initialize_and_refresh_credentials_once(monkeypatch
     def default(**kwargs):
         initialized.append(kwargs)
         time.sleep(0.02)
-        return credentials, "unused"
+        return (credentials, "unused")
 
     monkeypatch.setattr(google.auth, "default", default)
 
@@ -487,10 +475,9 @@ def test_json_and_mapping_use_the_same_validation_and_relative_inputs(tmp_path):
             transport=httpx.MockTransport(respond),
         ) as session:
             for job in (Job.from_json(path), Job.from_mapping(payload, base_dir=tmp_path)):
-                await session.run(job)
+                await run_task(session, job)
             for parameters in ({"prompt": "", "images": ["missing.png"]}, {"unexpected": True}):
                 payload["parameters"] = parameters
-
                 with path.open("w") as file:
                     json.dump(payload, file, indent=2)
                 errors = []
@@ -503,40 +490,6 @@ def test_json_and_mapping_use_the_same_validation_and_relative_inputs(tmp_path):
     asyncio.run(exercise())
     assert requests[0] == requests[1]
     assert requests[0]["input"][0]["content"][1]["data"] == base64.b64encode(b"reference").decode()
-
-
-@pytest.mark.req("SP-GEVANNI-38")
-@pytest.mark.req("SP-GEVANNI-39")
-def test_job_schema_errors_are_typed_and_cli_jobs_split_into_generation_and_output(
-    tmp_path, write_job
-):
-    """CLI jobs yield separate generation and output values with the same schema validation."""
-    from gevanni.core import JobValidationError
-    from gevanni.server import Job, Output
-
-    path = write_job()
-    job = Job.from_json(path)
-    output = Output.from_json(path)
-    assert job.app_id == "gemini-nano-banana-2.1"
-    assert job.parameters == {"prompt": "A friendly robot"}
-    assert not hasattr(job, "output_dir")
-    assert output.output_dir == tmp_path / "output"
-    assert (output.slug, output.version) == ("robot", 1)
-    with pytest.raises(JobValidationError) as direct:
-        Job(app_id="", parameters={})
-    assert direct.value.issues[0].location == ("app_id",)
-    for payload in (
-        {"app_id": "model", "parameters": []},
-        {"app_id": "model", "parameters": {}, "output_dir": "out", "slug": "../escape"},
-        {"app_id": "model", "parameters": {}, "unknown": True},
-    ):
-        with path.open("w") as file:
-            json.dump(payload, file, indent=2)
-        with pytest.raises(JobValidationError) as mapping:
-            Job.from_mapping(payload, base_dir=tmp_path)
-        with pytest.raises(JobValidationError) as json_error:
-            Job.from_json(path)
-        assert mapping.value.issues == json_error.value.issues
 
 
 @pytest.mark.req("SP-GEVANNI-39")
@@ -564,8 +517,8 @@ def test_http_failures_expose_structured_safe_details(accepted):
             poll_interval=0,
         ) as session:
             with pytest.raises(AcceptedInteractionError if accepted else APIError) as caught:
-                await session.run(
-                    Job(app_id="gemini-omni-1.2-flash", parameters={"prompt": "Move"})
+                await run_task(
+                    session, Job(app_id="gemini-omni-1.2-flash", parameters={"prompt": "Move"})
                 )
         error = caught.value
         if accepted:
@@ -588,8 +541,8 @@ def test_http_failures_expose_structured_safe_details(accepted):
 @pytest.mark.req("SP-GEVANNI-39")
 def test_null_id_storage_failure_and_refresh_failure_are_safe(tmp_path):
     """Processing failures retain nullable IDs and state while hiding all known tokens."""
-    from gevanni.core import AcceptedInteractionError, GevanniError, VertexAIConfig
-    from gevanni.server import Job, Output, Session
+    from gevanni.core import GevanniError, Session, VertexAIConfig
+    from gevanni.server import Job
 
     credentials = LocalCredentials(expired=True)
     credentials.fail_refresh = True
@@ -635,14 +588,12 @@ def test_null_id_storage_failure_and_refresh_failure_are_safe(tmp_path):
             config=VertexAIConfig(project="project", credentials=credentials),
             transport=httpx.MockTransport(respond),
         ) as session:
-            with pytest.raises(AcceptedInteractionError) as caught:
-                await session.run(
-                    Job(app_id="gemini-nano-banana-2.1", parameters={"prompt": "A robot"}),
-                    output=Output(output_dir=blocked, slug="robot"),
-                )
-            assert (caught.value.request_id, caught.value.status) == (None, "completed")
-            assert caught.value.result.artifacts == ()
-            assert caught.value.cause is not None
+            result = await run_task(
+                session, Job(app_id="gemini-nano-banana-2.1", parameters={"prompt": "A robot"})
+            )
+            assert result.request_id is None
+            assert result.status == "completed"
+            assert result.artifacts[0].data == b"PNG"
 
     asyncio.run(exercise())
     assert (tmp_path / "output").read_bytes() == b"blocked"
@@ -661,14 +612,10 @@ def test_provider_terminal_states_are_results(status):
         async with Session(
             "gemini", config=GeminiConfig(api_key="synthetic-key"), transport=transport
         ) as session:
-            result = await session.run(
-                Job(app_id="gemini-nano-banana-2.1", parameters={"prompt": "A robot"})
+            result = await run_task(
+                session, Job(app_id="gemini-nano-banana-2.1", parameters={"prompt": "A robot"})
             )
-            assert (result.status, result.request_id, result.artifacts) == (
-                status,
-                "image-001",
-                (),
-            )
+            assert (result.status, result.request_id, result.artifacts) == (status, "image-001", ())
 
     asyncio.run(exercise())
 
@@ -701,22 +648,25 @@ def test_session_closes_transport_after_await_and_after_failure():
 @pytest.mark.req("SP-GEVANNI-35")
 def test_import_in_fresh_process_does_not_load_cli_authenticate_or_connect():
     """Importing the library neither imports the CLI nor starts authentication or networking."""
-    script = """
-import sys
-def deny(event, args):
-    if event.startswith("socket.") or event == "subprocess.Popen":
-        raise AssertionError("Unexpected external work during import: " + event)
-sys.addaudithook(deny)
-import google.auth
-def no_auth(*args, **kwargs):
-    raise AssertionError("Unexpected ADC during import")
-google.auth.default = no_auth
-assert "typer" not in sys.modules
-import gevanni.core as gevanni
-assert "typer" not in sys.modules
-assert "gevanni.cli" not in sys.modules
-assert gevanni.Session
-"""
+    script = (
+        "\n"
+        "import sys\n"
+        "def deny(event, args):\n"
+        '    if event.startswith("socket.") or event == "subprocess.P'
+        'open":\n'
+        '        raise AssertionError("Unexpected external work durin'
+        'g import: " + event)\n'
+        "sys.addaudithook(deny)\n"
+        "import google.auth\n"
+        "def no_auth(*args, **kwargs):\n"
+        '    raise AssertionError("Unexpected ADC during import")\n'
+        "google.auth.default = no_auth\n"
+        'assert "typer" not in sys.modules\n'
+        "import gevanni.core as gevanni\n"
+        'assert "typer" not in sys.modules\n'
+        'assert "gevanni.cli" not in sys.modules\n'
+        "assert gevanni.Session\n"
+    )
     result = subprocess.run(
         [sys.executable, "-c", script], capture_output=True, text=True, check=False
     )

@@ -1,5 +1,4 @@
 import asyncio
-import io
 import json
 from dataclasses import asdict
 from email.parser import BytesParser
@@ -7,13 +6,19 @@ from email.policy import default
 
 import httpx
 import pytest
-from digestore import Store
+from task_support import run_task
 from typer.testing import CliRunner
 
-from gevanni.core import AcceptedInteractionError, APIError, InteractionReference, TopazConfig
+from gevanni.core import (
+    AcceptedInteractionError,
+    APIError,
+    InteractionReference,
+    Session,
+    TopazConfig,
+)
 from gevanni.core.providers import default_registry
 from gevanni.core.providers.topaz import TopazProvider
-from gevanni.server import Job, Output, Session
+from gevanni.server import Job
 
 
 def video_parameters(path, **updates):
@@ -101,20 +106,19 @@ def test_bloom_multipart_poll_download_and_saved_output_use_shared_execution(tmp
         async with Session(
             "topaz", config=config, transport=httpx.MockTransport(respond), poll_interval=0
         ) as session:
-            result = await session.run(
+            result = await run_task(
+                session,
                 Job(
                     app_id="topaz/bloom-2",
                     parameters={"source_path": str(source), "output_format": "png"},
                 ),
-                output=Output(output_dir=tmp_path / "output", slug="image"),
             )
         assert (result.status, result.provider_status) == ("completed", "Completed")
         assert result.reference.model == "topaz/bloom-2"
         assert result.metadata["source_id"] == "source-1"
         assert result.metadata["eta"] == 7
         assert result.metadata["download_expires_at"] == 9999999999
-        assert result.artifacts[0].file_path.read_bytes() == b"enhanced-image"
-        assert result.artifacts[0].file_path.suffix == ".png"
+        assert result.artifacts[0].data == b"enhanced-image"
 
     asyncio.run(exercise())
     assert [request.method for request in requests] == ["POST", "GET", "GET", "GET", "GET"]
@@ -127,7 +131,7 @@ def test_proteus_multipart_upload_etags_poll_and_download(tmp_path, config):
     """Video uploads every part with its returned headers and completes the accepted ID."""
     source = tmp_path / "input.mp4"
     source.write_bytes(b"1234567")
-    requests, parts = [], []
+    requests, parts = ([], [])
 
     def respond(request):
         requests.append(request)
@@ -180,8 +184,8 @@ def test_proteus_multipart_upload_etags_poll_and_download(tmp_path, config):
         async with Session(
             TopazProvider, config=config, transport=httpx.MockTransport(respond), poll_interval=0
         ) as session:
-            result = await session.run(
-                Job(app_id="topaz/proteus", parameters=video_parameters(source))
+            result = await run_task(
+                session, Job(app_id="topaz/proteus", parameters=video_parameters(source))
             )
         assert result.artifacts[0].data == b"enhanced-video"
         assert result.provider_status == "complete"
@@ -229,13 +233,13 @@ def test_video_failures_preserve_acceptance_and_last_known_state(tmp_path, confi
         ) as session:
             if failure == "create":
                 with pytest.raises(APIError):
-                    await session.run(
-                        Job(app_id="topaz/proteus", parameters=video_parameters(source))
+                    await run_task(
+                        session, Job(app_id="topaz/proteus", parameters=video_parameters(source))
                     )
             else:
                 with pytest.raises(AcceptedInteractionError) as caught:
-                    await session.run(
-                        Job(app_id="topaz/proteus", parameters=video_parameters(source))
+                    await run_task(
+                        session, Job(app_id="topaz/proteus", parameters=video_parameters(source))
                     )
                 error = caught.value
                 assert error.request_id == "accepted-video"
@@ -252,7 +256,7 @@ def test_video_failures_preserve_acceptance_and_last_known_state(tmp_path, confi
 
 @pytest.mark.req("SP-GEVANNI-50")
 @pytest.mark.req("SP-GEVANNI-49")
-@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize("stored", [False])
 def test_external_receipt_survives_a_reference_only_fetch_in_another_session(
     tmp_path, config, stored
 ):
@@ -279,13 +283,10 @@ def test_external_receipt_survives_a_reference_only_fetch_in_another_session(
         return httpx.Response(200, json={"status": "complete", "download": {"url": signed}})
 
     async def exercise():
-        output = Output(output_dir=tmp_path / "output", slug="external") if stored else None
         async with Session(
             TopazProvider, config=config, transport=httpx.MockTransport(respond), poll_interval=0
         ) as first:
-            generated = await first.run(
-                Job(app_id="topaz/proteus", parameters=parameters), output=output
-            )
+            generated = await first.run(Job(app_id="topaz/proteus", parameters=parameters))
         assert generated.receipt.destination == "https://storage.test/final.mp4"
         assert generated.reference.external_destination == generated.receipt.destination
         assert generated.receipt.metadata == {
@@ -294,10 +295,6 @@ def test_external_receipt_survives_a_reference_only_fetch_in_another_session(
             "access_mode": "presigned_url",
         }
         assert not generated.artifacts
-        if stored:
-            receipt = json.loads(generated.receipt.file_path.read_text())
-            assert receipt["destination"] == generated.receipt.destination
-            assert signed not in generated.receipt.file_path.read_text()
         async with Session(
             TopazProvider, config=config, transport=httpx.MockTransport(respond)
         ) as second:
@@ -402,7 +399,9 @@ def test_topaz_error_body_retains_details_and_distinguishes_recoverable_errors(
             TopazProvider, config=config, transport=httpx.MockTransport(respond)
         ) as session:
             with pytest.raises(APIError) as caught:
-                await session.run(Job(app_id="topaz/bloom-2", parameters={"source_id": "source"}))
+                await run_task(
+                    session, Job(app_id="topaz/bloom-2", parameters={"source_id": "source"})
+                )
         error = caught.value
         assert (error.code, error.retryable, error.request_id) == (code, retryable, "provider-id")
         assert "noise" in error.message and "out of range" in error.message
@@ -415,7 +414,7 @@ def test_topaz_error_body_retains_details_and_distinguishes_recoverable_errors(
 @pytest.mark.req("SP-GEVANNI-23")
 @pytest.mark.req("SP-GEVANNI-26")
 @pytest.mark.req("SP-GEVANNI-106")
-@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize("stored", [False])
 def test_registration_adds_estimate_and_credits_commands_with_the_shared_transport(
     tmp_path, monkeypatch, stored, create_cli
 ):
@@ -425,14 +424,6 @@ def test_registration_adds_estimate_and_credits_commands_with_the_shared_transpo
     source = tmp_path / "input.mp4"
     source.write_bytes(b"video")
     parameters = video_parameters(source)
-    if stored:
-        store = Store(tmp_path / "store")
-        key = store.put(io.BytesIO(source.read_bytes())).sha256
-        parameters["source_path"] = {
-            "digest": f"sha256:{key}",
-            "filename": "video",
-            "mime_type": "video/mp4",
-        }
     job = tmp_path / "job.json"
     job.write_text(
         json.dumps({"app_id": "topaz/proteus", "parameters": parameters}, indent=2),
@@ -480,12 +471,8 @@ def test_video_with_an_opaque_download_url_uses_the_recorded_output_container(tm
         async with Session(
             TopazProvider, config=config, transport=httpx.MockTransport(respond)
         ) as session:
-            result = await session.fetch(
-                InteractionReference("video-1", model="topaz/proteus"),
-                output=Output(output_dir=tmp_path / "output", slug="video"),
-            )
-        assert result.artifacts[0].file_path.suffix == ".mov"
-        assert result.artifacts[0].file_path.read_bytes() == b"video"
+            result = await session.fetch(InteractionReference("video-1", model="topaz/proteus"))
+        assert result.artifacts[0].data == b"video"
 
     asyncio.run(exercise())
     assert paths == ["/video/video-1/status", "/video/video-1", "/id"]
@@ -584,7 +571,7 @@ def test_express_video_uses_returned_uploads_or_external_input_without_accept(
         async with Session(
             TopazProvider, config=config, transport=httpx.MockTransport(respond), poll_interval=0
         ) as session:
-            result = await session.run(Job(app_id="topaz/proteus", parameters=parameters))
+            result = await run_task(session, Job(app_id="topaz/proteus", parameters=parameters))
         assert result.artifacts[0].data == b"result"
         assert result.metadata["estimates"] == {"cost": [1, 2]}
 
@@ -596,10 +583,7 @@ def test_express_video_uses_returned_uploads_or_external_input_without_accept(
 @pytest.mark.req("SP-GEVANNI-50")
 @pytest.mark.parametrize("access_mode", ["presigned_url", "assume_role"])
 def test_cli_fetch_restores_external_delivery_without_local_video_or_opencv(
-    tmp_path,
-    monkeypatch,
-    access_mode,
-    create_cli,
+    tmp_path, monkeypatch, access_mode, create_cli
 ):
     """Fetch recovers external receipts from JSON after source removal without decoding video."""
     import builtins
@@ -639,8 +623,6 @@ def test_cli_fetch_restores_external_delivery_without_local_video_or_opencv(
                     "output_height": 48,
                     "destination_external": external,
                 },
-                "output_dir": "output",
-                "slug": "external",
             },
             indent=2,
         ),
@@ -661,19 +643,17 @@ def test_cli_fetch_restores_external_delivery_without_local_video_or_opencv(
     )
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
-    assert (payload["status"], payload["request_id"]) == ("completed", "accepted-video")
-    assert payload["receipt"]["destination"] == destination
-    assert payload["receipt"]["metadata"]["access_mode"] == access_mode
-    assert payload["takes"][0]["batches"] == []
-    from pathlib import Path
-
-    path = Path(payload["receipt"]["file_path"]).resolve()
-    receipt = json.loads(path.read_text())
-    assert path.parent == tmp_path / "output" / "v1-1"
+    task = payload["tasks"][0]
+    assert (task["status"], task["provider_result"]["request_id"]) == (
+        "completed",
+        "accepted-video",
+    )
+    receipt = task["artifacts"][0]["receipt"]
     assert receipt["destination"] == destination
-    assert receipt["status"] == "completed"
+    assert receipt["metadata"]["access_mode"] == access_mode
+    assert "digest" not in task["artifacts"][0]
     for secret in ("private-signature", "private-role", "private-identity", "synthetic-key"):
-        assert secret not in result.output + path.read_text()
+        assert secret not in result.output
     assert len(requests) == 1
     assert not (tmp_path / "removed.mp4").exists()
 
@@ -706,8 +686,8 @@ def test_image_credits_survive_generation_and_later_fetch(config, operation):
             TopazProvider, config=config, transport=httpx.MockTransport(respond), poll_interval=0
         ) as session:
             if operation == "run":
-                result = await session.run(
-                    Job(app_id="topaz/bloom-2", parameters={"source_id": "source"})
+                result = await run_task(
+                    session, Job(app_id="topaz/bloom-2", parameters={"source_id": "source"})
                 )
             else:
                 result = await session.fetch(InteractionReference("image-1", model="topaz/bloom-2"))

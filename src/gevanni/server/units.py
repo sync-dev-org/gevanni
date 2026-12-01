@@ -1,78 +1,25 @@
-"""Validated generation units and the lifetime of their shared storage layout."""
+"""Expand a validated job once, retaining settled values and written input spelling."""
 
 import copy
 import json
 import random
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Self
+from typing import Any
 
 from pydantic import BaseModel
 
-from gevanni.core.errors import validation_error
-from gevanni.core.inputs import InputFile
-from gevanni.core.jobs import parameter_secrets
-from gevanni.core.models import Model
-from gevanni.core.providers.base import Provider
-from gevanni.core.results import redact_value
-from gevanni.server.matrix import (
-    _Cell,
-    _cell_completed,
-    _cell_job,
-    _matrix_lock,
-    _matrix_take,
-    _validated_cells,
-    _write_child,
+from gevanni.core import (
+    InputFile,
+    Model,
+    Provider,
+    parameter_secrets,
+    redact_value,
+    validation_error,
 )
-from gevanni.server.media import _make_output_dir, _output_stem, next_take
-from gevanni.server.schema import Job, Output, StoredJob
-
-
-def _require_plain(job: Job, *, single: bool = False) -> None:
-    if job.matrix_axes is not None:
-        raise validation_error(ValueError("Use run_matrix for jobs with matrix_axes"))
-    if single and job.iterations != 1:
-        raise validation_error(ValueError("Use run_all for jobs with multiple iterations"))
-
-
-def _validated_parameters(provider, job, *, store=None) -> Model:
-    _require_plain(job)
-    parameters = provider.validate(job, store=store)
-    if job.iterations > 1 and parameters.external_destination() is not None:
-        raise validation_error(
-            ValueError("Multiple generations target the same external destination")
-        )
-    return parameters
-
-
-def _job_payload(job: Job | Output) -> dict[str, Any]:
-    payload = job.model_dump(mode="json")
-    if isinstance(job, Output):
-        payload["output_dir"] = job._output_dir_value
-    return payload
-
-
-def _restore(value, context, secrets):
-    if isinstance(value, str) and "[REDACTED]" in value:
-        if context is None:
-            raise validation_error(ValueError("Redacted unit values require execution context"))
-        if isinstance(context, str):
-            secrets.add(context)
-        return context
-    if isinstance(value, dict):
-        return {
-            k: _restore(v, context.get(k) if isinstance(context, Mapping) else None, secrets)
-            for k, v in value.items()
-        }
-    if isinstance(value, list):
-        return [
-            _restore(
-                v, context[i] if isinstance(context, list) and i < len(context) else None, secrets
-            )
-            for i, v in enumerate(value)
-        ]
-    return value
+from gevanni.server.matrix import validated_cells
+from gevanni.server.schema import Job
 
 
 def _written_parameters(value, written, paths):
@@ -109,60 +56,31 @@ def _written_parameters(value, written, paths):
     return value
 
 
-def _replay_parameters(value, stored, paths):
-    """Rebase input paths through job validation and retain all other settled values."""
-    if isinstance(value, BaseModel):
-        return type(value).model_construct(
-            _fields_set=value.model_fields_set,
-            **{
-                name: _replay_parameters(getattr(value, name), stored[name], paths)
-                for name in type(value).model_fields
-            },
-        )
-    if isinstance(value, Path | InputFile) or (isinstance(value, str) and value in paths):
-        return value
-    if isinstance(value, list | tuple):
-        return type(value)(
-            _replay_parameters(v, saved, paths) for v, saved in zip(value, stored, strict=True)
-        )
-    if isinstance(value, dict):
-        return {k: _replay_parameters(v, stored[k], paths) for k, v in value.items()}
-    return stored
-
-
 @dataclass(frozen=True)
 class GenerationUnit:
-    """One fixed generation; JSON retains written paths and omits known credentials."""
-
-    job: Job = field(repr=False)
-    parameters: Model | None = field(default=None, repr=False)
-    output: Output | None = field(default=None, repr=False)
-    iteration: int | None = 1
-    cell: int | None = None
-    coords: dict[str, Any] | None = None
-    take: int | None = None
-    skipped: bool = False
+    number: int
+    job: Job
+    label: dict[str, Any] | None = None
+    parameters: Model | None = None
     _secrets: frozenset[str] = field(default_factory=frozenset, repr=False)
-    _parameter_values: dict[str, Any] | None = field(default=None, repr=False)
-    _local_paths: frozenset[str] = field(default_factory=frozenset, repr=False)
+    explicit_fields: Any = None
 
-    def to_json(self, *, secrets: Iterable[str] = ()) -> str:
-        """Serialize without base directories, credentials, or resolved input paths."""
+    @property
+    def secrets(self):
+        return self._secrets
+
+    def to_json(self, *, secrets=()) -> str:
         return json.dumps(
             redact_value(
                 {
-                    "job": _job_payload(self.job),
-                    "parameters": _written_parameters(
-                        self.parameters, self.job.parameters, self._local_paths
-                    )
-                    if self.parameters is not None
-                    else self._parameter_values,
-                    "output": _job_payload(self.output) if self.output is not None else None,
-                    "iteration": self.iteration,
-                    "cell": self.cell,
-                    "coords": self.coords,
-                    "take": self.take,
-                    "skipped": self.skipped,
+                    "number": self.number,
+                    "label": self.label,
+                    "job": self.job.model_dump(mode="json"),
+                    "explicit_fields": (
+                        _explicit_fields(self.parameters)
+                        if self.parameters is not None
+                        else self.explicit_fields
+                    ),
                 },
                 self._secrets.union(secrets),
             ),
@@ -171,176 +89,154 @@ class GenerationUnit:
         )
 
     @classmethod
-    def from_json(
-        cls,
-        content: str,
-        *,
-        base_dir: Path,
-        output_base_dir: Path | None = None,
-        context: Mapping[str, Any] | None = None,
-    ) -> Self:
-        """Restore paths against caller bases and redacted job fields from context."""
-        payload = json.loads(content)
+    def from_json(cls, content: str, *, base_dir: Path, context=None):
+        value = json.loads(content)
         secrets = set()
-        job_payload = _restore(payload.pop("job"), context, secrets)
-        parameter_values = _restore(
-            payload.pop("parameters"),
-            context.get("parameters") if context is not None else None,
-            secrets,
-        )
-        output_payload = payload.pop("output")
-        job_type = StoredJob if "output_dir" in job_payload else Job
-        job = job_type.from_mapping(job_payload, base_dir=base_dir)
-        output = (
-            Output.from_mapping(output_payload, base_dir=output_base_dir or base_dir)
-            if output_payload is not None
-            else None
-        )
+
+        def restore(item, given):
+            if isinstance(item, str) and "[REDACTED]" in item:
+                if not isinstance(given, str):
+                    raise validation_error(
+                        ValueError(
+                            "Cannot recover task: job credentials are unavailable "
+                            "after service restart"
+                        )
+                    )
+                secrets.add(given)
+                return given
+            if isinstance(item, dict):
+                return {
+                    k: restore(v, given.get(k) if isinstance(given, dict) else None)
+                    for k, v in item.items()
+                }
+            if isinstance(item, list):
+                return [
+                    restore(v, given[i] if isinstance(given, list) and i < len(given) else None)
+                    for i, v in enumerate(item)
+                ]
+            return item
+
+        job = Job.from_mapping(restore(value["job"], context), base_dir=base_dir)
         return cls(
-            job=job,
-            output=output,
+            value["number"],
+            job,
+            value["label"],
             _secrets=frozenset(secrets),
-            _parameter_values=parameter_values,
-            **payload,
+            explicit_fields=value.get("explicit_fields"),
         )
+
+
+def _explicit_fields(value):
+    """Record field names, including nested models, without duplicating parameter values."""
+    if isinstance(value, BaseModel):
+        return {
+            "fields": sorted(value.model_fields_set),
+            "children": {
+                name: _explicit_fields(getattr(value, name)) for name in type(value).model_fields
+            },
+        }
+    if isinstance(value, Mapping):
+        return {"items": {name: _explicit_fields(item) for name, item in value.items()}}
+    if isinstance(value, list | tuple):
+        return [_explicit_fields(item) for item in value]
+    return None
+
+
+def _explicit_values(value, fields):
+    if fields is None:
+        return value
+    if isinstance(value, Mapping):
+        names = fields.get("fields", value.keys())
+        children = fields["children"] if "fields" in fields else fields["items"]
+        return {name: _explicit_values(value[name], children.get(name)) for name in names}
+    if isinstance(value, list | tuple):
+        return [_explicit_values(item, child) for item, child in zip(value, fields, strict=True)]
+    return value
+
+
+def prepare_unit(unit, provider, *, store=None, original_job=None):
+    """Validate written inputs once and replay the task's fixed values for both execution paths."""
+    if unit.parameters is not None:
+        return unit
+    if original_job is not None:
+        # A service task shares its parent's original job instead of storing a second copy.
+        unit = GenerationUnit.from_json(unit.to_json(), base_dir=unit.job.base_dir)
+        written = copy.deepcopy(original_job["parameters"])
+        for name, value in (unit.label or {}).items():
+            if value is not None:
+                written[name] = copy.deepcopy(value)
+        seed_field = provider.model_for(unit.job.app_id).seed_field
+        if seed_field:
+            written[seed_field] = unit.job.parameters[seed_field]
+    else:
+        written = _explicit_values(unit.job.parameters, unit.explicit_fields)
+    original = Job.from_mapping(
+        {"app_id": unit.job.app_id, "parameters": written}, base_dir=unit.job.base_dir
+    )
+    parameters = provider.validate(original, store=store)
+    local_paths = {str(path) for path in provider.local_inputs(parameters)}
+    parameters = replay_parameters(parameters, unit.job.parameters, local_paths)
+    return replace(unit, parameters=parameters)
 
 
 class GenerationPlan:
-    """Inspect validated units, then enter to allocate and protect matrix storage.
-
-    Execute all saved matrix units before leaving the context. The lock spans
-    the complete run, so a queued invocation can resume its predecessor's cells.
-    """
-
-    def __init__(
-        self,
-        provider: Provider | type[Provider],
-        job: Job,
-        *,
-        output: Output | None = None,
-        secrets: Iterable[str] = (),
-        store=None,
-    ) -> None:
-        self.output = output if output is not None else job if isinstance(job, StoredJob) else None
-        self._cells = (
-            _validated_cells(provider, job, store=store) if job.matrix_axes is not None else None
+    def __init__(self, provider: type[Provider], job: Job, *, secrets=(), store=None):
+        cells = validated_cells(provider, job, store=store) if job.matrix_axes else None
+        pairs = (
+            [(c.job, c.parameters, c.label) for c in cells]
+            if cells
+            else [(job, provider.validate(job, store=store), None)] * job.iterations
         )
-        generations = (
-            [(c.job, c.parameters) for c in self._cells]
-            if self._cells is not None
-            else [(job, _validated_parameters(provider, job, store=store))] * job.iterations
-        )
+        destinations = [p.external_destination() for _, p, _ in pairs if p.external_destination()]
+        if len(destinations) != len(set(destinations)):
+            raise validation_error(
+                ValueError("Multiple tasks target the same external destination")
+            )
         automatic = [
-            p.seed_field is not None and j.parameters.get(p.seed_field) is None
-            for j, p in generations
+            p.seed_field is not None and j.parameters.get(p.seed_field) is None for j, p, _ in pairs
         ]
         seeds = iter(random.sample(range(2**31), sum(automatic)))
         units = []
-        for index, ((child, parameters), assign) in enumerate(
-            zip(generations, automatic, strict=True)
+        self.secrets = set(secrets)
+        for number, ((child, parameters, label), assign) in enumerate(
+            zip(pairs, automatic, strict=True), 1
         ):
-            if assign:
-                parameters = type(parameters).model_validate(
-                    {**child.parameters, parameters.seed_field: next(seeds)},
-                    context={"base_dir": child.base_dir, "store": store},
-                )
             values = copy.deepcopy(child.parameters)
-            if parameters.seed_field is not None:
-                values[parameters.seed_field] = getattr(parameters, parameters.seed_field)
-            child = child.model_copy(update={"parameters": values, "iterations": 1})
-            cell = self._cells[index] if self._cells is not None else None
-            units.append(
-                GenerationUnit(
-                    child,
-                    parameters,
-                    self.output,
-                    iteration=None if cell else index + 1,
-                    cell=cell.cell if cell else None,
-                    coords=cell.coords if cell else None,
-                    _secrets=frozenset(set(secrets) | parameter_secrets(parameters)),
-                    _local_paths=frozenset(
-                        str(path)
-                        for path in provider.local_inputs(parameters)
-                        if isinstance(path, Path)
-                    ),
+            if assign:
+                values[parameters.seed_field] = next(seeds)
+                parameters = type(parameters).model_validate(
+                    values, context={"base_dir": child.base_dir, "store": store}
                 )
+            paths = {str(p) for p in provider.local_inputs(parameters) if isinstance(p, Path)}
+            fixed = _written_parameters(parameters, child.parameters, paths)
+            self.secrets.update(parameter_secrets(parameters))
+            settled = child.model_copy(
+                update={"parameters": fixed, "iterations": 1, "matrix_axes": None}
+            )
+            units.append(
+                GenerationUnit(number, settled, label, parameters, frozenset(self.secrets))
             )
         self.units = tuple(units)
-        self._lock = None
-        self._entered = False
 
-    @classmethod
-    def _from_units(cls, provider, units, *, store=None):
-        """Reuse persisted units without expanding jobs or assigning seeds again."""
-        plan = object.__new__(cls)
-        plan.units = tuple(units)
-        plan.output = units[0].output if units else None
-        plan._cells = None
-        plan._lock = None
-        plan._entered = False
-        if units and units[0].cell is not None and any(u.take is None for u in units):
-            restored = []
-            for unit in units:
-                parameters = provider.validate(unit.job, store=store)
-                if unit._parameter_values is not None:
-                    paths = {str(path) for path in provider.local_inputs(parameters)}
-                    parameters = _replay_parameters(parameters, unit._parameter_values, paths)
-                restored.append(replace(unit, parameters=parameters))
-            plan.units = tuple(restored)
-            plan._cells = tuple(_Cell(u.cell, u.coords, u.job, u.parameters) for u in plan.units)
-        return plan
 
-    def _reserve_plain(self):
-        """Reserve durable service layouts before sending, using the normal take rule."""
-        units = []
-        for unit in self.units:
-            if unit.take is None:
-                take = next_take(unit.output.output_dir)
-                while True:
-                    try:
-                        _make_output_dir(_output_stem(unit.output, take).parent)
-                        break
-                    except FileExistsError:
-                        take += 1
-                unit = replace(unit, take=take)
-            units.append(unit)
-        self.units = tuple(units)
-        return self.units
-
-    async def __aenter__(self) -> tuple[GenerationUnit, ...]:
-        if self._entered:
-            raise RuntimeError("The generation plan is already entered")
-        self._entered = True
-        if self.output is None:
-            return self.units
-        if self.units[0].cell is None:
-            return self.units
-        self._lock = _matrix_lock(self.output)
-        try:
-            await self._lock.acquire()
-        except BaseException:
-            self._lock = None
-            raise
-        try:
-            if self._cells is None:
-                return self.units
-            take = _matrix_take(self.output, self._cells)
-            units = []
-            for cell, unit in zip(self._cells, self.units, strict=True):
-                skipped = _cell_completed(self.output, cell.cell, take)
-                child = _cell_job(cell, unit.parameters, self.output, take)
-                unit = replace(unit, job=child, take=take, skipped=skipped)
-                if not skipped:
-                    _write_child(cell, self.output, take, child, secrets=unit._secrets)
-                units.append(unit)
-            self.units = tuple(units)
-            return self.units
-        except BaseException:
-            self._lock.release()
-            self._lock = None
-            raise
-
-    async def __aexit__(self, *args: Any) -> None:
-        if self._lock is not None:
-            self._lock.release()
-            self._lock = None
+def replay_parameters(value, stored, local_paths):
+    """Reuse fixed values while keeping validated input objects and explicitly supplied fields."""
+    if isinstance(value, InputFile | Path) or isinstance(value, str) and value in local_paths:
+        return value
+    if isinstance(value, BaseModel):
+        return type(value).model_construct(
+            _fields_set=value.model_fields_set,
+            **{
+                name: replay_parameters(getattr(value, name), stored[name], local_paths)
+                for name in type(value).model_fields
+            },
+        )
+    if isinstance(value, list | tuple):
+        return type(value)(
+            replay_parameters(v, saved, local_paths) for v, saved in zip(value, stored, strict=True)
+        )
+    if isinstance(value, dict):
+        return {
+            key: replay_parameters(item, stored[key], local_paths) for key, item in value.items()
+        }
+    return stored

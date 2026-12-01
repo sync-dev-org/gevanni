@@ -11,10 +11,10 @@ from gevanni.core.errors import public_error, validation_error
 from gevanni.core.http import RestClient
 from gevanni.core.inputs import InputFile, materialize
 from gevanni.core.jobs import parameter_secrets
-from gevanni.core.providers.topaz.models import ImageJobConfig, _opencv
+from gevanni.core.providers.topaz.models import ImageJobConfig
 from gevanni.core.results import redact_value
+from gevanni.server.paths import resolve_path
 from gevanni.server.schema import Job
-from gevanni.server.validation import resolve_path
 
 
 @asynccontextmanager
@@ -57,8 +57,6 @@ async def upload_file(provider_type, upload, *, transport):
 def _estimate_parameters(provider_type, payload, root, store):
     try:
         job = Job.from_mapping(payload, base_dir=root)
-        if "output_dir" in payload:
-            resolve_path(root, payload["output_dir"])
         parameters = provider_type.validate(job, store=store)
         for path in provider_type.local_inputs(parameters):
             if not isinstance(path, InputFile):
@@ -72,7 +70,11 @@ def _image_fields(parameters):
     if parameters.source_file is None:
         raise ValueError("Image estimate requires source_path")
     with materialize(parameters.source_file) as source:
-        image = _opencv().imread(str(source))
+        try:
+            import cv2
+        except ModuleNotFoundError:
+            raise ValueError("Install gevanni[media] to read local media metadata") from None
+        image = cv2.imread(str(source))
     if image is None:
         raise ValueError("Could not read source image dimensions")
     height, width = image.shape[:2]

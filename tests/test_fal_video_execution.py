@@ -1,15 +1,16 @@
-"""Video, image and music endpoints use gevanni's shared fal path."""
+"Video, image and music endpoints use gevanni's shared fal path."
 
 import asyncio
 import json
 
 import httpx
 import pytest
+from task_support import run_iterations
 from typer.testing import CliRunner
 
-from gevanni.core import FalConfig, JobValidationError
+from gevanni.core import FalConfig, JobValidationError, Session
 from gevanni.core.providers.fal import FalProvider
-from gevanni.server import Job, Output, Session
+from gevanni.server import Job
 
 APP_IDS = [
     "lightricks/ltx-2.5/alpha-gen",
@@ -157,12 +158,7 @@ def test_video_families_validate_jobs_and_reject_unknown_fields_without_credenti
     schema = FalProvider.model_for(app_id).model_json_schema()
     assert "app_id" not in schema["properties"]
     path = tmp_path / "job.json"
-    job = {
-        "app_id": app_id,
-        "parameters": parameters,
-        "output_dir": str(tmp_path / "output"),
-        "slug": "sample",
-    }
+    job = {"app_id": app_id, "parameters": parameters}
     for invalid in (False, True):
         job["parameters"] = {**parameters, **({"unknown_option": True} if invalid else {})}
         with path.open("w") as stream:
@@ -237,26 +233,21 @@ def test_video_families_send_parameters_to_the_selected_endpoint_and_save_each_t
             config=FalConfig(api_key="test-key", base_url="https://queue.test"),
             transport=httpx.MockTransport(respond),
         ) as session:
-            results = await session.run_all(
-                Job(app_id=app_id, parameters=parameters, iterations=2),
-                output=Output(output_dir=tmp_path, slug="sample"),
+            results = await run_iterations(
+                session, Job(app_id=app_id, parameters=parameters, iterations=2)
             )
         assert len(results) == len(submissions) == 2
         if seed_field:
             seeds = [item[seed_field] for item in submissions]
             assert seeds[0] != seeds[1]
             assert [r.metadata[seed_field] for r in results] == seeds
-        for take, (submission, result) in enumerate(zip(submissions, results, strict=True), 1):
+        for _take, (submission, result) in enumerate(zip(submissions, results, strict=True), 1):
             assert {
                 key: value for key, value in submission.items() if key != seed_field
             } == expected
             assert "app_id" not in submission
             assert len(result.artifacts) == artifact_count
-            for batch, artifact in enumerate(result.artifacts, 1):
-                assert (
-                    artifact.file_path
-                    == tmp_path / f"v1-{take}" / f"sample_v1-{take}-{batch}{suffix}"
-                )
-                assert artifact.file_path.read_bytes() == content
+            for _batch, artifact in enumerate(result.artifacts, 1):
+                assert artifact.data == content
 
     asyncio.run(exercise())

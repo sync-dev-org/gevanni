@@ -6,7 +6,7 @@ export default defineConfig({
   build: { outDir: '../src/gevanni/server/webui', emptyOutDir: true },
   server: {
     host: '127.0.0.1',
-    proxy: { '/api': 'http://127.0.0.1:8000' },
+    proxy: { '/api': { target: 'http://127.0.0.1:8000', changeOrigin: false } },
   },
   test: { environment: 'jsdom', setupFiles: ['src/testSetup.ts'] },
 })

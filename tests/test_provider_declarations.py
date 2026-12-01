@@ -1,16 +1,16 @@
 import asyncio
 import base64
 import json
-from pathlib import Path
 
 import httpx
 import pytest
 from provider_example import ExampleConfig, ExampleModel, ExampleProvider
+from task_support import run_task
 from typer.testing import CliRunner
 
-from gevanni.core import APIError, GeminiConfig, GevanniError, JobValidationError
+from gevanni.core import APIError, GeminiConfig, GevanniError, JobValidationError, Session
 from gevanni.core.providers import ProviderRegistry
-from gevanni.server import Job, Session
+from gevanni.server import Job
 
 
 @pytest.mark.req("SP-GEVANNI-26")
@@ -42,19 +42,15 @@ def test_declared_provider_settings_assemble_sessions_without_provider_branches(
         assert request.headers["X-Example-Key"] == expected_key
         assert json.loads(request.content) == {"prompt": "Draw"}
         return httpx.Response(
-            200,
-            json={
-                "state": "ready",
-                "images": [{"data": base64.b64encode(b"PNG").decode()}],
-            },
+            200, json={"state": "ready", "images": [{"data": base64.b64encode(b"PNG").decode()}]}
         )
 
     async def exercise():
         async with Session(
             ExampleProvider, config=config, transport=httpx.MockTransport(respond)
         ) as session:
-            result = await session.run(
-                Job(app_id=ExampleModel.app_id, parameters={"prompt": "Draw"})
+            result = await run_task(
+                session, Job(app_id=ExampleModel.app_id, parameters={"prompt": "Draw"})
             )
             assert (result.request_id, result.status, result.provider_status) == (
                 None,
@@ -102,7 +98,9 @@ def test_declared_configuration_rejects_another_provider_type_before_transport()
             transport=httpx.MockTransport(respond),
         ) as session:
             with pytest.raises(GevanniError, match="example requires ExampleConfig"):
-                await session.run(Job(app_id=ExampleModel.app_id, parameters={"prompt": "Draw"}))
+                await run_task(
+                    session, Job(app_id=ExampleModel.app_id, parameters={"prompt": "Draw"})
+                )
 
     asyncio.run(exercise())
 
@@ -124,7 +122,9 @@ def test_declared_provider_secrets_redact_http_failures(monkeypatch, explicit):
             transport=httpx.MockTransport(respond),
         ) as session:
             with pytest.raises(APIError) as caught:
-                await session.run(Job(app_id=ExampleModel.app_id, parameters={"prompt": "Draw"}))
+                await run_task(
+                    session, Job(app_id=ExampleModel.app_id, parameters={"prompt": "Draw"})
+                )
             assert caught.value.status_code == 400
             assert caught.value.code == "bad-[REDACTED]"
             assert caught.value.message == "[REDACTED]"
@@ -167,16 +167,7 @@ def test_one_provider_registration_adds_cli_generation_recovery_and_storage(
     transport = httpx.MockTransport(respond)
     app = create_cli(registry=registry, transport=transport)
     path = tmp_path / "job.json"
-    path.write_text(
-        json.dumps(
-            {
-                "app_id": "example-image",
-                "parameters": {"prompt": "Draw"},
-                "output_dir": "output",
-                "slug": "example",
-            }
-        )
-    )
+    path.write_text(json.dumps({"app_id": "example-image", "parameters": {"prompt": "Draw"}}))
     runner = CliRunner()
     valid = runner.invoke(app, ["example", "validate", "-c", str(path)])
     assert valid.exit_code == 0, valid.output
@@ -193,19 +184,19 @@ def test_one_provider_registration_adds_cli_generation_recovery_and_storage(
         outcome = runner.invoke(app, arguments)
         assert outcome.exit_code == 0, outcome.output
         payload = json.loads(outcome.stdout)
-        assert (payload["request_id"], payload["status"]) == ("example-1", "completed")
-        saved = Path(payload["takes"][0]["batches"][0]["file_path"]).resolve()
-        assert saved.read_bytes() == b"downloaded PNG"
+        assert (payload["tasks"][0]["provider_result"]["request_id"], payload["status"]) == (
+            "example-1",
+            "completed",
+        )
+        artifact = payload["tasks"][0]["artifacts"][0]
+        assert create_cli.service().client.get(artifact["url"]).content == b"downloaded PNG"
     cancelled = runner.invoke(
         app, ["example", "cancel", "--job-id", create_cli.recover("example", path, "example-1")]
     )
     assert cancelled.exit_code == 0, cancelled.output
-    assert json.loads(cancelled.stdout) == {
-        "id": json.loads(cancelled.stdout)["id"],
-        "request_id": "example-1",
-        "status": "cancelled",
-    }
-    assert len(list((tmp_path / "output").glob("v*/*.png"))) == 2
+    assert json.loads(cancelled.stdout)["tasks"][0]["provider_result"]["request_id"] == "example-1"
+    assert json.loads(cancelled.stdout)["status"] == "cancelled"
+    assert len(list(create_cli.service().app.state.input_store.keys())) == 1
 
 
 @pytest.mark.req("SP-GEVANNI-100")

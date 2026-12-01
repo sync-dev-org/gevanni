@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+from textwrap import dedent
 
 import httpx
 import pytest
@@ -88,12 +89,11 @@ def test_run_submits_unmodified_job_to_service_without_reading_provider_credenti
     record = service.client.get(f"/api/jobs/{payload['id']}").json()
     assert record["job"]["iterations"] == 2
     assert record["job"]["max_concurrency"] == 1
-    assert record["job"]["output_dir"] == "output"
     assert record["job"]["parameters"] == json.loads(original_job)["parameters"]
-    assert len(payload["results"]) == len(record["generations"]) == len(calls) == 2
-    for generation in record["generations"]:
-        artifact = generation["result"]["artifacts"][0]
-        assert (tmp_path / artifact["path"]).read_bytes() == b"generated image"
+    assert len(payload["tasks"]) == len(record["tasks"]) == len(calls) == 2
+    for generation in record["tasks"]:
+        artifact = generation["artifacts"][0]
+        assert service.client.get(artifact["url"]).content == b"generated image"
     assert path.read_bytes() == original_job
 
 
@@ -120,22 +120,27 @@ def test_unavailable_service_reports_address_and_start_command(write_job, operat
 @pytest.mark.req("SP-GEVANNI-73")
 def test_generation_client_imports_without_server_or_helpers(tmp_path):
     """The REST client CLI loads without application modules or the server extra."""
-    script = """
-import importlib.abc
-import sys
-class BlockApplication(importlib.abc.MetaPathFinder):
-    def find_spec(self, fullname, *args):
-        if fullname.startswith(('gevanni.server', 'gevanni.helper')) or fullname in {
-            'fastapi', 'starlette', 'uvicorn', 'python_multipart', 'multipart'
-        }:
-            raise AssertionError('Client imported ' + fullname)
-sys.meta_path.insert(0, BlockApplication())
-from typer.testing import CliRunner
-from gevanni.cli import create_app
-result = CliRunner().invoke(create_app(), ['gemini', 'run', '--help'])
-assert result.exit_code == 0, result.output
-assert '--server' in result.stdout
-"""
+    script = (
+        "\n"
+        "import importlib.abc\n"
+        "import sys\n"
+        "class BlockApplication(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, fullname, *args):\n"
+        "        if fullname.startswith(('gevanni.server', 'gevanni.h"
+        "elper')) or fullname in {\n"
+        "            'fastapi', 'starlette', 'uvicorn', 'python_multi"
+        "part', 'multipart'\n"
+        "        }:\n"
+        "            raise AssertionError('Client imported ' + fullna"
+        "me)\n"
+        "sys.meta_path.insert(0, BlockApplication())\n"
+        "from typer.testing import CliRunner\n"
+        "from gevanni.cli import create_app\n"
+        "result = CliRunner().invoke(create_app(), ['gemini', 'run', "
+        "'--help'])\n"
+        "assert result.exit_code == 0, result.output\n"
+        "assert '--server' in result.stdout\n"
+    )
     result = subprocess.run(
         [sys.executable, "-c", script], capture_output=True, text=True, timeout=30
     )
@@ -166,12 +171,7 @@ def test_fetch_and_cancel_use_service_acceptance_id_without_a_job_file(
     service = cli_service(registry=registry, transport=httpx.MockTransport(respond))
     identifier = service.client.post(
         "/api/providers/example/jobs",
-        json={
-            "app_id": "example-image",
-            "parameters": {"prompt": "Bird"},
-            "output_dir": "output",
-            "slug": "bird",
-        },
+        json={"app_id": "example-image", "parameters": {"prompt": "Bird"}},
     ).json()["id"]
     wait_for(lambda: service.client.get(f"/api/jobs/{identifier}").json()["status"] != "running")
     app = create_app(registry=registry)
@@ -180,11 +180,16 @@ def test_fetch_and_cancel_use_service_acceptance_id_without_a_job_file(
     )
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
-    assert payload["id"] == identifier != payload["request_id"] == "provider-001"
+    assert (
+        payload["id"]
+        == identifier
+        != payload["tasks"][0]["provider_result"]["request_id"]
+        == "provider-001"
+    )
     assert payload["status"] == ("completed" if operation == "fetch" else "cancelled")
     assert (
         requests[-1].url.path
-        == f"/generations/provider-001{'/cancel' if operation == 'cancel' else ''}"
+        == f"/generations/provider-001{('/cancel' if operation == 'cancel' else '')}"
     )
     before = len(requests)
     wrong = CliRunner().invoke(
@@ -217,12 +222,7 @@ def test_cli_and_webui_submissions_share_service_history_and_capacity(
     )
     service.client.post(
         "/api/providers/example/jobs",
-        json={
-            "app_id": "example-image",
-            "parameters": {"prompt": "WebUI"},
-            "output_dir": "webui",
-            "slug": "bird",
-        },
+        json={"app_id": "example-image", "parameters": {"prompt": "WebUI"}},
     ).raise_for_status()
     wait_for(lambda: calls)
     path = write_job("example-image", {"prompt": "CLI"})
@@ -274,7 +274,7 @@ def test_service_validation_errors_reach_cli_without_secret_values(
         create_app(), ["gemini", "run", "-c", str(write_job(**job)), "--server", service.url]
     )
     assert result.exit_code == 1
-    assert ("service root" if failure == "outside" else "image_size") in result.stderr
+    assert ("output_dir" if failure == "outside" else "image_size") in result.stderr
     assert "422" in result.stderr
     assert key not in result.output + result.stderr
     assert calls == []
@@ -283,10 +283,13 @@ def test_service_validation_errors_reach_cli_without_secret_values(
 @pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-68")
 @pytest.mark.req("SP-GEVANNI-6")
+@pytest.mark.parametrize(
+    "interrupt_at", ["acceptance", "status_response", "pool_acquire", "pool_release"]
+)
 def test_interrupt_stops_cli_wait_without_cancelling_service_job(
-    cli_service, write_job, raw_response, monkeypatch
+    cli_service, write_job, raw_response, monkeypatch, interrupt_at
 ):
-    """Ctrl-C preserves the acceptance ID and the service keeps running without CLI credentials."""
+    """Ctrl-C during status retrieval returns the job ID while the service keeps running."""
     monkeypatch.setenv("GEMINI_API_KEY", "service-only-key")
     release = threading.Event()
 
@@ -301,13 +304,73 @@ def test_interrupt_stops_cli_wait_without_cancelling_service_job(
         return httpx.Response(200, json=payload)
 
     service = cli_service(transport=httpx.MockTransport(respond))
+    status_entered = threading.Event()
+    status_release = threading.Event()
+    if interrupt_at == "status_response":
+        original_app = service.app.middleware_stack
+
+        async def pause_status_response(scope, receive, send):
+            async def paused_send(message):
+                if (
+                    scope.get("method") == "GET"
+                    and scope["path"].startswith("/api/jobs/")
+                    and message["type"] == "http.response.start"
+                ):
+                    status_entered.set()
+                    while not status_release.is_set():
+                        await asyncio.sleep(0.01)
+                await send(message)
+
+            await original_app(scope, receive, paused_send)
+
+        monkeypatch.setattr(service.app, "middleware_stack", pause_status_response)
+
+    script = "from gevanni.cli import app; app()"
+    if interrupt_at.startswith("pool_"):
+        # Reproduce the observed signal at a real pool lock boundary, without
+        # replacing the HTTP client, lock, or signal handler. AsyncThreadLock
+        # has the same boundary, so the signal is also exercised after the fix.
+        script = f"boundary = {interrupt_at!r}\n" + dedent("""
+            import signal
+            import sys
+
+            def interrupt(frame, event, arg):
+                expected = ("__enter__", "return") if boundary == "pool_acquire" else (
+                    "__exit__", "call"
+                )
+                if (
+                    frame.f_globals.get("__name__") == "httpcore._synchronization"
+                    and type(frame.f_locals.get("self")).__name__ in (
+                        "ThreadLock", "AsyncThreadLock"
+                    )
+                    and (frame.f_code.co_name, event) == expected
+                ):
+                    caller = frame.f_back
+                    while caller is not None:
+                        request = caller.f_locals.get("request")
+                        if (
+                            caller.f_code.co_name in ("handle_request", "handle_async_request")
+                            and getattr(request, "method", None) == b"GET"
+                        ):
+                            sys.settrace(None)
+                            print("Interrupting status request at " + boundary,
+                                  file=sys.stderr, flush=True)
+                            signal.raise_signal(signal.SIGINT)
+                            return None
+                        caller = caller.f_back
+                return interrupt
+
+            from gevanni.cli import app
+            sys.settrace(interrupt)
+            app()
+        """)
     child_env = os.environ.copy()
     child_env.pop("GEMINI_API_KEY", None)
     process = subprocess.Popen(
         [
             sys.executable,
             "-c",
-            "from gevanni.cli import app; app()",
+            script,
             "gemini",
             "run",
             "-c",
@@ -318,23 +381,33 @@ def test_interrupt_stops_cli_wait_without_cancelling_service_job(
         env=child_env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
+        # Read only the acceptance line; TextIOWrapper can read ahead and hide
+        # the following interruption message from communicate().
+        bufsize=0,
     )
     try:
         with selectors.DefaultSelector() as selector:
             selector.register(process.stderr, selectors.EVENT_READ)
             assert selector.select(timeout=30), "CLI did not print the acceptance ID"
-            accepted = process.stderr.readline()
+            accepted = process.stderr.readline().decode()
         assert accepted.startswith("Job accepted: "), accepted
         identifier = accepted.strip().split()[-1]
-        process.send_signal(signal.SIGINT)
+        if interrupt_at == "status_response":
+            assert status_entered.wait(timeout=15), "CLI did not request its status"
+        if not interrupt_at.startswith("pool_"):
+            process.send_signal(signal.SIGINT)
         stdout, stderr = process.communicate(timeout=30)
+        stdout, stderr = stdout.decode(), stderr.decode()
         assert process.returncode == 130, stderr
         assert stdout == "" and identifier in stderr
+        if interrupt_at.startswith("pool_"):
+            assert f"Interrupting status request at {interrupt_at}" in stderr
+        status_release.set()
         snapshot = service.client.get(f"/api/jobs/{identifier}").json()
         assert snapshot["status"] == "running"
         assert snapshot["cancel_requested"] is False
     finally:
+        status_release.set()
         release.set()
         if process.poll() is None:
             process.kill()
@@ -360,12 +433,7 @@ def test_cancel_waiting_job_reports_pending_until_service_confirms_cancellation(
     service = cli_service(
         registry=registry, transport=httpx.MockTransport(respond), max_concurrency=1
     )
-    payload = {
-        "app_id": "example-image",
-        "parameters": {"prompt": "Bird"},
-        "output_dir": "output",
-        "slug": "bird",
-    }
+    payload = {"app_id": "example-image", "parameters": {"prompt": "Bird"}}
     service.client.post("/api/providers/example/jobs", json=payload).raise_for_status()
     identifier = service.client.post("/api/providers/example/jobs", json=payload).json()["id"]
     try:
@@ -377,7 +445,7 @@ def test_cancel_waiting_job_reports_pending_until_service_confirms_cancellation(
         assert snapshot["cancel_requested"]
         body = json.loads(result.stdout)
         assert body["id"] == identifier
-        assert body["status"] in {"in_progress", "not_submitted"}
+        assert body["status"] in {"running", "in_progress", "not_submitted"}
         assert result.exit_code in {0, 2}
     finally:
         release.set()
@@ -399,12 +467,7 @@ def test_fetch_waits_for_service_work_without_a_short_read_timeout(cli_service, 
     service = cli_service(registry=registry, transport=httpx.MockTransport(respond))
     identifier = service.client.post(
         "/api/providers/example/jobs",
-        json={
-            "app_id": "example-image",
-            "parameters": {"prompt": "Bird"},
-            "output_dir": "output",
-            "slug": "bird",
-        },
+        json={"app_id": "example-image", "parameters": {"prompt": "Bird"}},
     ).json()["id"]
     wait_for(lambda: service.client.get(f"/api/jobs/{identifier}").json()["status"] != "running")
     result = CliRunner().invoke(

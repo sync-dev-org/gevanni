@@ -47,7 +47,7 @@ export function useTrials() {
     return () => { stopped = true; clearTimeout(timer) }
   }, [trials, loading, reload])
 
-  async function action(id: string, operation: 'cancel' | 'fetch' | 'delete') {
+  async function action(id: string, operation: 'cancel' | 'fetch' | 'retry' | 'delete') {
     if (busy.includes(id) || activeRead.current?.signal.aborted) return
     setBusy(previous => [...previous, id])
     setError('')

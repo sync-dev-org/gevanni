@@ -1,9 +1,9 @@
 """CLI operations over the service's HTTP API."""
 
+import asyncio
 import json
 import mimetypes
 import os
-import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -34,8 +34,8 @@ def _error_message(error: dict[str, Any]) -> str:
     return error.get("message") or "Service operation failed"
 
 
-def _request(client: httpx.Client, method: str, path: str, **kwargs) -> dict[str, Any]:
-    response = client.request(method, path, **kwargs)
+async def _request(client: httpx.AsyncClient, method: str, path: str, **kwargs) -> dict[str, Any]:
+    response = await client.request(method, path, **kwargs)
     if response.is_error:
         message = f"Service request failed (HTTP {response.status_code})"
         try:
@@ -58,12 +58,12 @@ def _read_job(config: Path) -> dict[str, Any]:
     return payload
 
 
-def _upload(client: httpx.Client, path: str, files: list[Path]) -> None:
+async def _upload(client: httpx.AsyncClient, path: str, files: list[Path]) -> None:
     failed = False
     for file in files:
         try:
             with file.expanduser().open("rb") as source:
-                payload = _request(
+                payload = await _request(
                     client,
                     "POST",
                     path,
@@ -77,88 +77,8 @@ def _upload(client: httpx.Client, path: str, files: list[Path]) -> None:
         raise typer.Exit(1)
 
 
-def _result_payload(
-    result: dict[str, Any] | None, *, cancel: bool = False, pending: bool = False
-) -> dict[str, Any]:
-    if result is None:
-        return {
-            "request_id": None,
-            "status": "in_progress" if pending else "failed",
-            **({} if cancel else {"takes": []}),
-        }
-    payload = {"request_id": result["request_id"], "status": result["status"]}
-    if not cancel:
-        payload["takes"] = (
-            [
-                {
-                    "take": result["take"],
-                    "request_id": result["request_id"],
-                    "batches": [
-                        {"batch": number, "file_path": artifact["path"]}
-                        for number, artifact in enumerate(result["artifacts"], start=1)
-                    ],
-                }
-            ]
-            if result.get("take") is not None
-            else []
-        )
-    if result.get("receipt") is not None:
-        payload["receipt"] = {
-            "destination": result["receipt"]["destination"],
-            "metadata": result["receipt"]["metadata"],
-            "file_path": result["receipt"]["path"],
-        }
-    return payload
-
-
 def _output(snapshot: dict[str, Any], *, cancel: bool) -> dict[str, Any]:
-    generations = snapshot["generations"]
-    pending = snapshot["status"] == "running" and not snapshot.get("error")
-    if snapshot["job"].get("matrix_axes") is not None:
-        return {
-            "id": snapshot["id"],
-            "matrix": True,
-            "status": "completed"
-            if snapshot["status"] == "completed"
-            else "in_progress"
-            if snapshot["status"] == "running"
-            else "failed",
-            "cells": [
-                {
-                    "cell": generation["cell"],
-                    "coords": generation["coords"],
-                    **_result_payload(
-                        generation["result"],
-                        cancel=cancel,
-                        pending=pending and not generation.get("error"),
-                    ),
-                }
-                for generation in generations
-                if not generation["skipped"]
-            ],
-            "skipped_cells": [
-                {"cell": generation["cell"], "take": generation["take"]}
-                for generation in generations
-                if generation["skipped"]
-            ],
-        }
-    results = [
-        _result_payload(generation["result"], cancel=cancel)
-        if generation["result"] is not None
-        else None
-        for generation in generations
-    ]
-    return {
-        "id": snapshot["id"],
-        **(
-            results[0]
-            or _result_payload(
-                None, cancel=cancel, pending=pending and not generations[0].get("error")
-            )
-            if len(results) == 1
-            else {"results": results}
-        ),
-    }
+    return {name: snapshot[name] for name in ("id", "status", "tasks")}
 
 
 def _report(snapshot: dict[str, Any], *, cancel: bool) -> None:
@@ -166,34 +86,51 @@ def _report(snapshot: dict[str, Any], *, cancel: bool) -> None:
         json.dumps(_output(snapshot, cancel=cancel), ensure_ascii=False, allow_nan=False, indent=2)
     )
     failed = False
-    if snapshot.get("error"):
-        typer.echo(_error_message(snapshot["error"]), err=True)
-        failed = True
-    for generation in snapshot["generations"]:
-        number = generation["cell"] or generation["iteration"]
-        label = f"Cell {number}" if generation["cell"] else f"Generation {number}"
-        error = generation.get("error")
-        if cancel and generation.get("cancellation"):
-            error = generation["cancellation"].get("error") or error
+    for task in snapshot["tasks"]:
+        error = task.get("error")
+        if cancel and task.get("cancellation"):
+            error = task["cancellation"].get("error") or error
         if error:
-            typer.echo(f"{label}: {_error_message(error)}", err=True)
+            typer.echo(f"Task {task['number']}: {_error_message(error)}", err=True)
             failed = True
-        for warning in generation["helper_warnings"]:
-            typer.echo(f"{warning['path']}: {warning['message']}", err=True)
+        for warning in task["helper_warnings"]:
+            typer.echo(f"Task {task['number']}: {warning['message']}", err=True)
     if failed:
         raise typer.Exit(1)
     successful = (
         {"cancelled", "completed", "not_submitted"} if cancel else {"completed", "in_progress"}
     )
-    if any(
-        not generation["skipped"]
-        and (generation["result"] is None or generation["result"]["status"] not in successful)
-        for generation in snapshot["generations"]
-    ):
+    if any(task["status"] not in successful for task in snapshot["tasks"]):
         raise typer.Exit(2)
 
 
-def command(
+async def _download(client, path, destination):
+    created = False
+    try:
+        async with client.stream("GET", path) as response:
+            if response.is_error:
+                raise ValueError(f"Artifact download failed (HTTP {response.status_code})")
+            with destination.open("xb") as target:
+                created = True
+                async for chunk in response.aiter_bytes():
+                    target.write(chunk)
+    except BaseException:
+        if created:
+            destination.unlink(missing_ok=True)
+        raise
+    typer.echo(str(destination))
+
+
+def command(provider: str, operation: str, **options: Any) -> None:
+    try:
+        # Runner turns the first Ctrl-C into task cancellation so HTTP cleanup
+        # cannot be interrupted halfway through acquiring or releasing a lock.
+        asyncio.run(_command(provider, operation, **options))
+    except KeyboardInterrupt:
+        raise typer.Exit(130) from None
+
+
+async def _command(
     provider: str,
     operation: str,
     *,
@@ -203,27 +140,49 @@ def command(
     iterations: int | None = None,
     max_concurrency: int | None = None,
     files: list[Path] | None = None,
+    destination: Path | None = None,
+    task_number: int | None = None,
+    artifact_number: int | None = None,
+    directory: str | None = None,
 ) -> None:
     address = server if server is not None else os.environ.get("GEVANNI_SERVER_URL", DEFAULT_SERVER)
     identifier = job_id
     try:
-        if operation in {"fetch", "cancel"} and not identifier:
+        if operation in {"fetch", "cancel", "retry", "download", "export"} and not identifier:
             raise ValueError("The job ID must not be empty")
         # Fetch and cancellation can wait for service capacity and provider work.
-        with httpx.Client(
+        async with httpx.AsyncClient(
             base_url=address.rstrip("/") + "/", timeout=httpx.Timeout(None, connect=5)
         ) as client:
             provider_path = f"api/providers/{quote(provider, safe='')}"
+            if operation == "export":
+                assert directory is not None
+                payload = await _request(
+                    client,
+                    "POST",
+                    f"api/jobs/{quote(identifier, safe='')}/export",
+                    json={"directory": directory},
+                )
+                typer.echo(json.dumps(payload, ensure_ascii=False, allow_nan=False, indent=2))
+                return
+            if operation == "download":
+                assert destination is not None
+                path = (
+                    f"api/jobs/{quote(identifier, safe='')}"
+                    f"/tasks/{task_number}/artifacts/{artifact_number}"
+                )
+                await _download(client, path, destination)
+                return
             if operation == "upload":
                 assert files is not None
-                _upload(client, f"{provider_path}/uploads", files)
+                await _upload(client, f"{provider_path}/uploads", files)
                 return
             if operation in {"validate", "estimate", "credits"}:
                 if operation == "credits":
-                    payload = _request(client, "GET", f"{provider_path}/credits")
+                    payload = await _request(client, "GET", f"{provider_path}/credits")
                 else:
                     assert config is not None
-                    payload = _request(
+                    payload = await _request(
                         client,
                         "POST",
                         f"{provider_path}/jobs/{operation}",
@@ -248,22 +207,28 @@ def command(
                         if value is not None
                     }
                 )
-                accepted = _request(client, "POST", f"{provider_path}/jobs", json=payload)
+                accepted = await _request(client, "POST", f"{provider_path}/jobs", json=payload)
                 identifier = accepted["id"]
                 typer.echo(f"Job accepted: {identifier}", err=True)
                 path = f"api/jobs/{quote(identifier, safe='')}"
-                snapshot = _request(client, "GET", path)
+                snapshot = await _request(client, "GET", path)
                 while snapshot["status"] == "running":
-                    time.sleep(POLL_INTERVAL)
-                    snapshot = _request(client, "GET", path)
+                    await asyncio.sleep(POLL_INTERVAL)
+                    snapshot = await _request(client, "GET", path)
             else:
-                snapshot = _request(
+                snapshot = await _request(
                     client, "POST", f"api/jobs/{quote(identifier, safe='')}/{operation}"
                 )
-    except KeyboardInterrupt:
+                if operation == "retry":
+                    path = f"api/jobs/{quote(identifier, safe='')}"
+                    snapshot = await _request(client, "GET", path)
+                    while snapshot["status"] == "running":
+                        await asyncio.sleep(POLL_INTERVAL)
+                        snapshot = await _request(client, "GET", path)
+    except asyncio.CancelledError:
         if identifier:
             typer.echo(f"Stopped waiting. Job ID: {identifier}", err=True)
-        raise typer.Exit(130) from None
+        raise
     except httpx.RequestError:
         typer.echo(f"Cannot connect to service at {address}. Start it with `gev serve`.", err=True)
         if identifier:

@@ -14,8 +14,7 @@ def test_image_job_builds_request_and_saves_only_model_output(
     tmp_path, write_job, raw_response, monkeypatch
 ):
     """Image jobs send local reference data and save model images with the specified name."""
-    from gevanni.core import GeminiConfig
-    from gevanni.server import Session
+    from gevanni.core import GeminiConfig, Session
     from gevanni.server.schema import load_job
 
     reference = tmp_path / "reference.png"
@@ -46,16 +45,10 @@ def test_image_job_builds_request_and_saves_only_model_output(
             return await session.run(load_job(job_path))
 
     result = asyncio.run(exercise())
-    expected = tmp_path / "output/v1-1/robot_v1-1-1.png"
+    tmp_path / "output/v1-1/robot_v1-1-1.png"
     assert result.request_id == "image-001"
     assert result.status == "completed"
-    assert result.take == 1
-    assert [
-        {"batch": batch, "file_path": str(item.file_path)}
-        for batch, item in enumerate(result.artifacts, start=1)
-    ] == [{"batch": 1, "file_path": str(expected)}]
-    assert expected.read_bytes() == b"generated image"
-    assert list(expected.parent.iterdir()) == [expected]
+    assert result.artifacts[0].data == b"generated image"
     assert len(requests) == 1
     assert requests[0].url.path == "/v1beta/interactions"
     assert requests[0].headers["x-goog-api-key"] == "example"
@@ -73,13 +66,9 @@ def test_image_job_builds_request_and_saves_only_model_output(
                         "data": base64.b64encode(b"local reference").decode(),
                     },
                 ],
-            },
+            }
         ],
-        "response_format": {
-            "type": "image",
-            "aspect_ratio": "16:9",
-            "image_size": "2K",
-        },
+        "response_format": {"type": "image", "aspect_ratio": "16:9", "image_size": "2K"},
         "generation_config": {"seed": 42},
     }
     assert job_path.read_bytes() == original_json
@@ -92,8 +81,7 @@ def test_video_job_polls_background_interaction_then_saves_output(
     tmp_path, write_job, raw_response
 ):
     """Video generation submits once with storage and polls until the model video is ready."""
-    from gevanni.core import GeminiConfig
-    from gevanni.server import Session
+    from gevanni.core import GeminiConfig, Session
     from gevanni.server.schema import load_job
 
     (tmp_path / "reference.png").write_bytes(b"reference image")
@@ -129,13 +117,7 @@ def test_video_job_polls_background_interaction_then_saves_output(
     result = asyncio.run(exercise())
     assert result.request_id == "video-001"
     assert result.status == "completed"
-    batches = [
-        {"batch": batch, "file_path": str(item.file_path)}
-        for batch, item in enumerate(result.artifacts, start=1)
-    ]
-    expected = tmp_path / "output/v1-1/robot_v1-1-1.mp4"
-    assert batches == [{"batch": 1, "file_path": str(expected)}]
-    assert expected.read_bytes() == b"generated video"
+    assert result.artifacts[0].data == b"generated video"
     assert [r.method for r in requests] == ["POST", "GET", "GET"]
     assert [r.url.path for r in requests[1:]] == ["/v1beta/interactions/video-001"] * 2
     body = json.loads(requests[0].content)
@@ -163,7 +145,7 @@ def test_video_job_polls_background_interaction_then_saves_output(
                     "data": base64.b64encode(b"reference video").decode(),
                 },
             ],
-        },
+        }
     ]
 
 
@@ -175,8 +157,7 @@ def test_unsuccessful_interaction_never_saves_media(
     tmp_path, write_job, raw_response, status, operation
 ):
     """Noncompleted interactions keep their status and do not save response media as success."""
-    from gevanni.core import GeminiConfig
-    from gevanni.server import Session
+    from gevanni.core import GeminiConfig, Session
     from gevanni.server.schema import load_job
 
     payload = raw_response("image_create")
@@ -193,13 +174,12 @@ def test_unsuccessful_interaction_never_saves_media(
             job = load_job(path)
             if operation == "run":
                 return await session.run(job)
-            return await session.fetch("image-001", output=job)
+            return await session.fetch("image-001")
 
     result = asyncio.run(exercise())
     assert result.request_id == "image-001"
     assert result.status == status
     assert result.artifacts == ()
-    assert result.take is None
     assert not (tmp_path / "output").exists()
 
 

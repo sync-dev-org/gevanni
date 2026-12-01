@@ -7,22 +7,26 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import httpx
-from digestore import Store
+from digestore import NotFoundError, Store
 from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from gevanni.core import APIError, GevanniError, JobValidationError, TransportError
 from gevanni.core.auth import redact
 from gevanni.core.providers import ProviderRegistry, default_registry
 from gevanni.core.providers.base import Provider
 from gevanni.server import Session
-from gevanni.server.jobs import JobService, error_payload
+from gevanni.server.artifacts import ArtifactResponse, export_artifacts, extension, file_work
+from gevanni.server.failures import RecordWriteError, error_payload
+from gevanni.server.jobs import JobService
+from gevanni.server.paths import resolve_path
 from gevanni.server.provider_operations import account_credits, estimate_job, upload_file
-from gevanni.server.validation import resolve_path, validate_job
+from gevanni.server.validation import validate_job
 
 WEBUI_DIR = Path(__file__).resolve().with_name("webui")
 
@@ -43,6 +47,31 @@ def json_response(app: FastAPI, payload: Any, *, status_code: int = 200) -> JSON
         return value
 
     return JSONResponse(clean(payload), status_code=status_code)
+
+
+class _OriginMiddleware:
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] == "http" and scope["method"] not in {"GET", "HEAD", "OPTIONS"}:
+            request = Request(scope)
+            origin = request.headers.get("origin")
+            target_origin = f"{request.url.scheme}://{request.headers.get('host', '')}"
+            if origin is not None and origin != target_origin:
+                response = json_response(
+                    request.app,
+                    {
+                        "error": {
+                            "type": "http_error",
+                            "message": "Origin must match the request origin",
+                        }
+                    },
+                    status_code=403,
+                )
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 def _save_upload(store: Store, upload: UploadFile) -> dict[str, Any]:
@@ -99,6 +128,7 @@ def create_app(
     )
     app.state.max_concurrency = max_concurrency
     app.state.providers = providers
+    app.add_middleware(_OriginMiddleware)
 
     def get_provider(name: str) -> type[Provider]:
         try:
@@ -151,6 +181,12 @@ def create_app(
             app,
             {"error": {"type": "http_error", "message": error.detail}},
             status_code=error.status_code,
+        )
+
+    @app.exception_handler(RecordWriteError)
+    async def record_error(request: Request, error: RecordWriteError):
+        return json_response(
+            app, {"error": {"type": "record_error", "message": str(error)}}, status_code=500
         )
 
     @app.exception_handler(Exception)
@@ -240,6 +276,42 @@ def create_app(
     @app.post("/api/jobs/{identifier}/fetch")
     async def fetch_job(identifier: str):
         return json_response(app, await app.state.jobs.fetch(identifier))
+
+    @app.post("/api/jobs/{identifier}/retry", status_code=202)
+    async def retry_job(identifier: str):
+        return json_response(app, await app.state.jobs.retry(identifier), status_code=202)
+
+    @app.post("/api/jobs/{identifier}/export")
+    async def export_job(
+        identifier: str, directory: Annotated[str, Body(embed=True, min_length=1)]
+    ):
+        record = app.state.jobs.snapshot(identifier)
+        try:
+            files = await file_work(
+                export_artifacts, app.state.input_store, app.state.root, record, directory
+            )
+        except ValueError:
+            raise HTTPException(
+                403, "Export directory must stay within the service root and must not use symlinks"
+            ) from None
+        except FileExistsError:
+            raise HTTPException(409, "Export destination already exists") from None
+        except NotFoundError:
+            raise HTTPException(404, "Artifact bytes not found") from None
+        except OSError:
+            raise HTTPException(500, "Artifact export failed") from None
+        return json_response(app, {"id": identifier, "files": files})
+
+    @app.get("/api/jobs/{identifier}/tasks/{task_number}/artifacts/{number}")
+    async def artifact(identifier: str, task_number: int, number: int):
+        value = app.state.jobs.artifact(identifier, task_number, number)
+        if not app.state.input_store.exists(value["digest"].removeprefix("sha256:")):
+            raise HTTPException(404, "Artifact bytes not found")
+        return ArtifactResponse(
+            app.state.input_store,
+            value,
+            filename=f"{identifier}-{task_number}-{number}{extension(value)}",
+        )
 
     @app.get("/api/files/{path:path}")
     async def download(path: str):

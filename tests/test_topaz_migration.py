@@ -1,4 +1,4 @@
-"""Topaz model contracts captured from topazx d1ef1fe, using gevanni's job wrapper."""
+"Topaz model contracts captured from topazx d1ef1fe, using gevanni's job wrapper."
 
 import asyncio
 import copy
@@ -10,11 +10,12 @@ import httpx
 import pytest
 from input_schema import STORED_INPUT_SCHEMA
 from pydantic import ValidationError
+from task_support import run_task
 from typer.testing import CliRunner
 
-from gevanni.core import JobValidationError, TopazConfig
+from gevanni.core import JobValidationError, Session, TopazConfig
 from gevanni.core.providers.topaz import TopazProvider
-from gevanni.server import Job, Session
+from gevanni.server import Job
 
 REFERENCE = json.loads(
     (Path(__file__).parent / "fixtures" / "topaz-models-d1ef1fe.json").read_text()
@@ -34,21 +35,14 @@ def parameters_for(app_id, **updates):
 
 def schema_properties(app_id):
     contract = MODELS[app_id]
-    return {
-        **REFERENCE["common"][contract["family"]]["properties"],
-        **contract["properties"],
-    }
+    return {**REFERENCE["common"][contract["family"]]["properties"], **contract["properties"]}
 
 
 def range_violations():
     for app_id in MODELS:
         for field, schema in schema_properties(app_id).items():
             for shape in schema.get("anyOf", [schema]):
-                for bound, delta in (
-                    ("minimum", -1),
-                    ("exclusiveMinimum", 0),
-                    ("maximum", 1),
-                ):
+                for bound, delta in (("minimum", -1), ("exclusiveMinimum", 0), ("maximum", 1)):
                     if bound in shape:
                         yield pytest.param(
                             app_id, field, shape[bound] + delta, id=f"{app_id}-{field}-{bound}"
@@ -57,10 +51,7 @@ def range_violations():
                     yield pytest.param(app_id, field, "unsupported", id=f"{app_id}-{field}-enum")
                 if "maxLength" in shape:
                     yield pytest.param(
-                        app_id,
-                        field,
-                        "x" * (shape["maxLength"] + 1),
-                        id=f"{app_id}-{field}-length",
+                        app_id, field, "x" * (shape["maxLength"] + 1), id=f"{app_id}-{field}-length"
                     )
 
 
@@ -242,12 +233,7 @@ def test_session_and_cli_validate_migrated_models_offline(
     session = Session(TopazProvider)
     assert session.validate(Job(app_id=app_id, parameters=parameters)).app_id == app_id
     path = tmp_path / "job.json"
-    job_data = {
-        "app_id": app_id,
-        "parameters": parameters,
-        "output_dir": "output",
-        "slug": "validated",
-    }
+    job_data = {"app_id": app_id, "parameters": parameters}
     path.write_text(json.dumps(job_data, indent=2), encoding="utf-8")
     app = create_cli(transport=httpx.MockTransport(unexpected_request))
     result = CliRunner().invoke(app, ["topaz", "validate", "-c", str(path)])
@@ -273,8 +259,7 @@ def test_new_models_send_original_payloads_through_the_shared_transport(app_id):
     image = contract["family"] == "image"
     if not image:
         parameters.update(
-            express=True,
-            source_external={"presigned_url": "https://storage.test/source.mp4"},
+            express=True, source_external={"presigned_url": "https://storage.test/source.mp4"}
         )
         parameters.pop("source_path")
     posts = []
@@ -318,7 +303,7 @@ def test_new_models_send_original_payloads_through_the_shared_transport(app_id):
             transport=httpx.MockTransport(respond),
             poll_interval=0,
         ) as session:
-            result = await session.run(Job(app_id=app_id, parameters=parameters))
+            result = await run_task(session, Job(app_id=app_id, parameters=parameters))
         assert result.status == "failed"
 
     asyncio.run(exercise())

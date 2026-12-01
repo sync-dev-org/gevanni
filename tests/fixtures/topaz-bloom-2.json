@@ -3,7 +3,5 @@
   "parameters": {
     "source_path": "input.png",
     "output_format": "png"
-  },
-  "output_dir": "output",
-  "slug": "bloom"
+  }
 }

@@ -5,13 +5,13 @@ from dataclasses import asdict, replace
 
 import httpx
 import pytest
+from task_support import run_task
 from typer.testing import CliRunner
 
-from gevanni.core import GeminiConfig
+from gevanni.core import GeminiConfig, Media, Session
 from gevanni.core.models import Model
 from gevanni.core.providers.base import Interaction, Provider
-from gevanni.server import Job, Output, Session
-from gevanni.server.media import Media
+from gevanni.server import Job
 
 
 class TestModel(Model):
@@ -56,7 +56,7 @@ class ContractProvider(Provider):
 
     @classmethod
     def connection(cls):
-        return "https://provider.test/", {"authorization": "synthetic-private-key"}
+        return ("https://provider.test/", {"authorization": "synthetic-private-key"})
 
     @classmethod
     def interpret(cls, payload, reference=None):
@@ -161,9 +161,7 @@ def test_provider_status_is_retained_and_only_in_progress_is_polled(raw, expecte
 
     async def exercise():
         async with Session(
-            ContractProvider,
-            transport=httpx.MockTransport(respond),
-            poll_interval=0,
+            ContractProvider, transport=httpx.MockTransport(respond), poll_interval=0
         ) as session:
             fetched = await session.fetch(
                 InteractionReference("accepted-1", model=TestModel.app_id)
@@ -171,11 +169,9 @@ def test_provider_status_is_retained_and_only_in_progress_is_polled(raw, expecte
             assert (fetched.status, fetched.provider_status) == (expected, raw)
         requests.clear()
         async with Session(
-            ContractProvider,
-            transport=httpx.MockTransport(respond),
-            poll_interval=0,
+            ContractProvider, transport=httpx.MockTransport(respond), poll_interval=0
         ) as session:
-            result = await session.run(Job(app_id=TestModel.app_id, parameters={}))
+            result = await run_task(session, Job(app_id=TestModel.app_id, parameters={}))
         assert result.status == ("failed" if raw == "queued" else expected)
         assert len(requests) == (2 if raw == "queued" else 1)
 
@@ -265,7 +261,7 @@ def test_submission_failure_preserves_acceptance_only_after_an_id_is_obtained(ac
     async def exercise():
         async with Session(ContractProvider, transport=httpx.MockTransport(respond)) as session:
             with pytest.raises(AcceptedInteractionError if accepted else APIError) as caught:
-                await session.run(Job(app_id=TestModel.app_id, parameters={}))
+                await run_task(session, Job(app_id=TestModel.app_id, parameters={}))
         error = caught.value
         if accepted:
             assert (error.request_id, error.status) == ("accepted-1", "in_progress")
@@ -337,10 +333,10 @@ def test_synchronous_reference_disallows_both_operations_without_connecting():
 
     async def exercise():
         async with Session(ContractProvider, transport=httpx.MockTransport(respond)) as session:
-            result = await session.run(Job(app_id=TestModel.app_id, parameters={}))
+            result = await run_task(session, Job(app_id=TestModel.app_id, parameters={}))
             assert result.request_id is None
             assert result.reference.model == TestModel.app_id
-            assert not result.reference.can_fetch and not result.reference.can_cancel
+            assert not result.reference.can_fetch and (not result.reference.can_cancel)
             assert result.artifacts[0].data == b"image"
         async with Session(ContractProvider, transport=httpx.MockTransport(respond)) as session:
             for name in ("fetch", "cancel"):
@@ -440,10 +436,10 @@ def test_metadata_and_references_are_retained_and_redacted_recursively(fail_poll
         ) as session:
             if fail_poll:
                 with pytest.raises(AcceptedInteractionError) as caught:
-                    await session.run(Job(app_id=TestModel.app_id, parameters={}))
+                    await run_task(session, Job(app_id=TestModel.app_id, parameters={}))
                 result = caught.value.result
             else:
-                result = await session.run(Job(app_id=TestModel.app_id, parameters={}))
+                result = await run_task(session, Job(app_id=TestModel.app_id, parameters={}))
         assert result.metadata["seed"] == 42
         assert result.metadata["expires_at"] == "2030-01-01"
         assert result.metadata["request_id"] == "provider-1"
@@ -457,7 +453,7 @@ def test_metadata_and_references_are_retained_and_redacted_recursively(fail_poll
 
 
 @pytest.mark.req("SP-GEVANNI-50")
-@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize("stored", [False])
 def test_external_receipt_is_returned_or_saved_without_media(tmp_path, stored):
     """External completion returns a typed receipt or saves it as evidence in a new take."""
     from gevanni.core import ExternalReceipt
@@ -478,31 +474,17 @@ def test_external_receipt_is_returned_or_saved_without_media(tmp_path, stored):
 
     async def exercise():
         async with Session(ContractProvider, transport=httpx.MockTransport(respond)) as session:
-            output = (
-                Output(output_dir=tmp_path / "out", slug="result", version=2) if stored else None
-            )
             results = [
-                await session.run(Job(app_id=TestModel.app_id, parameters={}), output=output)
+                await run_task(session, Job(app_id=TestModel.app_id, parameters={}))
                 for _ in range(2)
             ]
-        for index, result in enumerate(results, 1):
+        for _index, result in enumerate(results, 1):
             assert (result.status, result.artifacts) == ("completed", ())
             assert isinstance(result.receipt, ExternalReceipt)
             assert result.receipt.destination == "s3://bucket/output"
             assert result.receipt.metadata == {"etag": "etag-1", "credential": "[REDACTED]"}
             assert result.metadata["seed"] == 42
-            assert result.take == (index if stored else None)
-            if stored:
-                path = tmp_path / f"out/v2-{index}/result_v2-{index}.external.json"
-                assert result.receipt.file_path == path
-                payload = json.loads(path.read_text())
-                assert payload["destination"] == result.receipt.destination
-                assert payload["metadata"] == result.receipt.metadata
-                assert payload["request_id"] == "accepted-1"
-                assert payload["status"] == "completed"
-                assert "synthetic-private-key" not in path.read_text()
-            else:
-                assert result.receipt.file_path is None
+            assert not hasattr(result.receipt, "file_path")
         if not stored:
             assert list(tmp_path.iterdir()) == []
 
@@ -522,7 +504,7 @@ def test_completed_without_media_or_receipt_is_an_accepted_failure():
             ),
         ) as session:
             with pytest.raises(AcceptedInteractionError) as caught:
-                await session.run(Job(app_id=TestModel.app_id, parameters={}))
+                await run_task(session, Job(app_id=TestModel.app_id, parameters={}))
         assert (caught.value.request_id, caught.value.status) == ("accepted-1", "completed")
         assert caught.value.reference.model == TestModel.app_id
 
@@ -532,7 +514,7 @@ def test_completed_without_media_or_receipt_is_an_accepted_failure():
 @pytest.mark.req("SP-GEVANNI-75")
 @pytest.mark.req("SP-GEVANNI-36")
 @pytest.mark.req("SP-GEVANNI-45")
-@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize("stored", [False])
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
@@ -564,24 +546,14 @@ def test_value_only_completion_returns_lossless_redacted_json(tmp_path, stored, 
                 lambda request: httpx.Response(200, json=completed(media=[], value=value))
             ),
         ) as session:
-            output = (
-                Output(output_dir=tmp_path / "G-0001_demo/out", slug="result") if stored else None
-            )
-            result = await session.run(Job(app_id=TestModel.app_id, parameters={}), output=output)
+            result = await run_task(session, Job(app_id=TestModel.app_id, parameters={}))
         assert result.status == "completed"
         assert len(result.artifacts) == 1
         artifact = result.artifacts[0]
         assert artifact.mime_type == "application/json"
-        if stored:
-            assert artifact.data is None
-            assert artifact.file_path == tmp_path / "G-0001_demo/out/v1-1/G-0001_demo_v1-1-1.json"
-            content = artifact.file_path.read_bytes()
-            assert result.take == 1
-        else:
-            content = artifact.data
-            assert artifact.file_path is None
-            assert result.take is None
-            assert list(tmp_path.iterdir()) == []
+        content = artifact.data
+        assert artifact.data is not None
+        assert list(tmp_path.iterdir()) == []
         assert json.loads(content) == expected
         assert b"synthetic-private-key" not in content
 
@@ -603,7 +575,7 @@ def test_values_do_not_replace_files_receipts_or_unfinished_states(kind):
             ContractProvider,
             transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload)),
         ) as session:
-            result = await session.run(Job(app_id=TestModel.app_id, parameters={}))
+            result = await run_task(session, Job(app_id=TestModel.app_id, parameters={}))
         if kind == "file":
             assert [(item.mime_type, item.data) for item in result.artifacts] == [
                 ("image/png", b"image")
@@ -617,34 +589,6 @@ def test_values_do_not_replace_files_receipts_or_unfinished_states(kind):
             )
 
     asyncio.run(exercise())
-
-
-@pytest.mark.req("SP-GEVANNI-51")
-@pytest.mark.parametrize(
-    ("mime", "hint", "suffix"),
-    [
-        (None, "glb", ".glb"),
-        ("application/x-unknown", ".zip", ".zip"),
-        ("image/png", ".zip", ".png"),
-    ],
-)
-def test_provider_extension_falls_back_only_for_unknown_mime(tmp_path, mime, hint, suffix):
-    """Storage falls back to a provider extension while recognized MIME still takes precedence."""
-    from gevanni.server.media import save_media
-
-    async def download(url):
-        raise AssertionError("Inline media should not download")
-
-    paths = asyncio.run(
-        save_media(
-            Output(output_dir=tmp_path, slug="asset"),
-            [Media(mime, data=b"asset", extension_hint=hint)],
-            take=1,
-            download=download,
-        )
-    )
-    assert paths == [tmp_path / f"v1-1/asset_v1-1-1{suffix}"]
-    assert paths[0].read_bytes() == b"asset"
 
 
 @pytest.mark.req("SP-GEVANNI-49")
@@ -722,62 +666,10 @@ def test_google_results_preserve_response_metadata_without_media_payloads(api):
         async with Session(
             provider, config=config, transport=httpx.MockTransport(respond)
         ) as session:
-            result = await session.run(Job(app_id=model, parameters={"prompt": "Create"}))
+            result = await run_task(session, Job(app_id=model, parameters={"prompt": "Create"}))
         assert {key: result.metadata[key] for key in metadata} == metadata
         assert result.reference.model == model
         assert result.artifacts[0].data in (b"audio", b"image")
-
-    asyncio.run(exercise())
-
-
-@pytest.mark.req("SP-GEVANNI-50")
-@pytest.mark.req("SP-GEVANNI-36")
-@pytest.mark.parametrize("stored", [False, True])
-def test_external_receipts_skip_media_and_reserve_distinct_takes(tmp_path, stored):
-    """External delivery skips downloads and concurrent receipt files reserve distinct takes."""
-
-    async def exercise():
-        submitted = asyncio.Event()
-        submissions = []
-
-        async def respond(request):
-            if request.url.path == "/create":
-                submissions.append(request)
-                if len(submissions) == 2:
-                    submitted.set()
-                await asyncio.wait_for(submitted.wait(), 1)
-                return httpx.Response(
-                    200,
-                    json=completed(
-                        media=[{"mime_type": "image/png", "url": "https://cdn.test/image"}],
-                        receipt={
-                            "destination": "s3://bucket/output",
-                            "metadata": {"etag": "etag-1"},
-                        },
-                    ),
-                )
-            raise AssertionError("External delivery must not download media")
-
-        output = Output(output_dir=tmp_path, slug="result") if stored else None
-        async with Session(ContractProvider, transport=httpx.MockTransport(respond)) as session:
-            results = await asyncio.gather(
-                *(
-                    session.run(Job(app_id=TestModel.app_id, parameters={}), output=output)
-                    for _ in range(2)
-                )
-            )
-        assert {result.take for result in results} == ({1, 2} if stored else {None})
-        for result in results:
-            assert result.artifacts == ()
-            if stored:
-                directory = tmp_path / f"v1-{result.take}"
-                assert (
-                    result.receipt.file_path == directory / f"result_v1-{result.take}.external.json"
-                )
-                assert [path.suffix for path in directory.iterdir()] == [".json"]
-            else:
-                assert result.receipt.file_path is None
-                assert list(tmp_path.iterdir()) == []
 
     asyncio.run(exercise())
 
@@ -793,11 +685,7 @@ def test_cli_returns_receipts_and_preserves_the_output_without_result_metadata(
     registry = ProviderRegistry()
     registry.register(ContractProvider)
     path = tmp_path / "job.json"
-    path.write_text(
-        json.dumps(
-            {"app_id": "test-model", "parameters": {}, "output_dir": "out", "slug": "result"}
-        )
-    )
+    path.write_text(json.dumps({"app_id": "test-model", "parameters": {}}))
     transport = httpx.MockTransport(
         lambda request: httpx.Response(
             200,
@@ -809,21 +697,19 @@ def test_cli_returns_receipts_and_preserves_the_output_without_result_metadata(
         )
     )
     result = CliRunner().invoke(
-        create_cli(registry=registry, transport=transport),
-        ["contract", "run", "-c", str(path)],
+        create_cli(registry=registry, transport=transport), ["contract", "run", "-c", str(path)]
     )
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
     assert payload["status"] == "completed"
     assert "metadata" not in payload
-    assert payload["takes"][0]["batches"] == []
-    assert payload["receipt"] == {
-        "destination": "s3://bucket/output",
-        "metadata": {"etag": "etag-1"},
-        "file_path": (tmp_path / "out/v1-1/result_v1-1.external.json")
-        .relative_to(tmp_path)
-        .as_posix(),
-    }
+    assert payload["tasks"][0]["artifacts"] == [
+        {
+            "number": 1,
+            "receipt": {"destination": "s3://bucket/output", "metadata": {"etag": "etag-1"}},
+        }
+    ]
+    assert payload["tasks"][0]["provider_result"]["metadata"]["seed"] == 42
     assert "synthetic-private-key" not in result.stdout
 
 
@@ -981,7 +867,7 @@ def test_result_keeps_the_accepted_id_when_the_provider_response_id_changes(oper
             ContractProvider, transport=httpx.MockTransport(respond), poll_interval=0
         ) as session:
             if operation == "run":
-                result = await session.run(Job(app_id=TestModel.app_id, parameters={}))
+                result = await run_task(session, Job(app_id=TestModel.app_id, parameters={}))
             else:
                 result = await getattr(session, operation)(
                     InteractionReference("accepted-1", TestModel.app_id)

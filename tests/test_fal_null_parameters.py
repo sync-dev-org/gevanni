@@ -1,14 +1,15 @@
-"""Explicit null parameters reach fal while omitted defaults retain their payloads."""
+"Explicit null parameters reach fal while omitted defaults retain their payloads."
 
 import asyncio
 import json
 
 import httpx
 import pytest
+from task_support import run_task
 
-from gevanni.core import FalConfig
+from gevanni.core import FalConfig, Session
 from gevanni.core.providers.fal import FalProvider
-from gevanni.server import Job, Session
+from gevanni.server import Job
 
 
 def submitted_parameters(app_id, parameters):
@@ -27,7 +28,7 @@ def submitted_parameters(app_id, parameters):
             config=FalConfig(api_key="test-key", base_url="https://queue.test"),
             transport=httpx.MockTransport(respond),
         ) as session:
-            result = await session.run(Job(app_id=app_id, parameters=parameters))
+            result = await run_task(session, Job(app_id=app_id, parameters=parameters))
         assert result.artifacts[0].data == b"result"
 
     asyncio.run(exercise())
@@ -68,10 +69,7 @@ def test_wan_sends_explicit_smart_duration_and_keeps_the_omitted_default(
             {
                 "prompt": "A quiet ocean",
                 "seed": 17,
-                "loras": [
-                    {"path": "owner/first", "weight_name": None},
-                    {"path": "owner/second"},
-                ],
+                "loras": [{"path": "owner/first", "weight_name": None}, {"path": "owner/second"}],
             },
             "loras",
             [

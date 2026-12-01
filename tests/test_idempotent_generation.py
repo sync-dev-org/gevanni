@@ -5,8 +5,7 @@ import httpx
 import pytest
 from provider_example import ExampleConfig, ExampleModel, ExampleProvider
 
-from gevanni.core import AcceptedInteractionError, APIError
-from gevanni.server import Job, Session
+from gevanni.core import AcceptedInteractionError, APIError, Job, Session
 
 
 @pytest.mark.req("SP-GEVANNI-53")

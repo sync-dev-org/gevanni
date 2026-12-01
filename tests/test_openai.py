@@ -4,14 +4,21 @@ from dataclasses import asdict
 
 import httpx
 import pytest
+from task_support import run_task
 from typer.testing import CliRunner
 
-from gevanni.core import AcceptedInteractionError, APIError, GevanniError, JobValidationError
+from gevanni.core import (
+    AcceptedInteractionError,
+    APIError,
+    GevanniError,
+    JobValidationError,
+    Session,
+)
 from gevanni.core.http import RestClient, RetryPolicy
 from gevanni.core.providers import default_registry
 from gevanni.core.results import InteractionReference
 from gevanni.core.runner import Runner
-from gevanni.server import Job, Output, Session
+from gevanni.server import Job
 
 MODELS = (
     "gpt-6.2-astra",
@@ -77,8 +84,7 @@ def test_text_models_validate_without_credentials_or_requests(monkeypatch, model
 @pytest.mark.req("SP-GEVANNI-25")
 @pytest.mark.req("SP-GEVANNI-77")
 @pytest.mark.parametrize(
-    "parameters",
-    [{}, {"input": 7}, {"input": []}, {"input": "Question", "not_a_parameter": True}],
+    "parameters", [{}, {"input": 7}, {"input": []}, {"input": "Question", "not_a_parameter": True}]
 )
 def test_invalid_question_parameters_are_rejected_before_http(parameters):
     """Missing, nontext and unknown parameters fail the model's job validation."""
@@ -91,10 +97,10 @@ def test_invalid_question_parameters_are_rejected_before_http(parameters):
 @pytest.mark.req("SP-GEVANNI-75")
 @pytest.mark.req("SP-GEVANNI-36")
 @pytest.mark.req("SP-GEVANNI-49")
-@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize("stored", [False])
 def test_background_response_polls_then_preserves_the_complete_answer(tmp_path, stored):
     """Queued and running responses become a complete JSON artifact with all answer metadata."""
-    requests, events = [], []
+    requests, events = ([], [])
     payloads = [response("queued", output=[]), response("in_progress", output=[]), response()]
 
     def respond(request):
@@ -107,11 +113,7 @@ def test_background_response_polls_then_preserves_the_complete_answer(tmp_path, 
         async with Session(
             "openai", transport=httpx.MockTransport(respond), poll_interval=0
         ) as session:
-            return await session.run(
-                question(),
-                output=Output(output_dir=tmp_path / "output", slug="answer") if stored else None,
-                on_event=events.append,
-            )
+            return await run_task(session, question(), on_event=events.append)
 
     result = asyncio.run(exercise())
     assert [(r.method, r.url.path) for r in requests] == [
@@ -140,15 +142,9 @@ def test_background_response_polls_then_preserves_the_complete_answer(tmp_path, 
     ]
     (artifact,) = result.artifacts
     assert artifact.mime_type == "application/json"
-    if stored:
-        assert artifact.data is None
-        assert artifact.file_path == tmp_path / "output/v1-1/answer_v1-1-1.json"
-        assert json.loads(artifact.file_path.read_bytes()) == payloads[-1]
-        assert list((tmp_path / "output").rglob("*.*")) == [artifact.file_path]
-    else:
-        assert artifact.file_path is None
-        assert json.loads(artifact.data) == payloads[-1]
-        assert not (tmp_path / "output").exists()
+    assert artifact.data is not None
+    assert json.loads(artifact.data) == payloads[-1]
+    assert not (tmp_path / "output").exists()
 
 
 @pytest.mark.req("SP-GEVANNI-77")
@@ -165,9 +161,7 @@ def test_terminal_response_states_stop_polling_without_artifacts(tmp_path, statu
 
     async def exercise():
         async with Session("openai", transport=httpx.MockTransport(respond)) as session:
-            return await session.run(
-                question(), output=Output(output_dir=tmp_path / "output", slug="answer")
-            )
+            return await run_task(session, question())
 
     result = asyncio.run(exercise())
     assert (result.status, result.provider_status, result.request_id) == (status, status, "resp-1")
@@ -230,7 +224,6 @@ def test_connection_settings_override_only_supplied_environment_fields(explicit)
     from gevanni.core.config import OpenAIConfig as Settings
 
     assert OpenAIConfig is Settings
-
     config = OpenAIConfig(
         api_key="explicit-key" if explicit in {"key", "both"} else None,
         base_url="https://override.test/proxy/v1" if explicit in {"url", "both"} else None,
@@ -245,7 +238,7 @@ def test_connection_settings_override_only_supplied_environment_fields(explicit)
         async with Session(
             "openai", config=config, transport=httpx.MockTransport(respond)
         ) as session:
-            await session.run(question())
+            await run_task(session, question())
 
     asyncio.run(exercise())
     expected_url = (
@@ -282,7 +275,7 @@ def test_missing_key_fails_without_http(monkeypatch, key):
             "openai", transport=httpx.MockTransport(lambda request: pytest.fail())
         ) as session:
             with pytest.raises(GevanniError, match="OPENAI_API_KEY is required"):
-                await session.run(question())
+                await run_task(session, question())
 
     asyncio.run(exercise())
 
@@ -310,7 +303,7 @@ def test_status_retries_follow_openai_errors_and_retain_the_public_details(statu
     """Only recoverable status failures retry, keeping code, message and server request ID."""
     from gevanni.core.providers.openai import OpenAIConfig, OpenAIProvider
 
-    requests, delays = [], []
+    requests, delays = ([], [])
 
     async def sleep(delay):
         delays.append(delay)
@@ -373,7 +366,7 @@ def test_creation_is_never_retried(failure):
 
         async with Session("openai", transport=httpx.MockTransport(respond)) as session:
             with pytest.raises(TransportError if failure == "transport" else APIError):
-                await session.run(question())
+                await run_task(session, question())
 
     asyncio.run(exercise())
     assert len(requests) == 1
@@ -436,20 +429,19 @@ def test_credentials_are_removed_from_results_exceptions_and_saved_files(tmp_pat
             transport=httpx.MockTransport(respond),
             poll_interval=0,
         ) as session:
-            output = Output(output_dir=tmp_path / "output", slug="answer")
             if kind == "completed":
-                result = await session.run(question(), output=output)
+                result = await run_task(session, question())
                 assert "[REDACTED]" in repr(result.metadata)
                 assert all(secret not in repr(asdict(result)) for secret in secrets)
                 for artifact in result.artifacts:
-                    data = artifact.file_path.read_text()
+                    data = artifact.data.decode()
                     assert all(secret not in data for secret in secrets)
                     assert "[REDACTED]" in data
                 return
             with pytest.raises(
                 AcceptedInteractionError if kind == "accepted_error" else APIError
             ) as caught:
-                await session.run(question(), output=output)
+                await run_task(session, question())
             error = caught.value
             if kind == "accepted_error":
                 assert error.request_id == "resp-1"
@@ -459,7 +451,7 @@ def test_credentials_are_removed_from_results_exceptions_and_saved_files(tmp_pat
             assert isinstance(error, APIError)
             assert "[REDACTED]" in error.message
             assert all(secret not in repr(vars(error)) + str(error) for secret in secrets)
-            assert not output.output_dir.exists()
+            assert not (tmp_path / "output").exists()
 
     asyncio.run(exercise())
 
@@ -484,7 +476,10 @@ def test_openai_cli_runs_through_the_default_registry(write_job, tmp_path, creat
     result = cli.invoke(app, ["openai", "run", "--config", str(path)])
     assert result.exit_code == 0, result.output
     assert len(requests) == 1
-    assert (tmp_path / "output/v1-1/robot_v1-1-1.json").exists()
+    artifact = json.loads(result.stdout)["tasks"][0]["artifacts"][0]
+    delivered = create_cli.service().client.get(artifact["url"])
+    assert delivered.json() == response()
+    assert artifact["mime_type"] == "application/json"
     assert "openai-test-secret" not in result.output
 
 

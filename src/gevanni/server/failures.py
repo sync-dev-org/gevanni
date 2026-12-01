@@ -1,0 +1,49 @@
+"""Secret-safe, typed provider failures for REST clients."""
+
+from dataclasses import asdict
+from typing import Any
+
+from gevanni.core import (
+    AcceptedInteractionError,
+    APIError,
+    JobValidationError,
+    OperationNotSupportedError,
+    TransportError,
+)
+
+
+class RecordWriteError(Exception):
+    """A record could not be persisted; provider state remains independent."""
+
+
+def error_payload(error: Exception) -> dict[str, Any]:
+    """Retain library failure distinctions without serializing requests or raw exceptions."""
+    if isinstance(error, AcceptedInteractionError):
+        return {
+            "type": "accepted_interaction",
+            "message": str(error),
+            "status": error.status,
+            "request_id": error.request_id,
+            "cause": error_payload(error.cause),
+        }
+    if isinstance(error, APIError):
+        return {
+            "type": "api_error",
+            "status_code": error.status_code,
+            "code": error.code,
+            "message": error.message,
+            "request_id": error.request_id,
+            "retryable": error.retryable,
+            "retry_after": error.retry_after,
+        }
+    if isinstance(error, JobValidationError):
+        return {"type": "job_validation", "issues": [asdict(issue) for issue in error.issues]}
+    if isinstance(error, OperationNotSupportedError):
+        return {
+            "type": "operation_not_supported",
+            "operation": error.operation,
+            "message": str(error),
+        }
+    if isinstance(error, TransportError):
+        return {"type": "transport_error", "kind": error.kind, "message": str(error)}
+    return {"type": "generation_error", "message": str(error)}

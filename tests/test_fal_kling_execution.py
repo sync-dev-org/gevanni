@@ -3,11 +3,12 @@ import json
 
 import httpx
 import pytest
+from task_support import run_iterations, run_task
 from typer.testing import CliRunner
 
-from gevanni.core import FalConfig, JobValidationError
+from gevanni.core import FalConfig, JobValidationError, Session
 from gevanni.core.providers.fal import FalProvider
-from gevanni.server import Job, Output, Session
+from gevanni.server import Job
 
 APP_IDS = [
     *[
@@ -51,7 +52,7 @@ def parameters_for(app_id):
     if app_id.endswith("/image-to-video"):
         field = (
             "start_image_url"
-            if app_id.startswith("kling/v4/") or "/v3/" in app_id and "/turbo/" not in app_id
+            if app_id.startswith("kling/v4/") or ("/v3/" in app_id and "/turbo/" not in app_id)
             else "image_url"
         )
         parameters[field] = "https://input.test/first.png"
@@ -81,12 +82,7 @@ def test_kling_endpoints_validate_locally_and_reject_unknown_parameters(
     assert model.seed_field is None
     assert "app_id" not in model.model_json_schema()["properties"]
     app = create_cli(transport=httpx.MockTransport(unexpected_request))
-    job = {
-        "app_id": app_id,
-        "parameters": parameters_for(app_id),
-        "output_dir": str(tmp_path / "output"),
-        "slug": "kling",
-    }
+    job = {"app_id": app_id, "parameters": parameters_for(app_id)}
     path = tmp_path / "job.json"
     for valid in (True, False):
         if not valid:
@@ -127,7 +123,7 @@ def test_kling_jobs_send_parameters_to_the_selected_endpoint(app_id):
             config=FalConfig(api_key="test-key", base_url="https://queue.test"),
             transport=httpx.MockTransport(respond),
         ) as session:
-            result = await session.run(Job(app_id=app_id, parameters=parameters))
+            result = await run_task(session, Job(app_id=app_id, parameters=parameters))
         assert result.artifacts[0].data == b"generated"
         assert result.reference.model == app_id
         assert submissions == [expected.model_dump(exclude_none=True)]
@@ -150,33 +146,28 @@ def test_kling_image_batches_save_every_image_without_changing_iterations(tmp_pa
                 200, json={"request_id": str(len(submissions)), "status": "COMPLETED"}
             )
         return httpx.Response(
-            200,
-            json={"images": [{"url": f"data:image/png,image-{n}"} for n in range(1, 4)]},
+            200, json={"images": [{"url": f"data:image/png,image-{n}"} for n in range(1, 4)]}
         )
 
     async def exercise():
-        output = Output(output_dir=tmp_path / "output", slug="kling")
         async with Session(
             "fal",
             config=FalConfig(api_key="test-key", base_url="https://queue.test"),
             transport=httpx.MockTransport(respond),
         ) as session:
-            results = await session.run_all(
+            results = await run_iterations(
+                session,
                 Job(
                     app_id="kling/v4/text-to-image",
                     parameters={"prompt": "Draw a heron.", "num_images": 3},
                     iterations=2,
                 ),
-                output=output,
             )
         assert len(results) == len(submissions) == 2
         assert [item["num_images"] for item in submissions] == [3, 3]
-        for take, result in enumerate(results, start=1):
+        for _take, result in enumerate(results, start=1):
             assert len(result.artifacts) == 3
             for batch, artifact in enumerate(result.artifacts, start=1):
-                assert artifact.file_path == (
-                    output.output_dir / f"v1-{take}/kling_v1-{take}-{batch}.png"
-                )
-                assert artifact.file_path.read_bytes() == f"image-{batch}".encode()
+                assert artifact.data == f"image-{batch}".encode()
 
     asyncio.run(exercise())

@@ -2,7 +2,5 @@
   "app_id": "alibaba/qwen-image-3/text-to-image",
   "parameters": {
     "prompt": "A small ceramic bird on a plain studio background"
-  },
-  "output_dir": "./output",
-  "slug": "qwen-text"
+  }
 }

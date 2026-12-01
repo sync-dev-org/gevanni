@@ -15,18 +15,11 @@ from gevanni.server import Job, Session
 
 TestClient = pytest.importorskip("fastapi.testclient").TestClient
 pytest.importorskip("python_multipart")
-
 MODEL = "gemini-nano-banana-2.1"
 
 
 def job(**updates):
-    return {
-        "app_id": MODEL,
-        "parameters": {"prompt": "A bird"},
-        "output_dir": "output",
-        "slug": "bird",
-        **updates,
-    }
+    return {"app_id": MODEL, "parameters": {"prompt": "A bird"}, **updates}
 
 
 @pytest.fixture
@@ -84,7 +77,7 @@ def test_validation_uses_root_without_creating_outputs(service, tmp_path, monkey
 @pytest.mark.parametrize(
     "payload,location",
     [
-        ({"app_id": MODEL, "parameters": {"prompt": "Bird"}}, ["output_dir"]),
+        ({"parameters": {"prompt": "Bird"}}, ["app_id"]),
         (job(parameters={"prompt": "Bird", "image_size": "8K"}), ["image_size"]),
         (
             job(
@@ -107,9 +100,7 @@ def test_invalid_jobs_report_library_validation_issues(service, payload, locatio
 
 
 @pytest.mark.req("SP-GEVANNI-70")
-@pytest.mark.parametrize(
-    "kind", ["relative", "absolute", "symlink", "matrix", "output", "output_link"]
-)
+@pytest.mark.parametrize("kind", ["relative", "absolute", "symlink", "matrix"])
 def test_rejects_local_inputs_and_destinations_outside_root(service, tmp_path, kind):
     """Root confines inputs, matrix replacements and outputs after resolving symlinks."""
     outside = tmp_path.parent / f"{tmp_path.name}-outside"
@@ -196,7 +187,7 @@ def test_uploads_return_reusable_descriptors_and_preserve_file_bytes(service, tm
 
 
 @pytest.mark.req("SP-GEVANNI-69")
-@pytest.mark.parametrize("filename", ["..", "/escaped.png", "../escaped.png", r"..\escaped.png"])
+@pytest.mark.parametrize("filename", ["..", "/escaped.png", "../escaped.png", "..\\escaped.png"])
 def test_upload_filename_cannot_choose_a_destination(service, tmp_path, filename):
     """Client filenames cannot write outside root or overwrite another upload."""
     response = service.post("/api/uploads", files={"file": (filename, b"upload", "image/png")})
@@ -338,7 +329,7 @@ def test_serve_listens_and_stops_cleanly_with_web_concurrency(tmp_path):
         assert "gemini" in response.json()["providers"]
     finally:
         process.terminate()
-        _, stderr = process.communicate(timeout=10)
+        (_, stderr) = process.communicate(timeout=10)
     assert "Application shutdown complete" in stderr
     assert "parent process" not in stderr
 
@@ -349,32 +340,38 @@ def test_serve_listens_and_stops_cleanly_with_web_concurrency(tmp_path):
 def test_library_and_cli_work_without_server_extra(tmp_path, missing, cli_service):
     """Missing server dependencies preserve client validation and explain the serve extra."""
     service = cli_service(transport=httpx.MockTransport(lambda r: pytest.fail("Provider called")))
-    script = """
-import importlib.abc
-import json
-import sys
-class BlockServer(importlib.abc.MetaPathFinder):
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname.split(".")[0] == sys.argv[2]:
-            raise ModuleNotFoundError(fullname, name=fullname)
-sys.meta_path.insert(0, BlockServer())
-import gevanni
-from gevanni.cli import create_app
-from typer.testing import CliRunner
-from pathlib import Path
-path = Path(sys.argv[1]) / "job.json"
-path.write_text(json.dumps({"app_id": "gemini-nano-banana-2.1", "parameters": {"prompt": "Bird"},
-                            "output_dir": "output", "slug": "bird"}))
-runner = CliRunner()
-app = create_app()
-assert runner.invoke(app, ["--help"]).exit_code == 0
-validation = runner.invoke(app, ["gemini", "validate", "-c", str(path), "--server", sys.argv[3]])
-assert validation.exit_code == 0, (validation.output, validation.exception)
-result = runner.invoke(app, ["serve", "--root", sys.argv[1]])
-assert result.exit_code == 1, result.output
-assert "server" in result.stderr and "extra" in result.stderr, result.output
-assert "gevanni[server]" in result.stderr, result.output
-"""
+    script = (
+        "\n"
+        "import importlib.abc\n"
+        "import json\n"
+        "import sys\n"
+        "class BlockServer(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, fullname, path=None, target=None):\n"
+        '        if fullname.split(".")[0] == sys.argv[2]:\n'
+        "            raise ModuleNotFoundError(fullname, name=fullnam"
+        "e)\n"
+        "sys.meta_path.insert(0, BlockServer())\n"
+        "import gevanni\n"
+        "from gevanni.cli import create_app\n"
+        "from typer.testing import CliRunner\n"
+        "from pathlib import Path\n"
+        'path = Path(sys.argv[1]) / "job.json"\n'
+        'path.write_text(json.dumps({"app_id": "gemini-nano-banana-2.'
+        '1", "parameters": {"prompt": "Bird"}}))\n'
+        "runner = CliRunner()\n"
+        "app = create_app()\n"
+        'assert runner.invoke(app, ["--help"]).exit_code == 0\n'
+        'validation = runner.invoke(app, ["gemini", "validate", "-c",'
+        ' str(path), "--server", sys.argv[3]])\n'
+        "assert validation.exit_code == 0, (validation.output, valida"
+        "tion.exception)\n"
+        'result = runner.invoke(app, ["serve", "--root", sys.argv[1]]'
+        ")\n"
+        "assert result.exit_code == 1, result.output\n"
+        'assert "server" in result.stderr and "extra" in result.stder'
+        "r, result.output\n"
+        'assert "gevanni[server]" in result.stderr, result.output\n'
+    )
     result = subprocess.run(
         [sys.executable, "-c", script, str(tmp_path), missing, service.url],
         capture_output=True,

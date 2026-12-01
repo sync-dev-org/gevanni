@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 
 import httpx
 import pytest
@@ -17,7 +16,6 @@ def test_validate_checks_job_without_credentials_or_api_calls(
     tmp_path, write_job, monkeypatch, create_cli
 ):
     """CLI validation uses the service without provider credentials or provider requests."""
-
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     calls = []
 
@@ -48,7 +46,6 @@ def test_validate_redacts_api_key_in_missing_input_file_diagnostic(
     write_job, monkeypatch, create_cli
 ):
     """Validation hides a known API key in an input filename before opening a connection."""
-
     key = "synthetic-review-gemini-key"
     monkeypatch.setenv("GEMINI_API_KEY", key)
 
@@ -57,8 +54,7 @@ def test_validate_redacts_api_key_in_missing_input_file_diagnostic(
 
     path = write_job(parameters={"prompt": "A robot", "images": [f"missing-{key}.png"]})
     result = CliRunner().invoke(
-        create_cli(transport=httpx.MockTransport(respond)),
-        ["gemini", "validate", "-c", str(path)],
+        create_cli(transport=httpx.MockTransport(respond)), ["gemini", "validate", "-c", str(path)]
     )
     assert result.exit_code == 1
     assert "Local input file does not exist" in result.stderr
@@ -70,7 +66,6 @@ def test_validate_redacts_api_key_in_missing_input_file_diagnostic(
 @pytest.mark.req("SP-GEVANNI-6")
 def test_validate_redacts_known_api_key_in_success_output(write_job, monkeypatch, create_cli):
     """Validation also hides a known API key when a successful confirmation contains it."""
-
     key = "gemini-nano-banana-2.1"
     monkeypatch.setenv("GEMINI_API_KEY", key)
 
@@ -92,7 +87,6 @@ def test_missing_service_api_key_fails_without_provider_access(
     write_job, monkeypatch, command, create_cli
 ):
     """The service reports absent provider credentials without sending a provider request."""
-
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     calls = []
 
@@ -115,14 +109,9 @@ def test_missing_service_api_key_fails_without_provider_access(
 @pytest.mark.req("SP-GEVANNI-23")
 @pytest.mark.req("SP-GEVANNI-4")
 def test_run_uses_environment_endpoint_and_emits_json(
-    tmp_path,
-    write_job,
-    raw_response,
-    monkeypatch,
-    create_cli,
+    tmp_path, write_job, raw_response, monkeypatch, create_cli
 ):
     """Run reads the API key and endpoint and returns saved file paths as JSON."""
-
     monkeypatch.setenv("GEMINI_API_KEY", "test-api-key-value")
     monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "https://gateway.test/prefix")
     requests = []
@@ -133,23 +122,18 @@ def test_run_uses_environment_endpoint_and_emits_json(
 
     result = CliRunner().invoke(
         create_cli(transport=httpx.MockTransport(respond)),
-        [
-            "gemini",
-            "run",
-            "-c",
-            str(write_job()),
-        ],
+        ["gemini", "run", "-c", str(write_job())],
     )
     assert result.exit_code == 0, result.output
     assert requests[0].url == "https://gateway.test/prefix/v1beta/interactions"
     assert requests[0].headers["x-goog-api-key"] == "test-api-key-value"
     payload = json_output(result)
-    assert payload["request_id"] == "image-001"
-    assert payload["status"] == "completed"
-    path = Path(payload["takes"][0]["batches"][0]["file_path"]).resolve()
-    assert path.read_bytes() == b"generated image"
-    assert path == tmp_path / "output/v1-1/robot_v1-1-1.png"
-    assert '\n  "takes": [' in result.stdout
+    task = payload["tasks"][0]
+    assert task["provider_result"]["request_id"] == "image-001"
+    assert task["status"] == "completed"
+    artifact = task["artifacts"][0]
+    assert create_cli.service().client.get(artifact["url"]).content == b"generated image"
+    assert artifact["filename"].endswith(".png")
     assert "test-api-key-value" not in result.output
     assert "test-api-key-value" not in result.stderr
 
@@ -158,15 +142,9 @@ def test_run_uses_environment_endpoint_and_emits_json(
 @pytest.mark.req("SP-GEVANNI-5")
 @pytest.mark.parametrize("status", ["in_progress", "completed", "failed", "cancelled"])
 def test_fetch_retrieves_one_interaction_and_saves_only_completed_output(
-    tmp_path,
-    write_job,
-    raw_response,
-    monkeypatch,
-    status,
-    create_cli,
+    tmp_path, write_job, raw_response, monkeypatch, status, create_cli
 ):
     """Fetch reports pending or terminal states and writes media only after completion."""
-
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     requests = []
     payload = raw_response("image_create")
@@ -181,20 +159,20 @@ def test_fetch_retrieves_one_interaction_and_saves_only_completed_output(
         ["gemini", "fetch", "--job-id", create_cli.recover("gemini", write_job(), "image-001")],
     )
     assert (result.exit_code == 0) == (status in {"in_progress", "completed"})
-    assert json_output(result)["status"] == status
+    assert json_output(result)["tasks"][0]["provider_result"]["status"] == status
     assert len(requests) == 1
     assert requests[0].method == "GET"
     assert requests[0].url.path == "/v1beta/interactions/image-001"
-    files = list(tmp_path.rglob("*.png"))
-    assert [file.read_bytes() for file in files] == (
-        [b"generated image"] if status == "completed" else []
-    )
+    task = json_output(result)["tasks"][0]
+    data = [
+        create_cli.service().client.get(artifact["url"]).content for artifact in task["artifacts"]
+    ]
+    assert data == ([b"generated image"] if status == "completed" else [])
 
 
 @pytest.mark.req("SP-GEVANNI-3")
 def test_cancel_posts_to_interaction_cancel_endpoint(write_job, monkeypatch, create_cli):
     """Cancel reports the API's cancellation status without requesting or saving media."""
-
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     requests = []
 
@@ -207,11 +185,8 @@ def test_cancel_posts_to_interaction_cancel_endpoint(write_job, monkeypatch, cre
         ["gemini", "cancel", "--job-id", create_cli.recover("gemini", write_job(), "video-001")],
     )
     assert result.exit_code == 0, result.output
-    assert json_output(result) == {
-        "id": json_output(result)["id"],
-        "request_id": "video-001",
-        "status": "cancelled",
-    }
+    assert json_output(result)["tasks"][0]["provider_result"]["request_id"] == "video-001"
+    assert json_output(result)["tasks"][0]["status"] == "cancelled"
     assert len(requests) == 1
     assert requests[0].method == "POST"
     assert requests[0].url.path == "/v1beta/interactions/video-001/cancel"
@@ -221,7 +196,6 @@ def test_cancel_posts_to_interaction_cancel_endpoint(write_job, monkeypatch, cre
 @pytest.mark.parametrize("failure", ["http", "transport", "provider"])
 def test_errors_never_expose_api_key(write_job, raw_response, monkeypatch, failure, create_cli):
     """API or transport failures cannot disclose the API key through CLI error output."""
-
     key = "synthetic-secret-that-must-not-appear"
     monkeypatch.setenv("GEMINI_API_KEY", key)
     monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "https://gemini.test")
@@ -231,8 +205,7 @@ def test_errors_never_expose_api_key(write_job, raw_response, monkeypatch, failu
             raise httpx.ReadTimeout(f"request failed with {key}", request=request)
         if failure == "http":
             return httpx.Response(
-                401,
-                json={"error": {"message": f"Bad key {key}", "code": f"invalid_key_{key}"}},
+                401, json={"error": {"message": f"Bad key {key}", "code": f"invalid_key_{key}"}}
             )
         payload = raw_response("image_create")
         payload["id"] = f"request-{key}"
@@ -241,12 +214,7 @@ def test_errors_never_expose_api_key(write_job, raw_response, monkeypatch, failu
 
     result = CliRunner().invoke(
         create_cli(transport=httpx.MockTransport(respond)),
-        [
-            "gemini",
-            "run",
-            "-c",
-            str(write_job()),
-        ],
+        ["gemini", "run", "-c", str(write_job())],
     )
     assert result.exit_code != 0
     assert result.stderr
@@ -261,7 +229,6 @@ def test_errors_never_expose_api_key(write_job, raw_response, monkeypatch, failu
 @pytest.mark.parametrize("code", ["invalid_request", 400])
 def test_http_error_reports_api_message_and_code(write_job, monkeypatch, code, create_cli):
     """Rejected API requests report their HTTP status, API code and message in stderr."""
-
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     message = "Image delivery mode is not supported."
     requests = []
@@ -298,7 +265,6 @@ def test_http_error_without_structured_details_reports_only_status(
     write_job, monkeypatch, body, create_cli
 ):
     """API failures without structured error details retain the HTTP status diagnostic."""
-
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
 
     def respond(request):
@@ -311,24 +277,20 @@ def test_http_error_without_structured_details_reports_only_status(
     assert result.exit_code == 1
     assert json_output(result)["id"]
     assert "API request failed (HTTP 400)" in result.stderr
-    assert "Generation 1: API request failed (HTTP 400)" in result.stderr
+    assert "Task 1: API request failed (HTTP 400)" in result.stderr
     assert "Traceback" not in result.stderr
 
 
 @pytest.mark.req("SP-GEVANNI-25")
 @pytest.mark.req("SP-GEVANNI-26")
 def test_added_provider_uses_common_validation_runner_and_storage(
-    tmp_path,
-    write_job,
-    raw_response,
-    monkeypatch,
-    create_cli,
+    tmp_path, write_job, raw_response, monkeypatch, create_cli
 ):
     """A new provider with different parameters runs beside Gemini through the common commands."""
+    from gevanni.core import Media
     from gevanni.core.models import Model
     from gevanni.core.providers import default_registry
     from gevanni.core.providers.base import Interaction, Provider
-    from gevanni.server.media import Media
 
     class Stamp(Model):
         app_id = "stamp-v1"
@@ -340,7 +302,7 @@ def test_added_provider_uses_common_validation_runner_and_storage(
 
         @classmethod
         def connection(cls):
-            return "https://stamp.test/", {"X-Stamp-Key": "stamp-key"}
+            return ("https://stamp.test/", {"X-Stamp-Key": "stamp-key"})
 
         async def create(self, job, parameters):
             response = await self.client.request("POST", "stamp", json=parameters.model_dump())
@@ -364,15 +326,9 @@ def test_added_provider_uses_common_validation_runner_and_storage(
     def respond(request):
         requests.append(request)
         if request.url.host == "stamp.test":
-            assert json.loads(request.content) == {
-                "caption_count": 2,
-            }
+            assert json.loads(request.content) == {"caption_count": 2}
             return httpx.Response(
-                200,
-                json={
-                    "task": "stamp-001",
-                    "asset_url": "https://cdn.test/stamp.png",
-                },
+                200, json={"task": "stamp-001", "asset_url": "https://cdn.test/stamp.png"}
             )
         if request.url.host == "cdn.test":
             assert "X-Stamp-Key" not in request.headers
@@ -384,16 +340,15 @@ def test_added_provider_uses_common_validation_runner_and_storage(
     gemini_path = write_job()
     gemini_result = runner.invoke(app, ["gemini", "run", "-c", str(gemini_path)])
     assert gemini_result.exit_code == 0, gemini_result.output
-    stamp_path = write_job("stamp-v1", {"caption_count": 2}, slug="stamp", version=2)
+    stamp_path = write_job("stamp-v1", {"caption_count": 2})
     stamp_result = runner.invoke(app, ["stamp", "run", "-c", str(stamp_path)])
     assert stamp_result.exit_code == 0, stamp_result.output
-    gemini_file = Path(json_output(gemini_result)["takes"][0]["batches"][0]["file_path"]).resolve()
+    gemini_artifact = json_output(gemini_result)["tasks"][0]["artifacts"][0]
     stamp_payload = json_output(stamp_result)
-    stamp_file = Path(stamp_payload["takes"][0]["batches"][0]["file_path"]).resolve()
-    assert gemini_file.read_bytes() == b"generated image"
-    assert stamp_file.read_bytes() == b"stamp image"
-    assert stamp_file == tmp_path / "output/v2-2/stamp_v2-2-1.png"
-    assert stamp_payload["request_id"] == "stamp-001"
+    stamp_artifact = stamp_payload["tasks"][0]["artifacts"][0]
+    assert create_cli.service().client.get(gemini_artifact["url"]).content == b"generated image"
+    assert create_cli.service().client.get(stamp_artifact["url"]).content == b"stamp image"
+    assert stamp_payload["tasks"][0]["provider_result"]["request_id"] == "stamp-001"
     assert stamp_payload["status"] == "completed"
     assert [request.method for request in requests] == ["POST", "POST", "GET"]
     invalid_path = write_job("stamp-v1", {"prompt": "wrong provider parameters"})

@@ -4,7 +4,6 @@ import threading
 import time
 from contextlib import ExitStack
 from dataclasses import replace
-from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -27,8 +26,6 @@ def write_job(tmp_path):
         payload = {
             "app_id": app_id,
             "parameters": {"prompt": "A friendly robot"} if parameters is None else parameters,
-            "output_dir": "output",
-            "slug": "robot",
         }
         payload.update(overrides)
         with path.open("w") as file:
@@ -93,36 +90,59 @@ def create_cli(cli_service, monkeypatch, tmp_path):
 
     def recover(provider, config, request_id):
         """Arrange a recorded provider acceptance for explicit retrieval or cancellation."""
-        from gevanni.core.jobs import parameter_secrets
-        from gevanni.server import GenerationUnit, OutputJob, Result
+        from gevanni.core import Result
+        from gevanni.server.execution import now, result_payload
 
         jobs = current.app.state.jobs
-        payload = json.loads(config.read_text()) if isinstance(config, Path) else config
-        job = OutputJob.from_mapping(payload, base_dir=jobs.root)
-        reference = current.app.state.providers[provider].resolve_reference(
-            request_id, model=job.app_id
-        )
-        model = current.app.state.providers[provider].model_for(job.app_id)
+        payload = json.loads(config.read_text()) if isinstance(config, Path) else dict(config)
+        payload = {k: v for k, v in payload.items() if k not in {"output_dir", "slug", "version"}}
+        payload.setdefault("parameters", {})
+        provider_type = current.app.state.providers[provider]
+        reference = provider_type.resolve_reference(request_id, model=payload["app_id"])
+        model = provider_type.model_for(payload["app_id"])
+        if provider == "topaz":
+            from gevanni.core.providers.topaz.models import ExternalStorage
+
+            for key in ("source_external", "destination_external"):
+                if payload["parameters"].get(key):
+                    external = ExternalStorage.model_validate(payload["parameters"][key])
+                    jobs.sessions[provider].register_secrets(external.configured_secret_values())
         reference = replace(
             reference,
-            external_destination=model.model_construct(**job.parameters).external_destination(),
-        )
-        jobs.sessions[provider].core.register_secrets(parameter_secrets(job.parameters))
-        generation = jobs._generation(1, None, job)
-        generation["unit"] = json.loads(GenerationUnit(job=job, output=job).to_json())
-        generation["job"] = payload
-        generation["unit"]["job"] = payload
-        generation["result"] = jobs._result_payload(
-            Result(request_id, "in_progress", reference=reference)
+            external_destination=model.model_construct(
+                **payload["parameters"]
+            ).external_destination(),
         )
         record = {
             "id": uuid4().hex,
-            "accepted_at": datetime.now(UTC).isoformat(),
+            "accepted_at": now(),
             "provider": provider,
             "job": payload,
-            "error": None,
             "cancel_requested": False,
-            "generations": [generation],
+            "tasks": [
+                {
+                    "number": 1,
+                    "label": None,
+                    "parameters": payload["parameters"],
+                    "status": "in_progress",
+                    "artifacts": [],
+                    "error": None,
+                    "attempts": [
+                        {
+                            "started_at": now(),
+                            "submitted_at": now(),
+                            "reference": vars(reference),
+                            "cancellation": None,
+                        }
+                    ],
+                    "provider_result": result_payload(
+                        Result(request_id, "in_progress", reference=reference)
+                    ),
+                    "helper_warnings": [],
+                    "cancellation": None,
+                    "completed_at": None,
+                }
+            ],
         }
         jobs.store.write(record, jobs.secrets)
         jobs.store.records[record["id"]] = record

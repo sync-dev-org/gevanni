@@ -1,15 +1,16 @@
-"""ByteDance jobs use the shared validation, upload, batching and storage paths."""
+"ByteDance jobs use the shared validation, upload, batching and storage paths."
 
 import asyncio
 import json
 
 import httpx
 import pytest
+from task_support import run_iterations, run_task
 from typer.testing import CliRunner
 
-from gevanni.core import FalConfig
+from gevanni.core import FalConfig, Session
 from gevanni.core.providers.fal import FalProvider
-from gevanni.server import Job, Output, Session
+from gevanni.server import Job
 
 SEEDREAM_IDS = [
     "fal-ai/bytedance/seedream/v4.5/edit",
@@ -72,16 +73,7 @@ def test_bytedance_jobs_validate_in_session_and_cli_without_credentials(
     path = tmp_path / "job.json"
     for extra, expected_code in [({}, 0), ({"unknown_parameter": True}, 1)]:
         with path.open("w") as stream:
-            json.dump(
-                {
-                    "app_id": app_id,
-                    "parameters": {**parameters, **extra},
-                    "output_dir": str(tmp_path / "output"),
-                    "slug": "sample",
-                },
-                stream,
-                indent=2,
-            )
+            json.dump({"app_id": app_id, "parameters": {**parameters, **extra}}, stream, indent=2)
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == expected_code, result.output
         if expected_code:
@@ -116,7 +108,7 @@ def test_bytedance_parameters_reach_the_requested_endpoint(app_id):
             transport=httpx.MockTransport(respond),
         ) as session:
             expected = FalProvider.validate(Job(app_id=app_id, parameters=parameters))
-            result = await session.run(Job(app_id=app_id, parameters=parameters))
+            result = await run_task(session, Job(app_id=app_id, parameters=parameters))
         assert result.status == "completed"
         assert result.reference.model == app_id
         assert result.artifacts[0].data == b"generated"
@@ -156,16 +148,7 @@ def test_seedream_lite_preserves_boolean_url_preference(
     assert FalProvider.validate(job).return_byteplus_urls is expected
     path = tmp_path / "job.json"
     with path.open("w") as stream:
-        json.dump(
-            {
-                "app_id": app_id,
-                "parameters": parameters,
-                "output_dir": str(tmp_path / "output"),
-                "slug": "crane",
-            },
-            stream,
-            indent=2,
-        )
+        json.dump({"app_id": app_id, "parameters": parameters}, stream, indent=2)
     result = CliRunner().invoke(
         create_cli(transport=httpx.MockTransport(respond)), ["fal", "validate", "-c", str(path)]
     )
@@ -178,7 +161,7 @@ def test_seedream_lite_preserves_boolean_url_preference(
             config=FalConfig(api_key="test-key", base_url="https://queue.test"),
             transport=httpx.MockTransport(respond),
         ) as session:
-            result = await session.run(job)
+            result = await run_task(session, job)
         assert result.artifacts[0].data == b"generated"
         assert submissions[0]["return_byteplus_urls"] is expected
 
@@ -210,19 +193,18 @@ def test_seedream_image_batches_and_iteration_seeds_are_saved(tmp_path, seed):
         parameters = {"prompt": "A crane.", "num_images": 2, "max_images": 1}
         if seed is not None:
             parameters["seed"] = seed
-        output = Output(output_dir=tmp_path / "output", slug="crane")
         async with Session(
             "fal",
             config=FalConfig(api_key="test-key", base_url="https://queue.test"),
             transport=httpx.MockTransport(respond),
         ) as session:
-            results = await session.run_all(
+            results = await run_iterations(
+                session,
                 Job(
                     app_id="fal-ai/bytedance/seedream/v4.5/text-to-image",
                     parameters=parameters,
                     iterations=2,
                 ),
-                output=output,
             )
         assert len(results) == len(submissions) == 2
         assert [sent["num_images"] for sent in submissions] == [2, 2]
@@ -234,9 +216,6 @@ def test_seedream_image_batches_and_iteration_seeds_are_saved(tmp_path, seed):
         for take, result in enumerate(results, start=1):
             assert len(result.artifacts) == 2
             for batch, artifact in enumerate(result.artifacts, start=1):
-                assert artifact.file_path == (
-                    output.output_dir / f"v1-{take}/crane_v1-{take}-{batch}.png"
-                )
-                assert artifact.file_path.read_bytes() == f"take-{take}-image-{batch}".encode()
+                assert artifact.data == f"take-{take}-image-{batch}".encode()
 
     asyncio.run(exercise())
