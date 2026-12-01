@@ -9,9 +9,10 @@ import pytest
 from digestore import Store
 from test_topaz import video_parameters
 
-from gevanni.core import JobValidationError, TopazConfig
-from gevanni.core.providers.topaz import TopazProvider
+from gevanni.core import JobValidationError, TopazConfig, default_registry
 from gevanni.server import GenerationUnit, Job, Session
+
+TopazProvider = next(provider for provider in default_registry().all() if provider.name == "topaz")
 
 
 @pytest.mark.req("SP-GEVANNI-61")

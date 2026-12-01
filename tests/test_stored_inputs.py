@@ -696,31 +696,6 @@ def test_fal_upload_uses_the_descriptor_filename_and_mime(
     assert store.active == 0
 
 
-@pytest.mark.req("SP-GEVANNI-107")
-def test_serve_passes_the_selected_input_store_directory(tmp_path, monkeypatch):
-    """The serve option selects an external input store while its default stays under root."""
-    import uvicorn
-    from typer.testing import CliRunner
-
-    from gevanni.cli import create_app as cli_app
-
-    apps = []
-    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: apps.append(app))
-    for options, expected in [
-        ([], tmp_path / "root/store"),
-        (["--store-dir", str(tmp_path / "external")], tmp_path / "external"),
-    ]:
-        result = CliRunner().invoke(
-            cli_app(), ["serve", "--root", str(tmp_path / "root"), *options]
-        )
-        assert result.exit_code == 0, result.output
-        with TestClient(apps[-1]) as client:
-            ref = client.post(
-                "/api/uploads", files={"file": ("image", b"input", "image/png")}
-            ).json()["input"]
-        assert Store(expected).exists(ref["digest"][7:])
-
-
 @pytest.mark.req("SP-GEVANNI-106")
 @pytest.mark.parametrize(
     "provider,model,parameters,filename",

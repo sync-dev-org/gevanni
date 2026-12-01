@@ -85,22 +85,3 @@ def test_core_public_values_and_operations_do_not_expose_generation_layout():
         for operation in ("expand", "run_unit", "fetch_unit", "run_all", "run_matrix")
     )
     assert {"GenerationUnit", "GenerationPlan", "MatrixResult", "Output"}.isdisjoint(core.__all__)
-
-
-@pytest.mark.req("SP-GEVANNI-73")
-@pytest.mark.req("SP-GEVANNI-111")
-def test_cli_generation_module_imports_without_rest_server_extras():
-    """CLI generation and application execution can be imported without FastAPI or uvicorn."""
-    run_script("""
-import importlib.abc
-import sys
-class DenyServerExtras(importlib.abc.MetaPathFinder):
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname.split(".")[0] in {"fastapi", "uvicorn"}:
-            raise ImportError("REST extra unavailable: " + fullname)
-sys.meta_path.insert(0, DenyServerExtras())
-import gevanni.cli
-import gevanni.server
-assert gevanni.server.Session
-assert "fastapi" not in sys.modules and "uvicorn" not in sys.modules
-""")

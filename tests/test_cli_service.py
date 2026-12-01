@@ -16,8 +16,11 @@ from test_iterations import image_payload
 from typer.testing import CliRunner
 
 from gevanni.cli import create_app
-from gevanni.core import ProviderRegistry
-from gevanni.core.providers.gemini import GeminiProvider
+from gevanni.core import ProviderRegistry, default_registry
+
+GeminiProvider = next(
+    provider for provider in default_registry().all() if provider.name == "gemini"
+)
 
 
 def wait_for(function):

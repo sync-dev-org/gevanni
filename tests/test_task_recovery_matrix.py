@@ -11,10 +11,11 @@ import pytest
 from test_task_queue import response, service, settled, submit
 from test_task_update_order import assert_persisted
 
-from gevanni.core import InteractionReference, Result
-from gevanni.core.providers.topaz import TopazProvider
+from gevanni.core import InteractionReference, Result, default_registry
 from gevanni.server.execution import now, result_payload
 from gevanni.server.store import JobStore
+
+TopazProvider = next(provider for provider in default_registry().all() if provider.name == "topaz")
 
 TOPAZ_ACCEPT = r"""
 import asyncio, os, sys
@@ -22,7 +23,8 @@ from pathlib import Path
 import httpx
 from test_topaz import video_parameters
 from test_task_queue import service
-from gevanni.core.providers.topaz import TopazProvider
+from gevanni.core import default_registry
+TopazProvider = next(provider for provider in default_registry().all() if provider.name == "topaz")
 from gevanni.server.store import JobStore
 root = Path(sys.argv[1]); root.mkdir(parents=True, exist_ok=True)
 os.environ['TOPAZ_API_KEY']='synthetic-key'

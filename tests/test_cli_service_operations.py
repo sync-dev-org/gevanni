@@ -11,9 +11,11 @@ import pytest
 from typer.testing import CliRunner
 
 from gevanni.cli import create_app
-from gevanni.core.providers.fal import FalProvider
-from gevanni.core.providers.gemini import GeminiProvider
-from gevanni.core.providers.topaz import TopazProvider
+from gevanni.core import default_registry
+
+FalProvider = next(p for p in default_registry().all() if p.name == "fal")
+GeminiProvider = next(p for p in default_registry().all() if p.name == "gemini")
+TopazProvider = next(p for p in default_registry().all() if p.name == "topaz")
 
 
 @pytest.fixture

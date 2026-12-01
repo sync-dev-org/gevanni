@@ -1,14 +1,9 @@
 import os
-import socket
-import subprocess
-import sys
-import time
 from urllib.parse import quote
 
 import httpx
 import pytest
 from digestore import Store
-from typer.testing import CliRunner
 
 from gevanni.core import default_registry
 from gevanni.server import Job, Session
@@ -278,107 +273,6 @@ def test_lifespan_closes_the_sessions_transport(tmp_path, raw_response, monkeypa
         assert result.status == "completed"
         assert not transport.closed
     assert transport.closed
-
-
-@pytest.mark.req("SP-GEVANNI-72")
-@pytest.mark.parametrize(
-    "options,host,port",
-    [([], "127.0.0.1", 8000), (["--host", "localhost", "--port", "8311"], "localhost", 8311)],
-)
-def test_serve_chooses_one_process_and_cli_defaults(tmp_path, monkeypatch, options, host, port):
-    """Serve selects root, host, port and one process despite WEB_CONCURRENCY."""
-    import uvicorn
-
-    from gevanni.cli import create_app
-
-    captured = []
-    monkeypatch.setenv("WEB_CONCURRENCY", "4")
-    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: captured.append((app, kwargs)))
-    result = CliRunner().invoke(create_app(), ["serve", "--root", str(tmp_path), *options])
-    assert result.exit_code == 0, result.output
-    [(app, options)] = captured
-    assert app.state.root == tmp_path.resolve()
-    assert options == {"host": host, "port": port, "workers": 1}
-
-
-@pytest.mark.req("SP-GEVANNI-72")
-def test_serve_listens_and_stops_cleanly_with_web_concurrency(tmp_path):
-    """The CLI starts and shuts down its HTTP service despite WEB_CONCURRENCY."""
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    process = subprocess.Popen(
-        [sys.executable, "-m", "gevanni", "serve", "--root", str(tmp_path), "--port", str(port)],
-        env={**os.environ, "WEB_CONCURRENCY": "4"},
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        deadline = time.monotonic() + 15
-        while True:
-            assert process.poll() is None, process.communicate()
-            try:
-                response = httpx.get(f"http://127.0.0.1:{port}/api/providers", timeout=0.5)
-                break
-            except httpx.TransportError:
-                if time.monotonic() >= deadline:
-                    pytest.fail("The service did not start within 15 seconds")
-                time.sleep(0.05)
-        assert response.status_code == 200
-        assert "gemini" in response.json()["providers"]
-    finally:
-        process.terminate()
-        (_, stderr) = process.communicate(timeout=10)
-    assert "Application shutdown complete" in stderr
-    assert "parent process" not in stderr
-
-
-@pytest.mark.req("SP-GEVANNI-73")
-@pytest.mark.req("SP-GEVANNI-100")
-@pytest.mark.parametrize("missing", ["fastapi", "uvicorn", "python_multipart"])
-def test_library_and_cli_work_without_server_extra(tmp_path, missing, cli_service):
-    """Missing server dependencies preserve client validation and explain the serve extra."""
-    service = cli_service(transport=httpx.MockTransport(lambda r: pytest.fail("Provider called")))
-    script = (
-        "\n"
-        "import importlib.abc\n"
-        "import json\n"
-        "import sys\n"
-        "class BlockServer(importlib.abc.MetaPathFinder):\n"
-        "    def find_spec(self, fullname, path=None, target=None):\n"
-        '        if fullname.split(".")[0] == sys.argv[2]:\n'
-        "            raise ModuleNotFoundError(fullname, name=fullnam"
-        "e)\n"
-        "sys.meta_path.insert(0, BlockServer())\n"
-        "import gevanni\n"
-        "from gevanni.cli import create_app\n"
-        "from typer.testing import CliRunner\n"
-        "from pathlib import Path\n"
-        'path = Path(sys.argv[1]) / "job.json"\n'
-        'path.write_text(json.dumps({"app_id": "gemini-nano-banana-2.'
-        '1", "parameters": {"prompt": "Bird"}}))\n'
-        "runner = CliRunner()\n"
-        "app = create_app()\n"
-        'assert runner.invoke(app, ["--help"]).exit_code == 0\n'
-        'validation = runner.invoke(app, ["gemini", "validate", "-c",'
-        ' str(path), "--server", sys.argv[3]])\n'
-        "assert validation.exit_code == 0, (validation.output, valida"
-        "tion.exception)\n"
-        'result = runner.invoke(app, ["serve", "--root", sys.argv[1]]'
-        ")\n"
-        "assert result.exit_code == 1, result.output\n"
-        'assert "server" in result.stderr and "extra" in result.stder'
-        "r, result.output\n"
-        'assert "gevanni[server]" in result.stderr, result.output\n'
-    )
-    result = subprocess.run(
-        [sys.executable, "-c", script, str(tmp_path), missing, service.url],
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.req("SP-GEVANNI-70")

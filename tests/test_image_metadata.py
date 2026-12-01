@@ -276,8 +276,10 @@ def test_embedding_failures_warn_and_preserve_original_bytes(tmp_path, monkeypat
 @pytest.mark.parametrize("format", ["PNG", "JPEG"])
 def test_colon_in_local_input_name_is_hashed_like_provider_input(tmp_path, format):
     """A colon in a local filename remains a path with its hash in JSON and embedded records."""
-    from gevanni.core.providers.gemini import GeminiProvider
+    from gevanni.core import default_registry
     from gevanni.helper import build_result_record, embed_result_metadata, write_result_json
+
+    GeminiProvider = next(p for p in default_registry().all() if p.name == "gemini")
 
     (_, result, path) = generation(tmp_path, format)
     source = tmp_path / "source:1.png"

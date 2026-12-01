@@ -11,12 +11,12 @@ from pydantic import ValidationError
 def test_legacy_job_extensions_request_json_before_reading(tmp_path, suffix, content):
     """Legacy job files request JSON even when their contents cannot be decoded."""
     from gevanni.core import JobValidationError
-    from gevanni.server.schema import load_job
+    from gevanni.server import Job
 
     path = tmp_path / f"job{suffix}"
     path.write_bytes(content)
     with pytest.raises(JobValidationError) as caught:
-        load_job(path)
+        Job.from_json(path)
     assert any("Use a JSON job file" in issue.message for issue in caught.value.issues)
     from typer.testing import CliRunner
 
@@ -45,12 +45,12 @@ def test_legacy_job_extensions_request_json_before_reading(tmp_path, suffix, con
 def test_non_json_syntax_is_rejected_before_processing(tmp_path, content):
     """A job with invalid JSON syntax cannot silently send different parameter values."""
     from gevanni.core import JobValidationError
-    from gevanni.server.schema import load_job
+    from gevanni.server import Job
 
     path = tmp_path / "job.json"
     path.write_text(content)
     with pytest.raises(JobValidationError):
-        load_job(path)
+        Job.from_json(path)
     assert not (tmp_path / "out").exists()
 
 
@@ -67,10 +67,10 @@ def test_non_json_syntax_is_rejected_before_processing(tmp_path, content):
 )
 def test_invalid_common_job_is_rejected_before_processing(tmp_path, payload):
     """Invalid common fields cannot be processed as a generation job."""
-    from gevanni.server.schema import load_job
+    from gevanni.server import Job
 
     path = tmp_path / "job.json"
     path.write_text(payload)
     with pytest.raises((ValueError, ValidationError)):
-        load_job(path)
+        Job.from_json(path)
     assert not (tmp_path / "out").exists()

@@ -15,7 +15,7 @@ def test_image_job_builds_request_and_saves_only_model_output(
 ):
     """Image jobs send local reference data and save model images with the specified name."""
     from gevanni.core import GeminiConfig, Session
-    from gevanni.server.schema import load_job
+    from gevanni.server import Job
 
     reference = tmp_path / "reference.png"
     reference.write_bytes(b"local reference")
@@ -42,7 +42,7 @@ def test_image_job_builds_request_and_saves_only_model_output(
             config=GeminiConfig(api_key="example", base_url="https://gemini.test/"),
             transport=httpx.MockTransport(respond),
         ) as session:
-            return await session.run(load_job(job_path))
+            return await session.run(Job.from_json(job_path))
 
     result = asyncio.run(exercise())
     tmp_path / "output/v1-1/robot_v1-1-1.png"
@@ -82,7 +82,7 @@ def test_video_job_polls_background_interaction_then_saves_output(
 ):
     """Video generation submits once with storage and polls until the model video is ready."""
     from gevanni.core import GeminiConfig, Session
-    from gevanni.server.schema import load_job
+    from gevanni.server import Job
 
     (tmp_path / "reference.png").write_bytes(b"reference image")
     (tmp_path / "reference.mp4").write_bytes(b"reference video")
@@ -112,7 +112,7 @@ def test_video_job_polls_background_interaction_then_saves_output(
             transport=httpx.MockTransport(respond),
             poll_interval=0,
         ) as session:
-            return await session.run(load_job(job_path))
+            return await session.run(Job.from_json(job_path))
 
     result = asyncio.run(exercise())
     assert result.request_id == "video-001"
@@ -158,7 +158,7 @@ def test_unsuccessful_interaction_never_saves_media(
 ):
     """Noncompleted interactions keep their status and do not save response media as success."""
     from gevanni.core import GeminiConfig, Session
-    from gevanni.server.schema import load_job
+    from gevanni.server import Job
 
     payload = raw_response("image_create")
     payload["status"] = status
@@ -171,7 +171,7 @@ def test_unsuccessful_interaction_never_saves_media(
             transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload)),
             poll_interval=0,
         ) as session:
-            job = load_job(path)
+            job = Job.from_json(path)
             if operation == "run":
                 return await session.run(job)
             return await session.fetch("image-001")
@@ -190,7 +190,7 @@ def test_gemini_create_does_not_opt_into_retries(write_job, failure):
     from gevanni.core.http import RestClient, RetryPolicy
     from gevanni.core.providers.gemini import GeminiProvider
     from gevanni.core.runner import Runner
-    from gevanni.server.schema import load_job
+    from gevanni.server import Job
 
     attempts = []
     path = write_job()
@@ -208,7 +208,7 @@ def test_gemini_create_does_not_opt_into_retries(write_job, failure):
             retry_policy=RetryPolicy(delay=0),
         ) as client:
             with pytest.raises(httpx.HTTPError):
-                job = load_job(path)
+                job = Job.from_json(path)
                 await Runner(GeminiProvider(client)).run(job, GeminiProvider.validate(job))
 
     asyncio.run(exercise())
@@ -231,8 +231,8 @@ def test_gemini_create_does_not_opt_into_retries(write_job, failure):
 def test_invalid_video_parameters_are_rejected(write_job, parameters):
     """Model validation rejects invalid generation settings and unavailable local media."""
     from gevanni.core.providers.gemini import GeminiProvider
-    from gevanni.server.schema import load_job
+    from gevanni.server import Job
 
     path = write_job("gemini-omni-1.2-flash", parameters)
     with pytest.raises((ValueError, ValidationError)):
-        GeminiProvider.validate(load_job(path))
+        GeminiProvider.validate(Job.from_json(path))
