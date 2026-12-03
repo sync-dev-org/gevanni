@@ -4,7 +4,6 @@ import asyncio
 import base64
 import hashlib
 import json
-import mimetypes
 import os
 import re
 import unicodedata
@@ -533,11 +532,7 @@ def _media(file: dict[str, Any]) -> Media:
     suffix = Path(file.get("file_name") or urlparse(file["url"]).path).suffix or ".bin"
     mime = mime.split(";", 1)[0] if isinstance(mime, str) else None
     # Generic binary MIME values map to .bin, obscuring useful formats such as GLB.
-    if (
-        mime is None
-        or mime == "application/octet-stream"
-        or mimetypes.guess_extension(mime) is None
-    ):
+    if mime == "application/octet-stream":
         mime = None
     return Media(mime, url=file["url"], extension_hint=suffix)
 

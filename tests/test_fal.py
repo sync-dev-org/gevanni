@@ -253,26 +253,30 @@ def test_result_failure_retains_the_accepted_reference_and_completed_state():
 
 
 @pytest.mark.req("SP-GEVANNI-51")
-def test_nested_binary_outputs_use_the_provider_extension_hint(tmp_path, monkeypatch, create_cli):
-    """A nested GLB with a generic MIME is saved using its file suffix instead of .bin."""
+@pytest.mark.req("SP-GEVANNI-70")
+@pytest.mark.parametrize(
+    ("content_type", "filename", "data", "expected_mime", "suffix"),
+    [
+        ("audio/wav", "speech.wav", b"WAV", "audio/wav", ".wav"),
+        ("model/gltf-binary", "scene.glb", b"GLB", "model/gltf-binary", ".glb"),
+        ("application/octet-stream", "scene.glb", b"GLB", None, ".glb"),
+        (None, "scene.glb", b"GLB", None, ".glb"),
+    ],
+)
+def test_outputs_keep_provider_mime_and_download_and_export_extensions(
+    tmp_path, monkeypatch, create_cli, content_type, filename, data, expected_mime, suffix
+):
+    """fal outputs retain specific MIME types and use the media format for delivery filenames."""
+    file = {"url": "https://cdn.test/download", "file_name": filename}
+    if content_type is not None:
+        file["content_type"] = content_type
 
     def respond(request):
         if request.url.host == "cdn.test":
-            return httpx.Response(200, content=b"GLB")
+            return httpx.Response(200, content=data)
         if request.url.path.endswith("/status"):
             return httpx.Response(200, json={"status": "COMPLETED"})
-        return httpx.Response(
-            200,
-            json={
-                "outputs": {
-                    "mesh": {
-                        "url": "https://cdn.test/download",
-                        "content_type": "application/octet-stream",
-                        "file_name": "scene.glb",
-                    }
-                }
-            },
-        )
+        return httpx.Response(200, json={"outputs": {"media": file}})
 
     async def exercise():
         async with Session(
@@ -280,8 +284,9 @@ def test_nested_binary_outputs_use_the_provider_extension_hint(tmp_path, monkeyp
         ) as session:
             result = await session.fetch(InteractionReference("stored", model=TEXT))
             artifact = result.artifacts[0]
-            assert artifact.mime_type is None
-            assert artifact.data == b"GLB"
+            assert artifact.mime_type == expected_mime
+            assert artifact.extension_hint == suffix
+            assert artifact.data == data
 
     asyncio.run(exercise())
 
@@ -291,10 +296,18 @@ def test_nested_binary_outputs_use_the_provider_extension_hint(tmp_path, monkeyp
     fetched = CliRunner().invoke(cli, ["fal", "fetch", "--job-id", identifier])
     assert fetched.exit_code == 0, fetched.output
     artifact = json.loads(fetched.stdout)["tasks"][0]["artifacts"][0]
-    assert artifact["filename"].endswith(".glb")
+    assert artifact["mime_type"] == expected_mime
+    assert artifact["filename"].endswith(suffix)
     delivered = create_cli.service().client.get(artifact["url"])
+    assert delivered.headers["content-type"] == (expected_mime or "application/octet-stream")
     assert artifact["filename"] in delivered.headers["content-disposition"]
-    assert delivered.content == b"GLB"
+    assert delivered.content == data
+    exported = CliRunner().invoke(
+        cli, ["fal", "export", "--job-id", identifier, "--directory", "exported"]
+    )
+    assert exported.exit_code == 0, exported.output
+    exported_path = tmp_path / "exported" / identifier / f"1-1{suffix}"
+    assert exported_path.read_bytes() == data
 
 
 @pytest.mark.req("SP-GEVANNI-38")
