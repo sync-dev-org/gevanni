@@ -59,9 +59,9 @@ def task_operation(task, *, retry_failed=False):
     attempt = task["attempts"][-1] if task["attempts"] else None
     reference = attempt["reference"] if attempt else None
     completed = result and result["status"] == "completed"
-    if (
-        retry_failed
-        and not completed
+    if retry_failed and (
+        unrecoverable_failure(task)
+        or not completed
         and ((result and result["status"] in CONFIRMED_FAILURE) or confirmed_cancel(task))
     ):
         return "send"
@@ -69,6 +69,16 @@ def task_operation(task, *, retry_failed=False):
         "fetch"
         if reference and reference.get("request_id") and reference.get("can_fetch", True)
         else "send"
+    )
+
+
+def unrecoverable_failure(task):
+    error = task["error"] or {}
+    cause = error.get("cause") or {}
+    return (
+        error.get("type") == "accepted_interaction"
+        and cause.get("type") == "api_error"
+        and cause.get("retryable") is False
     )
 
 

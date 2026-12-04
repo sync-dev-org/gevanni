@@ -28,23 +28,26 @@ def durable_task(root, body, app):
 @pytest.mark.req("SP-GEVANNI-63")
 @pytest.mark.req("SP-GEVANNI-104")
 @pytest.mark.req("SP-GEVANNI-116")
-@pytest.mark.parametrize("failure", ["poll-http", "poll-transport", "download"])
+@pytest.mark.parametrize(
+    "failure", ["poll-503", "poll-429", "poll-transport", "download-503", "download-429"]
+)
 def test_retry_fetches_accepted_generation_after_processing_failure(tmp_path, failure):
-    """A failed poll or download resumes the same attempt and saves its original output."""
+    """A recoverable poll or download failure resumes the attempt and saves its original output."""
     calls = []
-    failed = False
+    failing = True
 
     def respond(request):
-        nonlocal failed
         calls.append((request.method, request.url.path))
         if request.method == "POST":
             return httpx.Response(200, json={"id": "accepted", "state": "waiting"})
         download = request.url.host == "download.test"
-        if not failed and download == (failure == "download"):
-            failed = True
+        if failing and download == failure.startswith("download"):
             if failure == "poll-transport":
                 raise httpx.ConnectError("connection lost", request=request)
-            return httpx.Response(401, json={"error": {"message": "cannot retrieve yet"}})
+            return httpx.Response(
+                int(failure.rsplit("-", 1)[1]),
+                json={"error": {"message": "cannot retrieve yet"}},
+            )
         if download:
             return httpx.Response(200, content=b"original output")
         return httpx.Response(
@@ -57,13 +60,21 @@ def test_retry_fetches_accepted_generation_after_processing_failure(tmp_path, fa
         )
 
     async def exercise():
+        nonlocal failing
         async with service(tmp_path, respond) as (client, app):
             url = await submit(client)
             before = await settled(client, app, url)
             assert before["tasks"][0]["status"] == "failed"
             assert before["tasks"][0]["provider_result"]["status"] == (
-                "completed" if failure == "download" else "in_progress"
+                "completed" if failure.startswith("download") else "in_progress"
             )
+            cause = before["tasks"][0]["error"]["cause"]
+            if failure == "poll-transport":
+                assert cause["type"] == "transport_error"
+            else:
+                assert cause["type"] == "api_error"
+                assert cause["retryable"] is True
+            failing = False
             retry = await client.post(url + "/retry")
             assert retry.json()["tasks"] == [{"number": 1, "next_operation": "fetch", "attempt": 1}]
             body = await settled(client, app, url)
