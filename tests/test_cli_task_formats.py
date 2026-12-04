@@ -26,7 +26,7 @@ def test_cli_uses_provider_extension_for_missing_mime_through_download(
         registry=registry, transport=httpx.MockTransport(lambda r: response(count=1))
     )
     config = tmp_path / "job.json"
-    config.write_text(json.dumps(job()))
+    config.write_text(json.dumps(job()), encoding="utf-8")
     cli = create_app(registry=registry)
     result = CliRunner().invoke(cli, ["example", "run", "-c", str(config), "--server", running.url])
     assert result.exit_code == 0, result.output

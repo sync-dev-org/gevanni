@@ -20,7 +20,9 @@ def test_cli_submits_tasks_without_output_settings_and_retries_same_job(
     registry.register(TaskProvider)
     service = cli_service(registry=registry, transport=httpx.MockTransport(lambda r: response()))
     path = tmp_path / "job.json"
-    path.write_text(json.dumps({"app_id": "example-image", "parameters": {"prompt": "Bird"}}))
+    path.write_text(
+        json.dumps({"app_id": "example-image", "parameters": {"prompt": "Bird"}}), encoding="utf-8"
+    )
     cli = create_app(registry=registry)
     runner = CliRunner()
     result = runner.invoke(cli, ["example", "run", "-c", str(path), "--server", service.url])
@@ -93,7 +95,9 @@ def test_cli_exports_job_artifacts_under_the_service_root(tmp_path, cli_service,
         root=root, registry=registry, transport=httpx.MockTransport(lambda r: response())
     )
     path = tmp_path / "job.json"
-    path.write_text(json.dumps({"app_id": "example-image", "parameters": {"prompt": "Bird"}}))
+    path.write_text(
+        json.dumps({"app_id": "example-image", "parameters": {"prompt": "Bird"}}), encoding="utf-8"
+    )
     cli = create_app(registry=registry)
     runner = CliRunner()
     generated = runner.invoke(cli, ["example", "run", "-c", str(path), "--server", service.url])

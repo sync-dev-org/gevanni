@@ -110,7 +110,7 @@ def test_record_retains_task_inputs_and_accepts_recorded_hashes_without_reading_
     target = tmp_path / "chosen-name.json"
     report = write_result_json(payload, path=target)
     assert report.paths == (target,) and (not report.warnings)
-    assert json.loads(target.read_text()) == payload
+    assert json.loads(target.read_text(encoding="utf-8")) == payload
     assert result.metadata["token"] == "secret-token" and "seed" not in job.parameters
 
 
@@ -302,7 +302,12 @@ def test_helpers_work_while_service_cli_and_database_imports_are_blocked(tmp_pat
         timeout=20,
     )
     assert outcome.returncode == 0, outcome.stderr
-    assert json.loads((tmp_path / "result.json").read_text())["results"][0]["request_id"] == "id"
+    assert (
+        json.loads((tmp_path / "result.json").read_text(encoding="utf-8"))["results"][0][
+            "request_id"
+        ]
+        == "id"
+    )
 
 
 @pytest.mark.req("SP-GEVANNI-71")

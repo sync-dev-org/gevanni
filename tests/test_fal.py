@@ -1039,7 +1039,7 @@ def test_cli_fetch_and_cancel_route_from_a_job_without_generation_parameters(
     """Recovery commands read only the retained model and do not require the original inputs."""
     monkeypatch.setenv("FAL_KEY", "test-key")
     job = tmp_path / "job.json"
-    job.write_text(json.dumps({"app_id": TEXT}))
+    job.write_text(json.dumps({"app_id": TEXT}), encoding="utf-8")
     requests = []
 
     def respond(request):

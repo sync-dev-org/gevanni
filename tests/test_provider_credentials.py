@@ -64,11 +64,15 @@ def test_vertex_credentials_require_an_adc_file_without_loading_it(
 ):
     """Vertex is configured when either the explicit ADC file or Cloud SDK ADC file exists."""
     if cloud_sdk_file:
-        isolated_credentials.write_text("Presence alone is sufficient; this is not credential JSON")
+        isolated_credentials.write_text(
+            "Presence alone is sufficient; this is not credential JSON", encoding="utf-8"
+        )
     if explicit is not None:
         path = tmp_path / "explicit-adc.json"
         if explicit == "file":
-            path.write_text("Presence alone is sufficient; this is not credential JSON")
+            path.write_text(
+                "Presence alone is sufficient; this is not credential JSON", encoding="utf-8"
+            )
         elif explicit == "directory":
             path.mkdir()
         monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(path) if explicit else "")

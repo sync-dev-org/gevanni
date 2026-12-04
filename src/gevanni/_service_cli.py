@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import mimetypes
 import os
 from pathlib import Path
 from typing import Any
@@ -67,7 +66,7 @@ async def _upload(client: httpx.AsyncClient, path: str, files: list[Path]) -> No
                     client,
                     "POST",
                     path,
-                    files={"file": (file.name, source, mimetypes.guess_type(file.name)[0])},
+                    files={"file": (file.name, source, "application/octet-stream")},
                 )
             typer.echo(f"{file}\t{payload['url']}")
         except (ValueError, OSError) as error:

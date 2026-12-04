@@ -16,7 +16,9 @@ from gevanni.core import FalConfig, JobValidationError, Session
 from gevanni.core.providers.fal import FalProvider
 from gevanni.server import Job
 
-CASES = json.loads((Path(__file__).parent / "fixtures/fal/media-models.json").read_text())
+CASES = json.loads(
+    (Path(__file__).parent / "fixtures/fal/media-models.json").read_text(encoding="utf-8")
+)
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -60,7 +62,7 @@ def test_library_and_cli_validate_endpoints_without_credentials(
             with pytest.raises(JobValidationError) as failure:
                 session.validate(Job(app_id=app_id, parameters=parameters))
             assert any("unsupported_option" in issue.location for issue in failure.value.issues)
-        with path.open("w") as stream:
+        with path.open("w", encoding="utf-8") as stream:
             json.dump({"app_id": app_id, "parameters": parameters}, stream, indent=2)
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == int(invalid), result.output

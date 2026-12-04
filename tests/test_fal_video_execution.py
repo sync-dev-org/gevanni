@@ -161,7 +161,7 @@ def test_video_families_validate_jobs_and_reject_unknown_fields_without_credenti
     job = {"app_id": app_id, "parameters": parameters}
     for invalid in (False, True):
         job["parameters"] = {**parameters, **({"unknown_option": True} if invalid else {})}
-        with path.open("w") as stream:
+        with path.open("w", encoding="utf-8") as stream:
             json.dump(job, stream, indent=2)
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == int(invalid), result.output

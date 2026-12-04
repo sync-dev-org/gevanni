@@ -1,6 +1,5 @@
 """Stored input descriptors and bounded access to their local content."""
 
-import mimetypes
 from collections.abc import Mapping
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
@@ -10,6 +9,8 @@ from typing import Annotated, Any
 from digestore import Store
 from pydantic import BaseModel, Tag
 from pydantic_core import core_schema
+
+from gevanni.core.media import extension_for_mime, mime_for_filename
 
 
 class InputFile:
@@ -71,7 +72,7 @@ class InputFile:
 
     @property
     def suffix(self) -> str:
-        return Path(self.name).suffix or mimetypes.guess_extension(self.mime_type) or ""
+        return Path(self.name).suffix or extension_for_mime(self.mime_type) or ""
 
     @property
     def stem(self) -> str:
@@ -158,7 +159,7 @@ def resolved_inputs(parameters, written, paths) -> tuple[ResolvedInput, ...]:
 
 
 def input_mime(value: LocalFile) -> str | None:
-    return value.mime_type if isinstance(value, InputFile) else mimetypes.guess_type(value.name)[0]
+    return value.mime_type if isinstance(value, InputFile) else mime_for_filename(value.name)
 
 
 def resolve_local(value: LocalFile, base_dir: Path) -> LocalFile:

@@ -16,7 +16,9 @@ from gevanni.core.errors import JobValidationError
 from gevanni.core.providers.fal import FalProvider
 from gevanni.server import Job
 
-CASES = json.loads((Path(__file__).parent / "fixtures/fal/value-models.json").read_text())["models"]
+CASES = json.loads(
+    (Path(__file__).parent / "fixtures/fal/value-models.json").read_text(encoding="utf-8")
+)["models"]
 BY_APP = {case["app_id"]: case for case in CASES}
 KOTOBA = "kotoba-technologies/kotoba-stt/v1/speech-to-text"
 IMAGE_RLE = "fal-ai/sam-3-1/image-rle"

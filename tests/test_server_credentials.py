@@ -43,7 +43,9 @@ def test_provider_list_reports_only_credential_presence_on_each_request(
 ):
     """Every provider has a boolean credential flag, with no credential details in the response."""
     client, adc = credential_service
-    adc.write_text("This file is detected without reading or validating its contents")
+    adc.write_text(
+        "This file is detected without reading or validating its contents", encoding="utf-8"
+    )
     for provider, name in API_KEYS.items():
         monkeypatch.setenv(name, f"synthetic-private-key-for-{provider}")
     providers = [p.name for p in default_registry().all()]
@@ -77,7 +79,7 @@ def test_provider_list_reflects_adc_file_creation_and_removal(
         monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(adc))
     for present in (False, True, False):
         if present:
-            adc.write_text("File presence is enough")
+            adc.write_text("File presence is enough", encoding="utf-8")
         else:
             adc.unlink(missing_ok=True)
         response = client.get("/api/providers")

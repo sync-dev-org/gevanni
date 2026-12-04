@@ -108,7 +108,7 @@ def test_saved_image_contains_runnable_redacted_record_without_changing_compress
     assert embedded["results"][0]["submitted_at"] == times["submitted_at"]
     assert embedded["results"][0]["completed_at"] == times["completed_at"]
     sidecar = write_result_json(record, path=path.parent / "chosen.json").paths[0]
-    sidecar_record = json.loads(sidecar.read_text())
+    sidecar_record = json.loads(sidecar.read_text(encoding="utf-8"))
     assert embedded == {**sidecar_record, "schema": "gevanni.result", "schema_version": 3}
     replay = Job.from_mapping(
         {key: embedded[key] for key in ("app_id", "parameters")}, base_dir=tmp_path
@@ -297,7 +297,7 @@ def test_colon_in_local_input_name_is_hashed_like_provider_input(tmp_path, forma
     assert not write_result_json(record, path=sidecar).warnings
     report = embed_result_metadata(path.read_bytes(), record)
     assert not report.warnings
-    for entry in (json.loads(sidecar.read_text()), read_record(report.data)):
+    for entry in (json.loads(sidecar.read_text(encoding="utf-8")), read_record(report.data)):
         assert entry["parameters"]["images"] == [source.name]
         assert entry["input_files"] == [
             {"path": source.name, "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}

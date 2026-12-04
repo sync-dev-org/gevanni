@@ -59,7 +59,11 @@ def recover_cli(external_storage_secrets):
         from gevanni.server.execution import now, result_payload
 
         jobs = current.app.state.jobs
-        payload = json.loads(config.read_text()) if isinstance(config, Path) else dict(config)
+        payload = (
+            json.loads(config.read_text(encoding="utf-8"))
+            if isinstance(config, Path)
+            else dict(config)
+        )
         payload = {k: v for k, v in payload.items() if k not in {"output_dir", "slug", "version"}}
         payload.setdefault("parameters", {})
         provider_type = current.app.state.providers[provider]

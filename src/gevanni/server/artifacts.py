@@ -3,6 +3,7 @@
 import asyncio
 import io
 import shutil
+import tempfile
 from contextlib import suppress
 from pathlib import Path
 
@@ -140,14 +141,24 @@ def thumbnail_path(store, root, artifact):
     key = artifact["digest"].removeprefix("sha256:")
     if not store.exists(key):
         raise FileNotFoundError("Artifact bytes not found")
-    path = resolve_path(root, f".gevanni/thumbnails/{key}.jpg")
+    cache_dir = resolve_path(root, ".gevanni/thumbnails")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    # Windows realpath can retain its device prefix if a missing parent appears
+    # during resolution. Keep the parent present while still checking file symlinks.
+    path = resolve_path(root, cache_dir / f"{key}.jpg")
     if path.is_file():
         return path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with artifact_path(store, artifact) as source:
-        # The helper writes a unique sibling temporary file and atomically replaces
-        # the destination, so concurrent requests never publish partial JPEGs.
-        report = write_thumbnail(source, path=path, mime_type=mime)
-    if report.warnings or not report.paths:
-        raise FileNotFoundError("Artifact has no thumbnail")
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        temporary = Path(directory) / path.name
+        with artifact_path(store, artifact) as source:
+            report = write_thumbnail(source, path=temporary, mime_type=mime)
+        if report.warnings or not report.paths:
+            raise FileNotFoundError("Artifact has no thumbnail")
+        # Windows rename preserves an existing cache file even while a response
+        # reads it. POSIX rename atomically publishes a complete replacement.
+        try:
+            temporary.rename(path)
+        except FileExistsError:
+            if not path.is_file():
+                raise
     return path

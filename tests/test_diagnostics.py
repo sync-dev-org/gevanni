@@ -81,7 +81,7 @@ def test_schema_failures_preserve_each_field_reason_and_order(
             schema.from_mapping(payload, base_dir=tmp_path)
         else:
             path = tmp_path / "job.json"
-            with path.open("w") as file:
+            with path.open("w", encoding="utf-8") as file:
                 json.dump(payload, file, indent=2)
             schema.from_json(path)
     assert [(issue.location, issue.message) for issue in caught.value.issues] == expected
@@ -99,7 +99,7 @@ def test_cli_lists_missing_schema_fields_in_the_original_order(
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "synthetic-project")
     (app, calls) = offline_cli
     path = tmp_path / "job.json"
-    path.write_text("{}\n")
+    path.write_text("{}\n", encoding="utf-8")
     args = [provider, operation, "-c", str(path)]
     result = CliRunner().invoke(app, args)
     expected = "app_id: Field required\n"
@@ -127,7 +127,7 @@ def test_cli_reports_invalid_job_before_service_provider_configuration(
     """The service validates a submitted job before resolving its provider configuration."""
     (app, calls) = offline_cli
     path = tmp_path / "job.json"
-    path.write_text(_INVALID_JOBS[job_failure])
+    path.write_text(_INVALID_JOBS[job_failure], encoding="utf-8")
     args = [provider, operation, "-c", str(path)]
     result = CliRunner().invoke(app, args)
     expected = {

@@ -1,7 +1,6 @@
 """Local REST service for provider discovery, validation and files."""
 
 import logging
-import mimetypes
 import stat
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
@@ -26,6 +25,7 @@ from gevanni.core import (
     ProviderRegistry,
     TransportError,
     default_registry,
+    input_mime,
     provider_credentials,
     redact,
 )
@@ -407,7 +407,7 @@ def create_app(
             raise HTTPException(403, "File must stay within the service root") from None
         if not target.is_file():
             raise HTTPException(404, "File not found")
-        mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        mime = input_mime(target) or "application/octet-stream"
         return FileResponse(target, media_type=mime)
 
     if (WEBUI_DIR / "index.html").is_file():

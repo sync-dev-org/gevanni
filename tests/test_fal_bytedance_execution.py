@@ -72,7 +72,7 @@ def test_bytedance_jobs_validate_in_session_and_cli_without_credentials(
     app = create_cli(transport=httpx.MockTransport(unexpected_request))
     path = tmp_path / "job.json"
     for extra, expected_code in [({}, 0), ({"unknown_parameter": True}, 1)]:
-        with path.open("w") as stream:
+        with path.open("w", encoding="utf-8") as stream:
             json.dump({"app_id": app_id, "parameters": {**parameters, **extra}}, stream, indent=2)
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == expected_code, result.output
@@ -147,7 +147,7 @@ def test_seedream_lite_preserves_boolean_url_preference(
     assert Session("fal").validate(job).app_id == app_id
     assert FalProvider.validate(job).return_byteplus_urls is expected
     path = tmp_path / "job.json"
-    with path.open("w") as stream:
+    with path.open("w", encoding="utf-8") as stream:
         json.dump({"app_id": app_id, "parameters": parameters}, stream, indent=2)
     result = CliRunner().invoke(
         create_cli(transport=httpx.MockTransport(respond)), ["fal", "validate", "-c", str(path)]

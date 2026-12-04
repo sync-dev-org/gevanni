@@ -1,12 +1,14 @@
 import asyncio
 import json
 import os
-import selectors
+import queue
 import signal
 import subprocess
 import sys
 import threading
 import time
+from email import policy
+from email.parser import BytesParser
 from textwrap import dedent
 
 import httpx
@@ -42,6 +44,42 @@ def example_registry():
     registry = ProviderRegistry()
     registry.register(PausedProvider)
     return registry
+
+
+@pytest.mark.req("SP-GEVANNI-100")
+def test_upload_leaves_media_identification_to_service(tmp_path, monkeypatch, host_mime_types):
+    """CLI sends original named bytes as generic binary for the service to identify."""
+    path = tmp_path / "source.webp"
+    path.write_bytes(b"original-image")
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(201, json={"url": "https://cdn.test/source.webp"})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: client(transport=httpx.MockTransport(respond), **kwargs),
+    )
+    result = CliRunner().invoke(
+        create_app(), ["fal", "upload", str(path), "--server", "http://service.test"]
+    )
+    assert result.exit_code == 0, result.output
+    [request] = requests
+    assert request.url.path == "/api/providers/fal/uploads"
+    message = BytesParser(policy=policy.default).parsebytes(
+        f"Content-Type: {request.headers['content-type']}\r\n\r\n".encode() + request.content
+    )
+    [part] = list(message.iter_parts())
+    assert part.get_param("name", header="content-disposition") == "file"
+    assert (part.get_filename(), part.get_content_type(), part.get_payload(decode=True)) == (
+        "source.webp",
+        "application/octet-stream",
+        b"original-image",
+    )
+    assert result.stdout.strip() == f"{path}\thttps://cdn.test/source.webp"
 
 
 @pytest.mark.req("SP-GEVANNI-100")
@@ -367,6 +405,16 @@ def test_interrupt_stops_cli_wait_without_cancelling_service_job(
             sys.settrace(interrupt)
             app()
         """)
+    if sys.platform == "win32":
+        # A separate process group receives Ctrl-Break without interrupting pytest.
+        # Forward it to the CLI's SIGINT handler to exercise the Ctrl-C behavior.
+        script = (
+            dedent("""
+            import signal
+            signal.signal(signal.SIGBREAK, lambda *_: signal.raise_signal(signal.SIGINT))
+        """)
+            + script
+        )
     child_env = os.environ.copy()
     child_env.pop("GEMINI_API_KEY", None)
     process = subprocess.Popen(
@@ -384,21 +432,33 @@ def test_interrupt_stops_cli_wait_without_cancelling_service_job(
         env=child_env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0,
         # Read only the acceptance line; TextIOWrapper can read ahead and hide
         # the following interruption message from communicate().
         bufsize=0,
     )
+    acceptance = queue.Queue()
+
+    def read_acceptance():
+        acceptance.put(process.stderr.readline())
+
+    reader = threading.Thread(target=read_acceptance, daemon=True)
+    reader.start()
     try:
-        with selectors.DefaultSelector() as selector:
-            selector.register(process.stderr, selectors.EVENT_READ)
-            assert selector.select(timeout=30), "CLI did not print the acceptance ID"
-            accepted = process.stderr.readline().decode()
+        try:
+            accepted = acceptance.get(timeout=30).decode()
+        except queue.Empty:
+            pytest.fail("CLI did not print the acceptance ID")
+        reader.join(timeout=5)
+        assert not reader.is_alive()
         assert accepted.startswith("Job accepted: "), accepted
         identifier = accepted.strip().split()[-1]
         if interrupt_at == "status_response":
             assert status_entered.wait(timeout=15), "CLI did not request its status"
         if not interrupt_at.startswith("pool_"):
-            process.send_signal(signal.SIGINT)
+            process.send_signal(
+                signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT
+            )
         stdout, stderr = process.communicate(timeout=30)
         stdout, stderr = stdout.decode(), stderr.decode()
         assert process.returncode == 130, stderr
@@ -414,7 +474,9 @@ def test_interrupt_stops_cli_wait_without_cancelling_service_job(
         release.set()
         if process.poll() is None:
             process.kill()
-            process.communicate(timeout=15)
+        reader.join(timeout=15)
+        process.communicate(timeout=15)
+        assert not reader.is_alive()
 
 
 @pytest.mark.req("SP-GEVANNI-66")

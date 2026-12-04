@@ -456,7 +456,8 @@ def test_json_and_mapping_use_the_same_validation_and_relative_inputs(tmp_path):
                 "app_id": "gemini-nano-banana-2.1",
                 "parameters": {"prompt": "A robot", "images": ["reference.png"]},
             }
-        )
+        ),
+        encoding="utf-8",
     )
     payload = {
         "app_id": "gemini-nano-banana-2.1",
@@ -478,7 +479,7 @@ def test_json_and_mapping_use_the_same_validation_and_relative_inputs(tmp_path):
                 await run_task(session, job)
             for parameters in ({"prompt": "", "images": ["missing.png"]}, {"unexpected": True}):
                 payload["parameters"] = parameters
-                with path.open("w") as file:
+                with path.open("w", encoding="utf-8") as file:
                     json.dump(payload, file, indent=2)
                 errors = []
                 for job in (Job.from_json(path), Job.from_mapping(payload, base_dir=tmp_path)):

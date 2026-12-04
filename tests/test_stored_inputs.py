@@ -3,6 +3,7 @@ import base64
 import hashlib
 import io
 import json
+import mimetypes
 from contextlib import contextmanager
 
 import httpx
@@ -85,12 +86,17 @@ def test_stored_inputs_validate_without_credentials_and_keep_original_metadata(
 @pytest.mark.req("SP-GEVANNI-106")
 @pytest.mark.parametrize(
     "filename,mime_type,suffix",
-    [("original.jpeg", "image/jpeg", ".jpeg"), ("image", "image/png", ".png")],
+    [
+        ("original.jpeg", "image/jpeg", ".jpeg"),
+        ("image", "image/png", ".png"),
+        ("image", "image/webp", ".webp"),
+    ],
 )
 def test_materialized_inputs_lend_the_named_extension_only_during_the_read(
-    tmp_path, filename, mime_type, suffix
+    tmp_path, monkeypatch, filename, mime_type, suffix
 ):
     """Stored input reads borrow the original or MIME-derived extension and return the path."""
+    monkeypatch.setattr(mimetypes, "_db", mimetypes.MimeTypes())
     store = BorrowingStore(tmp_path / "store")
     ref = descriptor(store, filename=filename, mime_type=mime_type)
     instance = Job.from_mapping(job({"prompt": "Bird", "images": [ref]}), base_dir=tmp_path)
@@ -170,7 +176,7 @@ def test_result_helpers_keep_descriptors_and_hashes_and_read_the_borrowed_source
     record = build_result_record(instance, result, provider="gemini", store=store)
     report = write_result_json(record, path=tmp_path / "chosen.json")
     assert not report.warnings
-    assert json.loads(report.paths[0].read_text()) == record
+    assert json.loads(report.paths[0].read_text(encoding="utf-8")) == record
     assert record["parameters"]["images"] == [ref]
     assert record["input_files"] == [{"input": ref, "sha256": ref["digest"][7:]}]
     assert "schema_version" not in record
@@ -795,7 +801,7 @@ def test_exported_descriptor_jobs_validate_run_and_fetch_with_service_store(
     image = content.getvalue()
     ref = descriptor(store, image)
     config = root / "exported.json"
-    config.write_text(json.dumps(job({"prompt": "Bird", "images": [ref]})))
+    config.write_text(json.dumps(job({"prompt": "Bird", "images": [ref]})), encoding="utf-8")
     sent = []
 
     def respond(request):
@@ -852,7 +858,10 @@ def test_topaz_estimate_reads_stored_image_dimensions_and_returns_the_borrow(
     data = content.getvalue() if valid_image else b"not an image"
     ref = descriptor(store, data)
     config = root / "estimate.json"
-    config.write_text(json.dumps({"app_id": "topaz/bloom-2", "parameters": {"source_path": ref}}))
+    config.write_text(
+        json.dumps({"app_id": "topaz/bloom-2", "parameters": {"source_path": ref}}),
+        encoding="utf-8",
+    )
     sent = []
 
     def respond(request):

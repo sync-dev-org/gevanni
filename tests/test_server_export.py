@@ -63,10 +63,12 @@ def test_export_copies_each_task_artifact_without_generation_or_record_changes(t
 @pytest.mark.req("SP-GEVANNI-51")
 @pytest.mark.parametrize(
     "mime,hint,suffix",
-    [(None, "glb", ".glb"), ("application/x-opaque", None, ".bin")],
+    [(None, "glb", ".glb"), ("application/x-opaque", None, ".bin"), ("image/webp", None, ".webp")],
 )
-def test_export_uses_the_download_extension_for_unknown_mime(tmp_path, mime, hint, suffix):
-    """The recorded provider hint and unknown-format fallback agree with artifact download."""
+def test_export_uses_the_download_extension_for_recorded_formats(
+    tmp_path, host_mime_types, mime, hint, suffix
+):
+    """Recorded formats, provider hints and unknown formats agree on portable delivery names."""
 
     async def exercise():
         async with service(

@@ -93,5 +93,5 @@ assert not list(root.glob('*.jpg'))
         [sys.executable, "-c", script, str(tmp_path)], capture_output=True, text=True, timeout=10
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads((tmp_path / "result.json").read_text()) == {"text": "Bird"}
+    assert json.loads((tmp_path / "result.json").read_text(encoding="utf-8")) == {"text": "Bird"}
     assert first.read_bytes() == second.read_bytes() == image_bytes()

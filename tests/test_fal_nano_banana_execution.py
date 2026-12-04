@@ -61,7 +61,7 @@ def test_registered_schemas_and_cli_validate_without_credentials(
     app = create_cli(transport=httpx.MockTransport(unexpected_request))
     for count, expected_code in [(4, 0), (5, 1)]:
         parameters["num_images"] = count
-        with path.open("w") as stream:
+        with path.open("w", encoding="utf-8") as stream:
             json.dump(job, stream, indent=2)
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == expected_code, result.output

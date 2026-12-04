@@ -1,14 +1,18 @@
 import asyncio
 import base64
+import io
 import json
+import mimetypes
 from email import policy
 from email.parser import BytesParser
 
 import httpx
 import pytest
+from digestore import Store
 from task_support import run_iterations, run_task
 
 from gevanni.core import APIError, JobValidationError, OperationNotSupportedError, Session
+from gevanni.core import Job as CoreJob
 from gevanni.server import Job
 
 IMAGE_MODELS = (
@@ -62,6 +66,38 @@ def form_parts(request):
         (part.get_param("name", header="content-disposition"), part)
         for part in message.iter_parts()
     ]
+
+
+@pytest.mark.req("SP-GEVANNI-79")
+@pytest.mark.req("SP-GEVANNI-106")
+def test_stored_transcription_uses_portable_audio_extensions(tmp_path, host_mime_types):
+    """Stored audio validates and sends its original filename, MIME and bytes on every host."""
+    store = Store(tmp_path / "store")
+    saved = store.put(io.BytesIO(b"original-audio"))
+    ref = {"digest": f"sha256:{saved.sha256}", "filename": "speech", "mime_type": "audio/mpeg"}
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json={"text": "Recognized speech"})
+
+    async def exercise():
+        async with Session(
+            "openai", store=store, transport=httpx.MockTransport(respond)
+        ) as session:
+            return await session.run(CoreJob(app_id="gpt-transcribe", parameters={"file": ref}))
+
+    result = asyncio.run(exercise())
+    [request] = requests
+    assert request.url.path == "/v1/audio/transcriptions"
+    part = dict(form_parts(request))["file"]
+    assert (part.get_filename(), part.get_content_type(), part.get_payload(decode=True)) == (
+        "speech",
+        "audio/mpeg",
+        b"original-audio",
+    )
+    assert json.loads(result.artifacts[0].data) == {"text": "Recognized speech"}
+    assert not list((tmp_path / "store/tmp").glob("lend-*"))
 
 
 @pytest.mark.req("SP-GEVANNI-78")
@@ -137,9 +173,20 @@ def test_image_batch_is_saved_or_returned_separately_from_iterations(
 
 @pytest.mark.req("SP-GEVANNI-78")
 @pytest.mark.req("SP-GEVANNI-38")
-@pytest.mark.parametrize("source", ["local", "url"])
-def test_image_edits_send_local_files_as_multipart_and_public_urls_as_json(tmp_path, source):
+@pytest.mark.parametrize(
+    "source,mime_database",
+    [("local", "system"), ("local", "builtin"), ("local", "overridden"), ("url", "system")],
+)
+def test_image_edits_send_local_files_as_multipart_and_public_urls_as_json(
+    tmp_path, monkeypatch, source, mime_database
+):
     """The edit endpoint receives original file bytes or URL references without downloading URLs."""
+    if mime_database != "system":
+        database = mimetypes.MimeTypes()
+        if mime_database == "overridden":
+            database.add_type("text/plain", ".webp")
+            database.add_type("image/jpeg", ".png")
+        monkeypatch.setattr(mimetypes, "_db", database)
     (tmp_path / "input.png").write_bytes(b"source-image")
     (tmp_path / "other.webp").write_bytes(b"other-image")
     inputs = (

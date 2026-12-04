@@ -6,6 +6,8 @@ import io
 import os
 import sys
 import threading
+from contextlib import ExitStack
+from pathlib import Path
 
 import httpx
 import pytest
@@ -194,7 +196,9 @@ def test_non_images_and_unreadable_images_have_no_thumbnail(tmp_path, mime):
 
 
 @pytest.mark.req("SP-GEVANNI-141")
-@pytest.mark.parametrize("problem", ["missing_media", "encode", "cache_directory", "missing_bytes"])
+@pytest.mark.parametrize(
+    "problem", ["missing_media", "encode", "cache_directory", "cache_destination", "missing_bytes"]
+)
 def test_thumbnail_failure_preserves_tasks_and_other_requests(tmp_path, monkeypatch, problem):
     """Media, encoding, cache and source failures yield 404 without partial files or leases."""
     data = image_bytes()
@@ -213,6 +217,18 @@ def test_thumbnail_failure_preserves_tasks_and_other_requests(tmp_path, monkeypa
                     patch.setattr(cv2, "imencode", lambda *args: (False, None))
                 elif problem == "cache_directory":
                     cache_dir.write_bytes(b"occupied")
+                elif problem == "cache_destination":
+                    key = artifact["digest"].removeprefix("sha256:")
+                    cache = cache_dir / f"{key}.jpg"
+                    cache.mkdir(parents=True)
+                    rename = os.rename
+
+                    def windows_rename(source, target):
+                        if Path(target) == cache:
+                            raise FileExistsError("The cache destination is a directory")
+                        return rename(source, target)
+
+                    patch.setattr(os, "rename", windows_rename)
                 else:
                     key = artifact["digest"].removeprefix("sha256:")
                     app.state.input_store.delete(key)
@@ -222,7 +238,9 @@ def test_thumbnail_failure_preserves_tasks_and_other_requests(tmp_path, monkeypa
                 assert (await client.get("/api/jobs")).status_code == 200
                 assert (await client.get(url)).json() == before
                 if cache_dir.is_dir():
-                    assert not list(cache_dir.iterdir())
+                    assert list(cache_dir.iterdir()) == (
+                        [cache] if problem == "cache_destination" else []
+                    )
                 assert not list((tmp_path / "store/tmp").glob("lend-*"))
 
             if problem in {"missing_media", "encode"}:
@@ -266,7 +284,10 @@ def test_cached_thumbnail_respects_the_active_store(tmp_path):
 
 
 @pytest.mark.req("SP-GEVANNI-141")
-def test_simultaneous_requests_publish_complete_thumbnail_files(tmp_path, monkeypatch):
+@pytest.mark.parametrize("windows_sharing", [False, True])
+def test_simultaneous_requests_publish_complete_thumbnail_files(
+    tmp_path, monkeypatch, windows_sharing
+):
     """Concurrent misses return complete JPEGs and leave one final file without temporary files."""
     data = image_bytes()
     cv2 = pytest.importorskip("cv2")
@@ -283,17 +304,110 @@ def test_simultaneous_requests_publish_complete_thumbnail_files(tmp_path, monkey
             before = await settled(client, app, url)
             artifact = before["tasks"][0]["artifacts"][0]
             monkeypatch.setattr(cv2, "imencode", encode_together)
-            previews = await asyncio.gather(
-                *(client.get(artifact["url"] + "/thumbnail") for _ in range(4))
-            )
-            assert all(preview.status_code == 200 for preview in previews)
-            assert len({preview.content for preview in previews}) == 1
-            assert_jpeg(previews[0].content)
             key = artifact["digest"].removeprefix("sha256:")
             cache = tmp_path / f".gevanni/thumbnails/{key}.jpg"
+            publication = threading.Lock()
+            with ExitStack() as readers:
+                if windows_sharing:
+
+                    def windows_publication(operation, error):
+                        def publish(source, target):
+                            with publication:
+                                if Path(target) == cache and cache.exists():
+                                    raise error("The cached file is already open for reading")
+                                result = operation(source, target)
+                                if Path(target) == cache:
+                                    readers.enter_context(cache.open("rb"))
+                                return result
+
+                        return publish
+
+                    monkeypatch.setattr(
+                        os, "replace", windows_publication(os.replace, PermissionError)
+                    )
+                    monkeypatch.setattr(
+                        os, "rename", windows_publication(os.rename, FileExistsError)
+                    )
+                previews = await asyncio.gather(
+                    *(client.get(artifact["url"] + "/thumbnail") for _ in range(4))
+                )
+            assert [preview.status_code for preview in previews] == [200] * 4
+            assert len({preview.content for preview in previews}) == 1
+            assert_jpeg(previews[0].content)
             assert list(cache.parent.iterdir()) == [cache]
             assert cache.read_bytes() == previews[0].content
             assert not list((tmp_path / "store/tmp").glob("lend-*"))
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-141")
+def test_thumbnail_handles_cache_directory_creation_during_windows_resolution(
+    tmp_path, monkeypatch
+):
+    """A concurrent cache directory creator cannot turn an image preview into a 404."""
+    data = image_bytes()
+    resolve = Path.resolve
+
+    async def exercise():
+        async with service(tmp_path, lambda request: image_response(data)) as (client, app):
+            url = await submit(client)
+            before = await settled(client, app, url)
+            artifact = before["tasks"][0]["artifacts"][0]
+            key = artifact["digest"].removeprefix("sha256:")
+            cache = app.state.root / f".gevanni/thumbnails/{key}.jpg"
+            assert not cache.parent.exists()
+
+            def windows_resolve(path, *args, **kwargs):
+                resolved = resolve(path, *args, **kwargs)
+                if path == cache and not cache.parent.exists():
+                    # CPython 3.12.11 Lib/ntpath.py:738-775 keeps \\?\ when
+                    # directory creation changes winerror 3 to 2 mid-resolution.
+                    cache.parent.mkdir(parents=True, exist_ok=True)
+                    return Path("\\\\?\\" + str(resolved))
+                return resolved
+
+            with monkeypatch.context() as patch:
+                patch.setattr(Path, "resolve", windows_resolve)
+                preview = await client.get(artifact["url"] + "/thumbnail")
+
+            assert preview.status_code == 200, preview.text
+            assert_jpeg(preview.content)
+            assert list(cache.parent.iterdir()) == [cache]
+            assert cache.read_bytes() == preview.content
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-70")
+@pytest.mark.req("SP-GEVANNI-141")
+@pytest.mark.parametrize("link", ["directory", "file"])
+def test_thumbnail_rejects_cache_symlinks_outside_root(tmp_path, link):
+    """Neither the cache directory nor a cached JPEG may expose or change files outside root."""
+    data = image_bytes()
+    root, outside = tmp_path / "root", tmp_path / "outside"
+    outside.mkdir()
+    sentinel = outside / "sentinel.jpg"
+    sentinel.write_bytes(b"private image")
+
+    async def exercise():
+        async with service(root, lambda request: image_response(data)) as (client, app):
+            url = await submit(client)
+            before = await settled(client, app, url)
+            artifact = before["tasks"][0]["artifacts"][0]
+            cache_dir = root / ".gevanni/thumbnails"
+            if link == "directory":
+                cache_dir.symlink_to(outside, target_is_directory=True)
+            else:
+                cache_dir.mkdir()
+                key = artifact["digest"].removeprefix("sha256:")
+                (cache_dir / f"{key}.jpg").symlink_to(sentinel)
+
+            preview = await client.get(artifact["url"] + "/thumbnail")
+            assert preview.status_code == 404, preview.text
+            assert sentinel.read_bytes() == b"private image"
+            assert list(outside.iterdir()) == [sentinel]
+            assert (await client.get(url)).json() == before
 
     asyncio.run(exercise())
 

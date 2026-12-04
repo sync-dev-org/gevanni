@@ -1,7 +1,6 @@
 """OpenAI Responses, Images, Transcriptions and Decisions API operations."""
 
 import base64
-import mimetypes
 import os
 from collections.abc import Mapping
 from contextlib import ExitStack
@@ -25,7 +24,7 @@ from pydantic.json_schema import SkipJsonSchema
 from gevanni.core.errors import HTTPErrorDetails
 from gevanni.core.inputs import InputFile, LocalFile, input_mime, materialize, resolve_local
 from gevanni.core.jobs import Job
-from gevanni.core.media import Media
+from gevanni.core.media import Media, extension_for_mime
 from gevanni.core.models import Model
 from gevanni.core.providers.base import Interaction, Provider
 from gevanni.core.results import InteractionReference
@@ -285,10 +284,7 @@ class GPTTranscribe(Model):
             ".wav",
             ".webm",
         }
-        if (
-            isinstance(path, InputFile)
-            and mimetypes.guess_extension(path.mime_type) not in supported
-        ):
+        if isinstance(path, InputFile) and extension_for_mime(path.mime_type) not in supported:
             raise ValueError("Transcription input must be a supported local audio file")
         with materialize(path) as source:
             if source.suffix.lower() not in supported:

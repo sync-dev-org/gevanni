@@ -48,7 +48,7 @@ def test_non_json_syntax_is_rejected_before_processing(tmp_path, content):
     from gevanni.server import Job
 
     path = tmp_path / "job.json"
-    path.write_text(content)
+    path.write_text(content, encoding="utf-8")
     with pytest.raises(JobValidationError):
         Job.from_json(path)
     assert not (tmp_path / "out").exists()
@@ -70,7 +70,7 @@ def test_invalid_common_job_is_rejected_before_processing(tmp_path, payload):
     from gevanni.server import Job
 
     path = tmp_path / "job.json"
-    path.write_text(payload)
+    path.write_text(payload, encoding="utf-8")
     with pytest.raises((ValueError, ValidationError)):
         Job.from_json(path)
     assert not (tmp_path / "out").exists()

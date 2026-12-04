@@ -69,7 +69,7 @@ def test_existing_webui_files_take_precedence_over_page_routes(tmp_path, monkeyp
     target = folder / url.lstrip("/")
     target.parent.mkdir(parents=True)
     target.write_bytes(b'{"built": true}')
-    (folder / "index.html").write_text("<!doctype html><title>Playground</title>")
+    (folder / "index.html").write_text("<!doctype html><title>Playground</title>", encoding="utf-8")
     monkeypatch.setattr(server_app, "WEBUI_DIR", folder)
     with TestClient(server_app.create_app(tmp_path / "jobs")) as client:
         response = client.get(url)

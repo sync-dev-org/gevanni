@@ -15,9 +15,9 @@ from gevanni.core.errors import JobValidationError
 from gevanni.core.providers.fal import FalProvider
 from gevanni.server import Job
 
-MODELS = json.loads((Path(__file__).parent / "fixtures/fal/other-models.json").read_text())[
-    "models"
-]
+MODELS = json.loads(
+    (Path(__file__).parent / "fixtures/fal/other-models.json").read_text(encoding="utf-8")
+)["models"]
 ENDPOINTS = [(app_id, case) for case in MODELS.values() for app_id in case["app_ids"]]
 CASES = dict(ENDPOINTS)
 URL = "https://input.test/reference.png"
@@ -64,7 +64,7 @@ def test_session_and_cli_validate_all_migrated_endpoints_without_credentials(
     app = create_cli(transport=transport)
     for extra, exit_code in [({}, 0), ({"unexpected": True}, 1)]:
         parameters = {**case["parameters"], **extra}
-        with path.open("w") as file:
+        with path.open("w", encoding="utf-8") as file:
             json.dump({"app_id": app_id, "parameters": parameters}, file, indent=2)
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == exit_code, result.output
@@ -292,7 +292,7 @@ def test_model_relationships_and_nested_constraints_reject_invalid_requests(
     with pytest.raises(JobValidationError):
         Session("fal").validate(Job(app_id=app_id, parameters=parameters))
     path = tmp_path / "invalid.json"
-    with path.open("w") as file:
+    with path.open("w", encoding="utf-8") as file:
         json.dump({"app_id": app_id, "parameters": parameters}, file, indent=2)
     result = CliRunner().invoke(create_cli(), ["fal", "validate", "-c", str(path)])
     assert result.exit_code == 1, result.output

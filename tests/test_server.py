@@ -333,10 +333,25 @@ def test_upload_filename_cannot_choose_a_destination(service, tmp_path, filename
 
 
 @pytest.mark.req("SP-GEVANNI-70")
+@pytest.mark.parametrize(
+    "filename,mime", [("image.webp", "image/webp"), ("image.png", "image/png")]
+)
+def test_file_download_mime_is_independent_of_host_associations(
+    service, tmp_path, host_mime_types, filename, mime
+):
+    """Local image downloads return their portable MIME and original bytes on every host."""
+    (tmp_path / filename).write_bytes(b"original-file")
+    response = service.get(f"/api/files/{filename}")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == mime
+    assert response.content == b"original-file"
+
+
+@pytest.mark.req("SP-GEVANNI-70")
 def test_file_download_refuses_symlinks_and_encoded_traversal(service, tmp_path):
     """File delivery rejects escaped paths and missing files."""
     outside = tmp_path.parent / f"{tmp_path.name}-private.txt"
-    outside.write_text("private")
+    outside.write_text("private", encoding="utf-8")
     (tmp_path / "escape").symlink_to(outside)
     assert service.get("/api/files/escape").status_code == 403
     traversal = quote(f"../{outside.name}", safe="")

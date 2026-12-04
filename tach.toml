@@ -56,7 +56,7 @@ depends_on = ["gevanni.core.errors"]
 
 [[modules]]
 path = "gevanni.core.inputs"
-depends_on = []
+depends_on = ["gevanni.core.media"]
 
 [[modules]]
 path = "gevanni.core.jobs"

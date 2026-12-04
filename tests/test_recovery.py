@@ -130,7 +130,7 @@ def test_fetch_requires_only_model_and_output_fields(
     """Fetch can save an existing interaction without any generation parameters in the job."""
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     path = tmp_path / "job.json"
-    path.write_text(json.dumps({"app_id": "gemini-nano-banana-2.1"}))
+    path.write_text(json.dumps({"app_id": "gemini-nano-banana-2.1"}), encoding="utf-8")
     requests = []
 
     def respond(request):
@@ -163,7 +163,7 @@ def test_cancel_uses_only_id_after_input_or_job_is_removed(
         "gemini-omni-1.2-flash", {"prompt": "A camera move", "images": ["reference.png"]}
     )
     reference.unlink()
-    retained = json.loads(path.read_text())
+    retained = json.loads(path.read_text(encoding="utf-8"))
     if config == "missing_job":
         path.unlink()
     requests = []

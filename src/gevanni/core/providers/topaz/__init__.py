@@ -1,6 +1,5 @@
 """Topaz Labs image and video APIs assembled through the shared REST client."""
 
-import mimetypes
 import os
 import time
 from collections.abc import Mapping
@@ -12,7 +11,7 @@ from urllib.parse import quote, urlsplit
 from gevanni.core.errors import AcceptedInteractionError, HTTPErrorDetails
 from gevanni.core.inputs import InputFile, input_mime, materialize
 from gevanni.core.jobs import Job
-from gevanni.core.media import Media
+from gevanni.core.media import Media, mime_for_filename
 from gevanni.core.models import Model
 from gevanni.core.providers.base import AcceptanceObserver, Interaction, Provider
 from gevanni.core.providers.topaz.models import (
@@ -388,14 +387,14 @@ class TopazProvider(Provider):
                         if isinstance(expiry, int | float) and expiry <= time.time() * 1000:
                             raise ValueError("The video download URL has expired")
                     if url:
-                        mime = mimetypes.guess_type(urlsplit(url).path)[0]
+                        mime = mime_for_filename(urlsplit(url).path)
                         if model.api_family == "video" and mime is None:
                             response = await self.client.request(
                                 "GET", f"video/{identifier}", retry=True
                             )
                             extension = response.json().get("destination", {}).get("container")
                         if extension is not None:
-                            mime = mimetypes.guess_type(f"output.{extension}")[0]
+                            mime = mime_for_filename(f"output.{extension}")
                         media = (Media(mime, url=url, extension_hint=extension),)
                 except Exception as error:
                     raise AcceptedInteractionError(

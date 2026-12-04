@@ -142,13 +142,21 @@ def create_app(
                 help="Artifact and input store directory (default: saved setting or <root>/store)",
             ),
         ] = None,
+        open_browser: Annotated[
+            bool, typer.Option("--open", help="Open the Playground in the default browser")
+        ] = False,
     ) -> None:
         """Start the Playground and REST API with the optional server extra."""
         try:
             from gevanni.server import serve as run_server
 
             run_server(
-                root, host=host, port=port, max_concurrency=max_concurrency, store_dir=store_dir
+                root,
+                host=host,
+                port=port,
+                max_concurrency=max_concurrency,
+                store_dir=store_dir,
+                open_browser=open_browser,
             )
         except ModuleNotFoundError as error:
             if (error.name or "").split(".")[0] not in {

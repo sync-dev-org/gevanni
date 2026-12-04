@@ -94,7 +94,7 @@ def test_kling_endpoints_validate_locally_and_reject_unknown_parameters(
         else:
             with pytest.raises(JobValidationError):
                 Session("fal").validate(Job.from_mapping(job, base_dir=tmp_path))
-        with path.open("w") as stream:
+        with path.open("w", encoding="utf-8") as stream:
             json.dump(job, stream, indent=2)
         result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
         assert result.exit_code == (0 if valid else 1), result.output

@@ -42,6 +42,43 @@ def config():
     return TopazConfig(api_key="synthetic-key", base_url="https://topaz.test/")
 
 
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.req("SP-GEVANNI-51")
+@pytest.mark.parametrize("format_source", ["url", "output_format"])
+def test_image_download_mime_is_portable_for_urls_and_format_hints(
+    config, host_mime_types, format_source
+):
+    """Topaz output URLs and format hints identify WebP bytes independently of host associations."""
+
+    def respond(request):
+        if request.url.path == "/image/v1/status/image-1":
+            return httpx.Response(
+                200,
+                json={
+                    "status": "Completed",
+                    **({"output_format": "webp"} if format_source == "output_format" else {}),
+                },
+            )
+        if request.url.path == "/image/v1/download/image-1":
+            name = "output.webp" if format_source == "url" else "opaque"
+            return httpx.Response(
+                200, json={"download_url": f"https://storage.test/{name}?signed=1"}
+            )
+        assert request.url.host == "storage.test"
+        return httpx.Response(200, content=b"webp-output")
+
+    async def exercise():
+        async with Session(
+            "topaz", config=config, transport=httpx.MockTransport(respond)
+        ) as session:
+            return await session.fetch(InteractionReference("image-1", model="topaz/bloom-2"))
+
+    result = asyncio.run(exercise())
+    assert result.status == "completed"
+    [artifact] = result.artifacts
+    assert (artifact.mime_type, artifact.data) == ("image/webp", b"webp-output")
+
+
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.req("SP-GEVANNI-37")
 def test_topaz_config_uses_one_origin_and_preserves_explicit_values(monkeypatch):

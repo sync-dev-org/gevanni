@@ -18,7 +18,7 @@ from gevanni.core.providers.topaz import TopazProvider
 from gevanni.server import Job
 
 REFERENCE = json.loads(
-    (Path(__file__).parent / "fixtures" / "topaz-models-d1ef1fe.json").read_text()
+    (Path(__file__).parent / "fixtures" / "topaz-models-d1ef1fe.json").read_text(encoding="utf-8")
 )
 MODELS = REFERENCE["models"]
 VIDEO_MODELS = [app_id for app_id, contract in MODELS.items() if contract["family"] == "video"]

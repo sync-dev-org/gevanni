@@ -173,7 +173,9 @@ def test_one_provider_registration_adds_cli_generation_recovery_and_storage(
     transport = httpx.MockTransport(respond)
     app = create_cli(registry=registry, transport=transport)
     path = tmp_path / "job.json"
-    path.write_text(json.dumps({"app_id": "example-image", "parameters": {"prompt": "Draw"}}))
+    path.write_text(
+        json.dumps({"app_id": "example-image", "parameters": {"prompt": "Draw"}}), encoding="utf-8"
+    )
     runner = CliRunner()
     valid = runner.invoke(app, ["example", "validate", "-c", str(path)])
     assert valid.exit_code == 0, valid.output

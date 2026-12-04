@@ -517,7 +517,8 @@ def test_vertex_video_id_remains_available_for_fetch_and_cancel(
     """Vertex fetches saved video interactions without inputs and cancels them with just an ID."""
     path = tmp_path / "job.json"
     path.write_text(
-        json.dumps({"app_id": "gemini-omni-1.2-flash", "output_dir": "output", "slug": "video"})
+        json.dumps({"app_id": "gemini-omni-1.2-flash", "output_dir": "output", "slug": "video"}),
+        encoding="utf-8",
     )
     requests = []
 
@@ -587,7 +588,8 @@ def test_vertex_recovery_commands_use_configured_endpoint_and_location(
     monkeypatch.setenv("GOOGLE_VERTEX_BASE_URL", "https://vertex.test/prefix/")
     path = tmp_path / "job.json"
     path.write_text(
-        json.dumps({"app_id": "gemini-nano-banana-2.1", "output_dir": "output", "slug": "robot"})
+        json.dumps({"app_id": "gemini-nano-banana-2.1", "output_dir": "output", "slug": "robot"}),
+        encoding="utf-8",
     )
     requests = []
 

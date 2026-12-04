@@ -142,7 +142,7 @@ def test_native_conversation_local_media_resolve_from_the_job_directory(
     image = tmp_path / "image.png"
     image.write_bytes(b"PNG")
     document = tmp_path / "reference.txt"
-    document.write_text("A reference document")
+    document.write_text("A reference document", encoding="utf-8")
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)

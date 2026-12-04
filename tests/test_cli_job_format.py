@@ -12,7 +12,7 @@ from gevanni.cli import create_app
 def test_run_requires_json_extension_before_contacting_service(tmp_path, extension):
     """A legacy job filename still asks for JSON before contacting the service."""
     path = tmp_path / f"job.{extension}"
-    path.write_text(json.dumps({"app_id": "example", "parameters": {}}))
+    path.write_text(json.dumps({"app_id": "example", "parameters": {}}), encoding="utf-8")
     result = CliRunner().invoke(
         create_app(),
         [

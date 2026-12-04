@@ -14,6 +14,26 @@ from gevanni.core.providers.base import Interaction, Provider
 from gevanni.server import Job
 
 
+@pytest.mark.req("SP-GEVANNI-51")
+@pytest.mark.parametrize(
+    "mime,hint,suffix",
+    [
+        ("image/webp", None, ".webp"),
+        ("image/webp", "png", ".webp"),
+        ("image/jpeg", "jpeg", ".jpg"),
+        ("audio/wav", "raw", ".wav"),
+        ("audio/mp3", "raw", ".mp3"),
+        ("audio/mpeg", "raw", ".mp3"),
+        ("application/x-unknown", "glb", ".glb"),
+    ],
+)
+def test_output_extensions_follow_media_formats_before_provider_hints(
+    host_mime_types, mime, hint, suffix
+):
+    """Portable format suffixes, audio aliases and JPEG names take priority over provider hints."""
+    assert Media(mime, data=b"content", extension_hint=hint).extension == suffix
+
+
 class TestModel(Model):
     __test__ = False
     app_id = "test-model"
@@ -305,7 +325,8 @@ def test_provider_requires_reference_for_bare_id_but_cli_uses_job_model(tmp_path
     asyncio.run(exercise())
     path = tmp_path / "job.json"
     path.write_text(
-        '{\n  "app_id": "test-model",\n  "output_dir": "output",\n  "slug": "output"\n}\n'
+        '{\n  "app_id": "test-model",\n  "output_dir": "output",\n  "slug": "output"\n}\n',
+        encoding="utf-8",
     )
     registry = ProviderRegistry()
     registry.register(ContractProvider)
@@ -684,7 +705,7 @@ def test_cli_returns_receipts_and_preserves_the_output_without_result_metadata(
     registry = ProviderRegistry()
     registry.register(ContractProvider)
     path = tmp_path / "job.json"
-    path.write_text(json.dumps({"app_id": "test-model", "parameters": {}}))
+    path.write_text(json.dumps({"app_id": "test-model", "parameters": {}}), encoding="utf-8")
     transport = httpx.MockTransport(
         lambda request: httpx.Response(
             200,
