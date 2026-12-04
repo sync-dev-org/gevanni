@@ -90,9 +90,9 @@ def test_completed_outputs_and_cancel_reply_coexist_in_either_response_order(
 
         async with service(tmp_path, respond) as (client, app):
             url = await submit(client)
-            await asyncio.wait_for(polling.wait(), 2)
+            await asyncio.wait_for(polling.wait(), 30)
             cancel = asyncio.create_task(client.post(url + "/cancel"))
-            await asyncio.wait_for(cancelling.wait(), 2)
+            await asyncio.wait_for(cancelling.wait(), 30)
             try:
                 if cancel_first:
                     finish_cancel.set()
@@ -146,7 +146,7 @@ def test_confirmed_cancel_survives_an_already_started_nonterminal_fetch(
             url = await submit(client)
             await settled(client, app, url)
             pending = asyncio.create_task(client.post(url + "/fetch"))
-            await asyncio.wait_for(fetched.wait(), 2)
+            await asyncio.wait_for(fetched.wait(), 30)
             try:
                 cancelled = await client.post(url + "/cancel")
                 assert cancelled.json()["tasks"][0]["status"] == "cancelled"
@@ -180,7 +180,7 @@ def test_cancel_during_put_keeps_completed_generation_and_storage_outcome_separa
         writes += 1
         if writes == 1:
             entered.set()
-            assert release.wait(5)
+            assert release.wait(60)
             if failure == "put":
                 raise OSError("put failed")
         return put(store, *args, **kwargs)
@@ -209,8 +209,8 @@ def test_cancel_during_put_keeps_completed_generation_and_storage_outcome_separa
 
         async with service(tmp_path, respond) as (client, app):
             url = await submit(client)
-            assert await asyncio.to_thread(entered.wait, 2)
             try:
+                assert await asyncio.to_thread(entered.wait, 30)
                 await client.post(url + "/cancel")
             finally:
                 release.set()

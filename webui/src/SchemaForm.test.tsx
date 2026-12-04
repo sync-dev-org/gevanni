@@ -25,6 +25,7 @@ function EditingForm({ schema, initial = {} }: { schema: RJSFSchema; initial?: R
 }
 
 test('[SP-GEVANNI-88] nullable numbers, text and booleans show their inputs, defaults and bounds without a format selector', async () => {
+  const user = userEvent.setup()
   render(<EditingForm schema={nullableParameters as RJSFSchema} />)
   const seed = screen.getByRole('spinbutton', { name: 'Seed' }) as HTMLInputElement
   const temperature = screen.getByRole('spinbutton', { name: 'Temperature' }) as HTMLInputElement
@@ -44,7 +45,8 @@ test('[SP-GEVANNI-88] nullable numbers, text and booleans show their inputs, def
   expect(screen.queryByText(/option [12]/i)).toBeNull()
   expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toMatchObject({ seed: null, temperature: 0.5, system_instruction: null, use_cache: null })
   await userEvent.type(seed, '0')
-  await userEvent.type(instruction, 'Be concise')
+  await user.click(instruction)
+  await user.paste('Be concise')
   await userEvent.click(cache)
   expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toMatchObject({ seed: 0, system_instruction: 'Be concise', use_cache: true })
   await userEvent.clear(seed)

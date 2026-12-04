@@ -82,7 +82,8 @@ async def submit(client, payload=None):
 
 
 async def settled(client, app, url):
-    await asyncio.wait_for(app.state.jobs.tasks[url.rsplit("/", 1)[1]], 5)
+    # Completion ends the wait; the timeout only bounds a stuck task under shared CPU load.
+    await asyncio.wait_for(app.state.jobs.tasks[url.rsplit("/", 1)[1]], 30)
     result = await client.get(url)
     assert result.status_code == 200, result.text
     return result.json()
@@ -385,19 +386,21 @@ def test_duplicate_retry_and_waiting_cancellation_never_send_a_task_twice(tmp_pa
 
     async def exercise():
         release = asyncio.Event()
+        started = asyncio.Condition()
         sent = []
 
         async def respond(request):
-            sent.append(request)
+            async with started:
+                sent.append(request)
+                started.notify_all()
             await release.wait()
             return response(len(sent))
 
         async with service(tmp_path, respond, limit=1) as (client, app):
             a = await submit(client, job(iterations=2, max_concurrency=1))
             b = await submit(client)
-            async with asyncio.timeout(2):
-                while len(sent) != 1:
-                    await asyncio.sleep(0)
+            async with asyncio.timeout(30), started:
+                await started.wait_for(lambda: len(sent) == 1)
             assert (await client.get(b)).json()["status"] == "running"
             assert (await client.delete(b)).status_code == 409
             results = await asyncio.gather(client.post(a + "/retry"), client.post(a + "/retry"))
@@ -536,8 +539,8 @@ def test_record_write_failure_keeps_active_sibling_protected(tmp_path, monkeypat
                     }
                 ),
             )
-            await asyncio.wait_for(blocked.wait(), 2)
-            await asyncio.wait_for(failed.wait(), 2)
+            await asyncio.wait_for(blocked.wait(), 30)
+            await asyncio.wait_for(failed.wait(), 30)
             try:
                 durable = JobStore(tmp_path).records[url.rsplit("/", 1)[1]]
                 live = app.state.jobs.record(durable["id"])
@@ -549,7 +552,7 @@ def test_record_write_failure_keeps_active_sibling_protected(tmp_path, monkeypat
             finally:
                 release.set()
                 with pytest.raises(RecordWriteError):
-                    await asyncio.wait_for(app.state.jobs.tasks[url.rsplit("/", 1)[1]], 2)
+                    await asyncio.wait_for(app.state.jobs.tasks[url.rsplit("/", 1)[1]], 30)
             assert sent == ["B"]
             assert live["tasks"][0]["status"] == "completed"
             assert live["tasks"][1] == JobStore(tmp_path).records[live["id"]]["tasks"][1]

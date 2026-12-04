@@ -18,6 +18,15 @@ export function modelFilterSearch({ query, providers }: ModelFilter) {
 export const modelsPath = (filter: ModelFilter) => SCREEN_ROUTES.models + modelFilterSearch(filter)
 
 export const modelPath = (provider: string, model: string) => `/models/${encodeURIComponent(provider)}/${model.split('/').map(encodeURIComponent).join('/')}`
+// Read the encoded pathname, since router params turn even a literal "%2F" in an ID into a slash.
+export function readModelPath(pathname: string) {
+  const [, , provider = '', ...model] = pathname.split('/')
+  try {
+    return { provider: decodeURIComponent(provider), model: model.map(decodeURIComponent).join('/') }
+  } catch {
+    return null
+  }
+}
 export const jobPath = (id: string) => `/jobs/${encodeURIComponent(id)}`
 
 // The view a narrow screen shows first after a move; wide screens show both halves.

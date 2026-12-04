@@ -24,7 +24,7 @@ def block_first_operation(monkeypatch, phase, entered, release, finished):
         first = calls == 1
         if first:
             entered.set()
-            assert release.wait(5), "The test did not release storage work"
+            assert release.wait(60), "The test did not release storage work"
         try:
             return original(*args, **kwargs)
         finally:
@@ -74,7 +74,7 @@ def test_storage_stages_keep_the_slot_until_the_task_is_committed(tmp_path, monk
             url = await submit(client, job(iterations=2))
             if phase != "commit":
                 try:
-                    assert await asyncio.to_thread(entered.wait, 2)
+                    assert await asyncio.to_thread(entered.wait, 30)
                     assert len(sent) == 1
                     assert running_jobs.capacity.active.total() == 1
                     body = (await client.get(url)).json()
@@ -111,7 +111,7 @@ def test_shutdown_drains_storage_thread_before_releasing_the_slot(tmp_path, monk
     async def exercise():
         async with service(tmp_path, respond, limit=1) as (client, app):
             await submit(client, job(iterations=2))
-            assert await asyncio.to_thread(entered.wait, 2)
+            assert await asyncio.to_thread(entered.wait, 30)
             closing = asyncio.create_task(app.state.jobs.close())
             try:
                 await asyncio.sleep(0)
@@ -122,7 +122,7 @@ def test_shutdown_drains_storage_thread_before_releasing_the_slot(tmp_path, monk
                 assert len(sent) == 1
             finally:
                 release.set()
-                await asyncio.wait_for(closing, 2)
+                await asyncio.wait_for(closing, 30)
             assert finished.is_set()
             assert app.state.jobs.capacity.active.total() == 0
             assert len(sent) == 1

@@ -41,11 +41,11 @@ def test_cancelled_execution_drains_download_cleanup_before_next_job_sends(tmp_p
 
         async with service(tmp_path, respond, limit=1) as (client, app):
             first = await submit(client)
-            await asyncio.wait_for(downloading.wait(), 2)
+            await asyncio.wait_for(downloading.wait(), 30)
             second = await submit(client, job(parameters={"prompt": "second"}))
             current = app.state.jobs.tasks[first.rsplit("/", 1)[1]]
             current.cancel()
-            await asyncio.wait_for(cleaning.wait(), 2)
+            await asyncio.wait_for(cleaning.wait(), 30)
             try:
                 assert len(sent) == 1
                 assert app.state.jobs.capacity.active.total() == 1

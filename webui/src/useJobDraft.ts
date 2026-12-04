@@ -53,8 +53,10 @@ export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOpti
   const [matrixText, setMatrixText] = useState(() => initial ? matrixJSON(initial) : '')
   const [matrixError, setMatrixError] = useState('')
   const busy = sending || uploadingId !== null
-  // A provider the REST API reported without credentials cannot run the job, so the form does not send it (SP-GEVANNI-138).
-  const credentialsMissing = useCatalog().lacksCredentials(provider)
+  // The form sends a job only once the REST API has listed the provider without reporting that the service lacks its
+  // credentials (SP-GEVANNI-138): not while the provider list is on its way or could not be read.
+  const { credentials: credentialsOf, reloadProviders } = useCatalog()
+  const credentials = credentialsOf(provider)
 
   useEffect(() => {
     setSchema(undefined)
@@ -90,7 +92,7 @@ export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOpti
 
   // Resolves true once the service has accepted the job.
   async function generate() {
-    if (!schema || busy || matrixError || credentialsMissing) return false
+    if (!schema || busy || matrixError || credentials !== 'set') return false
     setSending(true)
     clearErrors()
     try {
@@ -111,7 +113,7 @@ export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOpti
   const unplaced = issues.filter(issue => !issue.location?.length || (!jobFields.includes(String(issue.location[0])) && !(String(issue.location[0] === 'parameters' ? issue.location[1] : issue.location[0]) in (schema?.properties ?? {}))))
 
   return {
-    provider, model, job, schema, issues, error, sending, uploadingId, notice, matrixText, matrixError, busy, credentialsMissing,
+    provider, model, job, schema, issues, error, sending, uploadingId, notice, matrixText, matrixError, busy, credentials, reloadProviders,
     blocked: !schema || busy || Boolean(matrixError),
     updateJob, updateMatrix, restore, generate, setUploadingId, jobFieldError, unplaced,
   }

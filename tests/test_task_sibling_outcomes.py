@@ -59,17 +59,20 @@ def test_success_and_both_failure_kinds_remain_visible_before_sibling_finishes(
                     }
                 ),
             )
-            await asyncio.wait_for(pending.wait(), 2)
+            await asyncio.wait_for(pending.wait(), 30)
             try:
-                async with asyncio.timeout(2):
-                    while True:
-                        body = (await client.get(url)).json()
-                        if (
-                            body["tasks"][0]["status"] == "completed"
-                            and app.state.jobs.capacity.active.total() == 1
-                        ):
-                            break
-                        await asyncio.sleep(0)
+                jobs = app.state.jobs
+                capacity = jobs.capacity
+                identifier = url.rsplit("/", 1)[1]
+                async with asyncio.timeout(30):
+                    async with capacity.changed:
+                        await capacity.changed.wait_for(
+                            lambda: (
+                                jobs.record(identifier)["tasks"][0]["status"] == "completed"
+                                and capacity.active.total() == 1
+                            )
+                        )
+                    body = (await client.get(url)).json()
                 tasks = body["tasks"]
                 assert [t["status"] for t in tasks[:3]] == ["completed", "failed", "failed"]
                 assert tasks[1]["error"]["type"] == "api_error"

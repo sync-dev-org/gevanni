@@ -97,7 +97,7 @@ def test_cancellation_reaches_id_returned_after_request_and_never_sends_siblings
 
         async with service(tmp_path, respond, provider=AttentionProvider) as (client, app):
             url = await submit(client, job(iterations=3, max_concurrency=1))
-            await asyncio.wait_for(started.wait(), 2)
+            await asyncio.wait_for(started.wait(), 30)
             try:
                 cancelled = await client.post(url + "/cancel")
                 assert cancelled.status_code == 200

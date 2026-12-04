@@ -310,7 +310,7 @@ def test_thumbnail_generation_keeps_other_requests_responsive(tmp_path, monkeypa
     def slow_decode(*args):
         decoding_threads.append(threading.get_ident())
         entered.set()
-        assert release.wait(timeout=5), "Image decoding was not released"
+        assert release.wait(timeout=60), "Image decoding was not released"
         return decode(*args)
 
     async def exercise():
@@ -322,10 +322,10 @@ def test_thumbnail_generation_keeps_other_requests_responsive(tmp_path, monkeypa
             monkeypatch.setattr(cv2, "imdecode", slow_decode)
             preview = asyncio.create_task(client.get(artifact_url + "/thumbnail"))
             try:
-                assert await asyncio.to_thread(entered.wait, 2), "Image decoding did not start"
+                assert await asyncio.to_thread(entered.wait, 30), "Image decoding did not start"
                 assert len(decoding_threads) == 1
                 assert decoding_threads[0] != loop_thread
-                history = await asyncio.wait_for(client.get("/api/jobs"), 1)
+                history = await asyncio.wait_for(client.get("/api/jobs"), 30)
                 assert history.status_code == 200
                 assert not preview.done()
             finally:

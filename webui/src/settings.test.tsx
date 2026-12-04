@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { setDisplayLanguage } from './i18n'
@@ -56,7 +56,7 @@ const german = { playground: { menu: { home: 'Startseite', models: 'Modelle', se
 test('[SP-GEVANNI-140] a display language chosen in Settings is saved, shows every screen in its dictionary from then on, and shows them again when the WebUI is opened again', async () => {
   addLanguage('de', german)
   const service = settingsService(store('default', '/srv/gevanni/store'))
-  renderAt('/settings')
+  await act(async () => { renderAt('/settings') })
   const language = await screen.findByRole('combobox', { name: 'Display language' })
   expect(language.textContent).toContain('Not set (English)')
   await userEvent.click(language)
@@ -70,19 +70,19 @@ test('[SP-GEVANNI-140] a display language chosen in Settings is saved, shows eve
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Einstellungen')
   expect(within(menu()).getAllByRole('link').map(link => link.textContent)).toEqual(['Startseite', 'Modelle', 'Einstellungen'])
   expect(document.documentElement.lang).toBe('de')
-  await userEvent.click(within(menu()).getByRole('link', { name: 'Startseite' }))
+  await act(async () => { fireEvent.click(within(menu()).getByRole('link', { name: 'Startseite' })) })
   expect(await screen.findByRole('region', { name: /^History/ })).toBeTruthy()
   expect(within(menu()).getByRole('link', { name: 'Modelle' })).toBeTruthy()
 
   // Opening the WebUI again starts from English and shows the saved language once the service answers.
   cleanup()
   await act(async () => { await setDisplayLanguage(null) })
-  renderAt('/')
+  await act(async () => { renderAt('/') })
   expect(await screen.findByRole('link', { name: 'Startseite' })).toBeTruthy()
   expect(document.documentElement.lang).toBe('de')
 
   // Choosing none saves none, and the screens are in English again.
-  await userEvent.click(within(menu()).getByRole('link', { name: 'Einstellungen' }))
+  await act(async () => { fireEvent.click(within(menu()).getByRole('link', { name: 'Einstellungen' })) })
   await userEvent.click(await screen.findByRole('combobox', { name: 'Anzeigesprache' }))
   await userEvent.click(await screen.findByRole('option', { name: 'Not set (English)' }))
   expect(await screen.findByRole('combobox', { name: 'Display language' })).toBeTruthy()

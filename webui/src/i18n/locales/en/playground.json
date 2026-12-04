@@ -26,7 +26,8 @@
     "fetch": "Fetch results",
     "retry": "Retry",
     "cancel": "Cancel",
-    "remove": "Remove"
+    "remove": "Remove",
+    "reloadProviders": "Reload provider list"
   },
   "status": {
     "running": "Processing",
@@ -134,7 +135,9 @@
   },
   "credentials": {
     "missing": "No credentials",
-    "missingFor": "The service has no credentials for {{provider}}. Set them where the service runs to generate with this model."
+    "listUnavailable": "Provider list unavailable",
+    "missingFor": "The service has no credentials for {{provider}}. Set them where the service runs to generate with this model.",
+    "unknownFor": "The WebUI could not read the provider list, so it cannot tell whether the service has credentials for {{provider}}."
   },
   "editor": {
     "label": "Job editor",

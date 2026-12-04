@@ -1,14 +1,15 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { editModel, editModelPath, imageModel, imageModelPath, json, mockApi, renderAt, savedJob, trial, uploadedInput } from './testApi'
+import { editModel, editModelPath, imageModel, imageModelPath, isJobList, json, mockApi, renderAt, savedJob, trial, uploadedInput } from './testApi'
 import nullableParameters from './fixtures/nullable-parameters.json'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 async function choose(label: string | RegExp, option: string | RegExp) {
-  await userEvent.click(screen.getByRole('combobox', { name: label }))
-  await userEvent.click(await screen.findByRole('option', { name: option }))
+  await act(async () => { fireEvent.click(screen.getByRole('combobox', { name: label })) })
+  const item = await screen.findByRole('option', { name: option })
+  await act(async () => { fireEvent.pointerDown(item, { pointerType: 'mouse' }); fireEvent.click(item) })
 }
 
 function blobText(blob: Blob): Promise<string> {
@@ -26,10 +27,8 @@ test('[SP-GEVANNI-88] restored nullable parameters keep nulls and typed values i
     const record = trial('saved')
     record.job!.parameters = { prompt: 'Bird', seed: 0, temperature: null, system_instruction: null, use_cache: false, aspect_ratio: '16:9', thinking_level: 'high' }
     const api = mockApi([record], url => url.includes('/schema?') ? json(nullableParameters) : undefined)
-    renderAt(imageModelPath)
-    await screen.findByRole('textbox', { name: 'Prompt' })
-    const row = await screen.findByRole('article')
-    await userEvent.click(within(row).getByRole('button', { name: 'Reuse settings' }))
+    // Open the saved job's editor directly; the reuse link's navigation has its own test below.
+    await act(async () => { renderAt('/jobs/saved') })
     expect(window.location.pathname).toBe('/jobs/saved')
     const seed = await screen.findByRole('spinbutton', { name: 'Seed' }) as HTMLInputElement
     await waitFor(() => expect(seed.value).toBe('0'))
@@ -40,17 +39,18 @@ test('[SP-GEVANNI-88] restored nullable parameters keep nulls and typed values i
     expect(screen.getByRole('combobox', { name: 'Thinking Level' }).textContent).toContain('high')
     expect(screen.getByRole('checkbox', { name: 'Use Cache' }).getAttribute('aria-checked')).toBe('false')
     const editor = screen.getByRole('form', { name: 'Job editor' })
-    await userEvent.click(within(editor).getByRole('button', { name: 'Export JSON' }))
+    fireEvent.click(within(editor).getByRole('button', { name: 'Export JSON' }))
     expect(JSON.parse(await blobText(blobs[0]))).toEqual(record.job)
-    await userEvent.clear(seed)
+    fireEvent.change(seed, { target: { value: '' } })
     await choose('Aspect Ratio', 'Not set')
     await choose('Thinking Level', 'Not set')
-    await userEvent.type(screen.getByRole('textbox', { name: 'System Instruction' }), 'Be concise')
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Use Cache' }))
+    // Exercise the real input handlers once per edit; the schema widget tests cover keyboard and pointer interaction.
+    fireEvent.change(screen.getByRole('textbox', { name: 'System Instruction' }), { target: { value: 'Be concise' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Use Cache' }))
     const edited = { ...record.job, parameters: { ...record.job!.parameters, seed: null, aspect_ratio: null, thinking_level: null, system_instruction: 'Be concise', use_cache: true } }
-    await userEvent.click(within(editor).getByRole('button', { name: 'Export JSON' }))
+    fireEvent.click(within(editor).getByRole('button', { name: 'Export JSON' }))
     expect(JSON.parse(await blobText(blobs[1]))).toEqual(edited)
-    await userEvent.click(within(editor).getByRole('button', { name: 'Generate' }))
+    fireEvent.click(within(editor).getByRole('button', { name: 'Generate' }))
     await screen.findByText('submitted', { exact: true })
     const validate = api.mock.calls.find(([url]) => String(url).endsWith('/jobs/validate'))!
     const submit = api.mock.calls.find(([url]) => url === '/api/providers/fal/jobs')!
@@ -61,11 +61,13 @@ test('[SP-GEVANNI-88] restored nullable parameters keep nulls and typed values i
 
 // Finds a model on the Models screen, reached from the menu, and opens its page.
 async function openModel(model: string) {
-  await userEvent.click(within(screen.getByRole('navigation', { name: 'Menu' })).getByRole('link', { name: 'Models' }))
-  await userEvent.type(await screen.findByRole('searchbox', { name: 'Search models' }), model)
+  const user = userEvent.setup()
+  await act(async () => { fireEvent.click(within(screen.getByRole('navigation', { name: 'Menu' })).getByRole('link', { name: 'Models' })) })
+  await user.click(await screen.findByRole('searchbox', { name: 'Search models' }))
+  await user.paste(model)
   const list = screen.getByRole('region', { name: 'Models by provider' })
   await waitFor(() => expect(within(list).getAllByRole('link')).toHaveLength(1))
-  await userEvent.click(within(list).getByRole('link'))
+  await act(async () => { fireEvent.click(within(list).getByRole('link')) })
 }
 
 test('[SP-GEVANNI-88] choosing a provider\'s model from the Models screen loads its fields and reports server validation beside the field without submitting', async () => {
@@ -146,9 +148,9 @@ test('[SP-GEVANNI-90] status polling stops on interruption and explicit fetch re
   let polls = 0
   const record = trial('active', 'running')
   mockApi([record], (url, init) => {
-    if (url === '/api/jobs/active' && !init?.method) {
+    if (isJobList(url) && !init?.method) {
       polls++
-      return json({ ...record, status: record.status === 'completed' ? 'completed' : polls === 1 ? 'running' : 'interrupted' })
+      return json({ jobs: [{ ...record, status: record.status === 'completed' ? 'completed' : polls === 1 ? 'running' : 'interrupted' }] })
     }
     return undefined
   })

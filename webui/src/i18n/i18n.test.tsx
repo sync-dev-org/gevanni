@@ -107,9 +107,9 @@ function writtenByComponents() {
   })
 }
 
-test('[SP-GEVANNI-132] the menu, the top page, a model page, a job result page, the Models screen and Settings show the English dictionary text', async () => {
+test('[SP-GEVANNI-132] the menu and top page show the English dictionary text', async () => {
   serve()
-  renderAt('/')
+  await act(async () => { renderAt('/') })
   expect(await screen.findByRole('searchbox', { name: playground.models.search })).toBeTruthy()
   const menu = screen.getByRole('navigation', { name: playground.menu.label })
   expect(within(menu).getAllByRole('link').map(link => link.textContent)).toEqual([playground.menu.home, playground.menu.models, playground.menu.settings])
@@ -126,8 +126,11 @@ test('[SP-GEVANNI-132] the menu, the top page, a model page, a job result page, 
   const recent = screen.getByRole('region', { name: playground.home.recent })
   await waitFor(() => expect(within(recent).getAllByRole('link')).toHaveLength(6))
   expect(within(recent).getAllByText('3 jobs')).toHaveLength(1)
+})
 
-  await userEvent.click(within(recent).getAllByRole('link')[0])
+test('[SP-GEVANNI-132] the model page shows the English dictionary text', async () => {
+  serve()
+  await act(async () => { renderAt(`/models/fal/${imageModel}`) })
   const editor = await screen.findByRole('form', { name: playground.editor.label })
   expect(within(editor).getByRole('spinbutton', { name: playground.editor.iterations })).toBeTruthy()
   expect(within(editor).getByRole('button', { name: playground.actions.generate })).toBeTruthy()
@@ -135,20 +138,29 @@ test('[SP-GEVANNI-132] the menu, the top page, a model page, a job result page, 
   expect(within(newest).getByText('1 change from this model’s previous job')).toBeTruthy()
   expect(within(newest).getByText('Cancellation: Completed')).toBeTruthy()
   expect(document.title).toBe(`${imageModel} | gevanni Playground`)
+})
 
-  await userEvent.click(within(newest).getByRole('link', { name: playground.actions.openResult }))
+test('[SP-GEVANNI-132] the job result page shows the English dictionary text', async () => {
+  serve()
+  await act(async () => { renderAt('/jobs/newest') })
   expect(await screen.findByRole('heading', { name: playground.job.result })).toBeTruthy()
   expect(screen.getByRole('link', { name: playground.job.modelHistory })).toBeTruthy()
   expect(screen.getByText(playground.job.source)).toBeTruthy()
   expect(document.title).toBe(`${imageModel} result | gevanni Playground`)
+})
 
-  await userEvent.click(within(screen.getByRole('navigation', { name: playground.menu.label })).getByRole('link', { name: playground.menu.models }))
+test('[SP-GEVANNI-132] the Models screen shows the English dictionary text', async () => {
+  serve()
+  await act(async () => { renderAt('/models') })
   expect(await screen.findByRole('heading', { level: 1, name: new RegExp(`^${playground.models.title}`) })).toBeTruthy()
   expect(screen.getByRole('group', { name: playground.models.providers })).toBeTruthy()
   expect(screen.getByRole('region', { name: playground.models.groups })).toBeTruthy()
   expect(document.title).toBe('Models | gevanni Playground')
+})
 
-  await userEvent.click(within(screen.getByRole('navigation', { name: playground.menu.label })).getByRole('link', { name: playground.menu.settings }))
+test('[SP-GEVANNI-132] Settings shows the English dictionary text', async () => {
+  serve()
+  await act(async () => { renderAt('/settings') })
   expect(await screen.findByRole('heading', { level: 1, name: playground.settingsScreen.title })).toBeTruthy()
   expect(document.title).toBe('Settings | gevanni Playground')
 })
@@ -174,22 +186,21 @@ test('[SP-GEVANNI-132] a language whose dictionary lacks a key shows that key in
   expect(document.documentElement.lang).toBe('en')
 })
 
-test('[SP-GEVANNI-132] the pages ask the dictionaries only for keys the English dictionary has', async () => {
-  serve()
-  renderAt('/')
-  await waitFor(() => expect(screen.getAllByRole('link', { name: /./ }).length).toBeGreaterThan(8))
-  for (const path of ['/models', '/models?q=fal', '/settings', `/models/fal/${imageModel}`,`/models/fal/${editModel}`, '/models/openai/gpt-6-luna', '/jobs/newest', '/jobs/stopped', '/models/nowhere/x', '/jobs/missing', '/elsewhere']) {
-    cleanup()
-    renderAt(path)
+// Each page has its own timeout budget; the keys it requests do not depend on previously opened pages.
+test.each(['/', '/models', '/models?q=fal', '/settings', `/models/fal/${imageModel}`, `/models/fal/${editModel}`, '/models/openai/gpt-6-luna', '/jobs/newest', '/jobs/stopped', '/models/nowhere/x', '/jobs/missing', '/elsewhere'])(
+  '[SP-GEVANNI-132] %s asks the dictionaries only for keys the English dictionary has', async path => {
+    serve()
+    await act(async () => { renderAt(path) })
+    if (path === '/') await waitFor(() => expect(screen.getAllByRole('link', { name: /./ }).length).toBeGreaterThan(8))
     await waitFor(() => expect(screen.queryAllByRole('status').filter(item => /…$/.test(item.textContent ?? ''))).toHaveLength(0))
-  }
-  expect(missingKeys).toEqual([])
-})
+    expect(missingKeys).toEqual([])
+  },
+)
 
 // Each case opens a screen in a state that shows text the others do not.
 const screens: [string, () => Promise<void>][] = [
   ['the top page with every kind of job and a provider without credentials', async () => {
-    serve(records(), ['fal']); renderAt('/')
+    serve(records(), ['fal']); await act(async () => { renderAt('/') })
     await waitFor(() => expect(within(screen.getByRole('region', { name: /History/ })).getAllByRole('link')).toHaveLength(8))
     await waitFor(() => expect(within(screen.getByRole('region', { name: '⟦Recently used⟧' })).getAllByRole('link')).toHaveLength(6))
     await waitFor(() => expect(screen.getAllByText('⟦No credentials⟧')).toHaveLength(6))

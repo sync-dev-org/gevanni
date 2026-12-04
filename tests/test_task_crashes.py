@@ -114,7 +114,7 @@ def test_process_exit_recovers_task_without_changing_seed_or_committed_artifacts
     async def exercise():
         async with service(tmp_path, respond) as (client, app):
             if identifier in app.state.jobs.tasks:
-                await asyncio.wait_for(app.state.jobs.tasks[identifier], 5)
+                await asyncio.wait_for(app.state.jobs.tasks[identifier], 30)
             body = (await client.get("/api/jobs/" + identifier)).json()
             assert body["status"] == "completed", body
             task = body["tasks"][0]

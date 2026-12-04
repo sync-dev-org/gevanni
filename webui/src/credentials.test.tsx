@@ -7,6 +7,7 @@ import type { Trial } from './types'
 afterEach(() => { vi.unstubAllGlobals() })
 
 const missing = 'The service has no credentials for fal. Set them where the service runs to generate with this model.'
+const unknown = 'The WebUI could not read the provider list, so it cannot tell whether the service has credentials for fal.'
 
 // The provider list with each provider's credential state, as the REST API reports it (SP-GEVANNI-137). gemini is left
 // out of `credentials`, so the WebUI has not been told that it lacks any.
@@ -61,6 +62,78 @@ test('[SP-GEVANNI-138] a provider whose credentials are set, or that the REST AP
     await userEvent.click(button(form, 'Generate'))
     await waitFor(() => expect(sends(api)).toEqual([`/api/providers/${provider}/jobs/validate`, `/api/providers/${provider}/jobs`]))
   }
+})
+
+test('[SP-GEVANNI-138] the result page does not send a job before the provider list arrives', async () => {
+  let release!: (response: Response) => void
+  const pending = new Promise<Response>(resolve => { release = resolve })
+  const api = mockApi([used('stored', 'fal', imageModel)], url => url === '/api/providers' ? pending : undefined)
+  renderAt('/jobs/stored')
+  const form = await editor()
+  expect(button(form, 'Generate').disabled).toBe(true)
+  fireEvent.submit(form)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(sends(api)).toEqual([])
+  release(json({ providers: ['fal', 'openai', 'gemini'], credentials: { fal: { configured: true } } }))
+  await waitFor(() => expect(button(form, 'Generate').disabled).toBe(false))
+  await userEvent.click(button(form, 'Generate'))
+  await waitFor(() => expect(sends(api)).toEqual(['/api/providers/fal/jobs/validate', '/api/providers/fal/jobs']))
+})
+
+test('[SP-GEVANNI-138] when the provider list cannot be read, the result page says why it cannot send a job and reads the list again on request', async () => {
+  let fail = true
+  const api = mockApi([used('stored', 'fal', imageModel)], url => url === '/api/providers' && fail ? json({ error: { type: 'http_error', message: 'Service unavailable' } }, 503) : undefined)
+  renderAt('/jobs/stored')
+  const form = await editor()
+  const reason = await within(form).findByText(unknown)
+  expect(button(form, 'Generate').disabled).toBe(true)
+  expect(button(form, 'Generate').getAttribute('aria-describedby')).toBe(reason.id)
+  expect(button(form, 'Export JSON').disabled).toBe(false)
+  fireEvent.submit(form)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(sends(api)).toEqual([])
+
+  fail = false
+  await userEvent.click(button(form, 'Reload provider list'))
+  await waitFor(() => expect(button(form, 'Generate').disabled).toBe(false))
+  expect(within(form).queryByText(unknown)).toBeNull()
+  expect(api.mock.calls.filter(([url]) => String(url) === '/api/providers')).toHaveLength(2)
+  await userEvent.click(button(form, 'Generate'))
+  await waitFor(() => expect(sends(api)).toEqual(['/api/providers/fal/jobs/validate', '/api/providers/fal/jobs']))
+})
+
+test('[SP-GEVANNI-138] the model page does not send a job before the provider list arrives', async () => {
+  let release!: (response: Response) => void
+  const pending = new Promise<Response>(resolve => { release = resolve })
+  const api = mockApi([], url => url === '/api/providers' ? pending : undefined)
+  renderAt(imageModelPath)
+  expect(await screen.findByRole('status')).toBeTruthy()
+  expect(screen.queryByRole('form', { name: 'Job editor' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Generate' })).toBeNull()
+  release(json({ providers: ['fal', 'openai', 'gemini'], credentials: { fal: { configured: true } } }))
+  const form = await editor()
+  await userEvent.type(within(form).getByRole('textbox', { name: /^Prompt/ }), 'A bird')
+  await userEvent.click(button(form, 'Generate'))
+  await waitFor(() => expect(sends(api)).toEqual(['/api/providers/fal/jobs/validate', '/api/providers/fal/jobs']))
+})
+
+test('[SP-GEVANNI-138] when the provider list cannot be read, the model page says why it cannot send a job, reads the list again on request, and then sends from its form', async () => {
+  let fail = true
+  const api = mockApi([], url => url === '/api/providers' && fail ? json({ error: { type: 'http_error', message: 'Service unavailable' } }, 503) : undefined)
+  renderAt(imageModelPath)
+  expect(await screen.findByText(unknown)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Generate' })).toBeNull()
+  expect(sends(api)).toEqual([])
+
+  fail = false
+  await userEvent.click(screen.getByRole('button', { name: 'Reload provider list' }))
+  const form = await editor()
+  expect(screen.queryByText(unknown)).toBeNull()
+  expect(api.mock.calls.filter(([url]) => String(url) === '/api/providers')).toHaveLength(2)
+  await userEvent.type(within(form).getByRole('textbox', { name: /^Prompt/ }), 'A bird')
+  expect(button(form, 'Generate').disabled).toBe(false)
+  await userEvent.click(button(form, 'Generate'))
+  await waitFor(() => expect(sends(api)).toEqual(['/api/providers/fal/jobs/validate', '/api/providers/fal/jobs']))
 })
 
 test('[SP-GEVANNI-138] the top page\'s recently used models and the Models screen mark the models of a provider without credentials', async () => {

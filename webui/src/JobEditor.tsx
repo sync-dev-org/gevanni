@@ -13,9 +13,11 @@ type Props = { draft: JobDraft; headingRef?: Ref<HTMLHeadingElement>; onGenerate
 // reach. `source` says where the form's values came from, such as the job whose result page this is.
 export function JobEditor({ draft, headingRef, onGenerate, source }: Props) {
   const { t } = useTranslation('playground')
-  const { provider, model, job, schema, issues, error, sending, uploadingId, notice, matrixText, matrixError, busy, blocked, unplaced, credentialsMissing } = draft
+  const { provider, model, job, schema, issues, error, sending, uploadingId, notice, matrixText, matrixError, busy, blocked, unplaced, credentials } = draft
   const matrixMessage = matrixError || draft.jobFieldError('matrix_axes')
-  const messages = unplaced.length > 0 || error || notice || credentialsMissing
+  // Why the form cannot send: the service lacks the provider's credentials, or the provider list could not be read.
+  const unsendable = credentials === 'missing' || credentials === 'unknown'
+  const messages = unplaced.length > 0 || error || notice || unsendable
   const credentialsId = useId()
   return <aside className="editor-panel" aria-labelledby="editor-heading">
     <form className="editor" aria-label={t('editor.label')} noValidate onSubmit={event => { event.preventDefault(); onGenerate() }}>
@@ -50,11 +52,13 @@ export function JobEditor({ draft, headingRef, onGenerate, source }: Props) {
           {unplaced.length > 0 && <div className="ui-error ui-message" role="alert">{unplaced.map((issue, index) => <p key={index}>{issue.location?.join('.')}{issue.location?.length ? ': ' : ''}{issue.message}</p>)}</div>}
           {error && <p className="ui-error ui-message" role="alert">{error}</p>}
           {notice && <p className="ui-notice ui-message" role="status">{notice}</p>}
-          {credentialsMissing && <p id={credentialsId} className="ui-warning ui-message">{t('credentials.missingFor', { provider })}</p>}
+          {credentials === 'missing' && <p id={credentialsId} className="ui-warning ui-message">{t('credentials.missingFor', { provider })}</p>}
+          {credentials === 'unknown' && <p id={credentialsId} className="ui-error ui-message" role="alert">{t('credentials.unknownFor', { provider })}</p>}
         </div>}
         <div className="editor-buttons">
+          {credentials === 'unknown' && <Button onClick={draft.reloadProviders}>{t('actions.reloadProviders')}</Button>}
           <Button disabled={blocked} onClick={() => exportJob(job)}>{t('actions.exportJson')}</Button>
-          <Button type="submit" variant="primary" disabled={blocked || credentialsMissing} aria-describedby={credentialsMissing ? credentialsId : undefined}>{sending ? t('actions.sending') : t('actions.generate')}</Button>
+          <Button type="submit" variant="primary" disabled={blocked || credentials !== 'set'} aria-describedby={unsendable ? credentialsId : undefined}>{sending ? t('actions.sending') : t('actions.generate')}</Button>
         </div>
       </footer>
     </form>

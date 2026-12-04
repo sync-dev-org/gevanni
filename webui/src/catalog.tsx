@@ -8,9 +8,14 @@ type Catalog = {
   models: Record<string, string[] | undefined>
   error: string
   loadModels: (provider: string) => void
-  // Whether the REST API reported that the service has no credentials for the provider (SP-GEVANNI-137, 138).
-  lacksCredentials: (provider: string) => boolean
+  // Reads the provider list again, such as after it could not be read.
+  reloadProviders: () => void
+  credentials: (provider: string) => Credentials
 }
+// What the WebUI knows of the service's credentials for a provider (SP-GEVANNI-137, 138): `checking` until the provider
+// list arrives, `unknown` when the list could not be read, `missing` when the REST API reported that the service has
+// none, and `set` otherwise.
+export type Credentials = 'checking' | 'unknown' | 'missing' | 'set'
 // `credentials` holds each provider's state; a service that does not report it, and any provider it leaves out, is
 // taken to have credentials, so the screens keep sending its jobs.
 type ProviderList = { providers: string[]; credentials?: Record<string, { configured?: boolean } | null> }
@@ -23,16 +28,29 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const [models, setModels] = useState<Record<string, string[] | undefined>>({})
   const [error, setError] = useState('')
   const [unset, setUnset] = useState<string[]>([])
+  const [providersFailed, setProvidersFailed] = useState(false)
+  // Each change starts a new read of the provider list.
+  const [providerReads, setProviderReads] = useState(0)
   const requested = useRef(new Set<string>())
   const mounted = useRef(true)
 
   useEffect(() => {
     mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  useEffect(() => {
     const controller = new AbortController()
     void request<ProviderList>('/api/providers', { signal: controller.signal })
       .then(result => { if (!controller.signal.aborted) { setProviders(result.providers); setUnset(lacking(result)) } })
-      .catch(cause => { if (!controller.signal.aborted) setError(errorMessage(cause)) })
-    return () => { mounted.current = false; controller.abort() }
+      .catch(cause => { if (!controller.signal.aborted) { setError(errorMessage(cause)); setProvidersFailed(true) } })
+    return () => controller.abort()
+  }, [providerReads])
+
+  const reloadProviders = useCallback(() => {
+    setError('')
+    setProvidersFailed(false)
+    setProviderReads(count => count + 1)
   }, [])
 
   const loadModels = useCallback((provider: string) => {
@@ -46,8 +64,11 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       })
   }, [])
 
-  const lacksCredentials = useCallback((provider: string) => unset.includes(provider), [unset])
-  return <CatalogContext.Provider value={{ providers, models, error, loadModels, lacksCredentials }}>{children}</CatalogContext.Provider>
+  const credentials = useCallback((provider: string): Credentials => {
+    if (providers === null) return providersFailed ? 'unknown' : 'checking'
+    return unset.includes(provider) ? 'missing' : 'set'
+  }, [providers, providersFailed, unset])
+  return <CatalogContext.Provider value={{ providers, models, error, loadModels, reloadProviders, credentials }}>{children}</CatalogContext.Provider>
 }
 
 export function useCatalog() {

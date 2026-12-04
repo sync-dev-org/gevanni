@@ -11,12 +11,10 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-function summary(records: Trial[]) {
-  return json({ jobs: records.map(record => ({
-    id: record.id, provider: record.provider, model: record.job!.app_id,
-    accepted_at: record.accepted_at, status: record.status,
-    tasks: record.tasks,
-  })) })
+// The job list as the service returns it: each item is the job's record, the same as reading the job by its ID
+// (SP-GEVANNI-85), so the history is built from the list alone and a stale list stands for any stale read of a job.
+function jobList(records: Trial[]) {
+  return json({ jobs: records })
 }
 
 function ids() { return screen.queryAllByRole('article').map(row => row.getAttribute('data-trial-id')) }
@@ -43,33 +41,32 @@ async function generate() {
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
-test.each(['list', 'detail'] as const)('[SP-GEVANNI-85] a late initial %s cannot remove an accepted trial or stop its updates', async boundary => {
+test('[SP-GEVANNI-85] a late initial list cannot remove an accepted trial or stop its updates', async () => {
   const old = trial('previous')
-  const staleList = summary([old])
-  const staleDetail = json(old)
+  const staleList = jobList([old])
   const gate = deferred()
   let held = false
   const records = [old]
   const api = mockApi(records, url => {
-    if (!held && (boundary === 'list' ? isJobList(url) : url === '/api/jobs/previous')) { held = true; return gate.promise }
+    if (!held && isJobList(url)) { held = true; return gate.promise }
     return undefined
   })
   await act(async () => { renderAt(imageModelPath) })
   await generate()
-  await answer(gate, boundary === 'list' ? staleList : staleDetail)
+  await answer(gate, staleList)
   expect(ids()).toEqual(['submitted', 'previous'])
-  const reads = getCount(api, '/api/jobs/submitted')
+  const reads = getCount(api, '/api/jobs')
   await tick()
-  expect(getCount(api, '/api/jobs/submitted')).toBeGreaterThan(reads)
+  expect(getCount(api, '/api/jobs')).toBeGreaterThan(reads)
   expect(operationCount(api, '/api/providers/fal/jobs')).toBe(1)
 })
 
 test('[SP-GEVANNI-86] a delayed manual refresh cannot restore a deleted trial', async () => {
   const record = trial('victim')
-  const stale = json(record)
+  const stale = jobList([record])
   const gate = deferred()
   let reads = 0
-  const api = mockApi([record], url => url === '/api/jobs/victim' && ++reads === 2 ? gate.promise : undefined)
+  const api = mockApi([record], url => isJobList(url) && ++reads === 2 ? gate.promise : undefined)
   await act(async () => { renderAt(imageModelPath) })
   await click('Refresh')
   await click('Remove', 'victim')
@@ -79,12 +76,12 @@ test('[SP-GEVANNI-86] a delayed manual refresh cannot restore a deleted trial', 
   expect(operationCount(api, '/api/jobs/victim', 'DELETE')).toBe(1)
 })
 
-test('[SP-GEVANNI-90] a delayed interrupted detail cannot replace explicitly fetched results', async () => {
+test('[SP-GEVANNI-90] a delayed list with the interrupted trial cannot replace explicitly fetched results', async () => {
   const record = trial('recover', 'interrupted')
-  const stale = json(record)
+  const stale = jobList([record])
   const gate = deferred()
   let reads = 0
-  const api = mockApi([record], url => url === '/api/jobs/recover' && ++reads === 2 ? gate.promise : undefined)
+  const api = mockApi([record], url => isJobList(url) && ++reads === 2 ? gate.promise : undefined)
   await act(async () => { renderAt(imageModelPath) })
   await click('Refresh')
   await click('Fetch results', 'recover')
@@ -96,23 +93,23 @@ test('[SP-GEVANNI-90] a delayed interrupted detail cannot replace explicitly fet
 
 test('[SP-GEVANNI-90] polling waits for a manual read, then keeps the completed results without polling again', async () => {
   const record = trial('slow', 'running')
-  const stale = json(record)
+  const stale = jobList([record])
   const gate = deferred()
   let reads = 0
-  const api = mockApi([record], url => url === '/api/jobs/slow' && ++reads === 2 ? gate.promise : undefined)
+  const api = mockApi([record], url => isJobList(url) && ++reads === 2 ? gate.promise : undefined)
   await act(async () => { renderAt(imageModelPath) })
   await click('Refresh')
   replace(record, 'completed')
   await tick(6000)
-  expect(getCount(api, '/api/jobs/slow')).toBe(2)
+  expect(getCount(api, '/api/jobs')).toBe(2)
   expect(loading()).toBe(true)
   await answer(gate, stale)
   await tick()
   expect(within(row('slow')).getAllByText('Completed', { exact: true })).toHaveLength(2)
   expect(within(row('slow')).getAllByRole('img')).toHaveLength(1)
-  const doneReads = getCount(api, '/api/jobs/slow')
+  const doneReads = getCount(api, '/api/jobs')
   await tick(10000)
-  expect(getCount(api, '/api/jobs/slow')).toBe(doneReads)
+  expect(getCount(api, '/api/jobs')).toBe(doneReads)
 })
 
 test('[SP-GEVANNI-90] a late cancel response cannot overwrite results obtained by a later refresh', async () => {
@@ -133,48 +130,44 @@ test('[SP-GEVANNI-90] a late cancel response cannot overwrite results obtained b
 
 test('[SP-GEVANNI-90] a cancelled trial stays cancelled when an earlier poll finishes', async () => {
   const record = trial('cancelled', 'running')
-  const stale = json(record)
+  const stale = jobList([record])
   const gate = deferred()
   let reads = 0
-  const api = mockApi([record], url => url === '/api/jobs/cancelled' && ++reads === 2 ? gate.promise : undefined)
+  const api = mockApi([record], url => isJobList(url) && ++reads === 2 ? gate.promise : undefined)
   await act(async () => { renderAt(imageModelPath) })
   await tick()
   await click('Cancel', 'cancelled')
   await answer(gate, stale)
   expect(within(row('cancelled')).getAllByText('Cancelled', { exact: true })).toHaveLength(2)
-  const doneReads = getCount(api, '/api/jobs/cancelled')
+  const doneReads = getCount(api, '/api/jobs')
   await tick(10000)
-  expect(getCount(api, '/api/jobs/cancelled')).toBe(doneReads)
+  expect(getCount(api, '/api/jobs')).toBe(doneReads)
 })
 
-test.each([
-  ['list', 'success'], ['list', 'failure'], ['detail', 'success'], ['detail', 'failure'],
-] as const)('[SP-GEVANNI-90] an obsolete %s %s cannot change the current loading or error', async (boundary, outcome) => {
+test.each(['success', 'failure'] as const)('[SP-GEVANNI-90] an obsolete list %s cannot change the current loading or error', async outcome => {
   const record = trial('previous')
-  const staleList = summary([record])
-  const staleDetail = json(record)
+  const staleList = jobList([record])
   const old = deferred()
   const current = deferred()
   const records = [record]
-  let lists = 0, details = 0
+  let lists = 0
   mockApi(records, url => {
     if (isJobList(url)) {
       lists++
-      if (lists === 1 && boundary === 'list') return old.promise
+      if (lists === 1) return old.promise
       if (lists === 2) return current.promise
     }
-    if (url === '/api/jobs/previous' && ++details === 1 && boundary === 'detail') return old.promise
     return undefined
   })
   await act(async () => { renderAt(imageModelPath) })
   await generate()
   await act(async () => {
     if (outcome === 'failure') old.reject(new Error('obsolete request failed'))
-    else old.resolve(boundary === 'list' ? staleList : staleDetail)
+    else old.resolve(staleList)
   })
   expect(loading()).toBe(true)
   expect(screen.queryByRole('alert')).toBeNull()
-  await answer(current, summary(records))
+  await answer(current, jobList(records))
   expect(ids()).toEqual(['submitted', 'previous'])
   expect(loading()).toBe(false)
   expect(screen.queryByRole('alert')).toBeNull()
@@ -182,14 +175,14 @@ test.each([
 
 test('[SP-GEVANNI-90] operations on different trials can finish in reverse order without restoring deleted data', async () => {
   const a = trial('delete-a'), b = trial('fetch-b', 'interrupted')
-  const staleA = json(a)
-  const remove = deferred(), fetchResult = deferred(), detail = deferred()
+  const staleList = jobList([a, b])
+  const remove = deferred(), fetchResult = deferred(), list = deferred()
   const records = [a, b]
   let reads = 0
   const api = mockApi(records, (url, init) => {
     if (url === '/api/jobs/delete-a' && init?.method === 'DELETE') return remove.promise
     if (url === '/api/jobs/fetch-b/fetch') return fetchResult.promise
-    if (url === '/api/jobs/delete-a' && ++reads === 2) return detail.promise
+    if (isJobList(url) && ++reads === 2) return list.promise
     return undefined
   })
   await act(async () => { renderAt(imageModelPath) })
@@ -199,7 +192,7 @@ test('[SP-GEVANNI-90] operations on different trials can finish in reverse order
   await answer(fetchResult, json(b))
   records.splice(0, 1)
   await answer(remove, new Response(null, { status: 204 }))
-  await answer(detail, staleA)
+  await answer(list, staleList)
   expect(ids()).toEqual(['fetch-b'])
   expect(within(row('fetch-b')).getAllByRole('img')).toHaveLength(1)
   expect(operationCount(api, '/api/jobs/delete-a', 'DELETE')).toBe(1)
@@ -225,10 +218,10 @@ test.each(['delete-409', 'cancel-network'] as const)('[SP-GEVANNI-90] %s keeps h
   expect(operationCount(api, failure === 'delete-409' ? '/api/jobs/keep' : '/api/jobs/keep/cancel', failure === 'delete-409' ? 'DELETE' : 'POST')).toBe(1)
 })
 
-test.each(['list', 'detail'] as const)('[SP-GEVANNI-90] a failed %s refresh retains the displayed settings and artifacts', async boundary => {
+test('[SP-GEVANNI-90] a failed refresh retains the displayed settings and artifacts', async () => {
   const record = trial('retained')
   let fail = false
-  mockApi([record], url => fail && (boundary === 'list' ? isJobList(url) : url === '/api/jobs/retained') ? json({ error: { type: 'http_error', message: 'Refresh failed' } }, 503) : undefined)
+  mockApi([record], url => fail && isJobList(url) ? json({ error: { type: 'http_error', message: 'Refresh failed' } }, 503) : undefined)
   await act(async () => { renderAt(imageModelPath) })
   fail = true
   await click('Refresh')
@@ -243,17 +236,17 @@ test('[SP-GEVANNI-90] a poll slower than its interval finishes before any furthe
   const record = trial('slow-poll', 'running')
   const gate = deferred()
   let reads = 0
-  const api = mockApi([record], url => url === '/api/jobs/slow-poll' && ++reads === 2 ? gate.promise : undefined)
+  const api = mockApi([record], url => isJobList(url) && ++reads === 2 ? gate.promise : undefined)
   await act(async () => { renderAt(imageModelPath) })
   await tick()
   await tick(6000)
-  expect(getCount(api, '/api/jobs/slow-poll')).toBe(2)
+  expect(getCount(api, '/api/jobs')).toBe(2)
   replace(record, 'completed')
-  await answer(gate, json(record))
+  await answer(gate, jobList([record]))
   expect(within(row('slow-poll')).getAllByRole('img')).toHaveLength(1)
-  const readsAfterCompletion = getCount(api, '/api/jobs/slow-poll')
+  const readsAfterCompletion = getCount(api, '/api/jobs')
   await tick(10000)
-  expect(getCount(api, '/api/jobs/slow-poll')).toBe(readsAfterCompletion)
+  expect(getCount(api, '/api/jobs')).toBe(readsAfterCompletion)
 })
 
 test('[SP-GEVANNI-90] busy controls prevent sending the same trial operation twice', async () => {
@@ -269,15 +262,15 @@ test('[SP-GEVANNI-90] busy controls prevent sending the same trial operation twi
   expect((within(row('once')).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(false)
 })
 
-test.each(['list', 'detail'] as const)('[SP-GEVANNI-90] unmount stops a delayed %s without starting further requests', async boundary => {
+test('[SP-GEVANNI-90] unmount stops a delayed list without starting further requests', async () => {
   const record = trial('unmounted', 'running')
   const gate = deferred()
-  const api = mockApi([record], url => (boundary === 'list' ? isJobList(url) : url === '/api/jobs/unmounted') ? gate.promise : undefined)
+  const api = mockApi([record], url => isJobList(url) ? gate.promise : undefined)
   let unmount!: () => void
   await act(async () => { unmount = renderAt(imageModelPath).unmount })
   unmount()
   const reads = api.mock.calls.length
-  await answer(gate, boundary === 'list' ? summary([record]) : json(record))
+  await answer(gate, jobList([record]))
   await tick(10000)
   expect(api.mock.calls).toHaveLength(reads)
   expect(screen.queryByRole('article')).toBeNull()
@@ -316,7 +309,7 @@ test('[SP-GEVANNI-90] StrictMode cleanup prevents its earlier initial response f
   mockApi([current], url => isJobList(url) && ++lists === 1 ? gate.promise : undefined)
   await act(async () => { renderAt(imageModelPath, app => <StrictMode>{app}</StrictMode>) })
   expect(ids()).toEqual(['current'])
-  await answer(gate, summary([obsolete]))
+  await answer(gate, jobList([obsolete]))
   expect(ids()).toEqual(['current'])
   expect(screen.queryByRole('alert')).toBeNull()
 })

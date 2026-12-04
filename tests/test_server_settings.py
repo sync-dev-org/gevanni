@@ -61,6 +61,62 @@ def test_settings_persist_partial_updates_and_can_be_unset(tmp_path):
 
 
 @pytest.mark.req("SP-GEVANNI-139")
+@pytest.mark.req("SP-GEVANNI-107")
+@pytest.mark.parametrize("path_form", ["trailing_slash", "dot_component", "symlink"])
+def test_saved_store_path_matches_the_active_store_after_restart(tmp_path, path_form):
+    """Equivalent absolute paths are saved as the same path used after service restart."""
+    root = tmp_path / "root"
+    saved = tmp_path / "shared" / "new-store"
+    saved.parent.mkdir()
+    if path_form == "trailing_slash":
+        submitted = f"{saved}/"
+    elif path_form == "dot_component":
+        submitted = f"{saved.parent}/./{saved.name}"
+    else:
+        alias = tmp_path / "store-link"
+        alias.symlink_to(saved.parent, target_is_directory=True)
+        submitted = str(alias / saved.name)
+
+    with TestClient(app(root)) as client:
+        response = client.put("/api/settings", json={"store_dir": submitted})
+        assert response.status_code == 200
+        assert response.json()["store_dir"] == {
+            "saved": str(saved),
+            "active": str(root / "store"),
+            "source": "default",
+        }
+        assert client.get("/api/settings").json() == response.json()
+        assert not saved.exists()
+
+    with TestClient(app(root)) as client:
+        assert client.get("/api/settings").json()["store_dir"] == {
+            "saved": str(saved),
+            "active": str(saved),
+            "source": "settings",
+        }
+
+
+@pytest.mark.req("SP-GEVANNI-139")
+@pytest.mark.req("SP-GEVANNI-107")
+def test_existing_saved_store_path_is_returned_without_rewriting(tmp_path):
+    """Previously saved paths remain unchanged when read or when only language is updated."""
+    root = tmp_path / "root"
+    saved = tmp_path / "shared" / "store"
+    legacy = f"{saved.parent}/./{saved.name}/"
+    records = JobStore(root)
+    records.save_settings({"store_dir": legacy})
+
+    with TestClient(app(root)) as client:
+        expected = {"saved": legacy, "active": str(saved), "source": "settings"}
+        assert client.get("/api/settings").json()["store_dir"] == expected
+        response = client.put("/api/settings", json={"language": "en"})
+        assert response.status_code == 200
+        assert response.json()["store_dir"] == expected
+
+    assert records.read_settings()["store_dir"] == legacy
+
+
+@pytest.mark.req("SP-GEVANNI-139")
 @pytest.mark.parametrize(
     "invalid",
     [

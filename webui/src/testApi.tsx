@@ -46,10 +46,11 @@ export function mockApi(records: Trial[] = [], intercept?: (url: string, init?: 
       return json(model === imageModel ? falImage : model === editModel ? falEdit : model === 'gpt-6-luna' ? openaiDecisions : openaiText)
     }
     if (isJobList(url)) {
-      // The service narrows the list to the provider and model in the query (SP-GEVANNI-130).
+      // The service narrows the list to the provider and model in the query (SP-GEVANNI-130), and each item is the job's
+      // record, as reading the job by its ID returns it (SP-GEVANNI-85).
       const query = new URL(url, 'http://localhost').searchParams
       const listed = records.filter(item => (!query.has('provider') || item.provider === query.get('provider')) && (!query.has('model') || item.job!.app_id === query.get('model')))
-      return json({ jobs: listed.map(item => ({ ...item, model: item.job!.app_id })) })
+      return json({ jobs: listed })
     }
     if (url.endsWith('/jobs/validate')) return json({ status: 'valid', app_id: imageModel })
     const submission = url.match(/^\/api\/providers\/([^/]+)\/jobs$/)

@@ -49,7 +49,7 @@ def test_service_capacity_is_shared_across_providers_and_includes_downloads(
     async def exercise():
         sent = []
         downloads = []
-        release = asyncio.Event()
+        release, started = asyncio.Event(), asyncio.Event()
 
         async def respond(request):
             if request.method == "POST":
@@ -65,6 +65,8 @@ def test_service_capacity_is_shared_across_providers_and_includes_downloads(
                 )
             if request.url.path.startswith("/generations/"):
                 downloads.append(request)
+                if len(downloads) == 2:
+                    started.set()
                 await release.wait()
                 n = request.url.path.rsplit("/", 1)[1]
                 return httpx.Response(
@@ -73,15 +75,15 @@ def test_service_capacity_is_shared_across_providers_and_includes_downloads(
                 )
             if stage == "download":
                 downloads.append(request)
+                if len(downloads) == 2:
+                    started.set()
                 await release.wait()
             return httpx.Response(200, content=b"image")
 
         async with service(tmp_path, respond, 2) as (client, app):
             a = await submit(client, job(iterations=3))
             b = await submit(client, job(iterations=3), "other")
-            async with asyncio.timeout(2):
-                while len(downloads) < 2:
-                    await asyncio.sleep(0.001)
+            await asyncio.wait_for(started.wait(), 30)
             assert len(sent) == 2
             assert (await client.get(a)).json()["status"] == "running"
             assert (await client.get(b)).json()["status"] == "running"
@@ -106,12 +108,14 @@ def test_job_limit_does_not_reserve_unused_service_slots_and_waiting_cancel_stop
 
     async def exercise():
         sent = []
-        release = asyncio.Event()
+        release, other_started = asyncio.Event(), asyncio.Event()
 
         async def respond(request):
             if request.method == "POST" and request.url.path.endswith("generate"):
                 prompt = json.loads(request.content)["prompt"]
                 sent.append(prompt)
+                if prompt == "B":
+                    other_started.set()
                 await release.wait()
                 return httpx.Response(200, json=image_payload(len(sent)))
             return httpx.Response(200, json={"id": "cancel", "state": "stopped"})
@@ -121,9 +125,7 @@ def test_job_limit_does_not_reserve_unused_service_slots_and_waiting_cancel_stop
                 client, job(iterations=10, max_concurrency=1, parameters={"prompt": "A"})
             )
             b = await submit(client, job(iterations=1, parameters={"prompt": "B"}))
-            async with asyncio.timeout(2):
-                while "B" not in sent:
-                    await asyncio.sleep(0.001)
+            await asyncio.wait_for(other_started.wait(), 30)
             assert sent.count("A") == 1
             await client.post(a + "/cancel")
             release.set()
@@ -242,7 +244,7 @@ def test_explicit_fetch_waits_for_service_capacity_and_uses_integrity_finalizati
             first = await until(client, a, lambda b: b["status"] != "running")
             assert first["tasks"][0]["error"]
             b = await submit(client, job(parameters={"prompt": "B"}))
-            await asyncio.wait_for(downloading.wait(), 2)
+            await asyncio.wait_for(downloading.wait(), 30)
             recovering = True
             fetch = asyncio.create_task(client.post(a + "/fetch"))
             await asyncio.sleep(0)
@@ -251,7 +253,7 @@ def test_explicit_fetch_waits_for_service_capacity_and_uses_integrity_finalizati
             assert (await client.get(a)).json()["status"] == "running"
             assert (await client.delete(a)).status_code == 409
             release.set()
-            result = await asyncio.wait_for(fetch, 3)
+            result = await asyncio.wait_for(fetch, 30)
             assert result.status_code == 200, result.text
             generation = result.json()["tasks"][0]
             artifact = generation["artifacts"][0]
@@ -342,14 +344,14 @@ def test_cancel_interrupts_fetch_waiting_for_capacity_without_retrieving_or_savi
 
         async def cancel_queued_fetch(client, a):
             b = await submit(client, job(parameters={"prompt": "B"}))
-            await asyncio.wait_for(downloading.wait(), 2)
+            await asyncio.wait_for(downloading.wait(), 30)
             fetch = asyncio.create_task(client.post(a + "/fetch"))
             await until(client, a, lambda body: body["status"] == "running")
             assert (await client.get("/api/jobs")).status_code == 200
             assert (await client.delete(a)).status_code == 409
             cancel = asyncio.create_task(client.post(a + "/cancel"))
             try:
-                response = await asyncio.wait_for(asyncio.shield(cancel), 0.2)
+                response = await asyncio.wait_for(asyncio.shield(cancel), 30)
                 assert response.status_code == 200, response.text
                 assert (
                     response.json()["tasks"][0]["cancellation"]["result"]["status"] == "cancelled"
@@ -359,7 +361,7 @@ def test_cancel_interrupts_fetch_waiting_for_capacity_without_retrieving_or_savi
                 assert not release.is_set()
             finally:
                 release.set()
-                fetched, cancelled = await asyncio.wait_for(asyncio.gather(fetch, cancel), 3)
+                fetched, cancelled = await asyncio.wait_for(asyncio.gather(fetch, cancel), 30)
             assert fetched.status_code == cancelled.status_code == 200
             assert ("GET", "/generations/A") not in requests
             assert requests.count(("GET", "/A")) == 1

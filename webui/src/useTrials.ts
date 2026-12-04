@@ -34,10 +34,10 @@ export function useTrials(scope: HistoryScope) {
         const detail = await request<Trial>(`/api/jobs/${encodeURIComponent(job)}`, { signal })
         if (!signal.aborted) { setTrials([detail]); setMissing(false) }
       } else {
+        // Each item of the job list holds the job's sent settings, tasks and artifacts, as the job's own record does, so
+        // the history is built from the list alone.
         const history = await request<{ jobs: Trial[] }>(list, { signal })
-        if (signal.aborted) return
-        const details = await Promise.all(history.jobs.map(summary => request<Trial>(`/api/jobs/${summary.id}`, { signal })))
-        if (!signal.aborted) setTrials(details)
+        if (!signal.aborted) setTrials(history.jobs)
       }
     } catch (error) {
       if (signal.aborted) return

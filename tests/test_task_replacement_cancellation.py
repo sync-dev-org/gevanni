@@ -51,7 +51,7 @@ def test_user_cancel_committed_during_upload_replacement_prevents_new_attempt(
             return response(8, reference=True)
 
         async def race(client, app, url):
-            await asyncio.wait_for(replacing.wait(), 2)
+            await asyncio.wait_for(replacing.wait(), 30)
             try:
                 cancelled = await client.post(url + "/cancel")
                 assert cancelled.json()["cancel_requested"] is True

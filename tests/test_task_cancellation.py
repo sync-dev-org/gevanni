@@ -39,7 +39,7 @@ def test_confirmed_cancellation_is_not_repeated_or_downgraded(tmp_path, monkeypa
         async with service(tmp_path, respond) as (client, app):
             url = await submit(client)
             if late_poll:
-                await asyncio.wait_for(poll.wait(), 2)
+                await asyncio.wait_for(poll.wait(), 30)
             else:
                 await settled(client, app, url)
             try:

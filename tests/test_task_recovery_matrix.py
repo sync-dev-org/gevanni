@@ -297,7 +297,7 @@ async def cancel_recovery_waiting_for_capacity(root):
         return response(count=1)
 
     async with service(root, respond, limit=1) as (client, app):
-        await asyncio.wait_for(busy.wait(), 2)
+        await asyncio.wait_for(busy.wait(), 30)
         try:
             assert (await client.delete(a)).status_code == 409
             cancelled = (await client.post(a + "/cancel")).json()

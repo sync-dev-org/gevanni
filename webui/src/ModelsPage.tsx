@@ -37,7 +37,7 @@ function useModelFilter() {
 // provider, most recently used first (SP-GEVANNI-135).
 export function ModelsPage() {
   const { t } = useTranslation('playground')
-  const { providers, models, error, loadModels, lacksCredentials } = useCatalog()
+  const { providers, models, error, loadModels, credentials } = useCatalog()
   const { usage, error: usageError } = useModelUsage()
   const [filter, setFilter] = useModelFilter()
   const [opened, setOpened] = useState<string[]>([])
@@ -84,7 +84,7 @@ export function ModelsPage() {
         {(error || usageError) && <p className="ui-error ui-message" role="alert">{error || usageError}</p>}
         {!ready && !error && <p className="ui-description" role="status">{t('models.loading')}</p>}
         {ready && shown.map(({ provider, all, found }) => <ModelGroup key={provider} provider={provider} all={all} rows={found}
-          open={filtering || opened.includes(provider)} filtering={filtering} lacksCredentials={lacksCredentials(provider)}
+          open={filtering || opened.includes(provider)} filtering={filtering} lacksCredentials={credentials(provider) === 'missing'}
           onOpenChange={next => setOpened(previous => next ? [...previous, provider] : previous.filter(item => item !== provider))} />)}
         {filtering && loaded && !shown.length && <p className="ui-description model-none">{t('models.noMatch')}</p>}
       </section>

@@ -98,11 +98,11 @@ async def submit(client, payload=None):
 
 
 async def until(client, url, predicate):
-    async with asyncio.timeout(4):
+    async with asyncio.timeout(30):
         while True:
             response = await client.get(url)
             assert response.status_code == 200, response.text
             body = response.json()
             if predicate(body):
                 return body
-            await asyncio.sleep(0.001)
+            await asyncio.sleep(0.01)

@@ -7,7 +7,7 @@ import type { Job, Trial } from './types'
 import falEdit from './fixtures/fal-edit.json'
 import falImage from './fixtures/fal-image.json'
 
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 // A finished job of any provider and model whose single artifact has the given MIME type, or no artifact.
 function record(id: string, provider: string, model: string, mime: string | null, status = 'completed', acceptedAt = '2026-11-30T01:02:00Z'): Trial {
@@ -29,6 +29,10 @@ function withDefaults(job: Job, schema: { properties: object }): Job {
   return { ...job, parameters }
 }
 function listRequests(api: ReturnType<typeof mockApi>) { return api.mock.calls.map(([url]) => String(url)).filter(isJobList) }
+// The reads of one job's record, such as `GET /api/jobs/<job ID>`.
+function jobReads(api: ReturnType<typeof mockApi>) {
+  return api.mock.calls.filter(([url, init]) => /^\/api\/jobs\/[^/?]+$/.test(String(url)) && (init?.method ?? 'GET') === 'GET').map(([url]) => String(url))
+}
 
 test('[SP-GEVANNI-128] the top page opened directly offers model search, and a thumbnail for every job across models, without the provider index', async () => {
   const api = mockApi([
@@ -205,4 +209,32 @@ test('[SP-GEVANNI-128] reopening a model URL in a new App shows the same model',
   render(<App />)
   expect(await editorFor(editModel)).toBeTruthy()
   expect(path()).toBe(`/models/fal/${editModel}`)
+})
+
+test('[SP-GEVANNI-128] the top page shows the thumbnails of 20 jobs from one read of the job list, without reading each job', async () => {
+  const records = Array.from({ length: 20 }, (_, index) => record(`job-${index + 1}`, 'fal', imageModel, 'image/png'))
+  const api = mockApi(records)
+  renderAt('/')
+  const history = await screen.findByRole('region', { name: /^History/ })
+  await waitFor(() => expect(within(history).getAllByRole('link')).toHaveLength(20))
+  expect(within(history).getAllByRole('link').map(tile => tile.querySelector('img')?.getAttribute('src'))).toEqual(records.map(item => `/api/jobs/${item.id}/tasks/1/artifacts/1/thumbnail`))
+  expect(listRequests(api)).toEqual(['/api/jobs'])
+  expect(jobReads(api)).toEqual([])
+})
+
+test('[SP-GEVANNI-90] while a job is processing, the top page updates its tile by reading the job list again, without reading each job', async () => {
+  vi.useFakeTimers()
+  const active = record('active', 'fal', imageModel, null, 'running')
+  const api = mockApi([active, record('done', 'fal', imageModel, 'image/png')])
+  await act(async () => { renderAt('/') })
+  const tile = () => within(screen.getByRole('region', { name: /^History/ })).getAllByRole('link')[0]
+  expect(within(tile()).getByText('Processing')).toBeTruthy()
+  Object.assign(active, record('active', 'fal', imageModel, 'image/png'))
+  await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
+  expect(within(tile()).getByText('Completed')).toBeTruthy()
+  expect(tile().querySelector('img')?.getAttribute('src')).toBe('/api/jobs/active/tasks/1/artifacts/1/thumbnail')
+  // A finished history is not read again.
+  await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
+  expect(listRequests(api)).toEqual(['/api/jobs', '/api/jobs'])
+  expect(jobReads(api)).toEqual([])
 })

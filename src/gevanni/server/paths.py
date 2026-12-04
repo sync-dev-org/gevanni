@@ -1,6 +1,11 @@
-"""Confine local input, export and record paths to the real service root."""
+"""Resolve content store paths and confine input, export and record paths to the root."""
 
 from pathlib import Path
+
+
+def resolve_store_dir(path: str | Path) -> Path:
+    """Normalize a content store directory, including one that does not yet exist."""
+    return Path(path).resolve()
 
 
 def resolve_path(root: Path, path: str | Path) -> Path:

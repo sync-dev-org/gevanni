@@ -17,7 +17,7 @@ const RECENT_MODELS = 8
 export function RecentModels({ trials, loading }: { trials: Trial[]; loading: boolean }) {
   const { t } = useTranslation('playground')
   const navigate = useNavigate()
-  const { lacksCredentials } = useCatalog()
+  const { credentials } = useCatalog()
   const [query, setQuery] = useState('')
   const searchId = useId()
   const recent = [...countUsage(trials).values()].sort(byLatestUse).slice(0, RECENT_MODELS)
@@ -45,7 +45,7 @@ export function RecentModels({ trials, loading }: { trials: Trial[]; loading: bo
               <span>{t('models.jobs', { count: jobs })}</span>
               {lastUsed && <time dateTime={lastUsed}>{formatDateTime(lastUsed)}</time>}
             </span>
-            {lacksCredentials(provider) && <CredentialsBadge provider={provider} />}
+            {credentials(provider) === 'missing' && <CredentialsBadge provider={provider} />}
           </Link>
         </li>)}</ul>
         : <p className="ui-description recent-empty" role={loading ? 'status' : undefined}>{loading ? t('home.loading') : t('home.recentEmpty')}</p>}

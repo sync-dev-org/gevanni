@@ -32,7 +32,7 @@ from gevanni.core import (
 from gevanni.server.artifacts import export_artifacts, extension, file_work, thumbnail_path
 from gevanni.server.failures import RecordWriteError, error_payload
 from gevanni.server.jobs import JobService, JobServiceError
-from gevanni.server.paths import resolve_path
+from gevanni.server.paths import resolve_path, resolve_store_dir
 from gevanni.server.provider_operations import estimate_job, upload_file
 from gevanni.server.responses import ArtifactResponse
 from gevanni.server.session import Session
@@ -49,9 +49,11 @@ class _SettingsUpdate(BaseModel):
     @field_validator("store_dir")
     @classmethod
     def absolute_store_path(cls, value):
-        if value is not None and not Path(value).is_absolute():
+        if value is None:
+            return None
+        if not Path(value).is_absolute():
             raise ValueError("Store directory must be an absolute path")
-        return value
+        return str(resolve_store_dir(value))
 
 
 def json_response(app: FastAPI, payload: Any, *, status_code: int = 200) -> JSONResponse:
@@ -129,9 +131,9 @@ def create_app(
         app.state.record_store = JobStore(app.state.root)
         saved = app.state.record_store.read_settings()["store_dir"]
         if store_dir is not None:
-            active, source = Path(store_dir).resolve(), "option"
+            active, source = resolve_store_dir(store_dir), "option"
         elif saved is not None:
-            active, source = Path(saved).resolve(), "settings"
+            active, source = resolve_store_dir(saved), "settings"
         else:
             active, source = app.state.root / "store", "default"
         app.state.store_dir = {"active": str(active), "source": source}

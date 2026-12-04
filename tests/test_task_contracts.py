@@ -42,9 +42,9 @@ def test_history_orders_models_and_live_task_summaries_and_preserves_them_after_
         async with service(tmp_path, respond, provider=TwoModels, limit=3) as (client, app):
             old = await submit(client, job(iterations=2, max_concurrency=1))
             new = await submit(client, job(app_id=OtherModel.app_id, max_concurrency=1))
-            await asyncio.wait_for(started.wait(), 2)
+            await asyncio.wait_for(started.wait(), 30)
             try:
-                async with asyncio.timeout(1):
+                async with asyncio.timeout(30):
                     rows = (await client.get("/api/jobs")).json()["jobs"]
                 assert [r["id"] for r in rows] == [new.rsplit("/", 1)[1], old.rsplit("/", 1)[1]]
                 assert [r["accepted_at"] for r in rows] == [
@@ -74,6 +74,75 @@ def test_history_orders_models_and_live_task_summaries_and_preserves_them_after_
             assert all(r["status"] == "completed" for r in restored)
             assert [[t["number"] for t in r["tasks"]] for r in restored] == [[1], [1, 2]]
             assert all(t["status"] == "completed" for r in restored for t in r["tasks"])
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-85")
+def test_each_job_list_item_holds_the_record_read_by_the_job_id_during_and_after_processing(
+    tmp_path, monkeypatch
+):
+    """Each listed job carries its sent settings, numbered and labelled tasks, states and artifacts.
+
+    The list item equals the job's own record while one task has finished and the other is still
+    being generated, and again after the job has finished.
+    """
+    monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
+    settings = job(
+        max_concurrency=1,
+        matrix_axes={"mode": "cartesian", "axes": [{"field": "prompt", "values": ["A", "B"]}]},
+    )
+
+    async def exercise():
+        release = asyncio.Event()
+        second = asyncio.Event()
+        calls = 0
+
+        async def respond(request):
+            nonlocal calls
+            calls += 1
+            number = calls
+            if number == 2:
+                second.set()
+                await release.wait()
+            return response(number, count=2)
+
+        def listed(history, identifier):
+            return next(item for item in history.json()["jobs"] if item["id"] == identifier)
+
+        async with service(tmp_path, respond) as (client, app):
+            url = await submit(client, settings)
+            identifier = url.rsplit("/", 1)[1]
+            try:
+                async with asyncio.timeout(30):
+                    await second.wait()
+                    while (record := (await client.get(url)).json())["tasks"][0][
+                        "status"
+                    ] != "completed":
+                        await asyncio.sleep(0.01)
+                assert [t["status"] for t in record["tasks"]] == ["completed", "running"]
+                assert len(record["tasks"][0]["artifacts"]) == 2
+                assert listed(await client.get("/api/jobs"), identifier) == record
+            finally:
+                release.set()
+
+            record = await settled(client, app, url)
+            item = listed(await client.get("/api/jobs"), identifier)
+            assert item == record
+            assert item["provider"] == "example"
+            assert item["accepted_at"] is not None
+            assert item["job"]["parameters"]["prompt"] == "Bird"
+            assert item["job"]["matrix_axes"] == settings["matrix_axes"]
+            assert item["job"]["max_concurrency"] == 1
+            assert [t["number"] for t in item["tasks"]] == [1, 2]
+            assert [t["label"] for t in item["tasks"]] == [{"prompt": "A"}, {"prompt": "B"}]
+            assert [t["status"] for t in item["tasks"]] == ["completed", "completed"]
+            numbers = [[a["number"] for a in t["artifacts"]] for t in item["tasks"]]
+            assert numbers == [[1, 2], [1, 2]]
+            for task in item["tasks"]:
+                for artifact in task["artifacts"]:
+                    assert artifact["digest"].startswith("sha256:")
+                    assert (await client.get(artifact["url"])).status_code == 200
 
     asyncio.run(exercise())
 

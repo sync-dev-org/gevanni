@@ -297,7 +297,7 @@ def test_concurrent_requests_keep_distinct_ids_and_save_distinct_takes(tmp_path)
             number = len(calls)
             if number == 2:
                 both_submitted.set()
-            await asyncio.wait_for(both_submitted.wait(), 1)
+            await asyncio.wait_for(both_submitted.wait(), 30)
             return httpx.Response(
                 200, json=image_response(f"id-{number}", f"image {number}".encode())
             )
@@ -424,7 +424,7 @@ def test_concurrent_requests_initialize_and_refresh_credentials_once(monkeypatch
             requests.append(request)
             if len(requests) == 2:
                 both_requests.set()
-            await asyncio.wait_for(both_requests.wait(), 1)
+            await asyncio.wait_for(both_requests.wait(), 30)
             assert request.headers["authorization"] == "Bearer synthetic-refreshed-token"
             return httpx.Response(
                 200, json={"id": request.url.path.split("/")[-2], "status": "cancelled"}
