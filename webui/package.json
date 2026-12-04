@@ -13,8 +13,11 @@
     "@rjsf/core": "^6.11.1",
     "@rjsf/utils": "^6.11.1",
     "@rjsf/validator-ajv8": "^6.11.1",
+    "i18next": "^27.2.2",
     "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "react-dom": "^19.3.0",
+    "react-i18next": "^18.0.3",
+    "react-router": "^8.4.0"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",

@@ -138,7 +138,8 @@ def create_app(
         store_dir: Annotated[
             Path | None,
             typer.Option(
-                "--store-dir", help="Artifact and input store directory (default: <root>/store)"
+                "--store-dir",
+                help="Artifact and input store directory (default: saved setting or <root>/store)",
             ),
         ] = None,
     ) -> None:

@@ -60,6 +60,8 @@ class JobStore:
                 "CES tasks(job_id, number) ON DELETE CASCADE);\n"
                 "                CREATE INDEX IF NOT EXISTS jobs_accepted_at "
                 "ON jobs(accepted_at DESC, id);\n"
+                "                CREATE TABLE IF NOT EXISTS settings (\n"
+                "                    key TEXT PRIMARY KEY, value TEXT NOT NULL);\n"
                 "                PRAGMA user_version = 2;\n"
                 "            "
             )
@@ -86,10 +88,34 @@ class JobStore:
 
     @contextmanager
     def connection(self):
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(sqlite3.connect(self.path, timeout=30)) as db:
+            db.execute("PRAGMA journal_mode = WAL")
             db.execute("PRAGMA foreign_keys = ON")
             with db:
                 yield db
+
+    @staticmethod
+    def _read_settings(db):
+        values = dict(db.execute("SELECT key, value FROM settings"))
+        return {"language": values.get("language"), "store_dir": values.get("store_dir")}
+
+    def read_settings(self):
+        with self.connection() as db:
+            return self._read_settings(db)
+
+    def save_settings(self, values):
+        """Commit just the supplied settings together without changing any job records."""
+        with self.connection() as db:
+            for key, value in values.items():
+                if value is None:
+                    db.execute("DELETE FROM settings WHERE key=?", (key,))
+                else:
+                    db.execute(
+                        "INSERT INTO settings(key, value) VALUES(?, ?) "
+                        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                        (key, value),
+                    )
+            return self._read_settings(db)
 
     def write(self, record, secrets=()):
         with self.connection() as db:

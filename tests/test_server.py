@@ -1,4 +1,7 @@
+import json
 import os
+import sqlite3
+from contextlib import closing
 from urllib.parse import quote
 
 import httpx
@@ -31,12 +34,73 @@ def service(tmp_path, monkeypatch):
         yield client
 
 
+@pytest.mark.req("SP-GEVANNI-133")
+@pytest.mark.parametrize("existing", [False, True], ids=["new-root", "existing-rollback-database"])
+def test_job_database_uses_wal_for_new_and_existing_roots(tmp_path, existing):
+    """New and existing job databases use WAL on every connection without losing history."""
+    from gevanni.server.store import JobStore
+
+    record = {"id": "saved", "accepted_at": "2026-12-04T00:00:00+09:00", "tasks": []}
+    if existing:
+        store = JobStore(tmp_path)
+        store.write(record)
+        with closing(sqlite3.connect(store.path)) as db:
+            assert db.execute("PRAGMA journal_mode = DELETE").fetchone() == ("delete",)
+
+    store = JobStore(tmp_path)
+    with store.connection() as db:
+        assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+    with closing(sqlite3.connect(store.path)) as db:
+        assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+        assert db.execute("PRAGMA journal_mode = DELETE").fetchone() == ("delete",)
+    with store.connection() as db:
+        assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+    assert JobStore(tmp_path).records == ({"saved": record} if existing else {})
+
+
+@pytest.mark.req("SP-GEVANNI-133")
+def test_each_job_database_connection_waits_thirty_seconds_for_a_lock(tmp_path):
+    """Every new job database connection has a thirty-second lock wait."""
+    from gevanni.server.store import JobStore
+
+    store = JobStore(tmp_path)
+    with store.connection() as db:
+        assert db.execute("PRAGMA busy_timeout").fetchone() == (30_000,)
+        db.execute("PRAGMA busy_timeout = 1")
+    with store.connection() as db:
+        assert db.execute("PRAGMA busy_timeout").fetchone() == (30_000,)
+
+
+@pytest.mark.req("SP-GEVANNI-87")
+@pytest.mark.req("SP-GEVANNI-133")
+def test_wal_files_stay_beside_database_while_readers_keep_committed_history(tmp_path):
+    """WAL files stay under root, and readers see committed history during a job write."""
+    from gevanni.server.store import JobStore
+
+    store = JobStore(tmp_path)
+    before = {"id": "saved", "accepted_at": "2026-12-04T00:00:00+09:00", "tasks": []}
+    after = {**before, "cancel_requested": True}
+    store.write(before)
+    with store.connection() as writer:
+        store.write_record(writer, after)
+        assert sorted(p.name for p in store.path.parent.iterdir()) == [
+            "jobs.sqlite3",
+            "jobs.sqlite3-shm",
+            "jobs.sqlite3-wal",
+        ]
+        with store.connection() as reader:
+            assert [json.loads(row[0]) for row in reader.execute("SELECT record FROM jobs")] == [
+                {key: value for key, value in before.items() if key != "tasks"}
+            ]
+    assert JobStore(tmp_path).records == {"saved": after}
+
+
 @pytest.mark.req("SP-GEVANNI-64")
 def test_lists_and_schemas_use_registered_models_without_credentials(service):
     """All providers expose their own model identifiers and unchanged parameter schemas."""
     response = service.get("/api/providers")
     assert response.status_code == 200
-    assert response.json() == {"providers": [p.name for p in default_registry().all()]}
+    assert response.json()["providers"] == [p.name for p in default_registry().all()]
     for provider in default_registry().all():
         response = service.get(f"/api/providers/{provider.name}/models")
         assert response.json() == {"models": list(provider.models)}
@@ -49,6 +113,81 @@ def test_lists_and_schemas_use_registered_models_without_credentials(service):
         service.get("/api/providers/fal/schema", params={"model": "unknown/model"}).status_code
         == 404
     )
+
+
+@pytest.mark.req("SP-GEVANNI-130")
+@pytest.mark.parametrize(
+    "params,expected_ids",
+    [
+        ({}, ["other-model", "recent-fal", "gemini", "similar-model", "old-fal"]),
+        ({"provider": "fal"}, ["other-model", "recent-fal", "similar-model", "old-fal"]),
+        (
+            {"provider": "fal", "model": "owner/model.v1"},
+            ["recent-fal", "old-fal"],
+        ),
+        ({"provider": "gemini", "model": "owner/model.v1"}, ["gemini"]),
+        ({"provider": "missing"}, []),
+        ({"provider": "fal", "model": "missing/model"}, []),
+    ],
+)
+def test_history_filters_persisted_jobs_without_changing_order_or_details(
+    tmp_path, params, expected_ids
+):
+    """Provider and model select exact recorded jobs, preserving newest-first rows and tasks."""
+    from gevanni.server import create_app
+    from gevanni.server.store import JobStore
+
+    store = JobStore(tmp_path)
+    for identifier, provider, model, second in [
+        ("recent-fal", "fal", "owner/model.v1", 4),
+        ("old-fal", "fal", "owner/model.v1", 1),
+        ("gemini", "gemini", "owner/model.v1", 3),
+        ("other-model", "fal", "other-model", 5),
+        ("similar-model", "fal", "owner/model.v1/extra", 2),
+    ]:
+        store.change(
+            identifier,
+            operation="create",
+            value={
+                "id": identifier,
+                "provider": provider,
+                "job": {"app_id": model, "parameters": {"prompt": identifier}},
+                "accepted_at": f"2026-12-01T00:00:0{second}+00:00",
+                "cancel_requested": False,
+                "tasks": [
+                    {
+                        "number": 1,
+                        "label": None,
+                        "parameters": {"prompt": identifier},
+                        "status": "completed",
+                        "attempts": [],
+                        "provider_result": None,
+                        "artifacts": [],
+                        "error": None,
+                        "cancellation": None,
+                        "helper_warnings": [],
+                    }
+                ],
+            },
+        )
+
+    def no_requests(request):
+        pytest.fail("Reading recorded history must not call a provider")
+
+    with TestClient(create_app(tmp_path, transport=httpx.MockTransport(no_requests))) as client:
+        history = client.get("/api/jobs").json()["jobs"]
+        assert [row["id"] for row in history] == [
+            "other-model",
+            "recent-fal",
+            "gemini",
+            "similar-model",
+            "old-fal",
+        ]
+        response = client.get("/api/jobs", params=params)
+        assert response.status_code == 200
+        rows = response.json()["jobs"]
+        assert [row["id"] for row in rows] == expected_ids
+        assert rows == [row for row in history if row["id"] in expected_ids]
 
 
 @pytest.mark.req("SP-GEVANNI-65")

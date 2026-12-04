@@ -125,6 +125,10 @@ class GeminiProvider(GoogleInteractionsProvider):
         return {key} if key else set()
 
     @classmethod
+    def credentials_configured(cls) -> bool:
+        return bool(cls.known_secrets())
+
+    @classmethod
     def connection(cls) -> tuple[str, dict[str, str]]:
         config = GeminiConfig().resolved()
         return config.base_url, {"x-goog-api-key": config.api_key}

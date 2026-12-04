@@ -24,7 +24,7 @@ from gevanni.core.providers.openai import OpenAIConfig
 from gevanni.core.providers.topaz import TopazConfig
 from gevanni.core.providers.vertex_ai import VertexAIConfig
 from gevanni.core.redaction import redact
-from gevanni.core.registry import ProviderRegistry, default_registry
+from gevanni.core.registry import ProviderRegistry, default_registry, provider_credentials
 from gevanni.core.results import (
     Artifact,
     ExternalReceipt,
@@ -71,6 +71,7 @@ __all__ = [
     "default_registry",
     "input_mime",
     "parameter_secrets",
+    "provider_credentials",
     "public_error",
     "validation_error",
     "redact",

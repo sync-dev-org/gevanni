@@ -1,13 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { errorMessage, post, request } from './api'
+import { ApiError, errorMessage, post, request } from './api'
 import type { Trial } from './types'
 
-export function useTrials() {
+// Which jobs a screen shows: every job, the jobs of one provider and model (SP-GEVANNI-130), or one job.
+export type HistoryScope = { provider: string; model: string } | { job: string } | 'all'
+export type Operation = 'cancel' | 'fetch' | 'retry' | 'delete'
+
+function listUrl(scope: HistoryScope) {
+  if (scope === 'all' || 'job' in scope) return '/api/jobs'
+  return `/api/jobs?${new URLSearchParams({ provider: scope.provider, model: scope.model })}`
+}
+
+export function useTrials(scope: HistoryScope) {
   const [trials, setTrials] = useState<Trial[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [missing, setMissing] = useState(false)
   const [busy, setBusy] = useState<string[]>([])
   const activeRead = useRef<AbortController | null>(null)
+  const job = typeof scope === 'object' && 'job' in scope ? scope.job : null
+  const list = listUrl(scope)
 
   const reload = useCallback(async (clearError = true) => {
     if (activeRead.current?.signal.aborted) return
@@ -18,13 +30,22 @@ export function useTrials() {
     setLoading(true)
     if (clearError) setError('')
     try {
-      const history = await request<{ jobs: Trial[] }>('/api/jobs', { signal })
+      if (job !== null) {
+        const detail = await request<Trial>(`/api/jobs/${encodeURIComponent(job)}`, { signal })
+        if (!signal.aborted) { setTrials([detail]); setMissing(false) }
+      } else {
+        const history = await request<{ jobs: Trial[] }>(list, { signal })
+        if (signal.aborted) return
+        const details = await Promise.all(history.jobs.map(summary => request<Trial>(`/api/jobs/${summary.id}`, { signal })))
+        if (!signal.aborted) setTrials(details)
+      }
+    } catch (error) {
       if (signal.aborted) return
-      const details = await Promise.all(history.jobs.map(summary => request<Trial>(`/api/jobs/${summary.id}`, { signal })))
-      if (!signal.aborted) setTrials(details)
-    } catch (error) { if (!signal.aborted) setError(errorMessage(error)) }
+      if (job !== null && error instanceof ApiError && error.status === 404) { setTrials([]); setMissing(true) }
+      else setError(errorMessage(error))
+    }
     finally { if (!signal.aborted) setLoading(false) }
-  }, [])
+  }, [job, list])
 
   useEffect(() => {
     // A StrictMode effect replay starts a fresh lifetime after the previous cleanup.
@@ -47,8 +68,9 @@ export function useTrials() {
     return () => { stopped = true; clearTimeout(timer) }
   }, [trials, loading, reload])
 
-  async function action(id: string, operation: 'cancel' | 'fetch' | 'retry' | 'delete') {
-    if (busy.includes(id) || activeRead.current?.signal.aborted) return
+  // Resolves true when the service accepted the operation.
+  async function action(id: string, operation: Operation) {
+    if (busy.includes(id) || activeRead.current?.signal.aborted) return false
     setBusy(previous => [...previous, id])
     setError('')
     try {
@@ -57,13 +79,17 @@ export function useTrials() {
       } else {
         await post(`/api/jobs/${id}/${operation}`)
       }
-      await reload(false)
+      // A screen that shows only the deleted job leaves it instead of reading it again.
+      if (operation === 'delete' && job !== null) setTrials([])
+      else await reload(false)
+      return true
     } catch (error) {
       if (!activeRead.current?.signal.aborted) setError(errorMessage(error))
+      return false
     } finally {
       if (!activeRead.current?.signal.aborted) setBusy(previous => previous.filter(item => item !== id))
     }
   }
 
-  return { trials, loading, error, busy, reload, action }
+  return { trials, loading, error, missing, busy, reload, action }
 }

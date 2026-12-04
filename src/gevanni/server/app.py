@@ -2,6 +2,7 @@
 
 import logging
 import mimetypes
+import stat
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
@@ -12,6 +13,7 @@ from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, StrictStr, field_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -24,18 +26,32 @@ from gevanni.core import (
     ProviderRegistry,
     TransportError,
     default_registry,
+    provider_credentials,
     redact,
 )
-from gevanni.server.artifacts import export_artifacts, extension, file_work
+from gevanni.server.artifacts import export_artifacts, extension, file_work, thumbnail_path
 from gevanni.server.failures import RecordWriteError, error_payload
 from gevanni.server.jobs import JobService, JobServiceError
 from gevanni.server.paths import resolve_path
 from gevanni.server.provider_operations import estimate_job, upload_file
 from gevanni.server.responses import ArtifactResponse
 from gevanni.server.session import Session
+from gevanni.server.store import JobStore
 from gevanni.server.validation import validate_job
 
 WEBUI_DIR = Path(__file__).resolve().with_name("webui")
+
+
+class _SettingsUpdate(BaseModel):
+    language: Annotated[StrictStr, Field(min_length=1)] | None = None
+    store_dir: StrictStr | None = None
+
+    @field_validator("store_dir")
+    @classmethod
+    def absolute_store_path(cls, value):
+        if value is not None and not Path(value).is_absolute():
+            raise ValueError("Store directory must be an absolute path")
+        return value
 
 
 def json_response(app: FastAPI, payload: Any, *, status_code: int = 200) -> JSONResponse:
@@ -104,11 +120,22 @@ def create_app(
     """Construct the app; its lifespan owns one lazy Session per registered provider."""
     if type(max_concurrency) is not int or max_concurrency < 1:
         raise ValueError("max_concurrency must be a positive integer")
-    providers = {provider.name: provider for provider in (registry or default_registry()).all()}
+    registry = registry if registry is not None else default_registry()
+    providers = {provider.name: provider for provider in registry.all()}
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.root.mkdir(parents=True, exist_ok=True)
+        app.state.record_store = JobStore(app.state.root)
+        saved = app.state.record_store.read_settings()["store_dir"]
+        if store_dir is not None:
+            active, source = Path(store_dir).resolve(), "option"
+        elif saved is not None:
+            active, source = Path(saved).resolve(), "settings"
+        else:
+            active, source = app.state.root / "store", "default"
+        app.state.store_dir = {"active": str(active), "source": source}
+        app.state.input_store = Store(active)
         async with AsyncExitStack() as stack:
             app.state.sessions = {
                 name: await stack.enter_async_context(
@@ -121,6 +148,7 @@ def create_app(
                 app.state.sessions,
                 max_concurrency=max_concurrency,
                 input_store=app.state.input_store,
+                record_store=app.state.record_store,
             )
             app.state.jobs.start()
             try:
@@ -130,9 +158,6 @@ def create_app(
 
     app = FastAPI(title="gevanni", lifespan=lifespan)
     app.state.root = Path(root).resolve()
-    app.state.input_store = Store(
-        Path(store_dir).resolve() if store_dir is not None else app.state.root / "store"
-    )
     app.state.max_concurrency = max_concurrency
     app.state.providers = providers
     app.add_middleware(_OriginMiddleware)
@@ -212,9 +237,39 @@ def create_app(
             status_code=500,
         )
 
+    def settings_response(values):
+        return json_response(
+            app,
+            {
+                "language": values["language"],
+                "store_dir": {"saved": values["store_dir"], **app.state.store_dir},
+            },
+        )
+
+    @app.get("/api/settings")
+    async def get_settings():
+        values = await run_in_threadpool(app.state.record_store.read_settings)
+        return settings_response(values)
+
+    @app.put("/api/settings")
+    async def put_settings(payload: _SettingsUpdate):
+        values = await run_in_threadpool(
+            app.state.record_store.save_settings, payload.model_dump(exclude_unset=True)
+        )
+        return settings_response(values)
+
     @app.get("/api/providers")
     async def list_providers():
-        return json_response(app, {"providers": list(providers)})
+        credentials = await run_in_threadpool(provider_credentials, registry)
+        return json_response(
+            app,
+            {
+                "providers": list(providers),
+                "credentials": {
+                    name: {"configured": configured} for name, configured in credentials.items()
+                },
+            },
+        )
 
     @app.get("/api/providers/{provider}/models")
     async def list_models(provider: str):
@@ -271,8 +326,8 @@ def create_app(
         return json_response(app, app.state.jobs.submit(provider_type, job), status_code=202)
 
     @app.get("/api/jobs")
-    async def job_history():
-        return json_response(app, {"jobs": app.state.jobs.history()})
+    async def job_history(provider: str | None = None, model: str | None = None):
+        return json_response(app, {"jobs": app.state.jobs.history(provider=provider, model=model)})
 
     @app.delete("/api/jobs/{identifier}", status_code=204)
     async def delete_job(identifier: str):
@@ -327,6 +382,21 @@ def create_app(
             filename=f"{identifier}-{task_number}-{number}{extension(value)}",
         )
 
+    @app.get("/api/jobs/{identifier}/tasks/{task_number}/artifacts/{number}/thumbnail")
+    async def artifact_thumbnail(identifier: str, task_number: int, number: int):
+        value = app.state.jobs.artifact(identifier, task_number, number)
+        try:
+            path = await run_in_threadpool(
+                thumbnail_path, app.state.input_store, app.state.root, value
+            )
+        except (NotFoundError, OSError, ValueError):
+            raise HTTPException(404, "Artifact thumbnail not available") from None
+        return FileResponse(
+            path,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
+
     @app.get("/api/files/{path:path}")
     async def download(path: str):
         try:
@@ -339,7 +409,20 @@ def create_app(
         return FileResponse(target, media_type=mime)
 
     if (WEBUI_DIR / "index.html").is_file():
-        app.mount("/", StaticFiles(directory=WEBUI_DIR, html=True), name="webui")
+        webui_files = StaticFiles(directory=WEBUI_DIR, html=True)
+
+        @app.get("/models", include_in_schema=False)
+        @app.get("/settings", include_in_schema=False)
+        @app.get("/models/{path:path}", include_in_schema=False)
+        @app.get("/jobs/{path:path}", include_in_schema=False)
+        async def webui_index(request: Request):
+            path = webui_files.get_path(request.scope)
+            _, file_stat = await run_in_threadpool(webui_files.lookup_path, path)
+            if file_stat is not None and stat.S_ISREG(file_stat.st_mode):
+                return await webui_files.get_response(path, request.scope)
+            return FileResponse(WEBUI_DIR / "index.html")
+
+        app.mount("/", webui_files, name="webui")
     else:
         logging.getLogger(__name__).warning("Built WebUI is missing; serving the REST API only.")
 

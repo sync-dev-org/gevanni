@@ -101,6 +101,11 @@ class Provider(ABC):
         return set()
 
     @classmethod
+    def credentials_configured(cls) -> bool:
+        """Report local credential presence without loading credentials or connecting."""
+        return False
+
+    @classmethod
     def model_for(cls, app_id: str) -> type[Model]:
         try:
             return cls.models[app_id]

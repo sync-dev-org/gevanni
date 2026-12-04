@@ -1,0 +1,208 @@
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, test, vi } from 'vitest'
+import { App } from './App'
+import { dottedModel, editModel, imageModel, imageModelPath, isJobList, mockApi, renderAt, speechModel, trial, uploadedInput } from './testApi'
+import type { Job, Trial } from './types'
+import falEdit from './fixtures/fal-edit.json'
+import falImage from './fixtures/fal-image.json'
+
+afterEach(() => { vi.unstubAllGlobals() })
+
+// A finished job of any provider and model whose single artifact has the given MIME type, or no artifact.
+function record(id: string, provider: string, model: string, mime: string | null, status = 'completed', acceptedAt = '2026-11-30T01:02:00Z'): Trial {
+  const item = trial(id, status, acceptedAt)
+  item.provider = provider
+  item.job!.app_id = model
+  item.tasks[0].artifacts = mime === null ? [] : [{ number: 1, digest: `sha256:${'b'.repeat(64)}`, mime_type: mime, size_bytes: 9, url: `/api/jobs/${id}/tasks/1/artifacts/1` }]
+  return item
+}
+function path() { return window.location.pathname }
+// The model the job editor is set to, as its heading names it.
+async function editorFor(model: string) {
+  return within(await screen.findByRole('form', { name: 'Job editor' })).findByRole('heading', { name: model })
+}
+// The form shows every field with its schema default, so a parameter the job left out is sent as that default (SP-GEVANNI-98).
+function withDefaults(job: Job, schema: { properties: object }): Job {
+  const parameters = { ...job.parameters }
+  for (const [key, field] of Object.entries(schema.properties) as [string, { default?: unknown }][]) if (!(key in parameters) && 'default' in field) parameters[key] = field.default
+  return { ...job, parameters }
+}
+function listRequests(api: ReturnType<typeof mockApi>) { return api.mock.calls.map(([url]) => String(url)).filter(isJobList) }
+
+test('[SP-GEVANNI-128] the top page opened directly offers model search, and a thumbnail for every job across models, without the provider index', async () => {
+  const api = mockApi([
+    record('picture', 'fal', imageModel, 'image/png'),
+    record('voice', 'gemini', 'gemini-3.8-flash-tts', 'audio/wav'),
+    record('words', 'fal', speechModel, 'application/json'),
+    record('clip', 'fal', 'fal-ai/veo3.1', 'video/mp4'),
+    record('pending', 'openai', 'gpt-6-luna', null, 'running'),
+  ])
+  renderAt('/')
+  expect(await screen.findByRole('searchbox', { name: 'Search models' })).toBeTruthy()
+  expect(screen.queryByRole('navigation', { name: 'Models by provider' })).toBeNull()
+  expect(screen.queryByRole('region', { name: 'Models by provider' })).toBeNull()
+
+  const history = screen.getByRole('region', { name: /^History/ })
+  await waitFor(() => expect(within(history).getAllByRole('link')).toHaveLength(5))
+  const tiles = within(history).getAllByRole('link')
+  expect(tiles.map(tile => tile.getAttribute('href'))).toEqual(['/jobs/picture', '/jobs/voice', '/jobs/words', '/jobs/clip', '/jobs/pending'])
+  // The tile loads the service's reduced image, not the artifact itself (SP-GEVANNI-141).
+  expect(tiles[0].querySelector('img')?.getAttribute('src')).toBe('/api/jobs/picture/tasks/1/artifacts/1/thumbnail')
+  expect(tiles[0].textContent).toContain(imageModel)
+  expect(tiles[1].querySelector('img')).toBeNull()
+  expect(within(tiles[1]).getByText('Audio')).toBeTruthy()
+  expect(within(tiles[1]).getByText('Completed')).toBeTruthy()
+  expect(within(tiles[2]).getByText('JSON')).toBeTruthy()
+  expect(within(tiles[3]).getByText('Video')).toBeTruthy()
+  expect(within(tiles[4]).getByText('Processing')).toBeTruthy()
+  expect(within(tiles[4]).queryByText(/^(Image|Video|Audio|JSON)$/)).toBeNull()
+  expect(listRequests(api)).toContain('/api/jobs')
+  expect(listRequests(api).every(url => url === '/api/jobs')).toBe(true)
+})
+
+test('[SP-GEVANNI-128] the top page lists at most eight recently used models, latest use first, each opening its model page', async () => {
+  const at = (hour: number) => `2026-11-30T${String(hour).padStart(2, '0')}:00:00Z`
+  const api = mockApi([
+    record('a', 'fal', imageModel, 'image/png', 'completed', at(10)),
+    record('b', 'openai', 'gpt-6-luna', null, 'completed', at(9)),
+    record('c', 'gemini', dottedModel, 'image/png', 'completed', at(8)),
+    record('d', 'fal', speechModel, 'application/json', 'completed', at(7)),
+    record('e', 'gemini', 'gemini-3.8-flash-tts', 'audio/wav', 'completed', at(6)),
+    record('f', 'fal', 'fal-ai/veo3.1', 'video/mp4', 'completed', at(5)),
+    record('g', 'openai', 'gpt-6.2-astra', null, 'completed', at(4)),
+    record('h', 'fal', editModel, 'image/png', 'completed', at(3)),
+    // An older job of a model used later counts towards that model, not as a ninth one.
+    record('i', 'openai', 'gpt-6-luna', null, 'completed', at(2)),
+    record('j', 'gemini', 'gemini-nano-banana-2.1', 'image/png', 'completed', at(1)),
+  ])
+  renderAt('/')
+  const recent = await screen.findByRole('region', { name: 'Recently used' })
+  await waitFor(() => expect(within(recent).getAllByRole('link')).toHaveLength(8))
+  const items = within(recent).getAllByRole('link')
+  expect(items.map(item => item.getAttribute('href'))).toEqual([
+    `/models/fal/${imageModel}`, '/models/openai/gpt-6-luna', `/models/gemini/${dottedModel}`, `/models/fal/${speechModel}`,
+    '/models/gemini/gemini-3.8-flash-tts', '/models/fal/fal-ai/veo3.1', '/models/openai/gpt-6.2-astra', `/models/fal/${editModel}`,
+  ])
+  expect(items[1].textContent).toContain('gpt-6-luna')
+  expect(items[1].textContent).toContain('openai')
+  expect(items[1].querySelector('time')?.getAttribute('dateTime')).toBe(at(9))
+  await userEvent.click(items[3])
+  expect(path()).toBe(`/models/fal/${speechModel}`)
+  expect(await editorFor(speechModel)).toBeTruthy()
+  await waitFor(() => expect(api.mock.calls.some(([url]) => String(url) === `/api/providers/fal/schema?model=${encodeURIComponent(speechModel)}`)).toBe(true))
+})
+
+test('[SP-GEVANNI-128] the top page search opens the Models screen narrowed by the words typed', async () => {
+  mockApi([])
+  renderAt('/')
+  const recent = await screen.findByRole('region', { name: 'Recently used' })
+  expect(await within(recent).findByText('No models used yet')).toBeTruthy()
+  await userEvent.type(screen.getByRole('searchbox', { name: 'Search models' }), 'kotoba{Enter}')
+  expect(path()).toBe('/models')
+  expect(window.location.search).toBe('?q=kotoba')
+  const models = await screen.findByRole('region', { name: 'Models by provider' })
+  expect((screen.getByRole('searchbox', { name: 'Search models' }) as HTMLInputElement).value).toBe('kotoba')
+  await waitFor(() => expect(within(models).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([`/models/fal/${speechModel}`]))
+})
+
+test('[SP-GEVANNI-128] a model URL opened directly, with slashes or dots in the ID, shows that model\'s form and only its history', async () => {
+  const records = [record('speech', 'fal', speechModel, 'application/json'), record('image', 'fal', imageModel, 'image/png'), record('dotted', 'gemini', dottedModel, 'image/png')]
+  let api = mockApi(records)
+  renderAt(`/models/fal/${speechModel}`)
+  expect(await editorFor(speechModel)).toBeTruthy()
+  await waitFor(() => expect(screen.getAllByRole('article').map(item => item.getAttribute('data-trial-id'))).toEqual(['speech']))
+  expect(listRequests(api)).toContain(`/api/jobs?provider=fal&model=${encodeURIComponent(speechModel)}`)
+  expect(listRequests(api)).not.toContain('/api/jobs')
+  expect(within(screen.getByRole('article')).getByRole('link', { name: 'Open result' }).getAttribute('href')).toBe('/jobs/speech')
+  expect(screen.getByRole('link', { name: 'gevanni Playground home' }).getAttribute('href')).toBe('/')
+
+  cleanup()
+  api = mockApi(records)
+  renderAt(`/models/gemini/${dottedModel}`)
+  expect(await editorFor(dottedModel)).toBeTruthy()
+  await waitFor(() => expect(screen.getAllByRole('article').map(item => item.getAttribute('data-trial-id'))).toEqual(['dotted']))
+  await waitFor(() => expect(api.mock.calls.some(([url]) => String(url) === `/api/providers/gemini/schema?model=${dottedModel}`)).toBe(true))
+})
+
+test('[SP-GEVANNI-128] a history thumbnail opens the job\'s result page and the browser\'s back returns to the top page', async () => {
+  mockApi([record('picture', 'fal', imageModel, 'image/png')])
+  renderAt('/')
+  const history = await screen.findByRole('region', { name: /^History/ })
+  await userEvent.click(await within(history).findByRole('link'))
+  expect(path()).toBe('/jobs/picture')
+  expect((await screen.findAllByRole('article')).map(item => item.getAttribute('data-trial-id'))).toEqual(['picture'])
+  // On a narrow screen a result page opened from the history shows the result before the form.
+  expect(screen.getAllByRole('button', { pressed: true }).map(button => button.textContent)).toEqual(['Result'])
+  await waitFor(() => expect((screen.getByRole('textbox', { name: /^Prompt/ }) as HTMLInputElement).value).toBe('A kingfisher'))
+  await act(async () => { window.history.back() })
+  await waitFor(() => expect(path()).toBe('/'))
+  const recent = await screen.findByRole('region', { name: 'Recently used' })
+  await userEvent.click((await within(recent).findAllByRole('link'))[0])
+  expect(path()).toBe(imageModelPath)
+  await act(async () => { window.history.back() })
+  await waitFor(() => expect(path()).toBe('/'))
+  expect(await screen.findByRole('searchbox', { name: 'Search models' })).toBeTruthy()
+})
+
+test('[SP-GEVANNI-128] the result page form holds the job\'s model, parameters, input, runs and matrix, and sending it unchanged creates a new job and leaves the original', async () => {
+  const stored = record('stored', 'fal', editModel, 'image/png')
+  stored.job = { app_id: editModel, parameters: { prompt: 'Bird', image_urls: [uploadedInput] }, iterations: 3, max_concurrency: 2, matrix_axes: { mode: 'cartesian', axes: [{ field: 'prompt', values: ['Bird', 'Heron'] }] } }
+  const original = structuredClone(stored.job)
+  const api = mockApi([stored])
+  renderAt('/jobs/stored')
+  expect(await editorFor(editModel)).toBeTruthy()
+  await waitFor(() => expect((screen.getByRole('textbox', { name: /^Prompt/ }) as HTMLInputElement).value).toBe('Bird'))
+  expect(screen.getByDisplayValue(uploadedInput.digest)).toBeTruthy()
+  expect((screen.getByRole('spinbutton', { name: 'Iterations' }) as HTMLInputElement).value).toBe('3')
+  expect((screen.getByRole('spinbutton', { name: 'Max concurrency' }) as HTMLInputElement).value).toBe('2')
+  expect(JSON.parse((screen.getByRole('textbox', { name: 'Matrix axes (JSON)' }) as HTMLTextAreaElement).value)).toEqual(original.matrix_axes)
+  await userEvent.click(screen.getByRole('button', { name: 'Generate' }))
+  await waitFor(() => expect(path()).toBe('/jobs/submitted'))
+  const validate = api.mock.calls.find(([url]) => String(url) === '/api/providers/fal/jobs/validate')!
+  const submit = api.mock.calls.find(([url, init]) => String(url) === '/api/providers/fal/jobs' && init?.method === 'POST')!
+  expect(JSON.parse(String(validate[1]?.body))).toEqual(withDefaults(original, falEdit))
+  expect(JSON.parse(String(submit[1]?.body))).toEqual(withDefaults(original, falEdit))
+  expect(stored.job).toEqual(original)
+  expect(api.mock.calls.filter(([url, init]) => String(url).startsWith('/api/jobs/stored') && init?.method)).toHaveLength(0)
+  // The URL moves when the service accepts the job, and the earlier job's entry can stay on screen until the result page
+  // has rendered the new one, so the list is waited for until it holds only the new job.
+  await waitFor(() => expect(screen.getAllByRole('article').map(item => item.getAttribute('data-trial-id'))).toEqual(['submitted']))
+})
+
+test('[SP-GEVANNI-128] a value adjusted in the result page form is sent as a new job of the same model', async () => {
+  const stored = record('stored', 'fal', imageModel, 'image/png')
+  const api = mockApi([stored])
+  renderAt('/jobs/stored')
+  const prompt = await screen.findByRole('textbox', { name: /^Prompt/ })
+  await waitFor(() => expect((prompt as HTMLInputElement).value).toBe('A kingfisher'))
+  await userEvent.type(prompt, ' at dawn')
+  await userEvent.click(screen.getByRole('button', { name: 'Generate' }))
+  await waitFor(() => expect(path()).toBe('/jobs/submitted'))
+  const submit = api.mock.calls.find(([url, init]) => String(url) === '/api/providers/fal/jobs' && init?.method === 'POST')!
+  expect(JSON.parse(String(submit[1]?.body))).toEqual(withDefaults({ ...stored.job!, parameters: { ...stored.job!.parameters, prompt: 'A kingfisher at dawn' } }, falImage))
+})
+
+test.each([
+  ['/models/nowhere/some-model', 'There is no provider “nowhere”.'],
+  [`/models/fal/${imageModel}-v9`, `fal has no model “${imageModel}-v9”.`],
+  ['/jobs/missing', 'There is no record of job “missing”.'],
+  ['/elsewhere', 'This page does not exist.'],
+])('[SP-GEVANNI-128] %s says that it does not exist and links to the top page', async (url, message) => {
+  mockApi([trial('present')])
+  renderAt(url)
+  expect(await screen.findByText(message)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Back to Home' }).getAttribute('href')).toBe('/')
+  expect(screen.queryByRole('form', { name: 'Job editor' })).toBeNull()
+})
+
+test('[SP-GEVANNI-128] reopening a model URL in a new App shows the same model', async () => {
+  mockApi([])
+  window.history.replaceState(null, '', `/models/fal/${editModel}`)
+  const { unmount } = render(<App />)
+  expect(await editorFor(editModel)).toBeTruthy()
+  unmount()
+  render(<App />)
+  expect(await editorFor(editModel)).toBeTruthy()
+  expect(path()).toBe(`/models/fal/${editModel}`)
+})

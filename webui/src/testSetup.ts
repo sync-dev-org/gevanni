@@ -1,7 +1,20 @@
 import { cleanup } from '@testing-library/react'
-import { afterEach } from 'vitest'
+import { afterEach, beforeEach, expect } from 'vitest'
+import { setDisplayLanguage } from './i18n'
+import { missingKeys, removeTestLanguages } from './testI18n'
 
-afterEach(cleanup)
+// Each test starts in English, including tests that follow a language switch, and may not ask the dictionaries for a
+// key they lack (SP-GEVANNI-132).
+beforeEach(async () => {
+  missingKeys.length = 0
+  await setDisplayLanguage('en')
+})
+afterEach(async () => {
+  cleanup()
+  removeTestLanguages()
+  await setDisplayLanguage('en')
+  expect(missingKeys, 'keys missing from the dictionaries').toEqual([])
+})
 
 window.matchMedia = (query: string) => ({
   matches: false, media: query, onchange: null,
@@ -12,3 +25,4 @@ globalThis.ResizeObserver = class {
   observe() {} unobserve() {} disconnect() {}
 }
 HTMLElement.prototype.scrollIntoView = () => {}
+window.scrollTo = () => {}

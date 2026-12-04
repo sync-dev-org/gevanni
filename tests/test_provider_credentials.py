@@ -1,0 +1,107 @@
+import google.auth
+import pytest
+
+import gevanni.core as core
+
+API_KEYS = {
+    "gemini": "GEMINI_API_KEY",
+    "fal": "FAL_KEY",
+    "topaz": "TOPAZ_API_KEY",
+    "openai": "OPENAI_API_KEY",
+}
+
+
+@pytest.fixture
+def isolated_credentials(tmp_path, monkeypatch):
+    for name in (*API_KEYS.values(), "GOOGLE_APPLICATION_CREDENTIALS"):
+        monkeypatch.delenv(name, raising=False)
+    cloud_sdk = tmp_path / "gcloud"
+    cloud_sdk.mkdir()
+    monkeypatch.setenv("CLOUDSDK_CONFIG", str(cloud_sdk))
+
+    def no_authentication(*args, **kwargs):
+        raise AssertionError("Credential discovery must not load credentials or contact Google")
+
+    monkeypatch.setattr(google.auth, "default", no_authentication)
+    monkeypatch.setattr(google.auth, "load_credentials_from_file", no_authentication)
+    return cloud_sdk / "application_default_credentials.json"
+
+
+@pytest.mark.req("SP-GEVANNI-137")
+@pytest.mark.parametrize("provider", API_KEYS)
+@pytest.mark.parametrize("value", [None, "", "synthetic-provider-key"])
+def test_provider_credentials_report_current_nonempty_api_keys(
+    isolated_credentials, monkeypatch, provider, value
+):
+    """Only providers with a nonempty API key are configured, and changes are read each time."""
+    expected = dict.fromkeys((p.name for p in core.default_registry().all()), False)
+    assert core.provider_credentials() == expected
+    if value is not None:
+        monkeypatch.setenv(API_KEYS[provider], value)
+    expected[provider] = bool(value)
+    assert core.provider_credentials() == expected
+    monkeypatch.delenv(API_KEYS[provider], raising=False)
+    expected[provider] = False
+    assert core.provider_credentials() == expected
+
+
+@pytest.mark.req("SP-GEVANNI-137")
+@pytest.mark.parametrize(
+    ("explicit", "cloud_sdk_file", "configured"),
+    [
+        (None, False, False),
+        ("", False, False),
+        ("missing", False, False),
+        ("directory", False, False),
+        ("file", False, True),
+        (None, True, True),
+        ("missing", True, True),
+        ("directory", True, True),
+    ],
+)
+def test_vertex_credentials_require_an_adc_file_without_loading_it(
+    tmp_path, isolated_credentials, monkeypatch, explicit, cloud_sdk_file, configured
+):
+    """Vertex is configured when either the explicit ADC file or Cloud SDK ADC file exists."""
+    if cloud_sdk_file:
+        isolated_credentials.write_text("Presence alone is sufficient; this is not credential JSON")
+    if explicit is not None:
+        path = tmp_path / "explicit-adc.json"
+        if explicit == "file":
+            path.write_text("Presence alone is sufficient; this is not credential JSON")
+        elif explicit == "directory":
+            path.mkdir()
+        monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(path) if explicit else "")
+
+    credentials = core.provider_credentials()
+    assert credentials["vertex-ai"] is configured
+    assert all(value is False for name, value in credentials.items() if name != "vertex-ai")
+
+
+@pytest.mark.req("SP-GEVANNI-137")
+def test_provider_credentials_use_only_the_supplied_registry(isolated_credentials):
+    """A supplied registry returns its own providers, including the port's unconfigured default."""
+
+    class LocalProvider(core.Provider):
+        name = "local"
+        models = {}
+
+    class ConfiguredProvider(LocalProvider):
+        name = "configured"
+
+        @classmethod
+        def credentials_configured(cls):
+            return True
+
+    registry = core.ProviderRegistry()
+    assert core.provider_credentials(registry) == {}
+    registry.register(ConfiguredProvider)
+    registry.register(LocalProvider)
+    assert core.provider_credentials(registry) == {"configured": True, "local": False}
+
+
+@pytest.mark.req("SP-GEVANNI-137")
+def test_provider_credentials_are_exported_from_the_core_root():
+    """Python callers can discover credential availability through the public core interface."""
+    assert "provider_credentials" in core.__all__
+    assert callable(core.provider_credentials)

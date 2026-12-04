@@ -38,3 +38,9 @@ export type Trial = {
   status: string
   tasks: Task[]
 }
+// The service's settings (SP-GEVANNI-139). `active` is the store the running service uses and `source` how it was
+// chosen when it started: the store location option of `gev serve`, the location saved in Settings, or the default.
+export type StoreSource = 'option' | 'settings' | 'default'
+export type Settings = { language: string | null; store_dir: { saved: string | null; active: string; source: StoreSource } }
+// A PUT saves only the settings it names; null clears one.
+export type SettingsChange = { language?: string | null; store_dir?: string | null }

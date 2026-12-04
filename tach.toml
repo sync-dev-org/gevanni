@@ -443,6 +443,7 @@ depends_on = [
     "gevanni.server.provider_operations",
     "gevanni.server.responses",
     "gevanni.server.session",
+    "gevanni.server.store",
     "gevanni.server.validation",
 ]
 
@@ -567,6 +568,7 @@ expose = [
     "^default_registry$",
     "^input_mime$",
     "^parameter_secrets$",
+    "^provider_credentials$",
     "^public_error$",
     "^validation_error$",
     "^redact$",
@@ -968,6 +970,7 @@ depends_on = [
 [[modules]]
 paths = [
     "test_http_errors",
+    "test_provider_credentials",
     "test_provider_declarations",
 ]
 depends_on = [
@@ -1092,6 +1095,8 @@ depends_on = [
 paths = [
     "server_fixtures",
     "test_server",
+    "test_server_credentials",
+    "test_server_settings",
     "test_server_webui",
 ]
 depends_on = [
@@ -1228,6 +1233,18 @@ depends_on = [
     "gevanni.server",
     "gevanni.server.**",
     "test_server_jobs",
+    "test_task_format_boundaries",
+    "test_task_queue",
+]
+
+# Tests of gevanni.server (SP-GEVANNI-126).
+[[modules]]
+paths = ["test_server_thumbnails"]
+depends_on = [
+    "gevanni.core",
+    "gevanni.helper",
+    "gevanni.server",
+    "gevanni.server.**",
     "test_task_format_boundaries",
     "test_task_queue",
 ]
@@ -1453,6 +1470,7 @@ visibility = [
     "test_openai",
     "test_openai_sync",
     "test_operation_results",
+    "test_provider_credentials",
     "test_provider_declarations",
     "test_provider_extension",
     "test_provider_operations",
@@ -1485,9 +1503,12 @@ visibility = [
     "server_fixtures",
     "test_generation_units",
     "test_server",
+    "test_server_credentials",
     "test_server_export",
     "test_server_jobs",
     "test_server_origin",
+    "test_server_settings",
+    "test_server_thumbnails",
     "test_server_webui",
     "test_service_capacity",
     "test_task_cancel_drain",

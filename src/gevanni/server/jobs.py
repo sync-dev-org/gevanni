@@ -22,9 +22,11 @@ class JobServiceError(Exception):
 
 
 class JobService:
-    def __init__(self, root, sessions, *, max_concurrency=8, input_store=None):
+    def __init__(
+        self, root, sessions, *, record_store: JobStore, max_concurrency=8, input_store=None
+    ):
         self.root, self.sessions, self.input_store = root, sessions, input_store
-        self.store = JobStore(root, secrets=self.secrets)
+        self.store = record_store
         self.tasks, self.stops, self.operations, self.units = {}, {}, {}, {}
         self.cancellations = {}
         self.capacity = UnitCapacity(max_concurrency)
@@ -156,8 +158,13 @@ class JobService:
             {**record, "status": status, "status_url": f"/api/jobs/{identifier}"}, self.secrets
         )
 
-    def history(self):
-        return [self.snapshot(identifier) for identifier in self.store.identifiers()]
+    def history(self, *, provider=None, model=None):
+        return [
+            self.snapshot(identifier)
+            for identifier in self.store.identifiers()
+            if (provider is None or self.record(identifier)["provider"] == provider)
+            and (model is None or self.record(identifier)["job"]["app_id"] == model)
+        ]
 
     async def retry(self, identifier):
         async with self.lock(identifier):

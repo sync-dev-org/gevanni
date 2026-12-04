@@ -58,31 +58,31 @@ test.each([
   { type: 'string', values: ['1:1', '16:9'] },
   { type: 'integer', values: [0, 2] },
   { type: 'boolean', values: [false, true] },
-])('[SP-GEVANNI-88] a nullable $type enum uses one select for typed choices and 未指定', async ({ type, values }) => {
+])('[SP-GEVANNI-88] a nullable $type enum uses one select for typed choices and Not set', async ({ type, values }) => {
   const schema = { type: 'object', properties: { choice: { anyOf: [{ type, enum: values, title: 'Choice' }, { type: 'null' }], default: null } } } as RJSFSchema
   render(<EditingForm schema={schema} />)
   const select = screen.getByRole('combobox', { name: 'Choice' })
   expect(screen.getAllByRole('combobox')).toHaveLength(1)
-  expect(select.textContent).toContain('未指定')
+  expect(select.textContent).toContain('Not set')
   await userEvent.click(select)
-  expect((await screen.findAllByRole('option')).map(option => option.textContent?.replace('✓', ''))).toEqual(['未指定', ...values.map(String)])
+  expect((await screen.findAllByRole('option')).map(option => option.textContent?.replace('✓', ''))).toEqual(['Not set', ...values.map(String)])
   await userEvent.click(screen.getByRole('option', { name: String(values[0]) }))
   expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toEqual({ choice: values[0] })
   await userEvent.click(select)
-  await userEvent.click(await screen.findByRole('option', { name: '未指定' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Not set' }))
   expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toEqual({ choice: null })
   expect(screen.queryByText(/option [12]/i)).toBeNull()
 })
 
-test('[SP-GEVANNI-88] a nullable Thinking Level const offers high and 未指定 in one select', async () => {
+test('[SP-GEVANNI-88] a nullable Thinking Level const offers high and Not set in one select', async () => {
   render(<EditingForm schema={nullableParameters as RJSFSchema} initial={{ thinking_level: null }} />)
   const select = screen.getByRole('combobox', { name: 'Thinking Level' })
-  expect(select.textContent).toContain('未指定')
+  expect(select.textContent).toContain('Not set')
   expect(JSON.parse(screen.getByTestId('parameters').textContent!).thinking_level).toBeNull()
   expect(screen.queryByRole('textbox', { name: 'Thinking Level' })).toBeNull()
   expect(screen.queryByRole('combobox', { name: 'Thinking Level format' })).toBeNull()
   await userEvent.click(select)
-  expect((await screen.findAllByRole('option')).map(option => option.textContent?.replace('✓', ''))).toEqual(['未指定', 'high'])
+  expect((await screen.findAllByRole('option')).map(option => option.textContent?.replace('✓', ''))).toEqual(['Not set', 'high'])
   await userEvent.click(screen.getByRole('option', { name: 'high' }))
   expect(JSON.parse(screen.getByTestId('parameters').textContent!).thinking_level).toBe('high')
 })

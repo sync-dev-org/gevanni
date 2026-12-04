@@ -164,3 +164,26 @@
   font: var(--weight-normal) var(--text-base)/var(--leading-ui) var(--font-ui);
   letter-spacing: var(--tracking-ui);
 }
+
+/* gevanni Playground. The block above stays identical to filmstrip's tokens.css;
+   the values below are the Playground's own and are kept out of the shared block. */
+:root {
+  /* gevanni does not bundle IBM Plex Sans JP. Hiragino Sans carries the 500 and 600 weights on Apple devices,
+     where Hiragino Kaku Gothic ProN has only W3 and W6. */
+  --font-ui: 'IBM Plex Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', sans-serif;
+  --editor-width: clamp(320px, 30vw, 420px);
+  --slate-width: 280px;
+  --placeholder-width: 360px;
+  --artifact-column: 280px;
+  --artifact-max-height: min(64vh, 640px);
+  --code-max-height: 400px;
+  --messages-max-height: 30dvh;
+  --progress-sweep: 40%;
+  --duration-progress: 1400ms;
+  --gevanni-mark-size: 22px;
+  /* The Models screen's columns: a provider such as "vertex-ai", a job count such as "12 jobs" and a last use such as
+     "Nov 30, 2026, 10:02 PM". */
+  --usage-provider-width: 72px;
+  --usage-jobs-width: 64px;
+  --usage-date-width: 152px;
+}

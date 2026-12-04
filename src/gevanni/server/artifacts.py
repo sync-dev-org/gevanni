@@ -7,7 +7,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from gevanni.core import Media
-from gevanni.helper import build_result_record, embed_result_metadata
+from gevanni.helper import build_result_record, embed_result_metadata, write_thumbnail
 from gevanni.server.paths import resolve_path
 
 
@@ -130,3 +130,24 @@ def store_artifacts(store, record, task, job, result, *, secrets=()):
 def artifact_path(store, artifact):
     """Lend recorded bytes until the caller finishes reading the artifact."""
     return store.materialize(artifact["digest"].removeprefix("sha256:"), suffix=extension(artifact))
+
+
+def thumbnail_path(store, root, artifact):
+    """Reuse a disposable preview or build it from a temporary, read-only store lease."""
+    mime = (artifact.get("mime_type") or "").split(";", 1)[0].strip().lower()
+    if not mime.startswith("image/"):
+        raise FileNotFoundError("Artifact has no thumbnail")
+    key = artifact["digest"].removeprefix("sha256:")
+    if not store.exists(key):
+        raise FileNotFoundError("Artifact bytes not found")
+    path = resolve_path(root, f".gevanni/thumbnails/{key}.jpg")
+    if path.is_file():
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with artifact_path(store, artifact) as source:
+        # The helper writes a unique sibling temporary file and atomically replaces
+        # the destination, so concurrent requests never publish partial JPEGs.
+        report = write_thumbnail(source, path=path, mime_type=mime)
+    if report.warnings or not report.paths:
+        raise FileNotFoundError("Artifact has no thumbnail")
+    return path

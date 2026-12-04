@@ -1,13 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Input } from '@base-ui/react/input'
 import { Checkbox } from '@base-ui/react/checkbox'
 import { Field } from '@base-ui/react/field'
-import { getInputProps, getSchemaType, findSchemaDefinition, canExpand, ADDITIONAL_PROPERTY_FLAG, type RJSFSchema, type WidgetProps, type FieldProps, type FieldTemplateProps, type ObjectFieldTemplateProps, type ArrayFieldTemplateProps, type ArrayFieldItemTemplateProps, type ErrorSchema, type WrapIfAdditionalTemplateProps, type Experimental_DefaultFormStateBehavior } from '@rjsf/utils'
+import { getInputProps, getSchemaType, findSchemaDefinition, canExpand, replaceStringParameters, ADDITIONAL_PROPERTY_FLAG, TranslatableString, type RJSFSchema, type WidgetProps, type FieldProps, type FieldTemplateProps, type ObjectFieldTemplateProps, type ArrayFieldTemplateProps, type ArrayFieldItemTemplateProps, type ErrorSchema, type WrapIfAdditionalTemplateProps, type Experimental_DefaultFormStateBehavior } from '@rjsf/utils'
 import Form, { getDefaultRegistry } from '@rjsf/core'
 import validator from '@rjsf/validator-ajv8'
 import { request, errorMessage } from './api'
 import { Button } from './ui/Button'
 import { Select } from './ui/Controls'
+import { Icon } from './ui/Icon'
 import type { InputDescriptor } from './types'
 import type { UiSchema } from '@rjsf/utils'
 
@@ -64,6 +66,7 @@ function inputFields(schema: RJSFSchema, root = schema): UiSchema {
 }
 
 function DescriptorField(props: FieldProps) {
+  const { t } = useTranslation('schemaForm')
   const { schema, formData, fieldPathId, onChange, registry, name } = props
   const array = schema.anyOf?.find(option => typeof option === 'object' && option.type === 'array') as RJSFSchema | undefined
   const many = Array.isArray(formData)
@@ -75,7 +78,7 @@ function DescriptorField(props: FieldProps) {
   const nestedErrors = Object.entries(props.errorSchema ?? {}).flatMap(([key, value]) => key === '__errors' ? [] : messages(value))
   return <>
     {!many && <Field.Label className="ui-label" htmlFor={fieldPathId.$id}>{schema.title ?? name}</Field.Label>}
-    {array && <Select id={`${fieldPathId.$id}_format`} label={`${schema.title ?? name} format`} value={many ? 'many' : 'single'} options={[{ value: 'single', label: 'File' }, { value: 'many', label: 'Files' }]} onValueChange={next => onChange(next === 'many' ? [] : undefined, fieldPathId.path)} disabled={props.disabled || props.readonly} />}
+    {array && <Select id={`${fieldPathId.$id}_format`} label={t('format', { label: schema.title ?? name })} value={many ? 'many' : 'single'} options={[{ value: 'single', label: t('file') }, { value: 'many', label: t('files') }]} onValueChange={next => onChange(next === 'many' ? [] : undefined, fieldPathId.path)} disabled={props.disabled || props.readonly} />}
     {many && array ? <DefaultArrayField {...props} schema={array} uiSchema={inputFields(array, registry.rootSchema)} /> : <TextWidget id={fieldPathId.$id} name={name} label={schema.title ?? name} value={formData} required={props.required} disabled={props.disabled} readonly={props.readonly} autofocus={props.autofocus} schema={{ type: nullable ? ['string', 'null'] : 'string' }} options={{}} registry={registry} onChange={next => onChange(next, fieldPathId.path)} onBlur={props.onBlur} onFocus={props.onFocus} rawErrors={[...(props.rawErrors ?? []), ...nestedErrors]} />}
     {!many && nestedErrors.map((message, index) => <p className="ui-error" role="alert" key={index}>{message}</p>)}
   </>
@@ -98,6 +101,7 @@ const defaultFormStateBehavior: Experimental_DefaultFormStateBehavior = {
 }
 
 function TextWidget(props: WidgetProps) {
+  const { t } = useTranslation('schemaForm')
   const { id, label, value, onChange, onBlur, onFocus, schema, disabled, readonly, rawErrors } = props
   const [uploadError, setUploadError] = useState('')
   const { uploadingId, onUploadStateChange } = props.registry.formContext as Pick<SchemaFormProps, 'uploadingId' | 'onUploadStateChange'>
@@ -122,23 +126,24 @@ function TextWidget(props: WidgetProps) {
   }
   return <>
     <Input {...inputProps} render={!numeric && /prompt|^input$|instructions/.test(props.name) ? <textarea rows={4} /> : undefined} id={id} className="ui-input" value={descriptor?.digest ?? value ?? ''} disabled={disabled || uploading} readOnly={readonly || schema.const !== undefined} aria-label={label} aria-invalid={Boolean(rawErrors?.length) || undefined} aria-describedby={`${id}-help ${id}-error`} onChange={event => onChange(event.target.value === '' ? empty : numeric ? Number(event.target.value) : descriptor && event.target.value.startsWith('sha256:') ? { ...descriptor, digest: event.target.value } : event.target.value)} onBlur={event => onBlur(id, event.target.value)} onFocus={event => onFocus(id, event.target.value)} />
-    {mediaInput && <label className="ui-upload">{uploading ? 'Uploading…' : 'Upload file'}<input type="file" disabled={disabled || readonly || uploading} aria-label={`Upload file for ${label}`} onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = '' }} /></label>}
+    {mediaInput && <label className="ui-upload"><Icon name="upload" />{uploading ? t('uploading') : t('upload')}<input type="file" disabled={disabled || readonly || uploading} aria-label={t('uploadFor', { label })} onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = '' }} /></label>}
     {uploadError && <p className="ui-error" role="alert">{uploadError}</p>}
   </>
 }
 
 function SelectWidget({ id, label, options, value, onChange, disabled, readonly, rawErrors, schema }: WidgetProps) {
+  const { t } = useTranslation('schemaForm')
   const choices = options.enumOptions ?? []
   const nullable = allowsNull(schema)
   const selected = choices.findIndex(option => option.value === (nullable && value === undefined ? null : value))
   const union = /__(anyof|oneof)_select$/.test(id)
-  return <Select id={id} label={`${label}${union ? ' format' : ''}`} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? '未指定' : option.label }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${id}-error`} />
+  return <Select id={id} label={union ? t('format', { label }) : label} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? t('unset') : option.label }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${id}-error`} />
 }
 
 function CheckboxWidget(props: WidgetProps) {
   const { id, label, value, onChange, disabled, readonly, schema } = props
   if (schema.enum && allowsNull(schema)) return <SelectWidget {...props} />
-  return <label className="ui-check-field" htmlFor={id}><Checkbox.Root id={id} className="ui-checkbox" checked={Boolean(value)} onCheckedChange={checked => onChange(checked)} disabled={disabled || readonly}><Checkbox.Indicator aria-hidden>✓</Checkbox.Indicator></Checkbox.Root><span>{label}</span></label>
+  return <label className="ui-check-field" htmlFor={id}><Checkbox.Root id={id} className="ui-checkbox" checked={Boolean(value)} onCheckedChange={checked => onChange(checked)} disabled={disabled || readonly}><Checkbox.Indicator><Icon name="check" width="14" height="14" strokeWidth="2.4" /></Checkbox.Indicator></Checkbox.Root><span>{label}</span></label>
 }
 
 function FieldTemplate(props: FieldTemplateProps) {
@@ -154,35 +159,47 @@ function FieldTemplate(props: FieldTemplateProps) {
 }
 
 function ObjectTemplate(props: ObjectFieldTemplateProps) {
+  const { t } = useTranslation('schemaForm')
   const { title, properties, description, fieldPathId, onAddProperty, disabled, readonly, optionalDataControl } = props
-  return <fieldset className="schema-object"><legend>{title}</legend>{description && <div className="ui-description">{description}</div>}{optionalDataControl}{properties.map(property => <div key={property.name} hidden={property.hidden}>{property.content}</div>)}{canExpand(props.schema, props.uiSchema, props.formData) && <Button disabled={disabled || readonly} onClick={onAddProperty}>Add property</Button>}<span id={fieldPathId.$id} /></fieldset>
+  return <fieldset className="schema-object"><legend>{title}</legend>{description && <div className="ui-description">{description}</div>}{optionalDataControl}{properties.map(property => <div key={property.name} hidden={property.hidden}>{property.content}</div>)}{canExpand(props.schema, props.uiSchema, props.formData) && <Button className="ui-add-item" size="small" disabled={disabled || readonly} onClick={onAddProperty}><Icon name="plus" />{t('addProperty')}</Button>}<span id={fieldPathId.$id} /></fieldset>
 }
 
 function ArrayTemplate({ title, items, canAdd, onAddClick, disabled, readonly, optionalDataControl }: ArrayFieldTemplateProps) {
-  return <fieldset className="schema-array"><legend>{title}</legend>{optionalDataControl}{items}{canAdd && <Button className="ui-add-item" onClick={onAddClick} disabled={disabled || readonly}>Add {title || 'item'}</Button>}</fieldset>
+  const { t } = useTranslation('schemaForm')
+  return <fieldset className="schema-array"><legend>{title}</legend>{optionalDataControl}{items}{canAdd && <Button className="ui-add-item" size="small" onClick={onAddClick} disabled={disabled || readonly}><Icon name="plus" />{title ? t('addNamed', { title }) : t('addItem')}</Button>}</fieldset>
 }
 
 function ArrayItemTemplate({ children, hasToolbar, buttonsProps, index }: ArrayFieldItemTemplateProps) {
+  const { t } = useTranslation('schemaForm')
   const { hasRemove, hasMoveUp, hasMoveDown, onRemoveItem, onMoveUpItem, onMoveDownItem, disabled, readonly } = buttonsProps
   return <div className="schema-array-item"><div className="schema-array-content">{children}</div>{hasToolbar && <div className="schema-array-actions">
-    {hasMoveUp && <Button aria-label={`Move item ${index + 1} up`} onClick={onMoveUpItem} disabled={disabled || readonly}>↑</Button>}
-    {hasMoveDown && <Button aria-label={`Move item ${index + 1} down`} onClick={onMoveDownItem} disabled={disabled || readonly}>↓</Button>}
-    {hasRemove && <Button aria-label={`Remove item ${index + 1}`} variant="ghost" onClick={onRemoveItem} disabled={disabled || readonly}>Remove</Button>}
+    {hasMoveUp && <Button size="small" variant="ghost" aria-label={t('moveUp', { number: index + 1 })} onClick={onMoveUpItem} disabled={disabled || readonly}>↑</Button>}
+    {hasMoveDown && <Button size="small" variant="ghost" aria-label={t('moveDown', { number: index + 1 })} onClick={onMoveDownItem} disabled={disabled || readonly}>↓</Button>}
+    {hasRemove && <Button size="small" aria-label={t('removeItem', { number: index + 1 })} variant="ghost" onClick={onRemoveItem} disabled={disabled || readonly}>{t('remove')}</Button>}
   </div>}</div>
 }
 
 function AdditionalTemplate({ children, schema, label, onKeyRename, onRemoveProperty, disabled, readonly }: WrapIfAdditionalTemplateProps) {
-  return <div>{ADDITIONAL_PROPERTY_FLAG in schema && <div className="schema-property-actions"><Input className="ui-input" aria-label="Property name" defaultValue={label} onBlur={event => onKeyRename(event.target.value)} disabled={disabled || readonly} /><Button onClick={onRemoveProperty} disabled={disabled || readonly}>Remove property</Button></div>}{children}</div>
+  const { t } = useTranslation('schemaForm')
+  return <div>{ADDITIONAL_PROPERTY_FLAG in schema && <div className="schema-property-actions"><Input className="ui-input" aria-label={t('propertyName')} defaultValue={label} onBlur={event => onKeyRename(event.target.value)} disabled={disabled || readonly} /><Button size="small" variant="ghost" onClick={onRemoveProperty} disabled={disabled || readonly}>{t('removeProperty')}</Button></div>}{children}</div>
 }
 
 const widgets = { TextWidget, URLWidget: TextWidget, EmailWidget: TextWidget, UpDownWidget: TextWidget, TextareaWidget: TextWidget, SelectWidget, CheckboxWidget }
 const fields = { ArrayField: NullableArrayField }
 const templates = { FieldTemplate, ObjectFieldTemplate: ObjectTemplate, ArrayFieldTemplate: ArrayTemplate, ArrayFieldItemTemplate: ArrayItemTemplate, WrapIfAdditionalTemplate: AdditionalTemplate }
 
+// rjsf's own words, such as the "Option 1" names of union choices, come from the dictionary under their rjsf names.
+const rjsfNames = new Map(Object.entries(TranslatableString).map(([name, text]) => [text, name as keyof typeof TranslatableString]))
+
 export function SchemaForm({ schema, value, onChange, errors, disabled, uploadingId, onUploadStateChange }: SchemaFormProps) {
+  const { t } = useTranslation('schemaForm')
+  const translateString = useCallback((text: TranslatableString, params?: string[]) => {
+    const name = rjsfNames.get(text)
+    return replaceStringParameters(name ? t(`rjsf.${name}`) : text, params)
+  }, [t])
   const formSchema = useMemo(() => nullableFields(schema), [schema])
   const uiSchema = useMemo(() => inputFields(formSchema), [formSchema])
-  return <Form schema={formSchema} uiSchema={uiSchema} formData={value} validator={validator} widgets={widgets} fields={fields} templates={templates} experimental_defaultFormStateBehavior={defaultFormStateBehavior} formContext={{ uploadingId, onUploadStateChange }} tagName="div" idPrefix="parameters" noValidate noHtml5Validate extraErrors={errors} showErrorList={false} disabled={disabled} onChange={event => onChange(event.formData ?? {})}>
+  return <Form schema={formSchema} uiSchema={uiSchema} formData={value} validator={validator} widgets={widgets} fields={fields} templates={templates} experimental_defaultFormStateBehavior={defaultFormStateBehavior} formContext={{ uploadingId, onUploadStateChange }} translateString={translateString} tagName="div" idPrefix="parameters" noValidate noHtml5Validate extraErrors={errors} showErrorList={false} disabled={disabled} onChange={event => onChange(event.formData ?? {})}>
     <span />
   </Form>
 }

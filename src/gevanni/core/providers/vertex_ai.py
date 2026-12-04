@@ -6,11 +6,13 @@ import binascii
 import os
 import threading
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, ClassVar, Self
 from urllib.parse import quote
 
 import google.auth
 import httpx
+from google.auth import _cloud_sdk
 from google.auth.credentials import Credentials
 from google.auth.transport.requests import Request
 from pydantic import Field, field_validator, model_validator
@@ -438,6 +440,13 @@ class VertexAIProvider(GoogleInteractionsProvider):
     @classmethod
     def known_secrets(cls) -> set[str]:
         return set()
+
+    @classmethod
+    def credentials_configured(cls) -> bool:
+        explicit = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "")
+        return (bool(explicit) and Path(explicit).is_file()) or Path(
+            _cloud_sdk.get_application_default_credentials_path()
+        ).is_file()
 
     @classmethod
     def connection(cls) -> tuple[str, dict[str, str]]:

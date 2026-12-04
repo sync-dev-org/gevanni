@@ -1,0 +1,181 @@
+{
+  "app": {
+    "documentTitle": "{{title}} | gevanni Playground",
+    "home": "gevanni Playground home"
+  },
+  "screen": {
+    "location": "Current location",
+    "view": "View"
+  },
+  "menu": {
+    "label": "Menu",
+    "home": "Home",
+    "models": "Models",
+    "settings": "Settings",
+    "open": "Open menu",
+    "close": "Close menu"
+  },
+  "actions": {
+    "refresh": "Refresh",
+    "newJob": "New job",
+    "generate": "Generate",
+    "sending": "Sending…",
+    "exportJson": "Export JSON",
+    "openResult": "Open result",
+    "reuse": "Reuse settings",
+    "fetch": "Fetch results",
+    "retry": "Retry",
+    "cancel": "Cancel",
+    "remove": "Remove"
+  },
+  "status": {
+    "running": "Processing",
+    "in_progress": "Processing",
+    "waiting": "Waiting",
+    "not_submitted": "Not submitted",
+    "completed": "Completed",
+    "finished": "Finished",
+    "partial_failure": "Partly failed",
+    "failed": "Failed",
+    "rejected": "Rejected",
+    "incomplete": "Incomplete",
+    "interrupted": "Interrupted",
+    "cancelled": "Cancelled",
+    "storage_failed": "Saving failed",
+    "record_failed": "Recording failed"
+  },
+  "home": {
+    "title": "Home",
+    "history": "History",
+    "models": "Models",
+    "loading": "Loading history…",
+    "empty": "No generations yet",
+    "emptyDescription": "Choose a model, set its parameters and generate. Results appear here.",
+    "recent": "Recently used",
+    "recentEmpty": "No models used yet",
+    "allModels": "All models"
+  },
+  "kind": {
+    "image": "Image",
+    "video": "Video",
+    "audio": "Audio",
+    "json": "JSON",
+    "file": "File"
+  },
+  "tiles": {
+    "noOutput": "No output",
+    "outputs_one": "{{count}} output",
+    "outputs_other": "{{count}} outputs"
+  },
+  "models": {
+    "title": "Models",
+    "search": "Search models",
+    "searchPlaceholder": "Model or provider name",
+    "providers": "Filter by provider",
+    "groups": "Models by provider",
+    "loading": "Loading models…",
+    "noMatch": "No models match.",
+    "jobs_one": "{{count}} job",
+    "jobs_other": "{{count}} jobs",
+    "lastUsed": "Last used",
+    "neverUsed": "Not used yet"
+  },
+  "settingsScreen": {
+    "title": "Settings",
+    "loading": "Loading settings…",
+    "unavailable": "Could not read the settings",
+    "unavailableDescription": "The service did not return its settings: {{reason}}",
+    "saving": "Saving…",
+    "language": "Display language",
+    "languageUnset": "Not set (English)",
+    "languageDescription": "The language of every screen, from the moment you choose it. Without a choice, the screens are in English.",
+    "store": "Store location",
+    "storeDescription": "The folder where the service keeps inputs and generations. A saved location takes effect the next time the service starts.",
+    "storeCopy": "The service does not copy files between stores. Generations and inputs kept only in the previous store cannot be shown until you copy them into the new store.",
+    "inUse": "In use",
+    "chosenBy": "Chosen by",
+    "sources": {
+      "option": "The --store-dir option of gev serve",
+      "settings": "The location saved in Settings",
+      "default": "The default: store under the service root"
+    },
+    "saved": "Saved",
+    "notSaved": "Not set",
+    "optionWins": "A saved location does not take effect while gev serve is started with --store-dir. Start it without --store-dir to use the saved location.",
+    "waitingSaved": "The service will use the saved location the next time it starts. Until then it keeps using the location in use.",
+    "waitingDefault": "The service will use the default location the next time it starts. Until then it keeps using the location in use.",
+    "newLocation": "New location",
+    "newLocationPlaceholder": "An absolute path, such as /data/store",
+    "save": "Save location",
+    "clear": "Clear saved location"
+  },
+  "model": {
+    "checking": "Checking the model…",
+    "history": "History",
+    "loading": "Loading history…",
+    "empty": "No generations yet",
+    "emptyDescription": "Set the parameters and press Generate. Results appear here."
+  },
+  "job": {
+    "documentTitle": "{{model}} result",
+    "loading": "Loading job…",
+    "crumb": "Job {{id}}",
+    "result": "Result",
+    "modelHistory": "Model history",
+    "source": "The settings this job sent. Generate them as they are or after changes to create a new job."
+  },
+  "notFound": {
+    "title": "Not found",
+    "page": "This page does not exist.",
+    "provider": "There is no provider “{{provider}}”.",
+    "model": "{{provider}} has no model “{{model}}”.",
+    "job": "There is no record of job “{{id}}”.",
+    "home": "Back to Home"
+  },
+  "credentials": {
+    "missing": "No credentials",
+    "missingFor": "The service has no credentials for {{provider}}. Set them where the service runs to generate with this model."
+  },
+  "editor": {
+    "label": "Job editor",
+    "parameters": "Parameters",
+    "loading": "Loading model settings…",
+    "run": "Run",
+    "iterations": "Iterations",
+    "maxConcurrency": "Max concurrency",
+    "matrixAxes": "Matrix axes (JSON)",
+    "matrixHelp": "Combines parameter values. Leave empty to use Iterations.",
+    "matrixInvalid": "Enter valid JSON.",
+    "restored": "Loaded the job’s settings into the form.",
+    "accepted": "Job accepted: {{id}}"
+  },
+  "trial": {
+    "timeUnknown": "Time unknown",
+    "interrupted": "Processing was interrupted. Retry to continue the unfinished tasks.",
+    "task": "Task {{number}}",
+    "destination": "Destination: {{destination}}",
+    "cancellation": "Cancellation: {{status}}"
+  },
+  "settings": {
+    "title": "Sent settings",
+    "changes_one": "{{count}} change from this model’s previous job",
+    "changes_other": "{{count}} changes from this model’s previous job",
+    "changed": "(changed)",
+    "unset": "Not set",
+    "iterations": "Iterations",
+    "maxConcurrency": "Max concurrency",
+    "matrixAxes": "Matrix axes"
+  },
+  "artifact": {
+    "loadingJson": "Loading JSON…",
+    "download": "Download",
+    "downloading": "Downloading…",
+    "downloadNamed": "Download {{filename}}",
+    "loadFailed": "Could not load {{filename}} ({{status}}).",
+    "downloadFailed": "Download failed ({{status}})."
+  },
+  "errors": {
+    "requestFailed": "Request failed ({{status}}).",
+    "generic": "Something went wrong. Please try again."
+  }
+}

@@ -1,8 +1,7 @@
 import { StrictMode } from 'react'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { App } from './App'
-import { json, mockApi, trial } from './testApi'
+import { imageModelPath, isJobList, json, mockApi, renderAt, trial } from './testApi'
 import type { Trial } from './types'
 
 function deferred() {
@@ -22,9 +21,10 @@ function summary(records: Trial[]) {
 
 function ids() { return screen.queryAllByRole('article').map(row => row.getAttribute('data-trial-id')) }
 function row(id: string) { return screen.getAllByRole('article').find(row => row.getAttribute('data-trial-id') === id)! }
-function loading() { return (screen.getByRole('button', { name: '更新' }) as HTMLButtonElement).disabled }
+function loading() { return (screen.getByRole('button', { name: 'Refresh' }) as HTMLButtonElement).disabled }
 function getCount(api: ReturnType<typeof mockApi>, path: string) {
-  return api.mock.calls.filter(([url, init]) => String(url) === path && (!init?.method || init.method === 'GET')).length
+  const same = (url: string) => path === '/api/jobs' ? isJobList(url) : url === path
+  return api.mock.calls.filter(([url, init]) => same(String(url)) && (!init?.method || init.method === 'GET')).length
 }
 function operationCount(api: ReturnType<typeof mockApi>, path: string, method = 'POST') {
   return api.mock.calls.filter(([url, init]) => String(url) === path && init?.method === method).length
@@ -37,7 +37,7 @@ async function answer(gate: ReturnType<typeof deferred>, response: Response) { a
 function replace(record: Trial, status: string) { Object.assign(record, trial(record.id, status, record.accepted_at)) }
 async function generate() {
   await act(async () => { fireEvent.change(screen.getByRole('textbox', { name: /^Prompt/ }), { target: { value: 'A bird' } }) })
-  await click('生成する')
+  await click('Generate')
 }
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -51,10 +51,10 @@ test.each(['list', 'detail'] as const)('[SP-GEVANNI-85] a late initial %s cannot
   let held = false
   const records = [old]
   const api = mockApi(records, url => {
-    if (!held && url === (boundary === 'list' ? '/api/jobs' : '/api/jobs/previous')) { held = true; return gate.promise }
+    if (!held && (boundary === 'list' ? isJobList(url) : url === '/api/jobs/previous')) { held = true; return gate.promise }
     return undefined
   })
-  await act(async () => { render(<App />) })
+  await act(async () => { renderAt(imageModelPath) })
   await generate()
   await answer(gate, boundary === 'list' ? staleList : staleDetail)
   expect(ids()).toEqual(['submitted', 'previous'])
@@ -70,9 +70,9 @@ test('[SP-GEVANNI-86] a delayed manual refresh cannot restore a deleted trial', 
   const gate = deferred()
   let reads = 0
   const api = mockApi([record], url => url === '/api/jobs/victim' && ++reads === 2 ? gate.promise : undefined)
-  await act(async () => { render(<App />) })
-  await click('更新')
-  await click('一覧から消す', 'victim')
+  await act(async () => { renderAt(imageModelPath) })
+  await click('Refresh')
+  await click('Remove', 'victim')
   expect(ids()).toEqual([])
   await answer(gate, stale)
   expect(ids()).toEqual([])
@@ -85,11 +85,11 @@ test('[SP-GEVANNI-90] a delayed interrupted detail cannot replace explicitly fet
   const gate = deferred()
   let reads = 0
   const api = mockApi([record], url => url === '/api/jobs/recover' && ++reads === 2 ? gate.promise : undefined)
-  await act(async () => { render(<App />) })
-  await click('更新')
-  await click('生成を取得', 'recover')
+  await act(async () => { renderAt(imageModelPath) })
+  await click('Refresh')
+  await click('Fetch results', 'recover')
   await answer(gate, stale)
-  expect(within(row('recover')).getAllByText('完了', { exact: true })).toHaveLength(2)
+  expect(within(row('recover')).getAllByText('Completed', { exact: true })).toHaveLength(2)
   expect(within(row('recover')).getAllByRole('img')).toHaveLength(1)
   expect(operationCount(api, '/api/jobs/recover/fetch')).toBe(1)
 })
@@ -100,15 +100,15 @@ test('[SP-GEVANNI-90] polling waits for a manual read, then keeps the completed 
   const gate = deferred()
   let reads = 0
   const api = mockApi([record], url => url === '/api/jobs/slow' && ++reads === 2 ? gate.promise : undefined)
-  await act(async () => { render(<App />) })
-  await click('更新')
+  await act(async () => { renderAt(imageModelPath) })
+  await click('Refresh')
   replace(record, 'completed')
   await tick(6000)
   expect(getCount(api, '/api/jobs/slow')).toBe(2)
   expect(loading()).toBe(true)
   await answer(gate, stale)
   await tick()
-  expect(within(row('slow')).getAllByText('完了', { exact: true })).toHaveLength(2)
+  expect(within(row('slow')).getAllByText('Completed', { exact: true })).toHaveLength(2)
   expect(within(row('slow')).getAllByRole('img')).toHaveLength(1)
   const doneReads = getCount(api, '/api/jobs/slow')
   await tick(10000)
@@ -120,13 +120,13 @@ test('[SP-GEVANNI-90] a late cancel response cannot overwrite results obtained b
   const stale = json(record)
   const gate = deferred()
   const api = mockApi([record], url => url === '/api/jobs/cancel-late/cancel' ? gate.promise : undefined)
-  await act(async () => { render(<App />) })
-  await click('取り消す', 'cancel-late')
+  await act(async () => { renderAt(imageModelPath) })
+  await click('Cancel', 'cancel-late')
   replace(record, 'completed')
-  await click('更新')
+  await click('Refresh')
   expect(within(row('cancel-late')).getAllByRole('img')).toHaveLength(1)
   await answer(gate, stale)
-  expect(within(row('cancel-late')).getAllByText('完了', { exact: true })).toHaveLength(2)
+  expect(within(row('cancel-late')).getAllByText('Completed', { exact: true })).toHaveLength(2)
   expect(within(row('cancel-late')).getAllByRole('img')).toHaveLength(1)
   expect(operationCount(api, '/api/jobs/cancel-late/cancel')).toBe(1)
 })
@@ -137,11 +137,11 @@ test('[SP-GEVANNI-90] a cancelled trial stays cancelled when an earlier poll fin
   const gate = deferred()
   let reads = 0
   const api = mockApi([record], url => url === '/api/jobs/cancelled' && ++reads === 2 ? gate.promise : undefined)
-  await act(async () => { render(<App />) })
+  await act(async () => { renderAt(imageModelPath) })
   await tick()
-  await click('取り消す', 'cancelled')
+  await click('Cancel', 'cancelled')
   await answer(gate, stale)
-  expect(within(row('cancelled')).getAllByText('取り消し済み', { exact: true })).toHaveLength(2)
+  expect(within(row('cancelled')).getAllByText('Cancelled', { exact: true })).toHaveLength(2)
   const doneReads = getCount(api, '/api/jobs/cancelled')
   await tick(10000)
   expect(getCount(api, '/api/jobs/cancelled')).toBe(doneReads)
@@ -158,7 +158,7 @@ test.each([
   const records = [record]
   let lists = 0, details = 0
   mockApi(records, url => {
-    if (url === '/api/jobs') {
+    if (isJobList(url)) {
       lists++
       if (lists === 1 && boundary === 'list') return old.promise
       if (lists === 2) return current.promise
@@ -166,7 +166,7 @@ test.each([
     if (url === '/api/jobs/previous' && ++details === 1 && boundary === 'detail') return old.promise
     return undefined
   })
-  await act(async () => { render(<App />) })
+  await act(async () => { renderAt(imageModelPath) })
   await generate()
   await act(async () => {
     if (outcome === 'failure') old.reject(new Error('obsolete request failed'))
@@ -192,9 +192,9 @@ test('[SP-GEVANNI-90] operations on different trials can finish in reverse order
     if (url === '/api/jobs/delete-a' && ++reads === 2) return detail.promise
     return undefined
   })
-  await act(async () => { render(<App />) })
-  await click('一覧から消す', 'delete-a')
-  await click('生成を取得', 'fetch-b')
+  await act(async () => { renderAt(imageModelPath) })
+  await click('Remove', 'delete-a')
+  await click('Fetch results', 'fetch-b')
   replace(b, 'completed')
   await answer(fetchResult, json(b))
   records.splice(0, 1)
@@ -214,8 +214,8 @@ test.each(['delete-409', 'cancel-network'] as const)('[SP-GEVANNI-90] %s keeps h
     if (failure === 'cancel-network' && url === '/api/jobs/keep/cancel') return Promise.reject(new Error(message))
     return undefined
   })
-  await act(async () => { render(<App />) })
-  await click(failure === 'delete-409' ? '一覧から消す' : '取り消す', 'keep')
+  await act(async () => { renderAt(imageModelPath) })
+  await click(failure === 'delete-409' ? 'Remove' : 'Cancel', 'keep')
   expect(ids()).toEqual(['keep'])
   expect(screen.getByRole('alert').textContent).toBe(message)
   replace(record, 'completed')
@@ -228,13 +228,13 @@ test.each(['delete-409', 'cancel-network'] as const)('[SP-GEVANNI-90] %s keeps h
 test.each(['list', 'detail'] as const)('[SP-GEVANNI-90] a failed %s refresh retains the displayed settings and artifacts', async boundary => {
   const record = trial('retained')
   let fail = false
-  mockApi([record], url => fail && url === (boundary === 'list' ? '/api/jobs' : '/api/jobs/retained') ? json({ error: { type: 'http_error', message: 'Refresh failed' } }, 503) : undefined)
-  await act(async () => { render(<App />) })
+  mockApi([record], url => fail && (boundary === 'list' ? isJobList(url) : url === '/api/jobs/retained') ? json({ error: { type: 'http_error', message: 'Refresh failed' } }, 503) : undefined)
+  await act(async () => { renderAt(imageModelPath) })
   fail = true
-  await click('更新')
+  await click('Refresh')
   expect(ids()).toEqual(['retained'])
   expect(within(row('retained')).getAllByRole('img')).toHaveLength(1)
-  expect((within(row('retained')).getByRole('button', { name: 'form に戻す' }) as HTMLButtonElement).disabled).toBe(false)
+  expect((within(row('retained')).getByRole('button', { name: 'Reuse settings' }) as HTMLButtonElement).disabled).toBe(false)
   expect(screen.getByRole('alert').textContent).toBe('Refresh failed')
   expect(loading()).toBe(false)
 })
@@ -244,7 +244,7 @@ test('[SP-GEVANNI-90] a poll slower than its interval finishes before any furthe
   const gate = deferred()
   let reads = 0
   const api = mockApi([record], url => url === '/api/jobs/slow-poll' && ++reads === 2 ? gate.promise : undefined)
-  await act(async () => { render(<App />) })
+  await act(async () => { renderAt(imageModelPath) })
   await tick()
   await tick(6000)
   expect(getCount(api, '/api/jobs/slow-poll')).toBe(2)
@@ -260,21 +260,21 @@ test('[SP-GEVANNI-90] busy controls prevent sending the same trial operation twi
   const record = trial('once', 'running')
   const gate = deferred()
   const api = mockApi([record], url => url === '/api/jobs/once/cancel' ? gate.promise : undefined)
-  await act(async () => { render(<App />) })
-  await click('取り消す', 'once')
-  await click('取り消す', 'once')
+  await act(async () => { renderAt(imageModelPath) })
+  await click('Cancel', 'once')
+  await click('Cancel', 'once')
   expect(operationCount(api, '/api/jobs/once/cancel')).toBe(1)
   replace(record, 'cancelled')
   await answer(gate, json(record))
-  expect((within(row('once')).getByRole('button', { name: '取り消す' }) as HTMLButtonElement).disabled).toBe(false)
+  expect((within(row('once')).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(false)
 })
 
 test.each(['list', 'detail'] as const)('[SP-GEVANNI-90] unmount stops a delayed %s without starting further requests', async boundary => {
   const record = trial('unmounted', 'running')
   const gate = deferred()
-  const api = mockApi([record], url => url === (boundary === 'list' ? '/api/jobs' : '/api/jobs/unmounted') ? gate.promise : undefined)
+  const api = mockApi([record], url => (boundary === 'list' ? isJobList(url) : url === '/api/jobs/unmounted') ? gate.promise : undefined)
   let unmount!: () => void
-  await act(async () => { unmount = render(<App />).unmount })
+  await act(async () => { unmount = renderAt(imageModelPath).unmount })
   unmount()
   const reads = api.mock.calls.length
   await answer(gate, boundary === 'list' ? summary([record]) : json(record))
@@ -288,8 +288,8 @@ test('[SP-GEVANNI-90] an operation finishing after unmount does not restart hist
   const gate = deferred()
   const api = mockApi([record], url => url === '/api/jobs/unmounted-action/cancel' ? gate.promise : undefined)
   let unmount!: () => void
-  await act(async () => { unmount = render(<App />).unmount })
-  await click('取り消す', 'unmounted-action')
+  await act(async () => { unmount = renderAt(imageModelPath).unmount })
+  await click('Cancel', 'unmounted-action')
   unmount()
   const reads = api.mock.calls.length
   await answer(gate, json(trial('unmounted-action', 'cancelled')))
@@ -301,7 +301,7 @@ test('[SP-GEVANNI-90] a submission accepted after unmount does not restart histo
   const gate = deferred()
   const api = mockApi([], url => url === '/api/providers/fal/jobs' ? gate.promise : undefined)
   let unmount!: () => void
-  await act(async () => { unmount = render(<App />).unmount })
+  await act(async () => { unmount = renderAt(imageModelPath).unmount })
   await generate()
   unmount()
   const reads = api.mock.calls.length
@@ -313,8 +313,8 @@ test('[SP-GEVANNI-90] StrictMode cleanup prevents its earlier initial response f
   const obsolete = trial('obsolete'), current = trial('current')
   const gate = deferred()
   let lists = 0
-  mockApi([current], url => url === '/api/jobs' && ++lists === 1 ? gate.promise : undefined)
-  await act(async () => { render(<StrictMode><App /></StrictMode>) })
+  mockApi([current], url => isJobList(url) && ++lists === 1 ? gate.promise : undefined)
+  await act(async () => { renderAt(imageModelPath, app => <StrictMode>{app}</StrictMode>) })
   expect(ids()).toEqual(['current'])
   await answer(gate, summary([obsolete]))
   expect(ids()).toEqual(['current'])
@@ -325,7 +325,7 @@ test('[SP-GEVANNI-90] a running trial resumes polling across service downtime an
   const record = trial('restarted', 'running')
   let offline = false
   const api = mockApi([record], url => offline && url.startsWith('/api/jobs') ? Promise.reject(new Error('Service unavailable')) : undefined)
-  await act(async () => { render(<App />) })
+  await act(async () => { renderAt(imageModelPath) })
   offline = true
   await tick()
   expect(screen.getByRole('alert').textContent).toBe('Service unavailable')
@@ -336,5 +336,5 @@ test('[SP-GEVANNI-90] a running trial resumes polling across service downtime an
   await tick()
   expect(getCount(api, '/api/jobs')).toBeGreaterThan(failedReads)
   expect(within(row('restarted')).getAllByRole('img')).toHaveLength(1)
-  expect(within(row('restarted')).getAllByText('完了', { exact: true })).toHaveLength(2)
+  expect(within(row('restarted')).getAllByText('Completed', { exact: true })).toHaveLength(2)
 })

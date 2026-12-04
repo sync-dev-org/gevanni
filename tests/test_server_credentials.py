@@ -1,0 +1,107 @@
+import google.auth
+import httpx
+import pytest
+
+from gevanni.core import ProviderRegistry, default_registry
+from gevanni.server import create_app
+
+TestClient = pytest.importorskip("fastapi.testclient").TestClient
+
+API_KEYS = {
+    "gemini": "GEMINI_API_KEY",
+    "fal": "FAL_KEY",
+    "topaz": "TOPAZ_API_KEY",
+    "openai": "OPENAI_API_KEY",
+}
+
+
+@pytest.fixture
+def credential_service(tmp_path, monkeypatch):
+    for name in (*API_KEYS.values(), "GOOGLE_APPLICATION_CREDENTIALS"):
+        monkeypatch.delenv(name, raising=False)
+    cloud_sdk = tmp_path / "gcloud"
+    cloud_sdk.mkdir()
+    monkeypatch.setenv("CLOUDSDK_CONFIG", str(cloud_sdk))
+
+    def no_authentication(*args, **kwargs):
+        raise AssertionError("Provider discovery must not authenticate or call a provider")
+
+    monkeypatch.setattr(google.auth, "default", no_authentication)
+    monkeypatch.setattr(google.auth, "load_credentials_from_file", no_authentication)
+    with TestClient(
+        create_app(tmp_path / "jobs", transport=httpx.MockTransport(no_authentication))
+    ) as client:
+        yield client, cloud_sdk / "application_default_credentials.json"
+
+
+@pytest.mark.req("SP-GEVANNI-137")
+@pytest.mark.req("SP-GEVANNI-74")
+@pytest.mark.parametrize("missing", API_KEYS)
+@pytest.mark.parametrize("empty", [False, True], ids=["unset", "empty"])
+def test_provider_list_reports_only_credential_presence_on_each_request(
+    credential_service, monkeypatch, missing, empty
+):
+    """Every provider has a boolean credential flag, with no credential details in the response."""
+    client, adc = credential_service
+    adc.write_text("This file is detected without reading or validating its contents")
+    for provider, name in API_KEYS.items():
+        monkeypatch.setenv(name, f"synthetic-private-key-for-{provider}")
+    providers = [p.name for p in default_registry().all()]
+    expected = {
+        "providers": providers,
+        "credentials": {name: {"configured": True} for name in providers},
+    }
+    response = client.get("/api/providers")
+    assert response.status_code == 200
+    assert response.json() == expected
+
+    if empty:
+        monkeypatch.setenv(API_KEYS[missing], "")
+    else:
+        monkeypatch.delenv(API_KEYS[missing])
+    expected["credentials"][missing]["configured"] = False
+    response = client.get("/api/providers")
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
+@pytest.mark.req("SP-GEVANNI-137")
+@pytest.mark.parametrize("source", ["explicit", "cloud-sdk"])
+def test_provider_list_reflects_adc_file_creation_and_removal(
+    tmp_path, credential_service, monkeypatch, source
+):
+    """Adding or removing either ADC file changes Vertex availability without restarting service."""
+    client, default_adc = credential_service
+    adc = tmp_path / "explicit-adc.json" if source == "explicit" else default_adc
+    if source == "explicit":
+        monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(adc))
+    for present in (False, True, False):
+        if present:
+            adc.write_text("File presence is enough")
+        else:
+            adc.unlink(missing_ok=True)
+        response = client.get("/api/providers")
+        assert response.status_code == 200
+        expected = dict.fromkeys((p.name for p in default_registry().all()), False)
+        expected["vertex-ai"] = present
+        assert response.json()["credentials"] == {
+            name: {"configured": value} for name, value in expected.items()
+        }
+
+
+@pytest.mark.req("SP-GEVANNI-137")
+def test_provider_list_uses_its_configured_registry(tmp_path, monkeypatch):
+    """The credential keys match the app's provider list and retain its registration order."""
+    providers = {p.name: p for p in default_registry().all()}
+    registry = ProviderRegistry()
+    registry.register(providers["openai"])
+    registry.register(providers["gemini"])
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-openai-key")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    with TestClient(create_app(tmp_path, registry=registry)) as client:
+        response = client.get("/api/providers")
+    assert response.status_code == 200
+    assert response.json() == {
+        "providers": ["openai", "gemini"],
+        "credentials": {"openai": {"configured": True}, "gemini": {"configured": False}},
+    }

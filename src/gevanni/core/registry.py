@@ -29,3 +29,11 @@ def default_registry() -> ProviderRegistry:
     registry.register(FalProvider)
     registry.register(OpenAIProvider)
     return registry
+
+
+def provider_credentials(registry: ProviderRegistry | None = None) -> dict[str, bool]:
+    """Report each registered provider's current local credential presence without connecting."""
+    return {
+        provider.name: provider.credentials_configured()
+        for provider in (registry if registry is not None else default_registry()).all()
+    }

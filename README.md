@@ -39,8 +39,8 @@ service は artifact の bytes を digestore の保管庫に sha256 を key と�
 job、task、artifact の記録を `<root>/.gevanni/jobs.sqlite3` に持つ。
 artifact の記録は digest、MIME、byte 数、provider が示した拡張子の情報を持つ。
 保管庫の layout は `<先頭 2 文字>/<64 文字の sha256>` で、入力にも同じ保管庫を使う。
-保管庫の既定は `<root>/store` であり、`gev serve --store-dir /data/shared-store` で、
-root の外や filmstrip と共用する保管庫も選べる。
+service は起動時に、`--store-dir`、保存した設定、`<root>/store` の順に保管庫を一つ選ぶ。
+`gev serve --store-dir /data/shared-store` で、root の外や filmstrip と共用する保管庫も選べる。
 
 service は、一回の生成の全ての artifact を保管庫に置き、その一覧と task の完了を
 SQLite で確定した時だけ task を完了とする。provider の完了と、保管庫への保存の失敗、
@@ -213,7 +213,8 @@ uv run --extra server gev serve --root ./workspace
 
 配布 package は `pip install 'gevanni[server]'` で入れられる。
 `--root` の既定は現在の directory、`--host` は `127.0.0.1`、`--port` は `8000`。
-`--store-dir` は入力と artifact の保管庫を指定し、既定は `<root>/store`。
+`--store-dir` は入力と artifact の保管庫を指定する。省略した時は保存した設定を使い、
+設定も無い時は `<root>/store` を使う。
 `--max-concurrency` は service 全体で同時に実行する task の上限で、既定は 8。
 service はこの上限と各 job の `max_concurrency` を同時に守り、
 provider への送信、完了待ち、画像への埋め込み、put と SQLite の確定まで枠を保つ。
@@ -229,6 +230,8 @@ provider の資格情報は service の process に渡す。開発では、例�
 
 | 操作 | HTTP | 応答 |
 |---|---|---|
+| 設定の取得 | `GET /api/settings` | 表示の言語、保存した保管庫の場所、現在の場所と選ばれ方 |
+| 設定の保存 | `PUT /api/settings` | 保存後の設定と、現在の保管庫の場所と選ばれ方 |
 | provider の一覧 | `GET /api/providers` | `{"providers": [...]}` |
 | model の一覧 | `GET /api/providers/{provider}/models` | `{"models": [...]}` |
 | parameter の schema | `GET /api/providers/{provider}/schema?model=<app_id>` | JSON Schema |
@@ -247,6 +250,31 @@ provider の資格情報は service の process に渡す。開発では、例�
 | fal の CDN への upload | `POST /api/providers/fal/uploads` | HTTP 201 と `url` |
 | Topaz の費用の見積もり | `POST /api/providers/topaz/jobs/estimate` | provider の JSON |
 | Topaz の残高 | `GET /api/providers/topaz/credits` | provider の JSON |
+
+表示の言語と保管庫の場所の設定は、job の記録と同じ SQLite の database に保存する。
+`PUT /api/settings` は `{"language":"en","store_dir":"/data/shared-store"}` のように、
+送った key だけを変える。値 `null` は未設定に戻す。`language` は空でない文字列、
+`store_dir` は絶対 path の文字列を受け付け、不正な値には何も保存せず HTTP 422 を返す。
+保管庫の directory は保存時には存在しなくてもよい。
+
+GET と PUT の応答は、例えば次の形になる。
+
+```json
+{
+  "language": "en",
+  "store_dir": {
+    "saved": "/data/shared-store",
+    "active": "/data/workspace/store",
+    "source": "default"
+  }
+}
+```
+
+`source` は、`--store-dir` なら `option`、保存した設定なら `settings`、
+root の下の `store` なら `default` となる。保管庫の場所の保存は次の起動で効き、
+service は現在の保管庫を使い続ける。service は前の保管庫の bytes を写さず、
+切り替えた後は前の保管庫を読まない。前の保管庫にしか無い artifact と入力は、
+利用者が新しい保管庫へ写すまで取得できない。設定の保存は job の記録を変えない。
 
 ```bash
 curl --get http://127.0.0.1:8000/api/providers/fal/schema \
@@ -357,6 +385,11 @@ artifact の bytes の書き出しとは別である。
 
 `gev serve --root ./workspace` を起動し、browser で `http://127.0.0.1:8000/` を開くと、
 Playground を使える。画面と REST の API は同じ address と port で配信する。
+Playground は、全ての job の履歴と最近使った model を置く top page (`/`)、
+全ての model を検索して選ぶ Models の画面 (`/models`)、model ごとの画面 (`/models/<provider>/<model>`)、
+job ごとの生成結果のページ (`/jobs/<job の ID>`)、表示の言語と保管庫の場所を変える Settings の画面 (`/settings`) に分かれる。
+画面の左の menu から、Home、Models、Settings へ移る。
+画面の構成は [`webui/README.md`](webui/README.md) に記す。
 配布 package は build 済みの WebUI を含むため、利用には Python と `server` extra だけが要る。
 Node.js は開発で WebUI を変更する時に使う。build 済みの WebUI が無い source の環境では、
 server は警告を出し、REST の API を起動する。

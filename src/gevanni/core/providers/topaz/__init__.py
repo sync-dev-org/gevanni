@@ -105,6 +105,10 @@ class TopazProvider(Provider):
         return {key} if key else set()
 
     @classmethod
+    def credentials_configured(cls) -> bool:
+        return bool(cls.known_secrets())
+
+    @classmethod
     def config_secrets(cls, config: Any) -> set[str]:
         return {config.api_key} if isinstance(config, TopazConfig) and config.api_key else set()
 

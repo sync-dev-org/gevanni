@@ -1,0 +1,62 @@
+import { useId, type Ref } from 'react'
+import { useTranslation } from 'react-i18next'
+import { SchemaForm } from './SchemaForm'
+import { exportJob } from './download'
+import { parameterErrors, type JobDraft } from './useJobDraft'
+import { Button } from './ui/Button'
+import { TextField } from './ui/Controls'
+import { ModelName } from './ModelName'
+
+type Props = { draft: JobDraft; headingRef?: Ref<HTMLHeadingElement>; onGenerate: () => void; source?: string }
+
+// The inspector beside the results: one job of the screen's model being refined, with the generate action always in
+// reach. `source` says where the form's values came from, such as the job whose result page this is.
+export function JobEditor({ draft, headingRef, onGenerate, source }: Props) {
+  const { t } = useTranslation('playground')
+  const { provider, model, job, schema, issues, error, sending, uploadingId, notice, matrixText, matrixError, busy, blocked, unplaced, credentialsMissing } = draft
+  const matrixMessage = matrixError || draft.jobFieldError('matrix_axes')
+  const messages = unplaced.length > 0 || error || notice || credentialsMissing
+  const credentialsId = useId()
+  return <aside className="editor-panel" aria-labelledby="editor-heading">
+    <form className="editor" aria-label={t('editor.label')} noValidate onSubmit={event => { event.preventDefault(); onGenerate() }}>
+      <header className="editor-heading">
+        <span className="editor-provider">{provider}</span>
+        <h2 id="editor-heading" ref={headingRef} tabIndex={-1}><ModelName id={model} /></h2>
+        {source && <p className="editor-source">{source}</p>}
+      </header>
+      <div className="editor-body">
+        <section className="editor-section" aria-labelledby="parameter-heading">
+          <h3 id="parameter-heading">{t('editor.parameters')}</h3>
+          {schema
+            ? <SchemaForm key={`${provider}:${model}`} schema={schema} value={job.parameters} disabled={busy} uploadingId={uploadingId} onUploadStateChange={draft.setUploadingId} errors={parameterErrors(issues, schema, job.parameters)} onChange={parameters => draft.updateJob({ parameters })} />
+            : <p className="ui-description" role="status">{t('editor.loading')}</p>}
+        </section>
+        <section className="editor-section" aria-labelledby="run-heading">
+          <h3 id="run-heading">{t('editor.run')}</h3>
+          <div className="field-pair">
+            <TextField label={t('editor.iterations')} type="number" min={1} value={job.iterations ?? 1} onValueChange={value => draft.updateJob({ iterations: Number(value) })} error={draft.jobFieldError('iterations')} disabled={busy} />
+            <TextField label={t('editor.maxConcurrency')} type="number" min={1} value={job.max_concurrency ?? 8} onValueChange={value => draft.updateJob({ max_concurrency: Number(value) })} error={draft.jobFieldError('max_concurrency')} disabled={busy} />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor="matrix-axes">{t('editor.matrixAxes')}</label>
+            <textarea id="matrix-axes" className="ui-input matrix-input" rows={4} value={matrixText} disabled={busy} onChange={event => draft.updateMatrix(event.target.value)} aria-invalid={Boolean(matrixMessage) || undefined} aria-describedby="matrix-axes-help" />
+            <p id="matrix-axes-help" className="ui-description">{t('editor.matrixHelp')}</p>
+            {matrixMessage && <p className="ui-error" role="alert">{matrixMessage}</p>}
+          </div>
+        </section>
+      </div>
+      <footer className="editor-actions">
+        {messages && <div className="editor-messages">
+          {unplaced.length > 0 && <div className="ui-error ui-message" role="alert">{unplaced.map((issue, index) => <p key={index}>{issue.location?.join('.')}{issue.location?.length ? ': ' : ''}{issue.message}</p>)}</div>}
+          {error && <p className="ui-error ui-message" role="alert">{error}</p>}
+          {notice && <p className="ui-notice ui-message" role="status">{notice}</p>}
+          {credentialsMissing && <p id={credentialsId} className="ui-warning ui-message">{t('credentials.missingFor', { provider })}</p>}
+        </div>}
+        <div className="editor-buttons">
+          <Button disabled={blocked} onClick={() => exportJob(job)}>{t('actions.exportJson')}</Button>
+          <Button type="submit" variant="primary" disabled={blocked || credentialsMissing} aria-describedby={credentialsMissing ? credentialsId : undefined}>{sending ? t('actions.sending') : t('actions.generate')}</Button>
+        </div>
+      </footer>
+    </form>
+  </aside>
+}
