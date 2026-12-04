@@ -22,6 +22,11 @@ media = [
 ]
 server = [
     "fastapi>=0.165.0",
+    # fastapi 0.165.0 and 0.165.1 pass positional arguments to
+    # opentelemetry._logs.get_logger, which opentelemetry-api 1.46.0 made
+    # keyword-only; every HTTP request then fails with TypeError.
+    # Raise this bound once a fastapi release calls the new signature.
+    "opentelemetry-api<1.46",
     "uvicorn>=0.55.0",
     "python-multipart>=0.0.34",
 ]

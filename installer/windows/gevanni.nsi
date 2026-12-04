@@ -11,6 +11,9 @@ RequestExecutionLevel user
 !ifndef OUTPUT_FILE
   !error "Pass OUTPUT_FILE with the build script."
 !endif
+!ifndef CONSTRAINTS_FILE
+  !error "Pass CONSTRAINTS_FILE exported from the release tag with the build script."
+!endif
 
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\gevanni"
 !define SOURCE "gevanni[server,media] @ git+https://github.com/sync-dev-org/gevanni.git@v${VERSION}"
@@ -147,7 +150,17 @@ Section "Install"
   !insertmacro RequireSuccess "git --version" "Repair your Git installation and reopen this installer."
 
   DetailPrint "Installing gevanni ${VERSION}. This requires network access and GitHub access to sync-dev-org/gevanni."
-  nsExec::ExecToLog '"$UvExe" tool install "${SOURCE}"'
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  ClearErrors
+  File /oname=constraints.txt "${CONSTRAINTS_FILE}"
+  IfErrors 0 constraints_ready
+    MessageBox MB_OK|MB_ICONSTOP "Could not extract gevanni dependency constraints. Check your temporary directory and retry this installer." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  constraints_ready:
+  ; Reinstall also repairs an existing tool environment with different dependencies.
+  nsExec::ExecToLog '"$UvExe" tool install --reinstall --constraints "$PLUGINSDIR\constraints.txt" "${SOURCE}"'
   !insertmacro RequireSuccess "uv tool install" "Check network access and GitHub authentication for sync-dev-org/gevanni, close any running gevanni console, then retry. See the details above."
   nsExec::ExecToLog '"$UvExe" tool update-shell'
   !insertmacro RequireSuccess "uv tool update-shell" "gevanni is installed, but PATH setup failed. Run uv tool update-shell in a terminal, then retry this installer."

@@ -5,12 +5,36 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "scripts" / "build_windows_installer.py"
+
+
+@pytest.fixture
+def installer_source(tmp_path):
+    if shutil.which("makensis") is None:
+        pytest.skip("makensis is not installed")
+    root = tmp_path / "source with spaces"
+    (root / "scripts").mkdir(parents=True)
+    shutil.copy2(BUILD, root / "scripts" / BUILD.name)
+    shutil.copytree(ROOT / "installer", root / "installer")
+    for name in ("pyproject.toml", "uv.lock"):
+        shutil.copy2(ROOT / name, root / name)
+    for args in (
+        ["init", "--quiet"],
+        ["config", "user.name", "Installer test"],
+        ["config", "user.email", "installer@example.invalid"],
+        ["config", "commit.gpgsign", "false"],
+        ["config", "core.hooksPath", str(tmp_path / "no-hooks")],
+        ["add", "pyproject.toml", "uv.lock"],
+        ["commit", "--quiet", "-m", "Release dependencies"],
+    ):
+        subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+    return root
 
 
 @pytest.mark.req("SP-GEVANNI-142")
@@ -42,16 +66,19 @@ def test_installer_explains_missing_compiler(tmp_path):
 
 
 @pytest.mark.req("SP-GEVANNI-142")
+@pytest.mark.req("SP-GEVANNI-144")
 @pytest.mark.parametrize("version", ["0.0.0", "12.34.56"])
-def test_build_installer_uses_version_for_source_and_exe(tmp_path, version):
-    """The real compiler builds an EXE installing the same version's public Git tag."""
-    compiler = shutil.which("makensis")
-    if compiler is None:
-        pytest.skip("makensis is not installed")
-    root = tmp_path / "source with spaces"
-    (root / "scripts").mkdir(parents=True)
-    shutil.copy2(BUILD, root / "scripts" / BUILD.name)
-    shutil.copytree(ROOT / "installer", root / "installer")
+def test_build_installer_uses_version_for_source_and_exe(tmp_path, installer_source, version):
+    """The EXE installs the public tag with its locked runtime dependencies, including Windows."""
+    root = installer_source
+    subprocess.run(["git", "-C", str(root), "tag", f"v{version}"], check=True)
+    locked = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
+    pins = {
+        package["name"]: package["version"] for package in locked["package"] if "version" in package
+    }
+    # Neither a later checkout nor an uncommitted lock may change the release's pins.
+    (root / "uv.lock").write_text("not a lockfile", encoding="utf-8")
+    (root / "pyproject.toml").write_text("not project metadata", encoding="utf-8")
     result = subprocess.run(
         [sys.executable, str(root / "scripts" / BUILD.name), version],
         cwd=tmp_path,
@@ -63,10 +90,46 @@ def test_build_installer_uses_version_for_source_and_exe(tmp_path, version):
     assert output.read_bytes().startswith(b"MZ")
     assert f"git+https://github.com/sync-dev-org/gevanni.git@v{version}" in result.stdout
     assert "gevanni[server,media]" in result.stdout
+    constraints_path = root / "dist" / f"gevanni-{version}-constraints.txt"
+    constraints = constraints_path.read_text(encoding="utf-8")
+    requirements = [
+        line for line in constraints.splitlines() if line and not line.lstrip().startswith("#")
+    ]
+    for name in ("fastapi", "opentelemetry-api", "uvicorn", "pillow", "opencv-python-headless"):
+        assert f"{name}=={pins[name]}" in requirements
+    assert f"colorama=={pins['colorama']} ; sys_platform == 'win32'" in requirements
+    assert not any(
+        line.startswith(("gevanni", "-e ", "pytest", "ruff", "tach")) for line in requirements
+    )
+    assert all("==" in line for line in requirements)
+    assert "--hash" not in constraints
+    # The compiler must embed the exported file and pass it to the actual install command.
+    assert 'File: "gevanni-' + version + '-constraints.txt"->"constraints.txt"' in result.stdout
+    assert 'tool install --reinstall --constraints "$PLUGINSDIR\\constraints.txt"' in result.stdout
     assert 'Function: "ValidateToolBin"' in result.stdout
     assert 'GetFileAttributesW(w "$ToolBin\\gev.exe")' in result.stdout
     assert 'IfFileExists: "$ToolBin\\gev.exe"' not in result.stdout
     assert "warnings" not in result.stderr.lower()
+
+
+@pytest.mark.req("SP-GEVANNI-144")
+@pytest.mark.parametrize("failure", ["missing-tag", "invalid-lock"])
+def test_build_installer_stops_without_release_dependencies(tmp_path, installer_source, failure):
+    """An unavailable or unreadable release lock cannot produce an unconstrained installer."""
+    root = installer_source
+    if failure == "invalid-lock":
+        (root / "uv.lock").write_text("invalid lock", encoding="utf-8")
+        subprocess.run(["git", "-C", str(root), "commit", "-am", "Invalid lock"], check=True)
+        subprocess.run(["git", "-C", str(root), "tag", "v1.2.3"], check=True)
+    result = subprocess.run(
+        [sys.executable, str(root / "scripts" / BUILD.name), "1.2.3"],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode != 0
+    assert not (root / "dist" / "gevanni-1.2.3-setup.exe").exists()
+    assert "uv.lock" in result.stderr or "v1.2.3" in result.stderr
 
 
 @pytest.fixture
