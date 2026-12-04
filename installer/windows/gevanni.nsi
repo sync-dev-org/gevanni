@@ -111,6 +111,35 @@ Function ReadToolBin
   ${TrimNewLines} $ToolBin $ToolBin
 FunctionEnd
 
+Function ValidateToolBin
+  ; A damaged path must not match a different file through '?' or '*' wildcards.
+  StrCpy $0 0
+  ${If} $ToolBin == ""
+    Goto invalid_tool_bin
+  ${EndIf}
+  check_tool_bin_character:
+    StrCpy $1 $ToolBin 1 $0
+    StrCmp $1 "?" invalid_tool_bin
+    StrCmp $1 "*" invalid_tool_bin
+    StrCmp $1 "" check_executable
+    IntOp $0 $0 + 1
+    Goto check_tool_bin_character
+  check_executable:
+    ; GetFileAttributesW checks one literal path, unlike IfFileExists/FindFirstFile.
+    System::Call 'kernel32::GetFileAttributesW(w "$ToolBin\gev.exe") i.r0'
+    ${If} $0 == -1
+      Goto invalid_tool_bin
+    ${EndIf}
+    IntOp $0 $0 & 0x10 ; FILE_ATTRIBUTE_DIRECTORY
+    ${If} $0 != 0
+      Goto invalid_tool_bin
+    ${EndIf}
+    ClearErrors
+    Return
+  invalid_tool_bin:
+    SetErrors
+FunctionEnd
+
 Section "Install"
   nsExec::ExecToLog '"$UvExe" --version'
   !insertmacro RequireSuccess "uv --version" "Repair your uv installation and reopen this installer."
@@ -130,10 +159,9 @@ Section "Install"
     SetErrorLevel 1
     Abort
   ${EndIf}
-  ${If} $ToolBin != ""
-    IfFileExists "$ToolBin\gev.exe" executable_found
-  ${EndIf}
-    MessageBox MB_OK|MB_ICONSTOP "Could not read the uv executable directory or find gev.exe. Run uv tool dir --bin in a terminal, check that gev.exe exists there, then retry this installer." /SD IDOK
+  Call ValidateToolBin
+  IfErrors 0 executable_found
+    MessageBox MB_OK|MB_ICONSTOP "Could not read a valid uv executable directory or find gev.exe. Paths containing ? or * cannot be used. Run uv tool dir --bin in a terminal, check that gev.exe exists there, then retry this installer." /SD IDOK
     SetErrorLevel 1
     Abort
   executable_found:
