@@ -12,6 +12,8 @@ type SelectProps = {
   label: string
   // The label still names the control for assistive technology when a heading already shows it.
   hideLabel?: boolean
+  // A label element outside the select, pointing at its id, already names it, so the select draws none.
+  labelledElsewhere?: boolean
   value: string | null
   options: SelectOption[]
   onValueChange: (value: string | null) => void
@@ -20,7 +22,7 @@ type SelectProps = {
   descriptionId?: string
 }
 
-export function Select({ id, label, hideLabel, options, value, onValueChange, disabled, invalid, descriptionId }: SelectProps) {
+export function Select({ id, label, hideLabel, labelledElsewhere, options, value, onValueChange, disabled, invalid, descriptionId }: SelectProps) {
   const { t } = useTranslation('ui')
   const generated = useId()
   const controlId = id ?? generated
@@ -29,7 +31,7 @@ export function Select({ id, label, hideLabel, options, value, onValueChange, di
     return option ? <span lang={option.lang}>{option.label}</span> : t('actions.choose')
   }
   return <div className="ui-select-field">
-    <label className={hideLabel ? 'sr-only' : 'ui-label'} htmlFor={controlId}>{label}</label>
+    {!labelledElsewhere && <label className={hideLabel ? 'sr-only' : 'ui-label'} htmlFor={controlId}>{label}</label>}
     <BaseSelect.Root items={options} value={value} onValueChange={onValueChange} disabled={disabled}>
       <BaseSelect.Trigger id={controlId} className="ui-select" aria-invalid={invalid || undefined} aria-describedby={descriptionId}>
         <BaseSelect.Value>{shown}</BaseSelect.Value><BaseSelect.Icon className="ui-select-icon"><Icon name="chevronDown" /></BaseSelect.Icon>

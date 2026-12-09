@@ -712,6 +712,7 @@ gev gemini fetch --job-id <service-job-id>
 gev gemini cancel --job-id <service-job-id>
 gev gemini retry --job-id <service-job-id>
 gev gemini export --job-id <service-job-id> --directory exports
+gev gemini delete --job-id <service-job-id>
 gev vertex-ai validate -c workspace/job.json
 gev vertex-ai run -c workspace/job.json --server http://127.0.0.1:8716
 gev vertex-ai fetch --job-id <service-job-id>
@@ -724,6 +725,12 @@ the WebUI. `--iterations` (`-n`) and `--max-concurrency` override the submitted 
 values. Ctrl-C stops the CLI's wait, prints the acceptance ID, and exits.
 Explicitly cancel generation with `cancel --job-id`.
 `fetch` and `cancel` use the job and provider references recorded by the service.
+
+`delete --job-id` removes one job and its task and artifact records from the service's
+history, then prints the deleted job's ID. Files in the service store are preserved.
+If the service is still processing the job, deletion fails: use `cancel --job-id`
+first or wait for processing to finish, then delete the job. An unknown job ID fails
+with a not-found error. Use `gev <provider> delete --help` for examples.
 
 If the CLI cannot reach the service, start `gev serve` in another terminal and match `--server`
 or `GEVANNI_SERVER_URL` to its listening address and port. For missing credentials,
@@ -739,8 +746,9 @@ choose a writable root explicitly.
 `fetch` and `cancel` do not accept `--request-id`, `--config`, or `--store-dir`.
 `run`, `validate`, and `estimate` also do not accept `--store-dir`.
 `--job-id` is the service's acceptance ID, distinct from the provider's `request_id`
-in the result. Stdout contains one final JSON result with `id`, overall `status`,
-and the status and artifacts of each task. Artifact `url` values point to the service's
+in the result. For `run`, `fetch`, `cancel`, and `retry`, stdout contains one final JSON
+result with `id`, overall `status`, and the status and artifacts of each task.
+Artifact `url` values point to the service's
 retrieval endpoints; store file paths are not returned.
 Image metadata embedding warnings are written to CLI stderr.
 

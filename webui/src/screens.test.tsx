@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { App } from './App'
-import { dottedModel, editModel, imageModel, imageModelPath, isJobList, mockApi, renderAt, speechModel, trial, uploadedInput } from './testApi'
+import { dottedModel, editModel, imageModel, imageModelPath, isJobList, json, mockApi, renderAt, speechModel, trial, uploadedInput } from './testApi'
 import type { Job, Trial } from './types'
 import falEdit from './fixtures/fal-edit.json'
 import falImage from './fixtures/fal-image.json'
@@ -237,4 +237,28 @@ test('[SP-GEVANNI-90] while a job is processing, the top page updates its tile b
   await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
   expect(listRequests(api)).toEqual(['/api/jobs', '/api/jobs'])
   expect(jobReads(api)).toEqual([])
+})
+
+test('[SP-GEVANNI-128] while the history is still loading, the top page shows no count and no empty-history guidance', async () => {
+  let release!: (response: Response) => void
+  mockApi([], url => isJobList(url) ? new Promise<Response>(resolve => { release = resolve }) : undefined)
+  renderAt('/')
+  const heading = await screen.findByRole('heading', { level: 1, name: /^History/ })
+  expect(heading.textContent).toBe('History')
+  expect(screen.queryByText('Choose a model, set its parameters and generate. Results appear here.')).toBeNull()
+  expect(screen.getAllByRole('status').some(status => status.textContent === 'Loading history…')).toBe(true)
+  await act(async () => { release(json({ jobs: [] })) })
+  expect(await screen.findByText('Choose a model, set its parameters and generate. Results appear here.')).toBeTruthy()
+  expect(screen.getByRole('heading', { level: 1, name: /^History/ }).textContent).toBe('History 0')
+})
+
+test.each([
+  ['/models/nowhere/some-model', '/models'],
+  [`/models/fal/${imageModel}-v9`, '/models?provider=fal'],
+  ['/jobs/missing', '/models'],
+  ['/elsewhere', '/models'],
+])('[SP-GEVANNI-128] %s also links to the Models screen', async (url, models) => {
+  mockApi([trial('present')])
+  renderAt(url)
+  expect((await screen.findByRole('link', { name: 'Browse models' })).getAttribute('href')).toBe(models)
 })

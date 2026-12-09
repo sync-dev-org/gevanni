@@ -26,6 +26,16 @@ input::placeholder, textarea::placeholder { color: var(--text-subtle); opacity: 
 .ui-icon-button svg { width: var(--icon-size); height: var(--icon-size); }
 .ui-backdrop { position: fixed; inset: 0; z-index: 60; background: var(--backdrop); transition: opacity var(--duration-panel); }
 .ui-backdrop[data-starting-style], .ui-backdrop[data-ending-style] { opacity: 0; }
+/* Dialog overlay, as filmstrip's shared ui.css draws it. */
+.ui-dialog-viewport { position: fixed; inset: 0; z-index: 61; display: flex; align-items: center; justify-content: center; padding: var(--space-6); }
+.ui-overlay { display: flex; flex-direction: column; min-height: 0; max-height: calc(100dvh - var(--space-12)); width: min(var(--dialog-width), 100%); border: 1px solid var(--border-strong); border-radius: var(--radius-overlay); background: var(--floating); color: var(--text); box-shadow: var(--shadow-overlay); outline: none; overflow: hidden; transition: opacity var(--duration-panel), transform var(--duration-panel) var(--ease-out); }
+.ui-overlay[data-starting-style], .ui-overlay[data-ending-style] { opacity: 0; transform: scale(0.98); }
+.ui-overlay-heading { display: flex; align-items: start; justify-content: space-between; flex: none; gap: var(--space-3); padding: var(--space-6); }
+.ui-overlay-heading > div { min-width: 0; }
+.ui-overlay-heading h2 { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-medium); line-height: var(--leading-tight); overflow-wrap: anywhere; letter-spacing: var(--tracking-title); }
+.ui-overlay-heading p { margin: var(--space-2) 0 0; color: var(--text-muted); font-size: var(--text-base); line-height: var(--leading-ui); }
+.ui-overlay-footer { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex: none; padding: var(--space-4) var(--space-6); border-top: 1px solid var(--border); background: var(--floating); }
+@media (prefers-reduced-motion: reduce) { .ui-overlay { transition: none; } }
 
 .ui-field, .ui-select-field { display: grid; gap: var(--space-2); min-width: 0; }
 .ui-label { display: block; color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: var(--leading-ui); overflow-wrap: anywhere; }

@@ -55,15 +55,35 @@ function allowsNull(schema: RJSFSchema) {
   return Array.isArray(schema.type) && schema.type.includes('null')
 }
 
-function inputFields(schema: RJSFSchema, root = schema): UiSchema {
+// The uiSchema the form's schema implies: a field that takes a stored input (SP-GEVANNI-106) gets the descriptor field,
+// and a union names its null choice `unset`. A union of one object and null is a choice of that object or none, which the
+// selector names after the field alone.
+function inputFields(schema: RJSFSchema, unset: string, root = schema): UiSchema {
   const resolved = schema.$ref ? findSchemaDefinition(schema.$ref, root) : schema
   if (resolved.anyOf?.some(option => typeof option === 'object' && option.properties?.digest && option.properties?.filename && option.properties?.mime_type)) {
     return { 'ui:field': DescriptorField, 'ui:fieldReplacesAnyOrOneOf': true }
   }
+  const key = resolved.anyOf ? 'anyOf' : resolved.oneOf ? 'oneOf' : null
+  const choices = key ? resolved[key] as (RJSFSchema | boolean)[] : []
+  const isNull = (option: RJSFSchema | boolean) => typeof option === 'object' && option.type === 'null'
   return {
-    ...Object.fromEntries(Object.entries(resolved.properties ?? {}).map(([name, child]) => [name, typeof child === 'boolean' ? {} : inputFields(child, root)])),
-    ...(resolved.items && !Array.isArray(resolved.items) && typeof resolved.items === 'object' ? { items: inputFields(resolved.items, root) } : {}),
+    ...(key ? {
+      [key]: choices.map(option => typeof option === 'boolean' ? {} : isNull(option) ? { 'ui:title': unset } : inputFields(option, unset, root)),
+      ...(choices.length === 2 && choices.some(isNull) && choices.some(option => typeof option === 'object' && (option.$ref || option.type === 'object')) ? { 'ui:options': { optionalChoice: true } } : {}),
+    } : {}),
+    ...Object.fromEntries(Object.entries(resolved.properties ?? {}).map(([name, child]) => [name, typeof child === 'boolean' ? {} : inputFields(child, unset, root)])),
+    ...(resolved.items && !Array.isArray(resolved.items) && typeof resolved.items === 'object' ? { items: inputFields(resolved.items, unset, root) } : {}),
   }
+}
+
+// The REST API's schemas do not say which free text fields hold long text: a declared maximum length says it for some,
+// and many prompts declare none. A free text field is multi-line when it allows at least LONG_TEXT_LENGTH characters,
+// or, without a maximum, when its name is one of LONG_TEXT_FIELDS exactly. Every other text field is one line.
+const LONG_TEXT_LENGTH = 200
+const LONG_TEXT_FIELDS = new Set(['prompt', 'negative_prompt', 'system_prompt', 'system_instruction', 'input', 'text', 'lyrics', 'style_instructions'])
+function longText(schema: RJSFSchema, name: string) {
+  if (schema.enum || schema.const !== undefined || schema.format || schema.pattern) return false
+  return typeof schema.maxLength === 'number' ? schema.maxLength >= LONG_TEXT_LENGTH : LONG_TEXT_FIELDS.has(name)
 }
 
 function DescriptorField(props: FieldProps) {
@@ -78,9 +98,8 @@ function DescriptorField(props: FieldProps) {
   }
   const nestedErrors = Object.entries(props.errorSchema ?? {}).flatMap(([key, value]) => key === '__errors' ? [] : messages(value))
   return <>
-    {!many && <Field.Label className="ui-label" htmlFor={fieldPathId.$id}>{schema.title ?? name}</Field.Label>}
     {array && <Select id={`${fieldPathId.$id}_format`} label={t('format', { label: schema.title ?? name })} value={many ? 'many' : 'single'} options={[{ value: 'single', label: t('file') }, { value: 'many', label: t('files') }]} onValueChange={next => onChange(next === 'many' ? [] : undefined, fieldPathId.path)} disabled={props.disabled || props.readonly} />}
-    {many && array ? <DefaultArrayField {...props} schema={array} uiSchema={inputFields(array, registry.rootSchema)} /> : <TextWidget id={fieldPathId.$id} name={name} label={schema.title ?? name} value={formData} required={props.required} disabled={props.disabled} readonly={props.readonly} autofocus={props.autofocus} schema={{ type: nullable ? ['string', 'null'] : 'string' }} options={{}} registry={registry} onChange={next => onChange(next, fieldPathId.path)} onBlur={props.onBlur} onFocus={props.onFocus} rawErrors={[...(props.rawErrors ?? []), ...nestedErrors]} />}
+    {many && array ? <DefaultArrayField {...props} schema={array} uiSchema={inputFields(array, t('unset'), registry.rootSchema)} /> : <TextWidget id={fieldPathId.$id} name={name} label={schema.title ?? name} value={formData} required={props.required} disabled={props.disabled} readonly={props.readonly} autofocus={props.autofocus} schema={{ type: nullable ? ['string', 'null'] : 'string' }} options={{ storedInput: true }} registry={registry} onChange={next => onChange(next, fieldPathId.path)} onBlur={props.onBlur} onFocus={props.onFocus} rawErrors={[...(props.rawErrors ?? []), ...nestedErrors]} />}
     {!many && nestedErrors.map((message, index) => <p className="ui-error" role="alert" key={index}>{message}</p>)}
   </>
 }
@@ -111,7 +130,7 @@ function TextWidget(props: WidgetProps) {
   const numeric = type === 'number' || type === 'integer'
   const empty = allowsNull(schema) ? null : undefined
   const inputProps = getInputProps(schema, numeric ? 'number' : 'text')
-  const mediaInput = !numeric && /image|video|audio|file|source|mask|url|path|reference|document/i.test(id)
+  const storedInput = Boolean(props.options.storedInput)
   const descriptor = value && typeof value === 'object' && 'digest' in value ? value as InputDescriptor : undefined
   async function upload(file: File) {
     onUploadStateChange?.(id)
@@ -126,8 +145,8 @@ function TextWidget(props: WidgetProps) {
     } finally { onUploadStateChange?.(null) }
   }
   return <>
-    <Input {...inputProps} render={!numeric && /prompt|^input$|instructions/.test(props.name) ? <textarea rows={4} /> : undefined} id={id} className="ui-input" value={descriptor?.digest ?? value ?? ''} disabled={disabled || uploading} readOnly={readonly || schema.const !== undefined} aria-label={label} aria-invalid={Boolean(rawErrors?.length) || undefined} aria-describedby={`${id}-help ${id}-error`} onChange={event => onChange(event.target.value === '' ? empty : numeric ? Number(event.target.value) : descriptor && event.target.value.startsWith('sha256:') ? { ...descriptor, digest: event.target.value } : event.target.value)} onBlur={event => onBlur(id, event.target.value)} onFocus={event => onFocus(id, event.target.value)} />
-    {mediaInput && <label className="ui-upload"><Icon name="upload" />{uploading ? t('uploading') : t('upload')}<input type="file" disabled={disabled || readonly || uploading} aria-label={t('uploadFor', { label })} onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = '' }} /></label>}
+    <Input {...inputProps} render={!numeric && !storedInput && longText(schema, props.name) ? <textarea rows={4} /> : undefined} id={id} className="ui-input" value={descriptor?.digest ?? value ?? ''} disabled={disabled || uploading} readOnly={readonly || schema.const !== undefined} aria-label={label} aria-invalid={Boolean(rawErrors?.length) || undefined} aria-describedby={`${id}-help ${id}-error`} onChange={event => onChange(event.target.value === '' ? empty : numeric ? Number(event.target.value) : descriptor && event.target.value.startsWith('sha256:') ? { ...descriptor, digest: event.target.value } : event.target.value)} onBlur={event => onBlur(id, event.target.value)} onFocus={event => onFocus(id, event.target.value)} />
+    {storedInput && <label className="ui-upload"><Icon name="upload" />{uploading ? t('uploading') : t('upload')}<input type="file" disabled={disabled || readonly || uploading} aria-label={t('uploadFor', { label })} onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = '' }} /></label>}
     {uploadError && <p className="ui-error" role="alert">{uploadError}</p>}
   </>
 }
@@ -138,7 +157,7 @@ function SelectWidget({ id, label, options, value, onChange, disabled, readonly,
   const nullable = allowsNull(schema)
   const selected = choices.findIndex(option => option.value === (nullable && value === undefined ? null : value))
   const union = /__(anyof|oneof)_select$/.test(id)
-  return <Select id={id} label={union ? t('format', { label }) : label} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? t('unset') : option.label }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${id}-error`} />
+  return <Select id={id} label={union && !options.optionalChoice ? t('format', { label }) : label} labelledElsewhere={!union} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? t('unset') : option.label }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${id}-error`} />
 }
 
 function CheckboxWidget(props: WidgetProps) {
@@ -148,13 +167,18 @@ function CheckboxWidget(props: WidgetProps) {
 }
 
 function FieldTemplate(props: FieldTemplateProps) {
-  const { id, hidden, label, displayLabel, children, description, rawErrors, help, schema } = props
+  const { id, hidden, label, children, description, rawErrors, help, schema, uiSchema } = props
   if (hidden) return <div hidden>{children}</div>
-  // Select and checkbox widgets carry their own labels. Object/array titles belong to their containers.
-  const textLabel = displayLabel && getSchemaType(schema) !== 'boolean' && !schema.enum && schema.const === undefined && !schema.oneOf && !schema.anyOf
+  const type = getSchemaType(schema)
+  const container = type === 'object' || type === 'array'
+  const union = Boolean((schema.oneOf || schema.anyOf) && !uiSchema?.['ui:field'])
+  const checkbox = type === 'boolean' && !schema.enum
+  // rjsf's displayLabel is false for booleans and custom fields, which still need their names here.
+  const named = !container && !union && !checkbox && schema.const === undefined
+  const descriptionBlock = !container && description ? <div id={`${id}-help`} className="ui-description">{description}</div> : null
   return <AdditionalTemplate {...props}><Field.Root name={id} className="schema-field" invalid={Boolean(rawErrors?.length)}>
-    {textLabel && <Field.Label className="ui-label" htmlFor={id}>{label}</Field.Label>}
-    {description && <div id={`${id}-help`} className="ui-description">{description}</div>}{children}
+    {named && <Field.Label className="ui-label" htmlFor={id}>{label}</Field.Label>}
+    {!(union || checkbox) && descriptionBlock}{children}{(union || checkbox) && descriptionBlock}
     {rawErrors?.map((error, index) => <p className="ui-error" role="alert" id={index === 0 ? `${id}-error` : undefined} key={index}>{error}</p>)}{help}
   </Field.Root></AdditionalTemplate>
 }
@@ -165,9 +189,9 @@ function ObjectTemplate(props: ObjectFieldTemplateProps) {
   return <fieldset className="schema-object"><legend>{title}</legend>{description && <div className="ui-description">{description}</div>}{optionalDataControl}{properties.map(property => <div key={property.name} hidden={property.hidden}>{property.content}</div>)}{canExpand(props.schema, props.uiSchema, props.formData) && <Button className="ui-add-item" size="small" disabled={disabled || readonly} onClick={onAddProperty}><Icon name="plus" />{t('addProperty')}</Button>}<span id={fieldPathId.$id} /></fieldset>
 }
 
-function ArrayTemplate({ title, items, canAdd, onAddClick, disabled, readonly, optionalDataControl }: ArrayFieldTemplateProps) {
+function ArrayTemplate({ title, items, canAdd, onAddClick, disabled, readonly, optionalDataControl, schema }: ArrayFieldTemplateProps) {
   const { t } = useTranslation('schemaForm')
-  return <fieldset className="schema-array"><legend>{title}</legend>{optionalDataControl}{items}{canAdd && <Button className="ui-add-item" size="small" onClick={onAddClick} disabled={disabled || readonly}><Icon name="plus" />{title ? t('addNamed', { title }) : t('addItem')}</Button>}</fieldset>
+  return <fieldset className="schema-array"><legend>{title}</legend>{schema.description && <div className="ui-description">{schema.description}</div>}{optionalDataControl}{items}{canAdd && <Button className="ui-add-item" size="small" onClick={onAddClick} disabled={disabled || readonly}><Icon name="plus" />{title ? t('addNamed', { title }) : t('addItem')}</Button>}</fieldset>
 }
 
 function ArrayItemTemplate({ children, hasToolbar, buttonsProps, index }: ArrayFieldItemTemplateProps) {
@@ -199,7 +223,7 @@ export function SchemaForm({ schema, value, onChange, errors, disabled, uploadin
     return replaceStringParameters(name ? t(`rjsf.${name}`) : text, params)
   }, [t])
   const formSchema = useMemo(() => nullableFields(schema), [schema])
-  const uiSchema = useMemo(() => inputFields(formSchema), [formSchema])
+  const uiSchema = useMemo(() => inputFields(formSchema, t('unset')), [formSchema, t])
   return <Form schema={formSchema} uiSchema={uiSchema} formData={value} validator={validator} widgets={widgets} fields={fields} templates={templates} experimental_defaultFormStateBehavior={defaultFormStateBehavior} formContext={{ uploadingId, onUploadStateChange }} translateString={translateString} tagName="div" idPrefix="parameters" noValidate noHtml5Validate extraErrors={errors} showErrorList={false} disabled={disabled} onChange={event => onChange(event.formData ?? {})}>
     <span />
   </Form>

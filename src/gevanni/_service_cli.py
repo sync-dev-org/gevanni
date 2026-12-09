@@ -14,6 +14,12 @@ DEFAULT_SERVER = "http://127.0.0.1:8716"
 POLL_INTERVAL = 0.1
 
 
+class _ServiceError(ValueError):
+    def __init__(self, message: str, status_code: int):
+        super().__init__(message)
+        self.status_code = status_code
+
+
 def _error_message(error: dict[str, Any]) -> str:
     if error.get("type") == "accepted_interaction" and error.get("cause"):
         return _error_message(error["cause"])
@@ -43,7 +49,9 @@ async def _request(client: httpx.AsyncClient, method: str, path: str, **kwargs) 
                 message += f": {_error_message(error)}"
         except (ValueError, AttributeError):
             pass
-        raise ValueError(message)
+        raise _ServiceError(message, response.status_code)
+    if response.status_code == 204:
+        return {}
     return response.json()
 
 
@@ -147,13 +155,20 @@ async def _command(
     address = server if server is not None else os.environ.get("GEVANNI_SERVER_URL", DEFAULT_SERVER)
     identifier = job_id
     try:
-        if operation in {"fetch", "cancel", "retry", "download", "export"} and not identifier:
+        if (
+            operation in {"fetch", "cancel", "retry", "delete", "download", "export"}
+            and not identifier
+        ):
             raise ValueError("The job ID must not be empty")
         # Fetch and cancellation can wait for service capacity and provider work.
         async with httpx.AsyncClient(
             base_url=address.rstrip("/") + "/", timeout=httpx.Timeout(None, connect=5)
         ) as client:
             provider_path = f"api/providers/{quote(provider, safe='')}"
+            if operation == "delete":
+                await _request(client, "DELETE", f"api/jobs/{quote(identifier, safe='')}")
+                typer.echo(f"Job deleted: {identifier}")
+                return
             if operation == "export":
                 assert directory is not None
                 payload = await _request(
@@ -235,5 +250,12 @@ async def _command(
         raise typer.Exit(1) from None
     except (ValueError, OSError, httpx.InvalidURL) as error:
         typer.echo(str(error), err=True)
+        if operation == "delete" and isinstance(error, _ServiceError) and error.status_code == 409:
+            typer.echo(
+                f"Cancel the job with `gev {provider} cancel --job-id {identifier} "
+                f"--server {address}`, "
+                "then delete it, or wait for processing to finish before deleting it.",
+                err=True,
+            )
         raise typer.Exit(1) from None
     _report(snapshot, cancel=operation == "cancel")

@@ -13,17 +13,22 @@ export function HomePage() {
   const history = useTrials('all')
   const [view, show] = useScreenView('inspector')
   const count = history.trials.length
-  return <Screen title={t('home.title')} crumbs={[{ label: t('home.title') }]} view={view} onView={show} switcher={{ stage: <>{t('home.history')}{' '}<span className="view-count">{count}</span></>, inspector: t('home.models') }}>
+  // Until the first list arrives there is no count to show, and an empty history is not yet known (SP-GEVANNI-128).
+  const counted = count > 0 || !history.loading
+  const shownCount = counted ? <>{' '}<span className="view-count">{count}</span></> : null
+  return <Screen title={t('home.title')} crumbs={[{ label: t('home.title') }]} view={view} onView={show} switcher={{ stage: <>{t('home.history')}{shownCount}</>, inspector: t('home.models') }}>
     <main className="history-panel">
       <section aria-labelledby="history-heading">
         <div className="history-heading">
-          <h1 id="history-heading">{t('home.history')}{' '}<span className="history-count">{count}</span></h1>
+          <h1 id="history-heading">{t('home.history')}{counted && <>{' '}<span className="history-count">{count}</span></>}</h1>
           <Button size="small" variant="ghost" disabled={history.loading} onClick={() => void history.reload()}>{t('actions.refresh')}</Button>
         </div>
         {history.error && <p className="ui-error ui-message history-error" role="alert">{history.error}</p>}
         {count
           ? <JobTiles trials={history.trials} />
-          : <div className="trial-history" aria-busy={history.loading}><EmptyState title={history.loading ? t('home.loading') : t('home.empty')} description={t('home.emptyDescription')} /></div>}
+          : history.loading
+            ? <p className="ui-description history-loading" role="status">{t('home.loading')}</p>
+            : <div className="trial-history"><EmptyState title={t('home.empty')} description={t('home.emptyDescription')} /></div>}
       </section>
     </main>
     <RecentModels trials={history.trials} loading={history.loading} />

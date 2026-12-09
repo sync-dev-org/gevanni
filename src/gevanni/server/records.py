@@ -52,8 +52,8 @@ def collect_result(attempt, result, *, submitted_at=None):
     return {k: copy.deepcopy(v) for k, v in result.items() if k not in {"reference", "request_id"}}
 
 
-def task_operation(task, *, retry_failed=False):
-    if task["status"] == "completed":
+def task_operation(task, *, retry_failed=False, recover=False):
+    if task["status"] == "completed" or recover and task["status"] in CONFIRMED_FAILURE:
         return "skip"
     result = task["provider_result"]
     attempt = task["attempts"][-1] if task["attempts"] else None

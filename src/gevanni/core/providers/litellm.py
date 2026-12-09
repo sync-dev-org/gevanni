@@ -117,6 +117,15 @@ class LiteLLMConfig:
         return LiteLLMConfig(api_key=key, base_url=base_url.rstrip("/") + "/")
 
 
+# Omni through litellm waits for the video in the creating request. A litellm proxy before
+# v1.111.0 sends ``GET v1beta/interactions/{id}`` to Google AI Studio without the accepted
+# deployment's credentials, so a background interaction cannot be polled; a synchronous
+# interaction returns its outputs in the create response instead. The schema stays Omni's.
+class LiteLLMOmniFlash(OmniFlash):
+    model_config = {**OmniFlash.model_config, "title": "OmniFlash"}
+    background = False
+
+
 class LiteLLMProvider(GoogleInteractionsProvider):
     """Send Omni as an Interaction and image models to the OpenAI Images paths.
 
@@ -134,7 +143,7 @@ class LiteLLMProvider(GoogleInteractionsProvider):
             NanoBanana,
             ProImage,
             FlashLiteImage,
-            OmniFlash,
+            LiteLLMOmniFlash,
             GPTImage25Sunburst,
             GPTImage25Flare,
             GPTImage2,

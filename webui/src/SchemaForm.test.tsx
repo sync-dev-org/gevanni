@@ -10,6 +10,70 @@ import falEdit from './fixtures/fal-edit.json'
 import { json, uploadedInput } from './testApi'
 import type { ErrorSchema, RJSFSchema } from '@rjsf/utils'
 
+// A field that takes a stored input as well as a path (SP-GEVANNI-106), as the REST API's schemas show one.
+const storedInputOptions = (((falEdit as RJSFSchema).properties!.image_urls as RJSFSchema).items as RJSFSchema).anyOf!
+function storedInput(title: string, extra: RJSFSchema = {}): RJSFSchema {
+  return { title, anyOf: storedInputOptions, ...extra }
+}
+// Whether `later` comes after `earlier` in the page, as a reader meets them.
+function follows(earlier: Element, later: Element) {
+  return Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
+}
+
+test('[SP-GEVANNI-88] every field shows its description under its name, whatever control it uses', () => {
+  render(<SchemaForm schema={{ type: 'object', properties: {
+    prompt: { type: 'string', title: 'Prompt', description: 'What to draw.' },
+    resolution: { type: 'string', title: 'Resolution', enum: ['480P', '768P'], default: '768P', description: 'The output height.' },
+    safety: { type: 'boolean', title: 'Enable Safety Checker', default: true, description: 'Checks the output.' },
+    audio: storedInput('Target Audio', { default: null, anyOf: [...storedInputOptions, { type: 'null' }], description: 'An audio clip to keep.' }),
+    references: { type: 'array', title: 'Reference Images', items: { anyOf: storedInputOptions }, description: 'Images to refer to.' },
+  } }} value={{}} onChange={vi.fn()} />)
+  for (const [name, description] of [
+    ['Prompt', 'What to draw.'],
+    ['Resolution', 'The output height.'],
+    ['Enable Safety Checker', 'Checks the output.'],
+    ['Target Audio', 'An audio clip to keep.'],
+    ['Reference Images', 'Images to refer to.'],
+  ]) {
+    expect(follows(screen.getByText(name), screen.getByText(description)), `${description} follows ${name}`).toBe(true)
+  }
+})
+
+test('[SP-GEVANNI-88] the description of the whole parameter object appears once', () => {
+  render(<SchemaForm schema={{ type: 'object', description: 'Proteus video enhancement.', properties: { prompt: { type: 'string', title: 'Prompt' } } }} value={{}} onChange={vi.fn()} />)
+  expect(screen.getAllByText('Proteus video enhancement.')).toHaveLength(1)
+})
+
+test('[SP-GEVANNI-88] an optional object without a title is chosen between Not set and the object, not numbered options', async () => {
+  render(<EditingForm schema={{
+    type: 'object',
+    $defs: { ExternalStorage: { type: 'object', title: 'ExternalStorage', properties: { bucket: { type: 'string', title: 'Bucket' } }, required: ['bucket'] } },
+    properties: { destination_external: { default: null, anyOf: [{ $ref: '#/$defs/ExternalStorage' }, { type: 'null' }] } },
+  }} />)
+  const select = screen.getByRole('combobox', { name: 'destination_external' })
+  expect(select.textContent).toContain('Not set')
+  expect(screen.queryByText(/option \d/i)).toBeNull()
+  expect(screen.queryByText(/ format$/)).toBeNull()
+  await userEvent.click(select)
+  expect((await screen.findAllByRole('option')).map(option => option.textContent?.replace('✓', ''))).toEqual(['ExternalStorage', 'Not set'])
+  await userEvent.click(screen.getByRole('option', { name: 'ExternalStorage' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Bucket' }), 'renders')
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).destination_external).toEqual({ bucket: 'renders' })
+})
+
+test('[SP-GEVANNI-89] only a field that takes a stored input offers an upload, whatever the names of the others', () => {
+  render(<SchemaForm schema={{ type: 'object', properties: {
+    audio_bitrate: { type: 'string', title: 'Audio Bitrate' },
+    video_bitrate: { anyOf: [{ type: 'string' }, { type: 'null' }], default: null, title: 'Video Bitrate' },
+    video_profile: { type: 'string', title: 'Video Profile' },
+    webhook_url: { anyOf: [{ type: 'string' }, { type: 'null' }], default: null, title: 'Webhook Url' },
+    source_path: storedInput('Source Path'),
+  } }} value={{}} onChange={vi.fn()} />)
+  expect(screen.getByLabelText('Upload file for Source Path')).toBeTruthy()
+  for (const name of ['Audio Bitrate', 'Video Bitrate', 'Video Profile', 'Webhook Url']) expect(screen.queryByLabelText(`Upload file for ${name}`), name).toBeNull()
+  expect(screen.getAllByText('Upload file')).toHaveLength(1)
+})
+
 test('[SP-GEVANNI-88] React 19 renders the schema form and returns edited parameters', async () => {
   const onChange = vi.fn()
   render(<SchemaForm schema={{ type: 'object', properties: { prompt: { type: 'string', title: 'Prompt' } } }} value={{ prompt: 'Bird' }} onChange={onChange} />)
@@ -145,7 +209,7 @@ test('[SP-GEVANNI-89] an upload finishing after a model change cannot alter the 
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { finish = resolve })))
   const previous = vi.fn()
   const current = vi.fn()
-  const schema: RJSFSchema = { type: 'object', properties: { image_url: { type: 'string', title: 'Image' } } }
+  const schema: RJSFSchema = { type: 'object', properties: { image_url: storedInput('Image') } }
   const { rerender } = render(<SchemaForm key="previous" schema={schema} value={{}} onChange={previous} />)
   await userEvent.upload(screen.getByLabelText('Upload file for Image'), new File(['image'], 'image.png'))
   rerender(<SchemaForm key="current" schema={schema} value={{ image_url: 'uploads/current.png' }} onChange={current} />)
@@ -159,7 +223,7 @@ test('[SP-GEVANNI-89] an upload finishing after a model change cannot alter the 
 test('[SP-GEVANNI-89] uploading an input puts the returned descriptor object into the corresponding parameter', async () => {
   const api = vi.fn(async (_url: string, _init?: RequestInit) => json({ input: uploadedInput, size_bytes: 5 }, 201))
   vi.stubGlobal('fetch', api)
-  render(<EditingForm schema={{ type: 'object', properties: { image_url: { type: 'string', title: 'Image' } } }} />)
+  render(<EditingForm schema={{ type: 'object', properties: { image_url: storedInput('Image') } }} />)
   const file = new File(['image'], 'reference.png', { type: 'image/png' })
   await userEvent.upload(screen.getByLabelText('Upload file for Image'), file)
   await waitFor(() => expect(JSON.parse(screen.getByTestId('parameters').textContent!).image_url).toEqual(uploadedInput))
@@ -207,8 +271,22 @@ test('[SP-GEVANNI-88] an optional object stays null until selected even when its
   await userEvent.type(screen.getByRole('textbox', { name: 'Prompt' }), 'A bird')
   expect(JSON.parse(screen.getByTestId('parameters').textContent!).external).toBeNull()
   expect(screen.queryByRole('textbox', { name: 'Role' })).toBeNull()
-  await userEvent.click(screen.getByRole('combobox', { name: 'External format' }))
+  await userEvent.click(screen.getByRole('combobox', { name: 'External' }))
   await userEvent.click(await screen.findByRole('option', { name: 'Connection' }))
   await userEvent.type(screen.getByRole('textbox', { name: 'Role' }), 'example-role')
   expect(JSON.parse(screen.getByTestId('parameters').textContent!).external).toEqual({ provider: 's3', role: 'example-role' })
+})
+
+test('[SP-GEVANNI-88] long text fields are multi-line by their declared length or their exact name, and other text fields are one line', () => {
+  render(<SchemaForm schema={{ type: 'object', properties: {
+    prompt: { type: 'string', title: 'Prompt' },
+    system_instruction: { anyOf: [{ type: 'string' }, { type: 'null' }], default: null, title: 'System Instruction' },
+    caption: { type: 'string', maxLength: 2000, title: 'Caption' },
+    prompt_expansion_mode: { type: 'string', default: 'balanced', title: 'Prompt Expansion Mode' },
+    style_instructions_short: { type: 'string', maxLength: 80, title: 'Style Note' },
+    video_profile: { type: 'string', title: 'Video Profile' },
+  } }} value={{}} onChange={vi.fn()} />)
+  const tag = (name: string) => screen.getByRole('textbox', { name }).tagName
+  expect(['Prompt', 'System Instruction', 'Caption'].map(tag)).toEqual(['TEXTAREA', 'TEXTAREA', 'TEXTAREA'])
+  expect(['Prompt Expansion Mode', 'Style Note', 'Video Profile'].map(tag)).toEqual(['INPUT', 'INPUT', 'INPUT'])
 })

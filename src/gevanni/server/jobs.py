@@ -114,7 +114,7 @@ class JobService:
                     retry_failed=retry_failed,
                 )
                 for task in record["tasks"]
-                if task["status"] != "completed"
+                if task_operation(task, recover=not retrieve_only and not retry_failed) != "skip"
             ),
             return_exceptions=True,
         )
@@ -125,7 +125,7 @@ class JobService:
 
     def start(self):
         for record in self.store.records.values():
-            if any(t["status"] != "completed" for t in record["tasks"]):
+            if any(task_operation(t, recover=True) != "skip" for t in record["tasks"]):
                 self.schedule(record)
 
     def snapshot(self, identifier):

@@ -20,7 +20,8 @@
     "newJob": "New job",
     "generate": "Generate",
     "sending": "Sending…",
-    "exportJson": "Export JSON",
+    "exportJobJson": "Export job JSON",
+    "exportFormJson": "Export form JSON",
     "openResult": "Open result",
     "reuse": "Reuse settings",
     "fetch": "Fetch results",
@@ -131,7 +132,8 @@
     "provider": "There is no provider “{{provider}}”.",
     "model": "{{provider}} has no model “{{model}}”.",
     "job": "There is no record of job “{{id}}”.",
-    "home": "Back to Home"
+    "home": "Back to Home",
+    "models": "Browse models"
   },
   "credentials": {
     "missing": "No credentials",
@@ -201,5 +203,11 @@
   "errors": {
     "requestFailed": "Request failed ({{status}}).",
     "generic": "Something went wrong. Please try again."
+  },
+  "removeJob": {
+    "title": "Remove this job?",
+    "description": "The job leaves the history and its result page closes. Files already in the store and files you downloaded stay where they are.",
+    "keep": "Keep",
+    "confirm": "Remove job"
   }
 }

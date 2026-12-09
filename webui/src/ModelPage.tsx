@@ -5,7 +5,7 @@ import { useCatalog, useModels } from './catalog'
 import { JobEditor } from './JobEditor'
 import { ModelName } from './ModelName'
 import { NotFound } from './NotFound'
-import { jobPath, readModelPath, type ScreenState } from './routes'
+import { jobPath, modelsPath, readModelPath, type ScreenState } from './routes'
 import { Screen, useScreenView } from './Screen'
 import { TrialHistory } from './TrialHistory'
 import { useJobDraft } from './useJobDraft'
@@ -32,7 +32,7 @@ function ModelCheck({ provider, model }: { provider: string; model: string }) {
   const models = useModels(known ? provider : null)
   if (!model) return <NotFound />
   if (providers && !known) return <NotFound message={t('notFound.provider', { provider })} />
-  if (models && !models.includes(model)) return <NotFound message={t('notFound.model', { provider, model })} />
+  if (models && !models.includes(model)) return <NotFound message={t('notFound.model', { provider, model })} models={modelsPath({ query: '', providers: [provider] })} />
   if (!models) return <Screen title={model} crumbs={[{ label: provider }, { label: <ModelName id={model} /> }]}>
     <main className="history-panel">{credentials(provider) === 'unknown'
       ? <div role="alert"><EmptyState icon="warning" title={t('credentials.listUnavailable')} description={t('credentials.unknownFor', { provider })} action={<Button onClick={reloadProviders}>{t('actions.reloadProviders')}</Button>} /></div>

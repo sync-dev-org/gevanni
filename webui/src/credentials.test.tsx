@@ -41,7 +41,7 @@ test('[SP-GEVANNI-138] the model page and the result page of a provider without 
     await waitFor(() => expect(button(form, 'Generate').disabled).toBe(true))
     const reason = within(form).getByText(missing)
     expect(button(form, 'Generate').getAttribute('aria-describedby')).toBe(reason.id)
-    expect(button(form, 'Export JSON').disabled).toBe(false)
+    expect(button(form, 'Export form JSON').disabled).toBe(false)
     // Pressing Enter in a field submits the form, and that does not send either.
     fireEvent.submit(form)
     await new Promise(resolve => setTimeout(resolve, 0))
@@ -88,7 +88,7 @@ test('[SP-GEVANNI-138] when the provider list cannot be read, the result page sa
   const reason = await within(form).findByText(unknown)
   expect(button(form, 'Generate').disabled).toBe(true)
   expect(button(form, 'Generate').getAttribute('aria-describedby')).toBe(reason.id)
-  expect(button(form, 'Export JSON').disabled).toBe(false)
+  expect(button(form, 'Export form JSON').disabled).toBe(false)
   fireEvent.submit(form)
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(sends(api)).toEqual([])
@@ -157,4 +157,39 @@ test('[SP-GEVANNI-138] the top page\'s recently used models and the Models scree
   const rows = within(list).getAllByRole('link')
   expect(rows.filter(row => within(row).queryByText('No credentials')).map(row => row.getAttribute('href'))).toEqual(rows.map(row => row.getAttribute('href')).filter(href => href!.startsWith('/models/fal/')))
   expect(rows.filter(row => row.getAttribute('href')!.startsWith('/models/fal/'))).toHaveLength(3)
+})
+
+test('[SP-GEVANNI-138] the reason a model page cannot send comes before the form\'s fields', async () => {
+  mockApi([used('stored', 'fal', imageModel)], providersWith({ fal: false, openai: true }))
+  for (const path of [imageModelPath, '/jobs/stored']) {
+    cleanup()
+    renderAt(path)
+    const form = await editor()
+    const reason = await within(form).findByText(missing)
+    const prompt = within(form).getByRole('textbox', { name: /^Prompt/ })
+    expect(Boolean(reason.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING), path).toBe(true)
+  }
+})
+
+test('[SP-GEVANNI-138] a provider without credentials is marked once on its Models group and quietly on each model, as on the recently used models', async () => {
+  mockApi([used('image', 'fal', imageModel), used('luna', 'openai', 'gpt-6-luna')], providersWith({ fal: false, openai: true }))
+  renderAt('/')
+  const recent = await screen.findByRole('region', { name: 'Recently used' })
+  await waitFor(() => expect(within(recent).getAllByRole('link')).toHaveLength(2))
+  const falItem = within(recent).getAllByRole('link').find(link => link.getAttribute('href') === imageModelPath)!
+  await waitFor(() => expect(within(falItem).getByText('No credentials')).toBeTruthy())
+  // A status badge on every row repeats the same fact; the row keeps it as text for assistive technology and a mark.
+  expect(falItem.querySelector('.ui-status')).toBeNull()
+
+  await userEvent.click(within(screen.getByRole('navigation', { name: 'Menu' })).getByRole('link', { name: 'Models' }))
+  const list = await screen.findByRole('region', { name: 'Models by provider' })
+  const fal = await waitFor(() => within(list).getAllByRole('heading', { level: 3 }).find(heading => heading.textContent?.startsWith('fal'))!)
+  expect(within(fal).getByText('No credentials')).toBeTruthy()
+  await userEvent.click(within(fal).getByRole('button'))
+  const rows = within(list).getAllByRole('link').filter(row => row.getAttribute('href')!.startsWith('/models/fal/'))
+  expect(rows).toHaveLength(3)
+  for (const row of rows) {
+    expect(within(row).getByText('No credentials')).toBeTruthy()
+    expect(row.querySelector('.ui-status')).toBeNull()
+  }
 })

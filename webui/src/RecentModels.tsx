@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { useCatalog } from './catalog'
-import { CredentialsBadge } from './Credentials'
+import { CredentialsMark } from './Credentials'
 import { formatDateTime } from './i18n/format'
 import { ModelName } from './ModelName'
 import { modelPath, modelsPath, SCREEN_ROUTES } from './routes'
@@ -38,14 +38,13 @@ export function RecentModels({ trials, loading }: { trials: Trial[]; loading: bo
       <h3 id="recent-heading">{t('home.recent')}</h3>
       {recent.length
         ? <ul className="recent-list">{recent.map(({ provider, model, jobs, lastUsed }) => <li key={usageKey(provider, model)}>
-          <Link className="recent-model" to={modelPath(provider, model)}>
-            <span className="recent-model-name"><ModelName id={model} /></span>
+          <Link className="recent-model" to={modelPath(provider, model)} data-credentials={credentials(provider) === 'missing' ? 'missing' : undefined}>
+            <span className="recent-model-name"><ModelName id={model} />{credentials(provider) === 'missing' && <CredentialsMark provider={provider} />}</span>
             <span className="recent-model-facts">
               <span>{provider}</span>
               <span>{t('models.jobs', { count: jobs })}</span>
               {lastUsed && <time dateTime={lastUsed}>{formatDateTime(lastUsed)}</time>}
             </span>
-            {credentials(provider) === 'missing' && <CredentialsBadge provider={provider} />}
           </Link>
         </li>)}</ul>
         : <p className="ui-description recent-empty" role={loading ? 'status' : undefined}>{loading ? t('home.loading') : t('home.recentEmpty')}</p>}

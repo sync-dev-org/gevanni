@@ -8,6 +8,7 @@ import { formatDate, formatTime } from './i18n/format'
 import { statusTone, useStatusLabel } from './status'
 import type { Job, Task, Trial } from './types'
 import { Button } from './ui/Button'
+import { ConfirmDialog } from './ui/ConfirmDialog'
 import { EmptyState, StatusBadge } from './ui/Display'
 import { jobPath } from './routes'
 import type { Operation } from './useTrials'
@@ -36,6 +37,9 @@ export function TrialHistory({ trials, busy, loading, onRestore, onAction }: Pro
   </div>
 }
 
+// The job states in which the service may still be working on a task: processing, or interrupted by a restart.
+function cancellable(status: string) { return status === 'running' || status === 'interrupted' }
+
 type EntryProps = { trial: Trial; previous?: Job; busy: boolean; linked?: boolean; onRestore: () => void; onAction: (operation: Operation) => void }
 
 // One job: its slate, results, sent settings and operations. `linked` adds the way to its result page (SP-GEVANNI-128).
@@ -61,13 +65,16 @@ export function TrialEntry({ trial, previous, busy, linked, onRestore, onAction 
       <div className="trial-actions-group">
         {linked && <Button size="small" render={<Link to={jobPath(trial.id)} />}>{t('actions.openResult')}</Button>}
         <Button size="small" disabled={!trial.job || busy} onClick={onRestore}>{t('actions.reuse')}</Button>
-        <Button size="small" variant="ghost" disabled={!trial.job || busy} onClick={() => trial.job && exportJob(trial.job)}>{t('actions.exportJson')}</Button>
+        <Button size="small" variant="ghost" disabled={!trial.job || busy} onClick={() => trial.job && exportJob(trial.job)}>{t('actions.exportJobJson')}</Button>
       </div>
       <div className="trial-actions-group">
         {trial.status === 'interrupted' && <Button size="small" disabled={busy} onClick={() => onAction('fetch')}>{t('actions.fetch')}</Button>}
         {trial.status !== 'completed' && <Button size="small" variant="ghost" disabled={busy || trial.status === 'running'} onClick={() => onAction('retry')}>{t('actions.retry')}</Button>}
-        <Button size="small" variant="ghost" disabled={busy} onClick={() => onAction('cancel')}>{t('actions.cancel')}</Button>
-        <Button size="small" variant="ghost" disabled={busy} onClick={() => onAction('delete')}>{t('actions.remove')}</Button>
+        {/* Only a job whose tasks may still be at work has anything to cancel (SP-GEVANNI-90). */}
+        {cancellable(trial.status) && <Button size="small" variant="ghost" disabled={busy} onClick={() => onAction('cancel')}>{t('actions.cancel')}</Button>}
+        <ConfirmDialog trigger={<Button size="small" variant="ghost" disabled={busy}>{t('actions.remove')}</Button>}
+          title={t('removeJob.title')} description={t('removeJob.description')} cancelLabel={t('removeJob.keep')} confirmLabel={t('removeJob.confirm')}
+          onConfirm={() => onAction('delete')} />
       </div>
     </footer>
   </article>

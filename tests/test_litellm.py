@@ -113,7 +113,10 @@ def test_litellm_offers_the_listed_models_with_the_gemini_and_openai_definitions
     litellm = registered["litellm"]
     assert tuple(litellm.models) == MODELS
     for model in INTERACTIONS_MODELS:
-        assert litellm.model_for(model) is registered["gemini"].model_for(model)
+        # Same fields, defaults, ranges and validation as gev gemini; only the request mode differs.
+        shared = registered["gemini"].model_for(model)
+        assert issubclass(litellm.model_for(model), shared)
+        assert litellm.model_for(model).model_json_schema() == shared.model_json_schema()
     for model in GEMINI_IMAGE_MODELS:
         schema = litellm.model_for(model).model_json_schema()
         assert set(schema["properties"]) == {"prompt", "n", "aspect_ratio", "image_size"}
@@ -281,7 +284,11 @@ def test_interactions_models_send_the_gemini_request_with_the_google_key_header(
     _, requests = sent_requests("litellm", job, respond)
     create = requests[0]
     assert (create.method, str(create.url)) == ("POST", "https://litellm.test/v1beta/interactions")
-    assert json.loads(create.content) == json.loads(gemini[0].content)
+    expected = json.loads(gemini[0].content)
+    # litellm waits for Omni in the creating request instead of storing a background interaction.
+    expected.pop("background", None)
+    expected.pop("store", None)
+    assert json.loads(create.content) == expected
     assert create.headers["x-goog-api-key"] == KEY
     assert "authorization" not in create.headers
     assert "x-litellm-model" not in create.headers
@@ -693,3 +700,19 @@ def test_gemini_edits_reject_invalid_image_sources_before_http(tmp_path, model, 
             Job(app_id=model + "/edit", parameters={"prompt": "A robot", "image": inputs[source]})
         )
     assert "Unknown model" not in repr(caught.value.issues)
+
+
+@pytest.mark.req("SP-GEVANNI-152")
+def test_omni_waits_for_the_video_in_the_creating_request_without_polling(raw_response):
+    """Omni through litellm is created synchronously and its video comes from the create reply."""
+
+    def respond(request):
+        assert request.method == "POST" and request.url.path == "/v1beta/interactions"
+        return httpx.Response(200, json=raw_response("video_get"))
+
+    job = Job(app_id="gemini-omni-1.2-flash", parameters={"prompt": "A camera"})
+    result, requests = sent_requests("litellm", job, respond)
+    body = json.loads(requests[0].content)
+    assert "background" not in body and "store" not in body
+    assert [(r.method, r.url.path) for r in requests] == [("POST", "/v1beta/interactions")]
+    assert (result.status, result.artifacts[0].mime_type) == ("completed", "video/mp4")

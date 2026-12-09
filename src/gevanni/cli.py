@@ -288,6 +288,23 @@ def _provider_app(provider_type: type[Provider]) -> typer.Typer:
 
     @commands.command(
         help=_help(
+            "Delete one job from the service's history and print its job ID.",
+            f"  {prefix} delete --job-id JOB_ID\n"
+            f"  {prefix} delete --job-id JOB_ID --server {DEFAULT_SERVER}",
+            f"  {prefix} cancel --help    Cancel unfinished tasks before deleting.\n"
+            f"  {prefix} fetch --help     Check whether processing has finished.",
+            tips="Deletion removes job, task, and artifact records. Files in the service "
+            "store are preserved. Use the service acceptance ID, not the provider request_id.\n"
+            "If the service is processing the job, cancel it first or wait for processing "
+            "to finish, then delete it. If the job is not found, check the job ID and --server.",
+        )
+    )
+    def delete(job_id: JobId, server: Server = None) -> None:
+        """Delete one service job using its acceptance ID."""
+        service_command(provider_type.name, "delete", server=server, job_id=job_id)
+
+    @commands.command(
+        help=_help(
             "Copy a job's stored artifacts to a directory on the service host "
             "and print JSON paths.",
             f"  {prefix} export --job-id JOB_ID --directory exports",

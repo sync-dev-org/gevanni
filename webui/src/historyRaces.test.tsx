@@ -30,6 +30,11 @@ function operationCount(api: ReturnType<typeof mockApi>, path: string, method = 
 async function click(name: string, trialId?: string) {
   await act(async () => { fireEvent.click((trialId ? within(row(trialId)) : screen).getByRole('button', { name })) })
 }
+// Removing a job asks first; the confirmation sends the deletion (SP-GEVANNI-90).
+async function removeJob(trialId: string) {
+  await click('Remove', trialId)
+  await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove job' })) })
+}
 async function tick(ms = 1500) { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 async function answer(gate: ReturnType<typeof deferred>, response: Response) { await act(async () => { gate.resolve(response) }) }
 function replace(record: Trial, status: string) { Object.assign(record, trial(record.id, status, record.accepted_at)) }
@@ -69,7 +74,7 @@ test('[SP-GEVANNI-86] a delayed manual refresh cannot restore a deleted trial', 
   const api = mockApi([record], url => isJobList(url) && ++reads === 2 ? gate.promise : undefined)
   await act(async () => { renderAt(imageModelPath) })
   await click('Refresh')
-  await click('Remove', 'victim')
+  await removeJob('victim')
   expect(ids()).toEqual([])
   await answer(gate, stale)
   expect(ids()).toEqual([])
@@ -186,7 +191,7 @@ test('[SP-GEVANNI-90] operations on different trials can finish in reverse order
     return undefined
   })
   await act(async () => { renderAt(imageModelPath) })
-  await click('Remove', 'delete-a')
+  await removeJob('delete-a')
   await click('Fetch results', 'fetch-b')
   replace(b, 'completed')
   await answer(fetchResult, json(b))
@@ -208,7 +213,8 @@ test.each(['delete-409', 'cancel-network'] as const)('[SP-GEVANNI-90] %s keeps h
     return undefined
   })
   await act(async () => { renderAt(imageModelPath) })
-  await click(failure === 'delete-409' ? 'Remove' : 'Cancel', 'keep')
+  if (failure === 'delete-409') await removeJob('keep')
+  else await click('Cancel', 'keep')
   expect(ids()).toEqual(['keep'])
   expect(screen.getByRole('alert').textContent).toBe(message)
   replace(record, 'completed')
@@ -259,7 +265,8 @@ test('[SP-GEVANNI-90] busy controls prevent sending the same trial operation twi
   expect(operationCount(api, '/api/jobs/once/cancel')).toBe(1)
   replace(record, 'cancelled')
   await answer(gate, json(record))
-  expect((within(row('once')).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(false)
+  // The cancelled job has nothing left to cancel; its other operations are no longer busy.
+  expect((within(row('once')).getByRole('button', { name: 'Remove' }) as HTMLButtonElement).disabled).toBe(false)
 })
 
 test('[SP-GEVANNI-90] unmount stops a delayed list without starting further requests', async () => {

@@ -3,7 +3,7 @@ import { Collapsible } from '@base-ui/react/collapsible'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router'
 import { useCatalog } from './catalog'
-import { CredentialsBadge } from './Credentials'
+import { CredentialsBadge, CredentialsMark } from './Credentials'
 import { formatDateTime } from './i18n/format'
 import { ModelName } from './ModelName'
 import { modelFilterSearch, modelPath, readModelFilter, type ModelFilter } from './routes'
@@ -103,7 +103,7 @@ type GroupProps = {
 }
 
 // One provider's models. Groups start closed; while a search or a chip narrows the list, the groups with a match stay
-// open.
+// open. The group's heading says once when the service lacks its credentials; each row marks it quietly.
 function ModelGroup({ provider, all, rows, open, filtering, lacksCredentials, onOpenChange }: GroupProps) {
   const { t } = useTranslation('playground')
   return <Collapsible.Root className="model-group" open={open} onOpenChange={onOpenChange}>
@@ -117,10 +117,9 @@ function ModelGroup({ provider, all, rows, open, filtering, lacksCredentials, on
       {all === undefined
         ? <p className="ui-description" role="status">{t('models.loading')}</p>
         : <ul className="model-rows">{rows.map(({ model, usage }) => <li key={model}>
-          <Link className="model-row" to={modelPath(provider, model)}>
-            <span className="model-row-name"><ModelName id={model} /></span>
+          <Link className="model-row" to={modelPath(provider, model)} data-credentials={lacksCredentials ? 'missing' : undefined}>
+            <span className="model-row-name"><ModelName id={model} />{lacksCredentials && <CredentialsMark provider={provider} />}</span>
             <span className="model-row-provider">{provider}</span>
-            {lacksCredentials && <CredentialsBadge provider={provider} />}
             <span className="model-row-jobs">{t('models.jobs', { count: usage?.jobs ?? 0 })}</span>
             <span className="model-row-used">{usage?.lastUsed
               ? <><span className="sr-only">{t('models.lastUsed')} </span><time dateTime={usage.lastUsed}>{formatDateTime(usage.lastUsed)}</time></>

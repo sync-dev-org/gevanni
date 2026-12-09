@@ -39,7 +39,7 @@ test('[SP-GEVANNI-88] restored nullable parameters keep nulls and typed values i
     expect(screen.getByRole('combobox', { name: 'Thinking Level' }).textContent).toContain('high')
     expect(screen.getByRole('checkbox', { name: 'Use Cache' }).getAttribute('aria-checked')).toBe('false')
     const editor = screen.getByRole('form', { name: 'Job editor' })
-    fireEvent.click(within(editor).getByRole('button', { name: 'Export JSON' }))
+    fireEvent.click(within(editor).getByRole('button', { name: 'Export form JSON' }))
     expect(JSON.parse(await blobText(blobs[0]))).toEqual(record.job)
     fireEvent.change(seed, { target: { value: '' } })
     await choose('Aspect Ratio', 'Not set')
@@ -48,7 +48,7 @@ test('[SP-GEVANNI-88] restored nullable parameters keep nulls and typed values i
     fireEvent.change(screen.getByRole('textbox', { name: 'System Instruction' }), { target: { value: 'Be concise' } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'Use Cache' }))
     const edited = { ...record.job, parameters: { ...record.job!.parameters, seed: null, aspect_ratio: null, thinking_level: null, system_instruction: 'Be concise', use_cache: true } }
-    fireEvent.click(within(editor).getByRole('button', { name: 'Export JSON' }))
+    fireEvent.click(within(editor).getByRole('button', { name: 'Export form JSON' }))
     expect(JSON.parse(await blobText(blobs[1]))).toEqual(edited)
     fireEvent.click(within(editor).getByRole('button', { name: 'Generate' }))
     await screen.findByText('submitted', { exact: true })
@@ -139,6 +139,7 @@ test('[SP-GEVANNI-90] cancel and delete update the model\'s history through the 
   expect(await within(rows[1]).findAllByText('Cancelled', { exact: true })).toHaveLength(2)
   expect(api.mock.calls.some(([url, init]) => url === '/api/jobs/oldest/cancel' && init?.method === 'POST')).toBe(true)
   await userEvent.click(within(rows[1]).getByRole('button', { name: 'Remove' }))
+  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove job' }))
   await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(1))
   expect(api.mock.calls.some(([url, init]) => url === '/api/jobs/oldest' && init?.method === 'DELETE')).toBe(true)
 })
@@ -171,6 +172,7 @@ test('[SP-GEVANNI-90] a refused deletion keeps the trial and shows the API error
   renderAt(imageModelPath)
   await screen.findByRole('article')
   await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove job' }))
   await screen.findByText('Job is running; its record cannot be deleted')
   expect(screen.getAllByRole('article')).toHaveLength(1)
 })
@@ -187,13 +189,13 @@ test('[SP-GEVANNI-92] form and trial JSON exports contain exactly the job mappin
   await screen.findByRole('textbox', { name: /^Prompt/ })
   await userEvent.type(screen.getByRole('textbox', { name: /^Prompt/ }), 'A bird')
   const editor = screen.getByRole('form', { name: 'Job editor' })
-  await userEvent.click(within(editor).getByRole('button', { name: 'Export JSON' }))
+  await userEvent.click(within(editor).getByRole('button', { name: 'Export form JSON' }))
   await userEvent.click(within(editor).getByRole('button', { name: 'Generate' }))
   await screen.findByText('submitted', { exact: true })
   const submitted = JSON.parse(String(api.mock.calls.find(([url]) => url === '/api/providers/fal/jobs')?.[1]?.body))
   expect(JSON.parse(await blobText(blobs[0]))).toEqual(submitted)
   const saved = screen.getAllByRole('article').find(row => row.getAttribute('data-trial-id') === 'saved')!
-  await userEvent.click(within(saved).getByRole('button', { name: 'Export JSON' }))
+  await userEvent.click(within(saved).getByRole('button', { name: 'Export job JSON' }))
   expect(JSON.parse(await blobText(blobs[1]))).toEqual(savedJob)
   expect(click).toHaveBeenCalledTimes(2)
   click.mockRestore()
@@ -216,8 +218,8 @@ test('[SP-GEVANNI-89] restoring a stored input and editing the prompt preserves 
     await waitFor(() => expect((screen.getByRole('textbox', { name: /^Prompt/ }) as HTMLInputElement).value).toBe('Bird'))
     await userEvent.type(screen.getByRole('textbox', { name: /^Prompt/ }), '!')
     const editor = screen.getByRole('form', { name: 'Job editor' })
-    await userEvent.click(within(editor).getByRole('button', { name: 'Export JSON' }))
-    await userEvent.click(within(screen.getByRole('article')).getByRole('button', { name: 'Export JSON' }))
+    await userEvent.click(within(editor).getByRole('button', { name: 'Export form JSON' }))
+    await userEvent.click(within(screen.getByRole('article')).getByRole('button', { name: 'Export job JSON' }))
     expect(JSON.parse(await blobText(blobs[0])).parameters).toMatchObject({ prompt: 'Bird!', image_urls: [uploadedInput] })
     expect(JSON.parse(await blobText(blobs[1])).parameters).toEqual(record.job!.parameters)
   } finally { click.mockRestore() }
@@ -267,7 +269,7 @@ test('[SP-GEVANNI-88] clearing an optional image list omits it from both validat
   await userEvent.click(screen.getByRole('button', { name: 'Add Images' }))
   const images = screen.getByText('Images', { selector: 'legend' }).closest('fieldset')!
   await userEvent.click(within(images).getByRole('button', { name: 'Remove item 1' }))
-  await userEvent.click(screen.getByRole('button', { name: 'Export JSON' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Export form JSON' }))
   const exported = JSON.parse(await blobText(blobs[0]))
   click.mockRestore()
   await userEvent.click(screen.getByRole('button', { name: 'Generate' }))
@@ -282,4 +284,42 @@ test('[SP-GEVANNI-88] clearing an optional image list omits it from both validat
     expect(parameters.required_list).toEqual([])
     expect(parameters.default_list).toEqual(['keep'])
   }
+})
+
+test('[SP-GEVANNI-90] only a job that is processing or interrupted offers Cancel', async () => {
+  mockApi([trial('done'), trial('broken', 'failed'), trial('part', 'partial_failure'), trial('stopped', 'cancelled'), trial('live', 'running'), trial('cut', 'interrupted')])
+  renderAt(imageModelPath)
+  await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(6))
+  const offersCancel = (id: string) => Boolean(within(screen.getAllByRole('article').find(row => row.getAttribute('data-trial-id') === id)!).queryByRole('button', { name: 'Cancel' }))
+  expect(['done', 'broken', 'part', 'stopped', 'live', 'cut'].filter(offersCancel)).toEqual(['live', 'cut'])
+})
+
+test('[SP-GEVANNI-90] Remove asks before deleting a job, and keeping it sends nothing', async () => {
+  const api = mockApi([trial('newest'), trial('oldest')])
+  renderAt(imageModelPath)
+  await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(2))
+  const deletes = () => api.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([url]) => String(url))
+  const oldest = () => screen.getAllByRole('article').find(row => row.getAttribute('data-trial-id') === 'oldest')!
+
+  await userEvent.click(within(oldest()).getByRole('button', { name: 'Remove' }))
+  const question = await screen.findByRole('alertdialog', { name: 'Remove this job?' })
+  expect(deletes()).toEqual([])
+  await userEvent.click(within(question).getByRole('button', { name: 'Keep' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  expect(screen.getAllByRole('article')).toHaveLength(2)
+  expect(deletes()).toEqual([])
+
+  await userEvent.click(within(oldest()).getByRole('button', { name: 'Remove' }))
+  await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Remove this job?' })).getByRole('button', { name: 'Remove job' }))
+  await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(1))
+  expect(deletes()).toEqual(['/api/jobs/oldest'])
+})
+
+test('[SP-GEVANNI-92] the result page names its two exports by what each one writes', async () => {
+  mockApi([trial('saved')])
+  renderAt('/jobs/saved')
+  const editor = await screen.findByRole('form', { name: 'Job editor' })
+  expect(within(editor).getByRole('button', { name: 'Export form JSON' })).toBeTruthy()
+  expect(within(screen.getByRole('article')).getByRole('button', { name: 'Export job JSON' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Export JSON' })).toBeNull()
 })
