@@ -129,10 +129,9 @@ def test_video_validation_infers_the_container_from_a_borrowed_input(
     ref = descriptor(store, filename=filename, mime_type=mime_type)
     instance = Job.from_mapping(
         {
-            "app_id": "topaz/proteus",
+            "app_id": "topaz/proteus/express",
             "parameters": {
                 "source_path": ref,
-                "express": True,
                 "output_width": 128,
                 "output_height": 128,
             },
@@ -713,8 +712,8 @@ def test_fal_upload_uses_the_descriptor_filename_and_mime(
         ("openai", "gpt-transcribe", {}, "sound.mp3"),
         (
             "topaz",
-            "topaz/proteus",
-            {"express": True, "output_width": 128, "output_height": 128},
+            "topaz/proteus/express",
+            {"output_width": 128, "output_height": 128},
             "movie.mp4",
         ),
     ],

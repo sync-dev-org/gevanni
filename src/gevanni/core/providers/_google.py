@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from typing import Any, ClassVar, Literal
 from urllib.parse import quote
 
+import httpx
 from pydantic import Field
 
 from gevanni.core.errors import HTTPErrorDetails
@@ -93,6 +94,14 @@ class GoogleInteractionsProvider(Provider):
     def operation_headers(self, reference: InteractionReference) -> dict[str, str]:
         """Return headers that route retrieval and cancellation of one generation."""
         return {}
+
+    def operation_url(self, reference: InteractionReference, operation: str) -> str:
+        """Build the Interactions path on the configured host from the interaction ID.
+
+        URLs held in a reference are never followed, so credentials stay on the configured host.
+        """
+        path = f"{self.interactions_path}/{quote(reference.request_id, safe='')}"
+        return path + "/cancel" if operation == "cancel" else path
 
     @staticmethod
     def _speech_body(parameters: TTSParameters) -> dict[str, Any]:
@@ -191,7 +200,8 @@ class GoogleInteractionsProvider(Provider):
         return body
 
     @classmethod
-    def _interpret(cls, payload: Any, *, model: str | None = None) -> Interaction:
+    def _interpret(cls, response: httpx.Response, *, model: str | None = None) -> Interaction:
+        payload = response.json()
         if not isinstance(payload, dict):
             raise ValueError("Gemini response must be an interaction object")
         request_id, status = payload.get("id"), payload.get("status")
@@ -258,25 +268,25 @@ class GoogleInteractionsProvider(Provider):
         response = await self.client.request(
             "POST", self.interactions_path, json=self._request_body(parameters), create=True
         )
-        return self._interpret(response.json(), model=job.app_id)
+        return self._interpret(response, model=job.app_id)
 
     async def fetch(self, request_id: InteractionReference | str) -> Interaction:
         reference = self.operation_reference(request_id, "fetch")
         response = await self.client.request(
             "GET",
-            f"{self.interactions_path}/{quote(reference.request_id, safe='')}",
+            self.operation_url(reference, "fetch"),
             headers=self.operation_headers(reference),
             retry=True,
         )
-        return self._interpret(response.json(), model=reference.model)
+        return self._interpret(response, model=reference.model)
 
     async def cancel(self, request_id: InteractionReference | str) -> Interaction | None:
         reference = self.operation_reference(request_id, "cancel")
         response = await self.client.request(
             "POST",
-            f"{self.interactions_path}/{quote(reference.request_id, safe='')}/cancel",
+            self.operation_url(reference, "cancel"),
             headers=self.operation_headers(reference),
         )
         if not response.content:
             return None
-        return self._interpret(response.json(), model=reference.model)
+        return self._interpret(response, model=reference.model)

@@ -18,8 +18,12 @@ path = "gevanni._service_cli"
 depends_on = []
 
 [[modules]]
+path = "gevanni._skill_cli"
+depends_on = []
+
+[[modules]]
 path = "gevanni.cli"
-depends_on = ["gevanni._service_cli", "gevanni.core", "gevanni.server"]
+depends_on = ["gevanni._service_cli", "gevanni._skill_cli", "gevanni.core", "gevanni.server"]
 
 [[modules]]
 path = "gevanni.core"
@@ -344,6 +348,7 @@ depends_on = [
     "gevanni.core.jobs",
     "gevanni.core.media",
     "gevanni.core.models",
+    "gevanni.core.parameters",
     "gevanni.core.providers._google",
     "gevanni.core.providers._openai",
     "gevanni.core.providers.base",

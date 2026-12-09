@@ -4,6 +4,7 @@ import base64
 import os
 from dataclasses import dataclass, field, replace
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from pydantic import Field, ValidationInfo, field_validator
@@ -12,6 +13,7 @@ from gevanni.core.inputs import LocalFile, input_mime
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
+from gevanni.core.parameters import FlashLiteImageSize, ImageAspectRatio, ImageSize
 from gevanni.core.providers._google import GoogleInteractionsProvider, OmniFlash
 from gevanni.core.providers._openai import (
     GPTImage2,
@@ -34,6 +36,8 @@ class GeminiImage(Model):
 
     prompt: str = Field(min_length=1, max_length=32000)
     n: int = Field(default=1, ge=1, le=10, strict=True)
+    aspect_ratio: ImageAspectRatio | None = None
+    image_size: ImageSize | None = None
 
 
 class GeminiImageEdit(GeminiImage):
@@ -69,6 +73,7 @@ class ProImage(GeminiImage):
 
 class FlashLiteImage(GeminiImage):
     app_id = "gemini-3.1-flash-lite-image"
+    image_size: FlashLiteImageSize | None = None
 
 
 class NanoBananaEdit(GeminiImageEdit):
@@ -81,6 +86,7 @@ class ProImageEdit(GeminiImageEdit):
 
 class FlashLiteImageEdit(GeminiImageEdit):
     app_id = FlashLiteImage.app_id + "/edit"
+    image_size: FlashLiteImageSize | None = None
 
 
 _SIGNATURES = (
@@ -162,14 +168,33 @@ class LiteLLMProvider(GoogleInteractionsProvider):
         return {"x-goog-api-key": config.api_key}
 
     def operation_headers(self, reference: InteractionReference) -> dict[str, str]:
-        return {"x-litellm-model": reference.model}
+        return {"x-litellm-model": self._operation_model(reference)}
+
+    @staticmethod
+    def _operation_model(reference: InteractionReference) -> str:
+        for url in (reference.status_url, reference.cancel_url):
+            if url and (model := httpx.URL(url).params.get("model")):
+                return model
+        return reference.model
+
+    def operation_url(self, reference: InteractionReference, operation: str) -> str:
+        url = super().operation_url(reference, operation)
+        return str(httpx.URL(url).copy_merge_params({"model": self._operation_model(reference)}))
 
     @classmethod
-    def _interpret(cls, payload: Any, *, model: str | None = None) -> Interaction:
-        interaction = super()._interpret(payload, model=model)
-        if model is None:
-            return interaction
-        return replace(interaction, reference=replace(interaction.reference, model=model))
+    def _interpret(cls, response: httpx.Response, *, model: str | None = None) -> Interaction:
+        interaction = super()._interpret(response, model=model)
+        reference = replace(interaction.reference, model=model or interaction.reference.model)
+        if deployment := response.headers.get("x-litellm-model-id"):
+            path = f"{cls.interactions_path}/{quote(reference.request_id, safe='')}"
+            reference = replace(
+                reference,
+                status_url=str(httpx.URL(path).copy_merge_params({"model": deployment})),
+                cancel_url=str(
+                    httpx.URL(path + "/cancel").copy_merge_params({"model": deployment})
+                ),
+            )
+        return replace(interaction, reference=reference)
 
     async def create(self, job: Job, parameters: Model) -> Interaction:
         if isinstance(parameters, GeminiImage):
@@ -177,6 +202,7 @@ class LiteLLMProvider(GoogleInteractionsProvider):
                 "model": job.app_id.removesuffix("/edit"),
                 "prompt": parameters.prompt,
                 "n": parameters.n,
+                **parameters.model_dump(include={"aspect_ratio", "image_size"}, exclude_none=True),
             }
             if isinstance(parameters, GeminiImageEdit):
                 path = "images/edits"

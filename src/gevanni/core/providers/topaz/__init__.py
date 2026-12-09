@@ -16,17 +16,25 @@ from gevanni.core.models import Model
 from gevanni.core.providers.base import AcceptanceObserver, Interaction, Provider
 from gevanni.core.providers.topaz.models import (
     Astra2,
+    Astra2Express,
     Bloom2,
     BloomCreative,
     BloomRealism,
     ImageJobConfig,
     Proteus,
+    ProteusExpress,
     StarlightFast2,
+    StarlightFast2Express,
     StarlightHQ,
+    StarlightHQExpress,
     StarlightMini,
+    StarlightMiniExpress,
     StarlightPrecise25,
+    StarlightPrecise25Express,
     StarlightPrecise26,
+    StarlightPrecise26Express,
     StarlightSharp,
+    StarlightSharpExpress,
     VideoJobConfig,
 )
 from gevanni.core.results import ExternalReceipt, InteractionReference
@@ -61,15 +69,23 @@ class TopazProvider(Provider):
         for model in (
             Bloom2,
             Proteus,
+            ProteusExpress,
             Astra2,
+            Astra2Express,
             BloomCreative,
             BloomRealism,
             StarlightPrecise25,
+            StarlightPrecise25Express,
             StarlightPrecise26,
+            StarlightPrecise26Express,
             StarlightFast2,
+            StarlightFast2Express,
             StarlightHQ,
+            StarlightHQExpress,
             StarlightMini,
+            StarlightMiniExpress,
             StarlightSharp,
+            StarlightSharpExpress,
         )
     }
     status_map = {
@@ -238,7 +254,8 @@ class TopazProvider(Provider):
         *,
         on_accepted: AcceptanceObserver | None = None,
     ) -> Interaction:
-        for storage in (parameters.source_external, parameters.destination_external):
+        source_external = parameters.source_external if parameters.express else None
+        for storage in (source_external, parameters.destination_external):
             if storage is not None:
                 self.secrets.update(storage.configured_secret_values())
         payload = (
@@ -277,7 +294,7 @@ class TopazProvider(Provider):
                 upload = response.json()
                 raw = upload.get("status", "accepted")
                 urls = upload.get("urls", [])
-            if parameters.source_external is None:
+            if source_external is None:
                 results = await self._upload(parameters, urls)
                 if not parameters.express:
                     await self.client.request(

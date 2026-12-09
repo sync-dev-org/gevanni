@@ -32,6 +32,7 @@ ShowUninstDetails show
 Page custom PythonPageCreate PythonPageLeave
 Page custom ProvidersPageCreate ProvidersPageLeave
 Page custom EnvironmentPageCreate EnvironmentPageLeave
+Page custom SkillPageCreate SkillPageLeave
 Page instfiles
 UninstPage uninstConfirm
 UninstPage custom un.DataPageCreate un.DataPageLeave
@@ -67,6 +68,11 @@ Var OpenAIKey
 Var InvalidVariable
 Var RemoveDataCheck
 Var RemoveData
+Var SkillSelected
+Var SkillCheck
+Var SkillOutput
+Var SkillConfigDir
+Var GevExe
 
 ; Keep the tested versions here; the first entry is the default, including /S.
 !macro PythonVersions action
@@ -138,6 +144,7 @@ Function .onInit
   StrCpy $TopazSelected 0
   StrCpy $OpenAISelected 0
   StrCpy $LitellmSelected 0
+  StrCpy $SkillSelected ${BST_CHECKED}
 FunctionEnd
 
 Function InstallUv
@@ -309,6 +316,86 @@ Function WriteEnvironment
     SetErrorLevel 1
     Abort
   done:
+FunctionEnd
+
+Function SkillPageCreate
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 36u "The gevanni skill teaches Claude Code how to choose models, submit jobs, and retrieve generated files. Claude Code does not need to be installed yet."
+  Pop $0
+  ${NSD_CreateCheckbox} 0 46u 100% 20u "Install the gevanni skill for Claude Code"
+  Pop $SkillCheck
+  ${NSD_SetState} $SkillCheck $SkillSelected
+  ${NSD_CreateLabel} 0 78u 100% 52u "The skill is installed under CLAUDE_CONFIG_DIR when set, otherwise under your home directory in .claude\skills\gevanni. An existing skill without gevanni's ownership marker is preserved. You can also run gev skill install later."
+  Pop $0
+  nsDialogs::Show
+FunctionEnd
+
+Function SkillPageLeave
+  ${NSD_GetState} $SkillCheck $SkillSelected
+FunctionEnd
+
+Function InstallSkill
+  ; Silent installation always includes the skill. Interactive installation uses the checkbox.
+  IfSilent install_skill
+  ${If} $SkillSelected != ${BST_CHECKED}
+    Return
+  ${EndIf}
+  install_skill:
+  ; Retain the selected configuration for uninstall, even if the user's environment changes.
+  ReadEnvStr $SkillConfigDir "CLAUDE_CONFIG_DIR"
+  ${If} $SkillConfigDir == ""
+    StrCpy $SkillConfigDir "$PROFILE\.claude"
+  ${EndIf}
+  GetFullPathName $SkillConfigDir "$SkillConfigDir"
+  System::Call 'kernel32::SetEnvironmentVariableW(w "CLAUDE_CONFIG_DIR", w "$SkillConfigDir") i.r0'
+  ${If} $0 == 0
+    StrCpy $SkillOutput "Could not select the Claude Code configuration directory. Check directory permissions."
+    Goto skill_failed
+  ${EndIf}
+  nsExec::ExecToStack '"$ToolBin\gev.exe" skill install'
+  Pop $ExitCode
+  Pop $SkillOutput
+  DetailPrint "$SkillOutput"
+  ${If} $ExitCode != "0"
+    Goto skill_failed
+  ${EndIf}
+  ClearErrors
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "GevExecutable" "$ToolBin\gev.exe"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "ClaudeConfigDir" "$SkillConfigDir"
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "SkillInstalled" 1
+  IfErrors 0 skill_done
+    StrCpy $SkillOutput "The skill was installed, but its uninstall record could not be saved. Check your user registry permissions."
+  skill_failed:
+    DetailPrint "Claude Code skill installation failed. $SkillOutput"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "gevanni is installed, but Claude Code skill setup failed.$\r$\n$SkillOutput$\r$\nSee gev skill install --help, resolve the error, then run gev skill install or retry setup." /SD IDOK
+  skill_done:
+FunctionEnd
+
+Function un.RemoveSkill
+  ReadRegDWORD $0 HKCU "${UNINSTALL_KEY}" "SkillInstalled"
+  ${If} $0 == 1
+    ReadRegStr $GevExe HKCU "${UNINSTALL_KEY}" "GevExecutable"
+    ReadRegStr $SkillConfigDir HKCU "${UNINSTALL_KEY}" "ClaudeConfigDir"
+    System::Call 'kernel32::SetEnvironmentVariableW(w "CLAUDE_CONFIG_DIR", w "$SkillConfigDir") i.r0'
+    ${If} $0 == 0
+      MessageBox MB_OK|MB_ICONSTOP "Could not select the recorded Claude Code configuration. gevanni has been kept. Retry uninstalling." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    nsExec::ExecToStack '"$GevExe" skill uninstall'
+    Pop $ExitCode
+    Pop $SkillOutput
+    DetailPrint "$SkillOutput"
+    ${If} $ExitCode != "0"
+      MessageBox MB_OK|MB_ICONSTOP "Claude Code skill removal failed. gevanni has been kept.$\r$\n$SkillOutput$\r$\nResolve the error using gev skill uninstall --help, then retry uninstalling." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+  ${EndIf}
 FunctionEnd
 
 Function un.RemoveEnvironment
@@ -503,6 +590,7 @@ Section "Install"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   IfErrors registration_failed
   Call WriteEnvironment
+  Call InstallSkill
   DetailPrint "Installed. Open gevanni from the Start menu, or open a new terminal to use gev. Close the service console to stop gevanni."
   Goto done
   registration_failed:
@@ -523,6 +611,7 @@ Section "Uninstall"
       Abort
     ${EndIf}
   uv_found:
+  Call un.RemoveSkill
   nsExec::ExecToLog '"$UvExe" tool uninstall gevanni'
   !insertmacro RequireSuccess "uv tool uninstall gevanni" "Close any running gevanni console, check uv in a terminal, then retry uninstalling. Your generated files and records have not been removed."
   Call un.RemoveEnvironment

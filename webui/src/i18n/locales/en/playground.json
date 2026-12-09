@@ -159,6 +159,27 @@
     "destination": "Destination: {{destination}}",
     "cancellation": "Cancellation: {{status}}"
   },
+  "failure": {
+    "cause": "Cause",
+    "types": {
+      "api_error": "The provider’s API returned an error",
+      "job_validation": "The job is not valid"
+    },
+    "fields": {
+      "status": "Last known status",
+      "request_id": "Request ID",
+      "status_code": "HTTP status",
+      "code": "Error code",
+      "message": "Provider message",
+      "retryable": "Retryable",
+      "retry_after": "Retry after",
+      "kind": "Kind",
+      "operation": "Operation"
+    },
+    "yes": "Yes",
+    "no": "No",
+    "seconds": "{{seconds}} s"
+  },
   "settings": {
     "title": "Sent settings",
     "changes_one": "{{count}} change from this model’s previous job",

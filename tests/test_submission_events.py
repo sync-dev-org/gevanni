@@ -12,6 +12,7 @@ from gevanni.server import Job
 
 
 @pytest.mark.req("SP-GEVANNI-109")
+@pytest.mark.req("SP-GEVANNI-61")
 @pytest.mark.parametrize(
     "route,failure",
     [
@@ -50,7 +51,8 @@ def test_submitted_event_follows_all_video_requests(tmp_path, route, failure):
             raise RuntimeError("Observer storage failed")
 
     async def exercise():
-        parameters = video_parameters(source, express=route != "normal")
+        app_id = "topaz/proteus" if route == "normal" else "topaz/proteus/express"
+        parameters = video_parameters(source)
         if route == "external":
             parameters.pop("source_path")
             parameters["source_external"] = {"presigned_url": "https://store.test/source"}
@@ -62,13 +64,11 @@ def test_submitted_event_follows_all_video_requests(tmp_path, route, failure):
         ) as session:
             if failure and route != "external":
                 with pytest.raises(AcceptedInteractionError) as caught:
-                    await session.run(
-                        Job(app_id="topaz/proteus", parameters=parameters), on_event=observe
-                    )
+                    await session.run(Job(app_id=app_id, parameters=parameters), on_event=observe)
                 assert caught.value.request_id == "video"
             else:
                 result = await session.run(
-                    Job(app_id="topaz/proteus", parameters=parameters), on_event=observe
+                    Job(app_id=app_id, parameters=parameters), on_event=observe
                 )
                 assert result.request_id == "video"
                 assert result.status == "failed"
@@ -76,8 +76,8 @@ def test_submitted_event_follows_all_video_requests(tmp_path, route, failure):
         expected = 0 if failure and route != "external" else 1
         assert len(submitted) == expected
         if expected:
-            assert submitted[0].job.app_id == "topaz/proteus"
-            assert submitted[0].result.reference.model == "topaz/proteus"
+            assert submitted[0].job.app_id == app_id
+            assert submitted[0].result.reference.model == app_id
             assert (
                 checkpoints[0][-1]
                 == (

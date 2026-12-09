@@ -1,11 +1,12 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { ArtifactView } from './ArtifactView'
+import { FailureMessage } from './Failure'
 import { TrialSettings, formatValue } from './TrialSettings'
 import { exportJob } from './download'
 import { formatDate, formatTime } from './i18n/format'
 import { statusTone, useStatusLabel } from './status'
-import type { Failure, Job, Task, Trial } from './types'
+import type { Job, Task, Trial } from './types'
 import { Button } from './ui/Button'
 import { EmptyState, StatusBadge } from './ui/Display'
 import { jobPath } from './routes'
@@ -17,11 +18,6 @@ type Props = {
   loading: boolean
   onRestore: (trial: Trial) => void
   onAction: (id: string, operation: Operation) => void
-}
-
-function FailureMessage({ error }: { error?: Failure | null }) {
-  if (!error) return null
-  return <div className="ui-error ui-message">{error.message ?? error.type}{error.issues?.map((issue, index) => <p key={index}>{issue.location?.join('.')}: {issue.message}</p>)}</div>
 }
 
 // The nearest older trial of the same model, which is the step this trial refined.

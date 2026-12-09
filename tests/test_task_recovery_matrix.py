@@ -39,7 +39,7 @@ async def exercise():
     transport=lambda r:httpx.Response(200,json={'requestId':'old'})
     async with service(root,transport,provider=TopazProvider) as (client,app):
         source=root/'source.mp4'; source.write_bytes(b'video')
-        payload={'app_id':'topaz/proteus','parameters':video_parameters(source)}
+        payload={'app_id':sys.argv[2],'parameters':video_parameters(source)}
         reply=await client.post('/api/providers/topaz/jobs',json=payload)
         assert reply.status_code==202,reply.text
         await app.state.jobs.tasks[reply.json()['id']]
@@ -63,6 +63,8 @@ def crash_script(root, script, *arguments):
 
 @pytest.mark.req("SP-GEVANNI-63")
 @pytest.mark.req("SP-GEVANNI-110")
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.parametrize("express", [False, True])
 @pytest.mark.parametrize(
     "state,fields,cancel_outcome,resend",
     [
@@ -81,22 +83,23 @@ def crash_script(root, script, *arguments):
     ],
 )
 def test_topaz_accepted_upload_recovers_from_actual_provider_progress_table(
-    tmp_path, monkeypatch, state, fields, cancel_outcome, resend
+    tmp_path, monkeypatch, state, fields, cancel_outcome, resend, express
 ):
     """Retrieve Topaz progress and replace upload-waiting stages without mixing trials."""
     monkeypatch.setenv("TOPAZ_API_KEY", "synthetic-key")
     monkeypatch.setenv("TOPAZ_BASE_URL", "https://topaz.test")
-    record = crash_script(tmp_path, TOPAZ_ACCEPT)
+    app_id = "topaz/proteus/express" if express else "topaz/proteus"
+    record = crash_script(tmp_path, TOPAZ_ACCEPT, app_id)
     original = record["tasks"][0]["parameters"].copy()
     calls = []
     old_reads = 0
     deleted = False
 
-    class FastVideo(TopazProvider.model_for("topaz/proteus")):
+    class FastVideo(TopazProvider.model_for(app_id)):
         poll_interval = 0
 
     class FastTopaz(TopazProvider):
-        models = {"topaz/proteus": FastVideo}
+        models = {app_id: FastVideo}
 
     def respond(request):
         nonlocal old_reads, deleted
@@ -133,7 +136,14 @@ def test_topaz_accepted_upload_recovers_from_actual_provider_progress_table(
                 },
             )
         if request.method == "POST":
-            return httpx.Response(200, json={"requestId": "new"})
+            assert request.url.path == ("/video/express" if express else "/video/")
+            return httpx.Response(
+                200,
+                json={
+                    "requestId": "new",
+                    **({"uploadUrls": ["https://store.test/put"]} if express else {}),
+                },
+            )
         if request.url.path.endswith("/accept"):
             return httpx.Response(
                 202, json={"urls": ["https://store.test/put?signature=synthetic"]}

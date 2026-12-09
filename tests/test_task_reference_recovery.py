@@ -1,6 +1,7 @@
 """Recover accepted work from committed attempt facts after transport or notice failures."""
 
 import asyncio
+import base64
 import json
 import sqlite3
 
@@ -9,6 +10,7 @@ import pytest
 from test_task_queue import response, service, settled, submit
 from test_task_update_order import AttentionProvider
 
+from gevanni.core import default_registry
 from gevanni.server.failures import RecordWriteError
 from gevanni.server.store import JobStore
 
@@ -22,6 +24,92 @@ def durable_task(root, body, app):
     stored = JobStore(root).records[body["id"]]["tasks"][0]
     assert stored == app.state.jobs.record(body["id"])["tasks"][0]
     return stored
+
+
+@pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.req("SP-GEVANNI-63")
+@pytest.mark.req("SP-GEVANNI-116")
+@pytest.mark.parametrize("operation", ["restart", "fetch", "retry", "cancel"])
+def test_litellm_omni_retains_its_deployment_in_durable_references(
+    tmp_path, monkeypatch, operation
+):
+    """Recovery and explicit operations use the recorded Omni deployment without resubmitting."""
+    monkeypatch.setenv("LITELLM_API_KEY", "synthetic-key")
+    monkeypatch.setenv("LITELLM_BASE_URL", "https://litellm.test/proxy/")
+    provider = next(row for row in default_registry().all() if row.name == "litellm")
+    calls = []
+    deployment = "deployment-durable"
+    model = "gemini-omni-1.2-flash"
+
+    def respond(request):
+        calls.append(request)
+        if request.url.path == "/proxy/v1beta/interactions":
+            return httpx.Response(
+                200,
+                headers={"x-litellm-model-id": deployment},
+                json={"id": "omni-durable", "status": "requires_action"},
+            )
+        if request.url.path.endswith("/cancel"):
+            return httpx.Response(200, json={"id": "omni-durable", "status": "cancelled"})
+        return httpx.Response(
+            200,
+            json={
+                "id": "omni-durable",
+                "status": "completed",
+                "steps": [
+                    {
+                        "type": "model_output",
+                        "content": [
+                            {
+                                "type": "video",
+                                "mime_type": "video/mp4",
+                                "data": base64.b64encode(b"durable video").decode(),
+                            }
+                        ],
+                    }
+                ],
+            },
+        )
+
+    def check_reference(reference):
+        assert reference["model"] == model
+        for field in ("status_url", "cancel_url"):
+            assert isinstance(reference[field], str)
+            assert httpx.URL(reference[field]).params["model"] == deployment
+
+    async def check(client, app, url):
+        body = await settled(client, app, url)
+        task = durable_task(tmp_path, body, app)
+        assert task["status"] == ("cancelled" if operation == "cancel" else "completed")
+        assert len(task["attempts"]) == 1
+        check_reference(task["attempts"][0]["reference"])
+        assert len(calls) == 2
+        assert dict(calls[1].url.params) == {"model": deployment}
+        assert calls[1].headers["x-litellm-model"] == deployment
+        if operation != "cancel":
+            artifact = body["tasks"][0]["artifacts"][0]
+            assert (await client.get(artifact["url"])).content == b"durable video"
+
+    async def exercise():
+        async with service(tmp_path, respond, provider=provider) as (client, app):
+            reply = await client.post(
+                "/api/providers/litellm/jobs",
+                json={"app_id": model, "parameters": {"prompt": "A camera"}},
+            )
+            assert reply.status_code == 202, reply.text
+            url = reply.json()["status_url"]
+            body = await settled(client, app, url)
+            task = durable_task(tmp_path, body, app)
+            check_reference(task["attempts"][0]["reference"])
+            if operation != "restart":
+                reply = await client.post(url + "/" + operation)
+                assert reply.status_code == (202 if operation == "retry" else 200), reply.text
+                await check(client, app, url)
+        if operation == "restart":
+            async with service(tmp_path, respond, provider=provider) as (client, app):
+                await check(client, app, url)
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.req("SP-GEVANNI-39")

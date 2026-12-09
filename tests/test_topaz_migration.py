@@ -58,14 +58,21 @@ def range_violations():
 @pytest.mark.req("SP-GEVANNI-61")
 @pytest.mark.req("SP-GEVANNI-106")
 @pytest.mark.parametrize("app_id", MODELS)
-def test_migrated_model_schema_preserves_topazx_fields_defaults_and_limits(app_id):
-    """Topazx defaults and limits remain; source_path also accepts stored inputs."""
+def test_migrated_model_schema_preserves_settings_and_endpoint_source_requirements(app_id):
+    """Topazx settings remain; regular video requires a local or stored source."""
     contract = MODELS[app_id]
     common = REFERENCE["common"][contract["family"]]
     schema = TopazProvider.model_for(app_id).model_json_schema()
     expected = copy.deepcopy(schema_properties(app_id))
+    if contract["family"] == "video":
+        expected.pop("express")
+        expected.pop("source_external")
     path_options = expected["source_path"]["anyOf"]
-    expected["source_path"]["anyOf"] = [path_options[0], STORED_INPUT_SCHEMA, *path_options[1:]]
+    if contract["family"] == "video":
+        expected["source_path"].pop("default")
+        expected["source_path"]["anyOf"] = [path_options[0], STORED_INPUT_SCHEMA]
+    else:
+        expected["source_path"]["anyOf"] = [path_options[0], STORED_INPUT_SCHEMA, *path_options[1:]]
     parameters = parameters_for(app_id)
     model = TopazProvider.validate(Job(app_id=app_id, parameters=parameters))
     for name, field in expected.items():
@@ -80,7 +87,10 @@ def test_migrated_model_schema_preserves_topazx_fields_defaults_and_limits(app_i
         name: {key: value for key, value in field.items() if key != "default"}
         for name, field in expected.items()
     }
-    assert schema.get("required", []) == common["required"]
+    required = common["required"]
+    if contract["family"] == "video":
+        required = ["source_path", *required]
+    assert schema.get("required", []) == required
     assert schema.get("$defs", {}) == common["$defs"]
     assert schema["additionalProperties"] is False
 
@@ -196,10 +206,9 @@ def test_express_video_preserves_model_filters_and_explicit_frame_rate(app_id, t
     source.write_bytes(b"not-a-real-video")
     model = TopazProvider.validate(
         Job(
-            app_id=app_id,
+            app_id=app_id + "/express",
             parameters={
                 "source_path": str(source),
-                "express": True,
                 "output_width": 1600,
                 "output_height": 896,
                 "output_frame_rate": 60,
@@ -258,9 +267,8 @@ def test_new_models_send_original_payloads_through_the_shared_transport(app_id):
     parameters = dict(case["parameters"])
     image = contract["family"] == "image"
     if not image:
-        parameters.update(
-            express=True, source_external={"presigned_url": "https://storage.test/source.mp4"}
-        )
+        app_id += "/express"
+        parameters.update(source_external={"presigned_url": "https://storage.test/source.mp4"})
         parameters.pop("source_path")
     posts = []
 

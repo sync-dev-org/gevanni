@@ -8,7 +8,8 @@ export type Job = {
   matrix_axes?: unknown
 }
 export type Issue = { location: (string | number)[] | null; message: string }
-export type Failure = { type: string; message?: string; issues?: Issue[]; [key: string]: unknown }
+// A failure record of the REST API. A failure after the provider accepted the generation holds the failure that caused it.
+export type Failure = { type: string; message?: string; issues?: Issue[]; cause?: Failure | null; [key: string]: unknown }
 export type Artifact = { number: number; digest: string; mime_type: string | null; size_bytes: number; extension_hint?: string | null; url: string; filename?: string }
 export type Receipt = { number: number; receipt: { destination: string; metadata: unknown } }
 export type GenerationResult = {

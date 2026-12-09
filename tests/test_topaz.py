@@ -550,6 +550,7 @@ def test_image_estimate_reads_local_dimensions_and_sends_form_fields(
 
 
 @pytest.mark.req("SP-GEVANNI-2")
+@pytest.mark.req("SP-GEVANNI-61")
 @pytest.mark.parametrize("external", [False, True])
 def test_express_video_uses_returned_uploads_or_external_input_without_accept(
     tmp_path, config, external
@@ -558,7 +559,6 @@ def test_express_video_uses_returned_uploads_or_external_input_without_accept(
     source = tmp_path / "input.mp4"
     source.write_bytes(b"video")
     parameters = {
-        "express": True,
         "source_container": "mp4",
         "output_width": 64,
         "output_height": 48,
@@ -608,7 +608,9 @@ def test_express_video_uses_returned_uploads_or_external_input_without_accept(
         async with Session(
             TopazProvider, config=config, transport=httpx.MockTransport(respond), poll_interval=0
         ) as session:
-            result = await run_task(session, Job(app_id="topaz/proteus", parameters=parameters))
+            result = await run_task(
+                session, Job(app_id="topaz/proteus/express", parameters=parameters)
+            )
         assert result.artifacts[0].data == b"result"
         assert result.metadata["estimates"] == {"cost": [1, 2]}
 

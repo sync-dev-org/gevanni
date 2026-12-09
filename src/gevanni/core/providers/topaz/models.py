@@ -299,9 +299,8 @@ class VideoJobConfig(TopazModel):
     poll_interval: ClassVar[float] = 15.0
     poll_timeout: ClassVar[float] = 64800.0
 
-    express: bool = False
-    source_path: str | InputFile | None = None
-    source_external: ExternalStorage | None = None
+    express: ClassVar[bool] = False
+    source_path: str | InputFile
     destination_external: ExternalStorage | None = None
     source_container: SourceContainer | None = None
     source_size: int | None = Field(default=None, ge=1)
@@ -351,23 +350,9 @@ class VideoJobConfig(TopazModel):
 
     @model_validator(mode="after")
     def autofill_source_metadata(self) -> VideoJobConfig:
-        if self.source_external is not None:
-            if not self.express:
-                raise ValueError("source_external requires express to be true")
-            if self.source_container is None:
-                raise ValueError("source_external requires an explicit source_container")
-            return self
-
         source = self.source_file
         if source is None:
-            raise ValueError("source_path is required when source_external is not set")
-
-        if self.express:
-            if not source.exists():
-                raise ValueError(f"{source}: source_path does not exist")
-            if self.source_container is None:
-                object.__setattr__(self, "source_container", _container_from_path(source))
-            return self
+            raise ValueError("source_path is required")
 
         if not self._needs_source_metadata_autofill():
             return self
@@ -532,6 +517,36 @@ class VideoJobConfig(TopazModel):
             payload["destination"] = {"external": self.destination_external.to_api_payload()}
         return payload
 
+    def _effective_output_container(self) -> OutputContainer:
+        if self.output_container is not None:
+            return self.output_container
+        if self.video_encoder == "ProRes":
+            return "mov"
+        return "mp4"
+
+
+class ExpressVideoJobConfig(VideoJobConfig):
+    """Express submission accepts a local upload or an external source without decoding it."""
+
+    express: ClassVar[bool] = True
+    source_path: str | InputFile | None = None
+    source_external: ExternalStorage | None = None
+
+    @model_validator(mode="after")
+    def autofill_source_metadata(self) -> ExpressVideoJobConfig:
+        if self.source_external is not None:
+            if self.source_container is None:
+                raise ValueError("source_external requires an explicit source_container")
+            return self
+        source = self.source_file
+        if source is None:
+            raise ValueError("source_path is required when source_external is not set")
+        if not source.exists():
+            raise ValueError(f"{source}: source_path does not exist")
+        if self.source_container is None:
+            object.__setattr__(self, "source_container", _container_from_path(source))
+        return self
+
     def to_create_express_request_payload(self) -> dict[str, Any]:
         payload = self.to_create_request_payload()
         source: dict[str, Any] = {"container": self.source_container}
@@ -543,13 +558,6 @@ class VideoJobConfig(TopazModel):
             filter_payload.pop("input_width", None)
             filter_payload.pop("input_height", None)
         return payload
-
-    def _effective_output_container(self) -> OutputContainer:
-        if self.output_container is not None:
-            return self.output_container
-        if self.video_encoder == "ProRes":
-            return "mov"
-        return "mp4"
 
 
 def _container_from_path(source: LocalFile) -> SourceContainer:
@@ -1038,3 +1046,51 @@ class StarlightSharp(StarlightCommon):
     keep_original: bool = False
     ffmpeg_preproc_filters: str = ""
     wm_path: str | None = None
+
+
+class ProteusExpress(ExpressVideoJobConfig, Proteus):
+    """Proteus on the video/express endpoint."""
+
+    app_id: ClassVar[str] = "topaz/proteus/express"
+
+
+class Astra2Express(ExpressVideoJobConfig, Astra2):
+    """Astra 2 on the video/express endpoint."""
+
+    app_id: ClassVar[str] = "topaz/astra-2/express"
+
+
+class StarlightPrecise25Express(ExpressVideoJobConfig, StarlightPrecise25):
+    """Starlight Precise 2.5 on the video/express endpoint."""
+
+    app_id: ClassVar[str] = "topaz/starlight-precise-2.5/express"
+
+
+class StarlightPrecise26Express(ExpressVideoJobConfig, StarlightPrecise26):
+    """Starlight Precise 2.6 on the video/express endpoint."""
+
+    app_id: ClassVar[str] = "topaz/starlight-precise-2.6/express"
+
+
+class StarlightFast2Express(ExpressVideoJobConfig, StarlightFast2):
+    """Starlight Fast 2 on the video/express endpoint."""
+
+    app_id: ClassVar[str] = "topaz/starlight-fast-2/express"
+
+
+class StarlightHQExpress(ExpressVideoJobConfig, StarlightHQ):
+    """Starlight HQ on the video/express endpoint."""
+
+    app_id: ClassVar[str] = "topaz/starlight-hq/express"
+
+
+class StarlightMiniExpress(ExpressVideoJobConfig, StarlightMini):
+    """Starlight Mini on the video/express endpoint."""
+
+    app_id: ClassVar[str] = "topaz/starlight-mini/express"
+
+
+class StarlightSharpExpress(ExpressVideoJobConfig, StarlightSharp):
+    """Starlight Sharp on the video/express endpoint."""
+
+    app_id: ClassVar[str] = "topaz/starlight-sharp/express"

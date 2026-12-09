@@ -5,7 +5,7 @@ import { setDisplayLanguage } from '.'
 import playground from './locales/en/playground.json'
 import { editModel, imageModel, json, mockApi, renderAt, speechModel, trial } from '../testApi'
 import { missingKeys, PSEUDO, showLanguage, showPseudoLanguage } from '../testI18n'
-import type { Artifact, Trial } from '../types'
+import type { Artifact, Failure, Trial } from '../types'
 import falEdit from '../fixtures/fal-edit.json'
 import falImage from '../fixtures/fal-image.json'
 import openaiDecisions from '../fixtures/openai-decisions.json'
@@ -52,6 +52,20 @@ function records(): Trial[] {
     record('oldest', imageModel, [output('oldest', 1, 'image/png', 'kingfisher.png')]),
   ]
 }
+// A job whose tasks failed in each way the REST API records (SP-GEVANNI-39, 74), so that every name of a failure's
+// fields shows (SP-GEVANNI-90).
+function failing(): Trial {
+  const item = record('failing', imageModel, [], 'failed')
+  const failedTask = (number: number, error: Failure) => ({ ...structuredClone(item.tasks[0]), number, status: 'failed', provider_result: null, error })
+  item.tasks = [
+    failedTask(1, { type: 'accepted_interaction', message: 'An accepted interaction could not be processed', status: 'in_progress', request_id: 'interactions/omni-7f3a', cause: { type: 'api_error', status_code: 503, code: 'UNAVAILABLE', message: 'The model is overloaded.', request_id: 'req-42', retryable: true, retry_after: 30 } }),
+    failedTask(2, { type: 'transport_error', kind: 'timeout', message: 'API request failed (timeout: read timed out)' }),
+    failedTask(3, { type: 'job_validation', issues: [{ location: ['parameters', 'prompt'], message: 'Field required' }] }),
+  ]
+  item.tasks[0].cancellation = { result: null, error: { type: 'operation_not_supported', operation: 'cancel', message: 'The cancel operation is unavailable for this generation' } }
+  item.tasks[1].cancellation = { result: null, error: { type: 'api_error', status_code: 409, code: null, message: 'The interaction already finished', request_id: null, retryable: false, retry_after: null } }
+  return item
+}
 // The service's settings (SP-GEVANNI-139), with the pseudo language saved so that reading them keeps it on screen.
 type StoreSource = 'option' | 'settings' | 'default'
 const settings = (source: StoreSource, saved: string | null) => ({ language: PSEUDO, store_dir: { saved, active: '/srv/gevanni/store', source } })
@@ -78,7 +92,9 @@ function dataTexts(): Set<string> {
     found.add(JSON.stringify(value, null, 2))
     for (const [key, item] of Object.entries(value)) { if (!Array.isArray(value)) found.add(key); add(item) }
   }
-  for (const item of [providers, falImage, falEdit, openaiDecisions, describedText, records(), settings('default', null), savedStores]) add(item)
+  for (const item of [providers, falImage, falEdit, openaiDecisions, describedText, records(), failing(), settings('default', null), savedStores]) add(item)
+  // A validation issue's location, which a failure shows joined by dots.
+  for (const task of failing().tasks) for (const issue of task.error?.issues ?? []) found.add(issue.location?.join('.') ?? '')
   for (const model of models.concat(records().map(item => item.job!.app_id))) {
     found.add(model)
     const slash = model.indexOf('/')
@@ -257,6 +273,12 @@ const screens: [string, () => Promise<void>][] = [
   ['an interrupted job', async () => {
     serve(); renderAt('/jobs/stopped')
     await screen.findByText('Quota exceeded')
+  }],
+  ['a job whose tasks and cancellations failed', async () => {
+    serve([failing()]); renderAt('/jobs/failing')
+    await screen.findByRole('group', { name: '⟦Cause⟧' })
+    await screen.findByText('⟦The job is not valid⟧')
+    await screen.findByText('⟦30 s⟧')
   }],
   ['Settings with a saved store location that waits for the service to start again', async () => {
     serve(records(), [], settings('default', savedStores[0])); renderAt('/settings')

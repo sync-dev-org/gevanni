@@ -269,6 +269,7 @@ def test_provider_operation_routes_keep_safe_failure_types(cli_service, monkeypa
 @pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-70")
 @pytest.mark.req("SP-GEVANNI-74")
+@pytest.mark.req("SP-GEVANNI-61")
 @pytest.mark.parametrize("invalid", ["input", "symlink", "output", "express", "parameters"])
 def test_estimate_rejects_invalid_job_before_contacting_topaz(
     cli_service, tmp_path, invalid, monkeypatch
@@ -296,7 +297,7 @@ def test_estimate_rejects_invalid_job_before_contacting_topaz(
         expected = "output_dir"
         payload.update(output_dir="../outside", slug="estimate")
     elif invalid == "express":
-        parameters["express"] = True
+        payload["app_id"] = "topaz/proteus/express"
         expected = "Express video estimates"
     else:
         parameters["output_width"] = 0

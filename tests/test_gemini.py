@@ -120,6 +120,7 @@ def test_video_job_polls_background_interaction_then_saves_output(
     assert result.artifacts[0].data == b"generated video"
     assert [r.method for r in requests] == ["POST", "GET", "GET"]
     assert [r.url.path for r in requests[1:]] == ["/v1beta/interactions/video-001"] * 2
+    assert all("model" not in r.url.params and "x-litellm-model" not in r.headers for r in requests)
     body = json.loads(requests[0].content)
     assert body["background"] is True
     assert body["store"] is True

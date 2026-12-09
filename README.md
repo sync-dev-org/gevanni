@@ -123,6 +123,42 @@ artifacts and records, then confirm in the dialog. Stores in other directories
 selected through Settings are preserved. Silent uninstallation preserves artifacts
 and records. uv, Python installations managed by uv, and uv's cache are also kept.
 
+## Claude Code skill
+
+The package includes a `gevanni` skill that teaches Claude Code to choose models,
+write job JSON, submit jobs with `gev`, and retrieve generated files. On macOS and
+Linux, run this after installing gevanni and again after each update:
+
+```bash
+gev skill install
+```
+
+On Windows, the installer offers to install the skill, with installation selected
+by default. Silent setup (`/S`) also installs it. You can run the same command
+manually if you skipped that step or installed gevanni another way.
+
+The destination is `~/.claude/skills/gevanni/`, or
+`<CLAUDE_CONFIG_DIR>/skills/gevanni/` when `CLAUDE_CONFIG_DIR` is set. Installation
+needs neither a running gevanni service nor provider credentials. It replaces
+previous installations marked with `.gevanni-skill`, keeping the skill aligned
+with the installed `gev` version. If an existing `gevanni` directory has no marker,
+the command preserves it and explains how to move it or select another Claude
+Code configuration. Ask Claude Code to use gevanni for your generation request,
+or invoke `/gevanni`.
+
+To remove the skill:
+
+```bash
+gev skill uninstall
+```
+
+Removal only deletes a skill carrying the `.gevanni-skill` marker. Running the
+command when no skill is installed succeeds. The Windows uninstaller removes the
+skill before removing the tool environment when setup recorded installing it,
+using the Claude Code configuration directory recorded at installation.
+Use `gev skill --help`, `gev skill install --help`, and
+`gev skill uninstall --help` for examples and troubleshooting.
+
 ## Jobs, tasks, artifacts, and the store
 
 A job is one submission accepted by the REST API. Submitting the same content again
@@ -617,10 +653,25 @@ reject a request whose `Origin` header has been stripped.
 
 ## Use the CLI
 
-Every command except `gev serve` is a REST client for an already running
-`gev serve`. The CLI process does not read provider credentials; the service uses
-them. If the service cannot be reached, the command fails and shows the endpoint
-and instructions for starting `gev serve`.
+Generation, validation, and provider operations are REST clients for an already
+running `gev serve`. The CLI process does not read provider credentials; the service
+uses them. If the service cannot be reached, the command fails and shows the endpoint
+and instructions for starting `gev serve`. Help, `gev --version`, and
+`gev <provider> models` work offline without credentials or a running service.
+
+Start with `gev --help` for JSON examples and troubleshooting. Each provider's help
+names the environment variables needed by the service and explains model selection.
+Each operation's help includes examples, option defaults, and related commands.
+The `models` command prints the app IDs registered in the installed CLI version;
+the running service's Playground Models page shows parameter fields and can export
+a JSON job.
+
+```bash
+gev --version
+gev litellm --help
+gev litellm models
+gev litellm run --help
+```
 
 The service URL is selected in this order: `--server <URL>`, the
 `GEVANNI_SERVER_URL` environment variable, then `http://127.0.0.1:8716`.
@@ -652,6 +703,17 @@ the WebUI. `--iterations` (`-n`) and `--max-concurrency` override the submitted 
 values. Ctrl-C stops the CLI's wait, prints the acceptance ID, and exits.
 Explicitly cancel generation with `cancel --job-id`.
 `fetch` and `cancel` use the job and provider references recorded by the service.
+
+If the CLI cannot reach the service, start `gev serve` in another terminal and match `--server`
+or `GEVANNI_SERVER_URL` to its listening address and port. For missing credentials,
+set the variables listed by `gev <provider> --help` before starting the service.
+On Windows, open a new terminal after changing user environment variables, then
+start the service there. For corporate proxy TLS certificate errors, gevanni's
+provider connections use the OS certificate store; have your administrator install
+the corporate root certificate. For uv installation, use
+`uv --system-certs tool install 'gevanni[server,media]'`.
+If the current directory is not writable, omit `--root` to use `~/.gevanni`, or
+choose a writable root explicitly.
 
 `fetch` and `cancel` do not accept `--request-id`, `--config`, or `--store-dir`.
 `run`, `validate`, and `estimate` also do not accept `--store-dir`.
@@ -954,6 +1016,8 @@ the service. Pass fal and Topaz credentials to the `gev serve` process as well.
 | Image | `topaz/bloom-2`, `topaz/bloom-creative`, `topaz/bloom-realism` |
 | Video | `topaz/proteus`, `topaz/astra-2` |
 | Video (Starlight) | `topaz/starlight-precise-2.5`, `topaz/starlight-precise-2.6`, `topaz/starlight-fast-2`, `topaz/starlight-hq`, `topaz/starlight-mini`, `topaz/starlight-sharp` |
+| Video (express) | `topaz/proteus/express`, `topaz/astra-2/express` |
+| Video (Starlight express) | `topaz/starlight-precise-2.5/express`, `topaz/starlight-precise-2.6/express`, `topaz/starlight-fast-2/express`, `topaz/starlight-hq/express`, `topaz/starlight-mini/express`, `topaz/starlight-sharp/express` |
 
 For image jobs, specify exactly one of `source_path`, `source_url`, or `source_id`.
 The default `seed` is 2 for Bloom 2 and 1 for Bloom Creative and Bloom Realism.
@@ -968,7 +1032,8 @@ The default `seed` is 2 for Bloom 2 and 1 for Bloom Creative and Bloom Realism.
 }
 ```
 
-For video jobs, specify the input and output dimensions as follows:
+Regular video models submit to `video/`, then accept and upload the source.
+For these jobs, specify the local source and output dimensions as follows:
 
 ```json
 {
@@ -1039,16 +1104,25 @@ external destination, to `Session.fetch`.
 The CLI's `fetch` uses the provider reference recorded by the service, so it can save
 the receipt without OpenCV even after the original input video has been deleted.
 Image API `credits` consumption is retained in `Result.metadata` for `run` and `fetch`.
-Video `express: true` uses express submission, and `source_external` can specify an
-S3 input. Check express costs in the API's `estimates` returned after submission.
+Each video model also has an express ID ending in `/express`, such as
+`topaz/proteus/express`, which always submits to `video/express`. Both kinds of model
+reject the `express` parameter. Express models accept a local `source_path` without
+decoding its metadata, or an S3 input in `source_external` with an explicit
+`source_container`. Only express models accept `source_external`;
+`destination_external` is available for both kinds of model. Check express costs in
+the API's `estimates` returned after submission.
 
 ## Use a LiteLLM proxy
 
 `gev litellm` calls the following models through a LiteLLM proxy. Omni and GPT Image
 use the same parameter fields, defaults, and value ranges as `gev gemini` and
-`gev openai`, respectively. Nano Banana generation accepts `prompt` and `n`
-(1–10, default 1); its `/edit` models also require `image`, containing 1–16 local
-PNG, JPEG, or WebP files.
+`gev openai`, respectively. Nano Banana generation accepts `prompt`, `n`
+(1–10, default 1), and optional `aspect_ratio` and `image_size` fields. The two optional
+fields accept the same values as the corresponding `gev gemini` model.
+`image_size` accepts `1K`, `2K`, or `4K` for Nano Banana and Pro Image, and only
+`1K` for Flash Lite Image. Its `/edit` models also require `image`, containing 1–16
+local PNG, JPEG, or WebP files. Supplied dimensions are sent as JSON fields for
+generation and multipart fields for editing; omitted dimensions are left out.
 
 | Model | API used | Subcommand with the same definition |
 |---|---|---|
@@ -1073,8 +1147,11 @@ The model name sent to the provider excludes the `/edit` suffix.
 The REST provider list reports `litellm` credentials as configured only when both
 values are nonempty.
 Interactions API models use `<LITELLM_BASE_URL>/v1beta/interactions` with the API key
-in the `x-goog-api-key` header. Retrieval and cancellation include the generation's
-model name in `x-litellm-model`.
+in the `x-goog-api-key` header. The creation response's `x-litellm-model-id` is retained
+in the reference's status and cancellation URLs. Retrieval and cancellation send
+that deployment ID in both the `model` query parameter and `x-litellm-model` header,
+including after a service restart. If no deployment ID was retained, they send the
+generation's model name instead.
 Images API models use `<LITELLM_BASE_URL>/v1/images/generations` and
 `<LITELLM_BASE_URL>/v1/images/edits`, with `Authorization: Bearer` authentication.
 

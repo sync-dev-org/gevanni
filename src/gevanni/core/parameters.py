@@ -8,6 +8,25 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 from gevanni.core.inputs import LocalFile, input_mime, resolve_local
 from gevanni.core.models import Model
 
+ImageAspectRatio = Literal[
+    "1:1",
+    "2:3",
+    "3:2",
+    "3:4",
+    "4:3",
+    "4:5",
+    "5:4",
+    "9:16",
+    "16:9",
+    "21:9",
+    "1:8",
+    "8:1",
+    "1:4",
+    "4:1",
+]
+ImageSize = Literal["1K", "2K", "4K"]
+FlashLiteImageSize = Literal["1K"]
+
 
 class MediaParameters(Model):
     prompt: str = Field(min_length=1)
@@ -53,26 +72,8 @@ class ImageParameters(MediaParameters):
     documents: list[LocalFile] = Field(default_factory=list)
     safety_settings: list[SafetySetting] | None = None
 
-    aspect_ratio: (
-        Literal[
-            "1:1",
-            "2:3",
-            "3:2",
-            "3:4",
-            "4:3",
-            "4:5",
-            "5:4",
-            "9:16",
-            "16:9",
-            "21:9",
-            "1:8",
-            "8:1",
-            "1:4",
-            "4:1",
-        ]
-        | None
-    ) = None
-    image_size: Literal["1K", "2K", "4K"] | None = None
+    aspect_ratio: ImageAspectRatio | None = None
+    image_size: ImageSize | None = None
 
     @field_validator("documents")
     @classmethod
@@ -106,7 +107,7 @@ class FlashImageParameters(ImageParameters):
 
 
 class FlashLiteImageParameters(ImageParameters):
-    image_size: Literal["1K"] | None = None
+    image_size: FlashLiteImageSize | None = None
     thinking_level: Literal["minimal", "high"] | None = None
     tools: list[GoogleSearchTool] = Field(default_factory=list, max_length=0)
 

@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import zipfile
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -76,6 +77,9 @@ def build_wheel(root: Path, release: str, output: Path) -> None:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )
+    with zipfile.ZipFile(output) as wheel:
+        if "gevanni/skills/gevanni/SKILL.md" not in wheel.namelist():
+            raise ValueError("The release wheel does not contain the Claude Code Skill SKILL.md.")
 
 
 def main() -> int:
@@ -98,7 +102,7 @@ def main() -> int:
     try:
         export_constraints(root, args.version, constraints)
         build_wheel(root, args.version, wheel)
-    except (OSError, subprocess.CalledProcessError, tarfile.TarError) as exc:
+    except (OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as exc:
         detail = (
             exc.stderr.decode(errors="replace")
             if isinstance(exc, subprocess.CalledProcessError)

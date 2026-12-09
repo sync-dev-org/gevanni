@@ -113,12 +113,7 @@ def input_examples(provider, app_id, schema, audio_file):
         }
     if {"keyframes", "keyframe_indexes"} <= schema["properties"].keys():
         yield base | {"keyframes": ["https://input.test/image.png"], "keyframe_indexes": [0]}
-    if provider.name == "topaz" and "source_external" in schema["properties"]:
-        yield base | {
-            "express": True,
-            "source_external": {"presigned_url": "https://input.test/source.mp4"},
-            "source_container": "mp4",
-        }
+    if provider.name == "topaz" and "source_container" in schema["properties"]:
         yield base | {
             "source_path": "input.mp4",
             "source_container": "mp4",
@@ -129,9 +124,26 @@ def input_examples(provider, app_id, schema, audio_file):
             "input_width": 32,
             "input_height": 24,
         }
-        video_file = audio_file.with_suffix(".mp4")
-        video_file.write_bytes(b"video")
-        yield base | {"express": True, "source_path": str(video_file)}
+        if "source_external" in schema["properties"]:
+            video_file = audio_file.with_suffix(".mp4")
+            video_file.write_bytes(b"video")
+            yield base | {
+                "source_external": {"presigned_url": "https://input.test/source.mp4"},
+                "source_container": "mp4",
+            }
+            yield base | {"source_path": str(video_file)}
+        else:
+            cv2 = pytest.importorskip("cv2")
+            video_file = audio_file.with_suffix(".avi")
+            image_file = audio_file.with_suffix(".ppm")
+            image_file.write_bytes(b"P6\n32 24\n255\n" + bytes([20, 30, 40]) * 32 * 24)
+            writer = cv2.VideoWriter(str(video_file), cv2.VideoWriter_fourcc(*"MJPG"), 24, (32, 24))
+            assert writer.isOpened()
+            try:
+                writer.write(cv2.imread(str(image_file)))
+            finally:
+                writer.release()
+            yield base | {"source_path": str(video_file)}
 
 
 @pytest.fixture

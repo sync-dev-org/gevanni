@@ -116,16 +116,101 @@ def test_litellm_offers_the_listed_models_with_the_gemini_and_openai_definitions
         assert litellm.model_for(model) is registered["gemini"].model_for(model)
     for model in GEMINI_IMAGE_MODELS:
         schema = litellm.model_for(model).model_json_schema()
-        assert set(schema["properties"]) == {"prompt", "n"}
+        assert set(schema["properties"]) == {"prompt", "n", "aspect_ratio", "image_size"}
         edit = litellm.model_for(model + "/edit").model_json_schema()
-        assert set(edit["properties"]) == {"prompt", "image", "n"}
+        assert set(edit["properties"]) == {"prompt", "image", "n", "aspect_ratio", "image_size"}
         assert "image" in edit["required"]
         assert "default" not in edit["properties"]["image"]
         assert schema["properties"] == {
             key: value for key, value in edit["properties"].items() if key != "image"
         }
+        gemini = registered["gemini"].model_for(model).model_json_schema()
+        for field in ("aspect_ratio", "image_size"):
+            assert schema["properties"][field] == gemini["properties"][field]
+            assert field not in schema["required"]
+            assert field not in edit["required"]
     for model in IMAGES_MODELS + tuple(model + "/edit" for model in IMAGES_MODELS):
         assert litellm.model_for(model) is registered["openai"].model_for(model)
+
+
+@pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.parametrize("model", GEMINI_IMAGE_MODELS)
+@pytest.mark.parametrize("edit", [False, True], ids=["generation", "editing"])
+def test_gemini_image_dimensions_accept_the_gemini_value_ranges(tmp_path, model, edit):
+    """Nano Banana generation and editing accept every advertised Gemini ratio and resolution."""
+    image = tmp_path / "input.png"
+    image.write_bytes(PNG)
+    parameters = {"prompt": "A robot"}
+    if edit:
+        parameters["image"] = image
+    app_id = model + "/edit" if edit else model
+    schema = providers()["gemini"].model_for(model).model_json_schema()
+    session = Session("litellm", transport=httpx.MockTransport(lambda request: pytest.fail()))
+    for field in ("aspect_ratio", "image_size"):
+        choices = schema["properties"][field]["anyOf"][0]
+        for value in choices.get("enum", [choices.get("const")]):
+            validated = session.validate(
+                Job(app_id=app_id, parameters={**parameters, field: value})
+            )
+            assert validated.app_id == app_id
+
+
+@pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.parametrize("model", GEMINI_IMAGE_MODELS)
+@pytest.mark.parametrize("edit", [False, True], ids=["generation", "editing"])
+@pytest.mark.parametrize("field", ["aspect_ratio", "image_size"])
+def test_gemini_image_dimensions_reject_values_outside_the_model_range(
+    tmp_path, model, edit, field
+):
+    """Unsupported ratios and resolutions fail validation before Nano Banana HTTP requests."""
+    image = tmp_path / "input.png"
+    image.write_bytes(PNG)
+    invalid = "2K" if model == "gemini-3.1-flash-lite-image" else "512"
+    parameters = {"prompt": "A robot", field: "7:5" if field == "aspect_ratio" else invalid}
+    if edit:
+        parameters["image"] = image
+    session = Session("litellm", transport=httpx.MockTransport(lambda request: pytest.fail()))
+    with pytest.raises(JobValidationError) as caught:
+        session.validate(Job(app_id=model + "/edit" if edit else model, parameters=parameters))
+    assert field in repr(caught.value.issues)
+
+
+@pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.parametrize("model", GEMINI_IMAGE_MODELS)
+@pytest.mark.parametrize("edit", [False, True], ids=["generation", "editing"])
+@pytest.mark.parametrize(
+    "fields", [("aspect_ratio",), ("image_size",), ("aspect_ratio", "image_size")]
+)
+def test_gemini_image_dimensions_reach_the_json_or_multipart_request(tmp_path, model, edit, fields):
+    """Only supplied Nano Banana dimensions reach the generation JSON or edit multipart body."""
+    size = "1K" if model == "gemini-3.1-flash-lite-image" else "4K"
+    dimensions = {
+        key: value
+        for key, value in {"aspect_ratio": "16:9", "image_size": size}.items()
+        if key in fields
+    }
+    parameters = {"prompt": "A robot", **dimensions}
+    if edit:
+        image = tmp_path / "input.png"
+        image.write_bytes(PNG)
+        parameters["image"] = image
+    _, requests = sent_requests(
+        "litellm",
+        Job(app_id=model + "/edit" if edit else model, parameters=parameters),
+        lambda request: httpx.Response(200, json=image_response()),
+    )
+    [request] = requests
+    expected = {"model": model, "prompt": "A robot", "n": 1, **dimensions}
+    if edit:
+        assert request.url.path == "/v1/images/edits"
+        parts = form_parts(request)
+        assert {name: data.decode() for name, filename, _, data in parts if filename is None} == {
+            key: str(value) for key, value in expected.items()
+        }
+        assert ("image[]", "input.png", "image/png", PNG) in parts
+    else:
+        assert request.url.path == "/v1/images/generations"
+        assert json.loads(request.content) == expected
 
 
 @pytest.mark.req("SP-GEVANNI-152")
@@ -204,14 +289,18 @@ def test_interactions_models_send_the_gemini_request_with_the_google_key_header(
 
 @pytest.mark.req("SP-GEVANNI-152")
 @pytest.mark.req("SP-GEVANNI-47")
-def test_omni_polling_and_cancellation_name_the_generated_model(raw_response):
-    """Fetch and cancel use the Interactions routes with the key and the x-litellm-model header."""
+@pytest.mark.parametrize("deployment", [None, "deployment-123", "deployment/us + east"])
+def test_omni_polling_and_cancellation_use_the_accepted_deployment(raw_response, deployment):
+    """Polling and cancellation route to the accepted deployment, or the model without a header."""
     respond = respond_to_generation(raw_response)
     requests = []
 
     def record(request):
         requests.append(request)
-        return respond(request)
+        response = respond(request)
+        if request.url.path == "/v1beta/interactions" and deployment is not None:
+            response.headers["x-litellm-model-id"] = deployment
+        return response
 
     async def exercise():
         async with Session(
@@ -224,20 +313,26 @@ def test_omni_polling_and_cancellation_name_the_generated_model(raw_response):
         return result, cancelled
 
     result, cancelled = asyncio.run(exercise())
-    assert [(r.method, str(r.url)) for r in requests] == [
-        ("POST", "https://litellm.test/v1beta/interactions"),
-        ("GET", "https://litellm.test/v1beta/interactions/video-001"),
-        ("POST", "https://litellm.test/v1beta/interactions/video-001/cancel"),
+    assert [(r.method, r.url.path) for r in requests] == [
+        ("POST", "/v1beta/interactions"),
+        ("GET", "/v1beta/interactions/video-001"),
+        ("POST", "/v1beta/interactions/video-001/cancel"),
     ]
+    route = deployment or "gemini-omni-1.2-flash"
+    assert [dict(r.url.params) for r in requests] == [{}, {"model": route}, {"model": route}]
     assert [r.headers.get("x-litellm-model") for r in requests] == [
         None,
-        "gemini-omni-1.2-flash",
-        "gemini-omni-1.2-flash",
+        route,
+        route,
     ]
     assert all(r.headers["x-goog-api-key"] == KEY for r in requests)
     assert all("authorization" not in r.headers for r in requests)
     assert (result.status, result.artifacts[0].mime_type) == ("completed", "video/mp4")
     assert cancelled.status == "cancelled"
+    assert result.reference.model == "gemini-omni-1.2-flash"
+    if deployment is not None:
+        assert httpx.URL(result.reference.status_url).params["model"] == deployment
+        assert httpx.URL(result.reference.cancel_url).params["model"] == deployment
 
 
 @pytest.mark.req("SP-GEVANNI-152")
@@ -266,6 +361,7 @@ def test_retained_references_fetch_and_cancel_in_a_fresh_session_but_bare_ids_do
         ("GET", "/v1beta/interactions/video-001", "gemini-omni-1.2-flash"),
         ("POST", "/v1beta/interactions/video-001/cancel", "gemini-omni-1.2-flash"),
     ]
+    assert all(dict(r.url.params) == {"model": "gemini-omni-1.2-flash"} for r in requests)
 
 
 @pytest.mark.req("SP-GEVANNI-152")
@@ -552,6 +648,7 @@ def test_gemini_image_references_post_multipart_edits_with_a_bearer_key(tmp_path
     assert ("image[]", "ref.png", "image/png", PNG) in parts
     assert ("model", None, "text/plain", model.encode()) in parts
     assert ("prompt", None, "text/plain", b"Same scene at night") in parts
+    assert {name for name, _, _, _ in parts} == {"model", "prompt", "n", "image[]"}
     assert requests[0].headers["authorization"] == f"Bearer {KEY}"
     assert [a.data for a in result.artifacts] == [PNG]
     assert result.reference.model == model + "/edit"

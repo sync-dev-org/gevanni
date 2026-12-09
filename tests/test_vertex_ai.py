@@ -543,6 +543,8 @@ def test_vertex_video_id_remains_available_for_fetch_and_cancel(
     )
     assert requests[0].method == ("GET" if operation == "fetch" else "POST")
     assert requests[0].headers["authorization"] == "Bearer synthetic-adc-initial-token"
+    assert "model" not in requests[0].url.params
+    assert "x-litellm-model" not in requests[0].headers
     payload = json.loads(result.stdout)
     assert payload["tasks"][0]["provider_result"]["request_id"] == "video-001"
     if operation == "fetch":

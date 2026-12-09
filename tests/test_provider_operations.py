@@ -65,13 +65,14 @@ def test_topaz_accessory_operations_use_explicit_session_settings(tmp_path, oper
 
 @pytest.mark.req("SP-GEVANNI-125")
 @pytest.mark.req("SP-GEVANNI-39")
+@pytest.mark.req("SP-GEVANNI-61")
 def test_estimate_rejects_express_video_before_resolving_credentials(tmp_path, monkeypatch):
     """An invalid accessory request reports validation before authentication or HTTP."""
     monkeypatch.delenv("TOPAZ_API_KEY", raising=False)
     source = tmp_path / "input.mp4"
     source.write_bytes(b"video")
     job = Job.from_mapping(
-        {"app_id": "topaz/proteus", "parameters": video_parameters(source, express=True)},
+        {"app_id": "topaz/proteus/express", "parameters": video_parameters(source)},
         base_dir=tmp_path,
     )
     calls = []

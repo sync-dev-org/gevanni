@@ -36,6 +36,7 @@ def installer_source(tmp_path):
     package = root / "src" / "gevanni"
     package.mkdir(parents=True)
     (package / "__init__.py").write_text('RELEASE_CONTENT = "from the tag"\n', encoding="utf-8")
+    shutil.copytree(ROOT / "src/gevanni/skills", package / "skills")
     for args in (
         ["init", "--quiet"],
         ["config", "user.name", "Installer test"],
@@ -104,6 +105,7 @@ def test_build_installer_uses_version_for_source_and_exe(tmp_path, installer_sou
     wheel_name = f"gevanni-{version}-py3-none-any.whl"
     with zipfile.ZipFile(root / "dist" / wheel_name) as wheel:
         assert wheel.read("gevanni/__init__.py") == b'RELEASE_CONTENT = "from the tag"\n'
+        assert "gevanni/skills/gevanni/SKILL.md" in wheel.namelist()
         metadata = wheel.read(f"gevanni-{version}.dist-info/METADATA").decode()
         assert f"Version: {version}\n" in metadata
         assert "Provides-Extra: server\n" in metadata
@@ -591,3 +593,48 @@ def test_shortcut_starts_the_service_in_the_user_gevanni_directory():
     """The Start menu shortcut uses ~/.gevanni, the same root as gev serve without --root."""
     source = (ROOT / "installer" / "windows" / "gevanni.nsi").read_text(encoding="utf-8")
     assert 'serve --root "$PROFILE\\.gevanni"' in source
+
+
+@pytest.mark.req("SP-GEVANNI-157")
+def test_installer_offers_skill_by_default_and_uninstalls_it_before_the_tool():
+    """Interactive and silent installs offer the skill; only a recorded install is removed."""
+    source = (ROOT / "installer/windows/gevanni.nsi").read_text(encoding="utf-8")
+    assert "Page custom SkillPageCreate SkillPageLeave" in source
+    init = re.search(r"^Function \.onInit\n.*?^FunctionEnd", source, re.M | re.S).group()
+    assert "StrCpy $SkillSelected ${BST_CHECKED}" in init
+    install = re.search(r"^Function InstallSkill\n.*?^FunctionEnd", source, re.M | re.S).group()
+    assert "skill install" in install
+    assert "IfSilent" in install
+    assert 'WriteRegDWORD HKCU "${UNINSTALL_KEY}" "SkillInstalled" 1' in install
+    assert "MessageBox" in install and "$SkillOutput" in install
+    assert "Abort" not in install
+    assert '"ClaudeConfigDir"' in install
+    uninstall = source.split('Section "Uninstall"', 1)[1]
+    assert uninstall.index("Call un.RemoveSkill") < uninstall.index("tool uninstall gevanni")
+    remove = re.search(r"^Function un.RemoveSkill\n.*?^FunctionEnd", source, re.M | re.S).group()
+    assert 'ReadRegDWORD $0 HKCU "${UNINSTALL_KEY}" "SkillInstalled"' in remove
+    assert "${If} $0 == 1" in remove
+    assert "skill uninstall" in remove
+    assert '"ClaudeConfigDir"' in remove
+
+
+@pytest.mark.req("SP-GEVANNI-156")
+@pytest.mark.req("SP-GEVANNI-157")
+def test_installer_build_rejects_a_wheel_without_the_bundled_skill(tmp_path, installer_source):
+    """An installer cannot advertise skill delivery when the tagged wheel lacks it."""
+    root = installer_source
+    shutil.rmtree(root / "src/gevanni/skills")
+    subprocess.run(["git", "-C", str(root), "add", "-u"], check=True)
+    subprocess.run(
+        ["git", "-C", str(root), "commit", "-m", "Missing skill"], check=True, capture_output=True
+    )
+    subprocess.run(["git", "-C", str(root), "tag", "v1.2.3"], check=True)
+    result = subprocess.run(
+        [sys.executable, str(root / "scripts" / BUILD.name), "1.2.3"],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode != 0
+    assert "Skill" in result.stderr
+    assert not (root / "dist/gevanni-1.2.3-setup.exe").exists()
