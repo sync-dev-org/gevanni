@@ -3,6 +3,7 @@
 import asyncio
 import math
 import random
+import ssl
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -13,6 +14,7 @@ from typing import Any, Self
 from uuid import uuid4
 
 import httpx
+import truststore
 
 from gevanni.core.errors import HTTPErrorDetails, _HTTPStatusError, default_error_parser
 
@@ -63,7 +65,13 @@ class RestClient:
         self._random = random
         self._clock = clock
         self._wall_clock = wall_clock
-        self._client = httpx.AsyncClient(base_url=base_url, timeout=timeout, transport=transport)
+        # Corporate networks often re-sign TLS with a root that only the OS store trusts.
+        self._client = httpx.AsyncClient(
+            base_url=base_url,
+            timeout=timeout,
+            transport=transport,
+            verify=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT),
+        )
 
     async def __aenter__(self) -> Self:
         await self._client.__aenter__()

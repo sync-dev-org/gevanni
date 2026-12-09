@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import sys
 import tomllib
+import zipfile
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -29,14 +31,19 @@ def installer_source(tmp_path):
     (root / "noren-words.txt").write_text(f"{WORD}\n", encoding="utf-8")
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy2(ROOT / name, root / name)
+    for name in ("README.md", "LICENSE"):
+        shutil.copy2(ROOT / name, root / name)
+    package = root / "src" / "gevanni"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text('RELEASE_CONTENT = "from the tag"\n', encoding="utf-8")
     for args in (
         ["init", "--quiet"],
         ["config", "user.name", "Installer test"],
         ["config", "user.email", "installer@example.invalid"],
         ["config", "commit.gpgsign", "false"],
         ["config", "core.hooksPath", str(tmp_path / "no-hooks")],
-        ["add", "pyproject.toml", "uv.lock"],
-        ["commit", "--quiet", "-m", "Release dependencies"],
+        ["add", "pyproject.toml", "uv.lock", "README.md", "LICENSE", "src"],
+        ["commit", "--quiet", "-m", "Release source and dependencies"],
     ):
         subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
     return root
@@ -74,7 +81,7 @@ def test_installer_explains_missing_compiler(tmp_path):
 @pytest.mark.req("SP-GEVANNI-144")
 @pytest.mark.parametrize("version", ["0.0.0", "12.34.56"])
 def test_build_installer_uses_version_for_source_and_exe(tmp_path, installer_source, version):
-    """The EXE installs the public tag with its locked runtime dependencies, including Windows."""
+    """The EXE embeds the tagged wheel and installs it with the release's locked dependencies."""
     root = installer_source
     subprocess.run(["git", "-C", str(root), "tag", f"v{version}"], check=True)
     locked = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
@@ -84,6 +91,7 @@ def test_build_installer_uses_version_for_source_and_exe(tmp_path, installer_sou
     # Neither a later checkout nor an uncommitted lock may change the release's pins.
     (root / "uv.lock").write_text("not a lockfile", encoding="utf-8")
     (root / "pyproject.toml").write_text("not project metadata", encoding="utf-8")
+    (root / "src" / "gevanni" / "__init__.py").write_text("not the release", encoding="utf-8")
     result = subprocess.run(
         [sys.executable, str(root / "scripts" / BUILD.name), version],
         cwd=tmp_path,
@@ -93,8 +101,20 @@ def test_build_installer_uses_version_for_source_and_exe(tmp_path, installer_sou
     assert result.returncode == 0, result.stdout + result.stderr
     output = root / "dist" / f"gevanni-{version}-setup.exe"
     assert output.read_bytes().startswith(b"MZ")
-    assert f"git+https://github.com/sync-dev-org/gevanni.git@v{version}" in result.stdout
-    assert "gevanni[server,media]" in result.stdout
+    wheel_name = f"gevanni-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(root / "dist" / wheel_name) as wheel:
+        assert wheel.read("gevanni/__init__.py") == b'RELEASE_CONTENT = "from the tag"\n'
+        metadata = wheel.read(f"gevanni-{version}.dist-info/METADATA").decode()
+        assert f"Version: {version}\n" in metadata
+        assert "Provides-Extra: server\n" in metadata
+        assert "Provides-Extra: media\n" in metadata
+    assert f'File: "{wheel_name}"->"{wheel_name}"' in result.stdout
+    assert f'"$PLUGINSDIR\\{wheel_name}[server,media]"' in result.stdout
+    assert "https://astral.sh/uv/install.ps1" in result.stdout
+    assert "--system-certs" in result.stdout
+    assert '--python "$PythonVersion"' in result.stdout
+    assert "SearchPath $GitExe" not in result.stdout
+    assert "git.exe" not in result.stdout and "GitHub" not in result.stdout
     constraints_path = root / "dist" / f"gevanni-{version}-constraints.txt"
     constraints = constraints_path.read_text(encoding="utf-8")
     requirements = [
@@ -108,6 +128,9 @@ def test_build_installer_uses_version_for_source_and_exe(tmp_path, installer_sou
     )
     assert all("==" in line for line in requirements)
     assert "--hash" not in constraints
+    # The embedded file must not carry paths of the machine that built the installer.
+    assert str(root) not in constraints
+    assert "/var/folders" not in constraints and "gevanni-installer-" not in constraints
     # The compiler must embed the exported file and pass it to the actual install command.
     assert 'File: "gevanni-' + version + '-constraints.txt"->"constraints.txt"' in result.stdout
     assert 'tool install --reinstall --constraints "$PLUGINSDIR\\constraints.txt"' in result.stdout
@@ -138,10 +161,25 @@ def test_build_installer_stops_without_release_dependencies(tmp_path, installer_
 
 
 @pytest.mark.req("SP-GEVANNI-149")
-@pytest.mark.parametrize("source", ["installer-file", "constraints"])
+@pytest.mark.parametrize("source", ["installer-file", "constraints", "wheel", "wheel-metadata"])
 def test_build_installer_checks_embedded_files_before_compiling(tmp_path, installer_source, source):
     """A listed word in an embedded file stops the build before makensis, without the word."""
     root = installer_source
+    if source == "wheel":
+        (root / "src" / "gevanni" / "__init__.py").write_text(
+            f'PUBLISHER = "{WORD}"\n', encoding="utf-8"
+        )
+    elif source == "wheel-metadata":
+        project = root / "pyproject.toml"
+        project.write_text(
+            project.read_text(encoding="utf-8").replace(
+                'description = "Generate and save media from JSON jobs with provider APIs"',
+                f'description = "{WORD}"',
+            ),
+            encoding="utf-8",
+        )
+    if source.startswith("wheel"):
+        subprocess.run(["git", "-C", str(root), "commit", "-am", "Package content"], check=True)
     subprocess.run(["git", "-C", str(root), "tag", "v1.2.3"], check=True)
     if source == "installer-file":
         script = root / "installer" / "windows" / "gevanni.nsi"
@@ -149,11 +187,15 @@ def test_build_installer_checks_embedded_files_before_compiling(tmp_path, instal
         script.write_text("\n".join([*lines, f"; {WORD.upper()}"]) + "\n", encoding="utf-8")
         location = f"{script} at line {len(lines) + 1}."
         word = WORD
-    else:
+    elif source == "constraints":
         # The release's constraints pin fastapi, so a list naming it must stop the build.
         word = "FastAPI"
         (root / "noren-words.txt").write_text(f"{word}\n", encoding="utf-8")
         location = f"{root / 'dist' / 'gevanni-1.2.3-constraints.txt'} at line "
+    else:
+        member = "gevanni/__init__.py" if source == "wheel" else "gevanni-1.2.3.dist-info/METADATA"
+        location = f"{root / 'dist' / 'gevanni-1.2.3-py3-none-any.whl'} > {member} at line "
+        word = WORD
     result = subprocess.run(
         [sys.executable, str(root / "scripts" / BUILD.name), "1.2.3"],
         cwd=tmp_path,
@@ -181,6 +223,255 @@ def test_build_installer_requires_word_list(tmp_path, installer_source):
     assert result.returncode != 0
     assert not (root / "dist" / "gevanni-1.2.3-setup.exe").exists()
     assert "Could not read the word list" in result.stderr
+
+
+@pytest.mark.req("SP-GEVANNI-142")
+def test_installer_bootstraps_latest_uv_before_installing_wheel():
+    """Each install updates uv with PowerShell and uses system certificates for downloads."""
+    source = (ROOT / "installer/windows/gevanni.nsi").read_text(encoding="utf-8")
+    bootstrap = re.search(r"^Function InstallUv\n.*?^FunctionEnd", source, re.M | re.S)
+    assert bootstrap is not None
+    command = bootstrap.group()
+    assert "powershell.exe" in command and "-NoProfile" in command
+    assert "https://astral.sh/uv/install.ps1" in command
+    assert "https://docs.astral.sh/uv/getting-started/installation/" in command
+    assert "RequireSuccess" in command
+    assert r"$PROFILE\.local\bin\uv.exe" in command
+    assert "XDG_BIN_HOME" in command and "XDG_DATA_HOME" in command
+    install = source.split('Section "Install"', 1)[1].split("SectionEnd", 1)[0]
+    assert install.index("Call InstallUv") < install.index("tool install")
+    tool_install = next(
+        line for line in install.splitlines() if "nsExec::" in line and "tool install" in line
+    )
+    assert "--system-certs" in tool_install
+    assert not re.search(r"WriteReg\w+.*UV_(?:SYSTEM_CERTS|NATIVE_TLS)", source)
+
+
+@pytest.mark.req("SP-GEVANNI-142")
+def test_installer_offers_only_tested_python_versions_and_passes_selection():
+    """The Python choice defaults to the tested 3.12 version and controls the tool environment."""
+    source = (ROOT / "installer/windows/gevanni.nsi").read_text(encoding="utf-8")
+    versions = re.search(r"^!macro PythonVersions action\n(.*?)^!macroend", source, re.M | re.S)
+    assert versions is not None
+    assert re.findall(r'"([0-9]+\.[0-9]+)"', versions.group(1)) == ["3.12"]
+    assert "${NSD_CreateDropList}" in source
+    assert "Page custom PythonPageCreate PythonPageLeave" in source
+    assert '--python "$PythonVersion"' in source
+    # NSIS's built-in install/uninstall buttons use the explicitly selected language.
+    assert 'English.nlf"' in source
+
+
+PROVIDERS = {
+    "Gemini": ("GEMINI_API_KEY",),
+    "Fal": ("FAL_KEY",),
+    "Topaz": ("TOPAZ_API_KEY",),
+    "OpenAI": ("OPENAI_API_KEY",),
+    "Litellm": ("LITELLM_API_KEY", "LITELLM_BASE_URL"),
+}
+
+
+@pytest.mark.req("SP-GEVANNI-142")
+def test_provider_choices_require_selected_fields_and_explain_adc():
+    """Providers start unselected; selected keys are required, masked, and tracked for uninstall."""
+    source = (ROOT / "installer/windows/gevanni.nsi").read_text(encoding="utf-8")
+    for provider, names in PROVIDERS.items():
+        assert f"StrCpy ${provider}Selected 0" in source
+        assert "${NSD_CreateCheckbox}" in source
+        assert f"${{NSD_GetState}} ${provider}Check ${provider}Selected" in source
+        for name in names:
+            assert f'"{name}"' in source
+    for variable in ("GeminiKey", "FalKey", "TopazKey", "OpenAIKey", "LitellmApiKey"):
+        assert re.search(rf'\$\{{NSD_CreatePassword\}}.*"\${variable}"', source)
+    assert "gcloud auth application-default login" in source
+    assert "vertex-ai" in source
+    for name in (
+        "GOOGLE_GEMINI_BASE_URL",
+        "GOOGLE_VERTEX_BASE_URL",
+        "FAL_RUN_HOST",
+        "FAL_QUEUE_RUN_HOST",
+        "TOPAZ_BASE_URL",
+        "OPENAI_BASE_URL",
+    ):
+        assert name not in source
+    validate = re.search(r"^Function ValidateEnvironment\n.*?^FunctionEnd", source, re.M | re.S)
+    assert validate is not None
+    assert "RequireProviderVariable" in validate.group()
+    assert "Call ValidateEnvironment" in source
+    assert 'WriteRegDWORD HKCU "${UNINSTALL_KEY}\\Environment"' in source
+    assert 'ReadRegDWORD $0 HKCU "${UNINSTALL_KEY}\\Environment"' in source
+
+
+@pytest.mark.req("SP-GEVANNI-142")
+def test_uninstall_removes_data_only_after_opt_in_and_confirmation():
+    """Default and silent uninstall keep data; deletion needs a check and confirmation."""
+    source = (ROOT / "installer/windows/gevanni.nsi").read_text(encoding="utf-8")
+    assert "UninstPage custom un.DataPageCreate un.DataPageLeave" in source
+    assert "StrCpy $RemoveData 0" in source
+    page = re.search(r"^Function un.DataPageCreate\n.*?^FunctionEnd", source, re.M | re.S)
+    leave = re.search(r"^Function un.DataPageLeave\n.*?^FunctionEnd", source, re.M | re.S)
+    remove = re.search(r"^Function un.RemoveData\n.*?^FunctionEnd", source, re.M | re.S)
+    assert page is not None and leave is not None and remove is not None
+    assert "${NSD_CreateCheckbox}" in page.group()
+    assert "${NSD_GetState}" in leave.group()
+    assert "MB_YESNO" in leave.group() and "/SD IDNO" in leave.group()
+    assert "${BST_CHECKED}" in leave.group() and "Abort" in leave.group()
+    assert "IfSilent" in remove.group() and "${BST_CHECKED}" in remove.group()
+    assert 'RMDir /r "$PROFILE\\.gevanni"' in remove.group()
+    assert "LOCALAPPDATA\\gevanni" not in source
+    uninstall = source.split('Section "Uninstall"', 1)[1]
+    assert "Call un.RemoveData" in uninstall
+    assert "python uninstall" not in uninstall and "cache clean" not in uninstall
+
+
+@pytest.fixture
+def environment_probe(tmp_path):
+    compiler = shutil.which("makensis")
+    if compiler is None:
+        pytest.skip("makensis is not installed")
+    source = (ROOT / "installer/windows/gevanni.nsi").read_text(encoding="utf-8")
+    functions = []
+    for name in ("ValidateEnvironment", "WriteEnvironment", "un.RemoveEnvironment"):
+        match = re.search(rf"^Function {re.escape(name)}\n.*?^FunctionEnd", source, re.M | re.S)
+        assert match is not None
+        functions.append(
+            match.group().replace("Function un.RemoveEnvironment", "Function RemoveEnvironment")
+        )
+    macros = "\n".join(re.findall(r"^!macro .*?^!macroend", source, re.M | re.S))
+    names = (
+        "GeminiSelected",
+        "FalSelected",
+        "TopazSelected",
+        "OpenAISelected",
+        "LitellmSelected",
+        "GeminiKey",
+        "FalKey",
+        "TopazKey",
+        "OpenAIKey",
+        "LitellmApiKey",
+        "LitellmBaseUrl",
+        "InvalidVariable",
+    )
+    variables = "\n".join(f"Var {name}" for name in names)
+    key = "Software\\gevanni-installer-test\\" + tmp_path.name
+    code = (macros + "\n" + "\n".join(functions)).replace('HKCU "Environment"', f'HKCU "{key}"')
+    script = tmp_path / "environment-probe.nsi"
+    script.write_text(
+        r"""Unicode true
+RequestExecutionLevel user
+!include "LogicLib.nsh"
+!include "nsDialogs.nsh"
+!include "WinMessages.nsh"
+Name "gevanni environment test"
+OutFile "environment-probe.exe"
+"""
+        + f'!define UNINSTALL_KEY "{key}\\Ownership"\n'
+        + variables
+        + "\n"
+        + code
+        + r"""
+Section
+  ReadEnvStr $GeminiSelected "GEVANNI_TEST_GEMINI"
+  ReadEnvStr $FalSelected "GEVANNI_TEST_FAL"
+  ReadEnvStr $TopazSelected "GEVANNI_TEST_TOPAZ"
+  ReadEnvStr $OpenAISelected "GEVANNI_TEST_OPENAI"
+  ReadEnvStr $LitellmSelected "GEVANNI_TEST_LITELLM"
+  ReadEnvStr $GeminiKey "GEVANNI_TEST_VALUE"
+  StrCpy $FalKey $GeminiKey
+  StrCpy $TopazKey $GeminiKey
+  StrCpy $OpenAIKey $GeminiKey
+  StrCpy $LitellmApiKey $GeminiKey
+  ReadEnvStr $LitellmBaseUrl "GEVANNI_TEST_URL"
+  ReadEnvStr $0 "GEVANNI_TEST_MODE"
+  ${If} $0 == "remove"
+    Call RemoveEnvironment
+  ${Else}
+    ${If} $0 != "silent"
+      SetSilent normal
+      Call ValidateEnvironment
+      IfErrors invalid
+    ${EndIf}
+    Call WriteEnvironment
+  ${EndIf}
+  Quit
+  invalid:
+  SetErrorLevel 2
+SectionEnd
+""",
+        encoding="utf-8",
+    )
+    switch = "/" if os.name == "nt" else "-"
+    result = subprocess.run(
+        [compiler, f"{switch}WX", f"{switch}V4", str(script)], text=True, capture_output=True
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "STR:Environment" in result.stdout
+    return tmp_path / "environment-probe.exe", key
+
+
+@pytest.mark.req("SP-GEVANNI-142")
+def test_provider_environment_functions_compile(environment_probe):
+    """The real validation, ownership recording, and selective removal functions compile."""
+    probe, _ = environment_probe
+    assert probe.read_bytes().startswith(b"MZ")
+
+
+@pytest.mark.req("SP-GEVANNI-142")
+@pytest.mark.skipif(os.name != "nt", reason="running NSIS installers requires Windows")
+@pytest.mark.parametrize("provider", [*PROVIDERS, "none", "silent", "empty", "missing-url"])
+def test_installer_writes_selected_provider_values_and_removes_only_owned_variables(
+    environment_probe, provider
+):
+    """Selected values overwrite; empty fields block; unselected and unowned values survive."""
+    import winreg
+
+    probe, key_name = environment_probe
+    all_names = [name for names in PROVIDERS.values() for name in names]
+    selected = "Litellm" if provider in ("silent", "empty", "missing-url") else provider
+    value = "" if provider == "empty" else "%GEVANNI_LITERAL% & 日本語"
+    url = "" if provider == "missing-url" else "https://api.example.invalid/v1"
+    env = {
+        **os.environ,
+        **{f"GEVANNI_TEST_{name.upper()}": "1" if name == selected else "0" for name in PROVIDERS},
+        "GEVANNI_TEST_VALUE": value,
+        "GEVANNI_TEST_URL": url,
+        "GEVANNI_TEST_MODE": "silent" if provider == "silent" else "interactive",
+    }
+    try:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_name) as key:
+            for name in [*all_names, "UNRELATED"]:
+                winreg.SetValueEx(key, name, 0, winreg.REG_SZ, "previous-value")
+        result = subprocess.run([str(probe), "/S"], env=env, timeout=30)
+        assert result.returncode == (2 if provider in ("empty", "missing-url") else 0)
+        written = set(PROVIDERS.get(provider, ()))
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_name) as key:
+            for name in [*all_names, "UNRELATED"]:
+                expected = (
+                    (url if name == "LITELLM_BASE_URL" else value)
+                    if name in written
+                    else "previous-value"
+                )
+                assert winreg.QueryValueEx(key, name) == (expected, winreg.REG_SZ)
+        if written:
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER, key_name + r"\Ownership\Environment"
+            ) as key:
+                for name in written:
+                    assert winreg.QueryValueEx(key, name) == (1, winreg.REG_DWORD)
+        result = subprocess.run(
+            [str(probe), "/S"], env={**env, "GEVANNI_TEST_MODE": "remove"}, timeout=30
+        )
+        assert result.returncode == 0
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_name) as key:
+            for name in [*all_names, "UNRELATED"]:
+                if name in written:
+                    with pytest.raises(FileNotFoundError):
+                        winreg.QueryValueEx(key, name)
+                else:
+                    assert winreg.QueryValueEx(key, name)[0] == "previous-value"
+    finally:
+        for suffix in (r"\Ownership\Environment", r"\Ownership", ""):
+            with suppress(FileNotFoundError):
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_name + suffix)
 
 
 @pytest.fixture
@@ -293,3 +584,10 @@ def test_tool_bin_validation_requires_literal_file(tmp_path, tool_bin_probe, cas
         timeout=30,
     )
     assert result.returncode == (0 if case == "file" else 1)
+
+
+@pytest.mark.req("SP-GEVANNI-142")
+def test_shortcut_starts_the_service_in_the_user_gevanni_directory():
+    """The Start menu shortcut uses ~/.gevanni, the same root as gev serve without --root."""
+    source = (ROOT / "installer" / "windows" / "gevanni.nsi").read_text(encoding="utf-8")
+    assert 'serve --root "$PROFILE\\.gevanni"' in source

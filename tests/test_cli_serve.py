@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -17,6 +18,8 @@ import json
 import runpy
 import sys
 import webbrowser
+from pathlib import Path
+
 from pathlib import Path
 
 import httpx
@@ -175,7 +178,7 @@ def test_no_browser_when_service_cannot_listen(tmp_path):
 @pytest.mark.req("SP-GEVANNI-72")
 @pytest.mark.parametrize(
     "options,host,port",
-    [([], "127.0.0.1", 8000), (["--host", "localhost", "--port", "8311"], "localhost", 8311)],
+    [([], "127.0.0.1", 8716), (["--host", "localhost", "--port", "8311"], "localhost", 8311)],
 )
 def test_serve_chooses_one_process_and_cli_defaults(tmp_path, monkeypatch, options, host, port):
     """Serve selects root, host, port and one process despite WEB_CONCURRENCY."""
@@ -235,3 +238,24 @@ def test_serve_listens_and_stops_cleanly_with_web_concurrency(tmp_path):
     assert "parent process" not in stderr
     with pytest.raises(httpx.TransportError):
         httpx.get(f"http://127.0.0.1:{port}/api/providers", timeout=0.5)
+
+
+@pytest.mark.req("SP-GEVANNI-72")
+def test_serve_without_root_uses_gevanni_in_the_home_directory(tmp_path, monkeypatch):
+    """Without --root, gev serve uses ~/.gevanni instead of the current directory."""
+    import uvicorn
+
+    from gevanni.cli import create_app
+
+    home = tmp_path / "home"
+    home.mkdir()
+    workdir = tmp_path / "elsewhere"
+    workdir.mkdir()
+    monkeypatch.chdir(workdir)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: captured.append(app))
+    captured = []
+    result = CliRunner().invoke(create_app(), ["serve"])
+    assert result.exit_code == 0, result.output
+    [app] = captured
+    assert app.state.root == (home / ".gevanni").resolve()

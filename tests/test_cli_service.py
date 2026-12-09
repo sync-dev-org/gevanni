@@ -541,3 +541,27 @@ def test_fetch_waits_for_service_work_without_a_short_read_timeout(cli_service, 
     )
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["status"] == "completed"
+
+
+@pytest.mark.req("SP-GEVANNI-72")
+def test_cli_defaults_to_the_service_port_of_gev_serve(tmp_path, monkeypatch):
+    """Without --server or GEVANNI_SERVER_URL the CLI calls the port gev serve listens on."""
+    path = tmp_path / "source.webp"
+    path.write_bytes(b"original-image")
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(201, json={"url": "https://cdn.test/source.webp"})
+
+    client = httpx.AsyncClient
+    monkeypatch.delenv("GEVANNI_SERVER_URL", raising=False)
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: client(transport=httpx.MockTransport(respond), **kwargs),
+    )
+    result = CliRunner().invoke(create_app(), ["fal", "upload", str(path)])
+    assert result.exit_code == 0, result.output
+    [request] = requests
+    assert (request.url.host, request.url.port) == ("127.0.0.1", 8716)

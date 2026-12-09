@@ -10,7 +10,7 @@ from urllib.parse import quote
 import httpx
 import typer
 
-DEFAULT_SERVER = "http://127.0.0.1:8000"
+DEFAULT_SERVER = "http://127.0.0.1:8716"
 POLL_INTERVAL = 0.1
 
 

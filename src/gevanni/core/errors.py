@@ -84,9 +84,11 @@ class APIError(GevanniError):
 
 
 class TransportError(GevanniError):
-    def __init__(self, kind: str) -> None:
-        super().__init__(f"API request failed ({kind})")
+    def __init__(self, kind: str, detail: str | None = None) -> None:
+        reason = f"{kind}: {detail}" if detail else kind
+        super().__init__(f"API request failed ({reason})")
         self.kind = kind
+        self.detail = detail
 
 
 class InteractionReferenceRequiredError(GevanniError, ValueError):
@@ -207,7 +209,8 @@ def _public_error(error: Exception, secrets: Iterable[str]) -> GevanniError:
             retry_after=details.retry_after,
         )
     if isinstance(error, TransportError):
-        return TransportError(redact(error.kind, secrets))
+        detail = redact(error.detail, secrets) if error.detail else None
+        return TransportError(redact(error.kind, secrets), detail)
     if isinstance(error, httpx.RequestError):
-        return TransportError(type(error).__name__)
+        return TransportError(type(error).__name__, redact(str(error), secrets) or None)
     return GevanniError(redact(str(error), secrets))

@@ -4,6 +4,9 @@ RequestExecutionLevel user
 
 !include "LogicLib.nsh"
 !include "TextFunc.nsh"
+!include "nsDialogs.nsh"
+!include "WinMessages.nsh"
+LoadLanguageFile "${NSISDIR}\Contrib\Language files\English.nlf"
 
 !ifndef VERSION
   !error "Pass VERSION in X.Y.Z form with the build script."
@@ -14,23 +17,107 @@ RequestExecutionLevel user
 !ifndef CONSTRAINTS_FILE
   !error "Pass CONSTRAINTS_FILE exported from the release tag with the build script."
 !endif
+!ifndef WHEEL_FILE
+  !error "Pass WHEEL_FILE built from the release tag with the build script."
+!endif
 
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\gevanni"
-!define SOURCE "gevanni[server,media] @ git+https://github.com/sync-dev-org/gevanni.git@v${VERSION}"
+!define WHEEL_NAME "gevanni-${VERSION}-py3-none-any.whl"
 
 Name "gevanni ${VERSION}"
 OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\gevanni"
 ShowInstDetails show
 ShowUninstDetails show
+Page custom PythonPageCreate PythonPageLeave
+Page custom ProvidersPageCreate ProvidersPageLeave
+Page custom EnvironmentPageCreate EnvironmentPageLeave
 Page instfiles
 UninstPage uninstConfirm
+UninstPage custom un.DataPageCreate un.DataPageLeave
 UninstPage instfiles
 
 Var UvExe
-Var GitExe
 Var ToolBin
 Var ExitCode
+Var ApiKeyInput
+Var BaseUrlInput
+Var LitellmApiKey
+Var LitellmBaseUrl
+Var PythonVersion
+Var PythonInput
+Var GeminiSelected
+Var FalSelected
+Var TopazSelected
+Var OpenAISelected
+Var LitellmSelected
+Var GeminiCheck
+Var FalCheck
+Var TopazCheck
+Var OpenAICheck
+Var LitellmCheck
+Var GeminiInput
+Var FalInput
+Var TopazInput
+Var OpenAIInput
+Var GeminiKey
+Var FalKey
+Var TopazKey
+Var OpenAIKey
+Var InvalidVariable
+Var RemoveDataCheck
+Var RemoveData
+
+; Keep the tested versions here; the first entry is the default, including /S.
+!macro PythonVersions action
+  !insertmacro ${action} "3.12"
+!macroend
+
+!macro DefaultPython version
+  ${If} $PythonVersion == ""
+    StrCpy $PythonVersion "${version}"
+  ${EndIf}
+!macroend
+
+!macro AddPythonChoice version
+  ${NSD_CB_AddString} $PythonInput "${version}"
+!macroend
+
+; One row per variable: selection, registry name, and submitted value.
+!macro ProviderVariables action
+  !insertmacro ${action} $GeminiSelected "GEMINI_API_KEY" $GeminiKey
+  !insertmacro ${action} $FalSelected "FAL_KEY" $FalKey
+  !insertmacro ${action} $TopazSelected "TOPAZ_API_KEY" $TopazKey
+  !insertmacro ${action} $OpenAISelected "OPENAI_API_KEY" $OpenAIKey
+  !insertmacro ${action} $LitellmSelected "LITELLM_API_KEY" $LitellmApiKey
+  !insertmacro ${action} $LitellmSelected "LITELLM_BASE_URL" $LitellmBaseUrl
+!macroend
+
+!macro RequireProviderVariable selected name value
+  ${If} ${selected} == ${BST_CHECKED}
+  ${AndIf} ${value} == ""
+    StrCpy $InvalidVariable "${name}"
+    SetErrors
+    Return
+  ${EndIf}
+!macroend
+
+!macro WriteProviderVariable selected name value
+  ${If} ${selected} == ${BST_CHECKED}
+    ClearErrors
+    WriteRegStr HKCU "Environment" "${name}" "${value}"
+    IfErrors failed
+    WriteRegDWORD HKCU "${UNINSTALL_KEY}\Environment" "${name}" 1
+    IfErrors failed
+  ${EndIf}
+!macroend
+
+!macro RemoveProviderVariable selected name value
+  ReadRegDWORD $0 HKCU "${UNINSTALL_KEY}\Environment" "${name}"
+  ${If} $0 == 1
+    DeleteRegValue HKCU "Environment" "${name}"
+  ${EndIf}
+!macroend
 
 !macro RequireSuccess operation guidance
   Pop $ExitCode
@@ -44,18 +131,228 @@ Var ExitCode
 
 Function .onInit
   SetShellVarContext current
-  SearchPath $UvExe "uv.exe"
-  SearchPath $GitExe "git.exe"
-  ${If} $UvExe == ""
-    MessageBox MB_OK|MB_ICONSTOP "uv was not found. Install uv from https://docs.astral.sh/uv/getting-started/installation/ and add it to PATH. Then reopen this installer." /SD IDOK
+  StrCpy $PythonVersion ""
+  !insertmacro PythonVersions DefaultPython
+  StrCpy $GeminiSelected 0
+  StrCpy $FalSelected 0
+  StrCpy $TopazSelected 0
+  StrCpy $OpenAISelected 0
+  StrCpy $LitellmSelected 0
+FunctionEnd
+
+Function InstallUv
+  DetailPrint "Installing or updating uv. Network access is required."
+  ; Ignore installer-location overrides in this child only; retain the documented
+  ; XDG defaults. The official script owns PATH registration and its TLS handling.
+  nsExec::ExecToLog `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$ErrorActionPreference = 'Stop'; 'UV_INSTALL_DIR','CARGO_DIST_FORCE_INSTALL_DIR','UV_UNMANAGED_INSTALL','UV_NO_MODIFY_PATH','INSTALLER_NO_MODIFY_PATH' | ForEach-Object { [Environment]::SetEnvironmentVariable($$_, $$null, 'Process') }; irm https://astral.sh/uv/install.ps1 | iex"`
+  !insertmacro RequireSuccess "uv installation" "Install uv manually using https://docs.astral.sh/uv/getting-started/installation/ and retry. Your system policy or network may have blocked its PowerShell script."
+  ; https://docs.astral.sh/uv/reference/storage/#executable-directory
+  ReadEnvStr $0 "XDG_BIN_HOME"
+  ${If} $0 != ""
+    GetFullPathName $UvExe "$0\uv.exe"
+  ${Else}
+    ReadEnvStr $0 "XDG_DATA_HOME"
+    ${If} $0 != ""
+      GetFullPathName $UvExe "$0\..\bin\uv.exe"
+    ${Else}
+      StrCpy $UvExe "$PROFILE\.local\bin\uv.exe"
+    ${EndIf}
+  ${EndIf}
+  IfFileExists "$UvExe" uv_installed
+    MessageBox MB_OK|MB_ICONSTOP "uv installation did not create uv.exe in its default directory. Install uv manually using https://docs.astral.sh/uv/getting-started/installation/ and retry." /SD IDOK
     SetErrorLevel 1
     Abort
-  ${EndIf}
-  ${If} $GitExe == ""
-    MessageBox MB_OK|MB_ICONSTOP "Git was not found. Install Git for Windows from https://git-scm.com/downloads/win and add it to PATH. Then reopen this installer." /SD IDOK
-    SetErrorLevel 1
+  uv_installed:
+FunctionEnd
+
+Function PythonPageCreate
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
     Abort
   ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 30u "Choose the Python version for gevanni. Only tested versions are listed. Python and dependencies will be downloaded if needed."
+  Pop $0
+  ${NSD_CreateLabel} 0 42u 100% 12u "Python version"
+  Pop $0
+  ${NSD_CreateDropList} 0 58u 100% 60u ""
+  Pop $PythonInput
+  !insertmacro PythonVersions AddPythonChoice
+  ${NSD_CB_SelectString} $PythonInput "$PythonVersion"
+  nsDialogs::Show
+FunctionEnd
+
+Function PythonPageLeave
+  ${NSD_GetText} $PythonInput $PythonVersion
+FunctionEnd
+
+Function ProvidersPageCreate
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 28u "Choose which providers to configure. Selected values replace your user environment variables and are stored as plain text. Unselected providers keep their current values."
+  Pop $0
+  ${NSD_CreateCheckbox} 0 32u 100% 12u "Configure gev gemini"
+  Pop $GeminiCheck
+  ${NSD_SetState} $GeminiCheck $GeminiSelected
+  ${NSD_CreateCheckbox} 0 47u 100% 12u "Configure gev fal"
+  Pop $FalCheck
+  ${NSD_SetState} $FalCheck $FalSelected
+  ${NSD_CreateCheckbox} 0 62u 100% 12u "Configure gev topaz"
+  Pop $TopazCheck
+  ${NSD_SetState} $TopazCheck $TopazSelected
+  ${NSD_CreateCheckbox} 0 77u 100% 12u "Configure gev openai"
+  Pop $OpenAICheck
+  ${NSD_SetState} $OpenAICheck $OpenAISelected
+  ${NSD_CreateCheckbox} 0 92u 100% 12u "Configure gev litellm"
+  Pop $LitellmCheck
+  ${NSD_SetState} $LitellmCheck $LitellmSelected
+  ${NSD_CreateLabel} 0 108u 100% 28u "For gev vertex-ai, create Google credentials separately with:$\r$\ngcloud auth application-default login"
+  Pop $0
+  nsDialogs::Show
+FunctionEnd
+
+Function ProvidersPageLeave
+  ${NSD_GetState} $GeminiCheck $GeminiSelected
+  ${NSD_GetState} $FalCheck $FalSelected
+  ${NSD_GetState} $TopazCheck $TopazSelected
+  ${NSD_GetState} $OpenAICheck $OpenAISelected
+  ${NSD_GetState} $LitellmCheck $LitellmSelected
+FunctionEnd
+
+Function EnvironmentPageCreate
+  ${If} $GeminiSelected != ${BST_CHECKED}
+  ${AndIf} $FalSelected != ${BST_CHECKED}
+  ${AndIf} $TopazSelected != ${BST_CHECKED}
+  ${AndIf} $OpenAISelected != ${BST_CHECKED}
+  ${AndIf} $LitellmSelected != ${BST_CHECKED}
+    Abort
+  ${EndIf}
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 24u "Enter every field for the selected providers. Keys are masked. These values will overwrite existing user environment variables."
+  Pop $0
+  ${NSD_CreateLabel} 0 28u 48% 12u "GEMINI_API_KEY"
+  Pop $0
+  ${NSD_CreatePassword} 0 42u 48% 12u "$GeminiKey"
+  Pop $GeminiInput
+  ${NSD_CreateLabel} 0 66u 48% 12u "FAL_KEY"
+  Pop $0
+  ${NSD_CreatePassword} 0 80u 48% 12u "$FalKey"
+  Pop $FalInput
+  ${NSD_CreateLabel} 0 104u 48% 12u "TOPAZ_API_KEY"
+  Pop $0
+  ${NSD_CreatePassword} 0 118u 48% 12u "$TopazKey"
+  Pop $TopazInput
+  ${NSD_CreateLabel} 52% 28u 48% 12u "OPENAI_API_KEY"
+  Pop $0
+  ${NSD_CreatePassword} 52% 42u 48% 12u "$OpenAIKey"
+  Pop $OpenAIInput
+  ${NSD_CreateLabel} 52% 66u 48% 12u "LITELLM_API_KEY"
+  Pop $0
+  ${NSD_CreatePassword} 52% 80u 48% 12u "$LitellmApiKey"
+  Pop $ApiKeyInput
+  ${NSD_CreateLabel} 52% 104u 48% 12u "LITELLM_BASE_URL"
+  Pop $0
+  ${NSD_CreateText} 52% 118u 48% 12u "$LitellmBaseUrl"
+  Pop $BaseUrlInput
+  ${If} $GeminiSelected != ${BST_CHECKED}
+    EnableWindow $GeminiInput 0
+  ${EndIf}
+  ${If} $FalSelected != ${BST_CHECKED}
+    EnableWindow $FalInput 0
+  ${EndIf}
+  ${If} $TopazSelected != ${BST_CHECKED}
+    EnableWindow $TopazInput 0
+  ${EndIf}
+  ${If} $OpenAISelected != ${BST_CHECKED}
+    EnableWindow $OpenAIInput 0
+  ${EndIf}
+  ${If} $LitellmSelected != ${BST_CHECKED}
+    EnableWindow $ApiKeyInput 0
+    EnableWindow $BaseUrlInput 0
+  ${EndIf}
+  nsDialogs::Show
+FunctionEnd
+
+Function EnvironmentPageLeave
+  ${NSD_GetText} $GeminiInput $GeminiKey
+  ${NSD_GetText} $FalInput $FalKey
+  ${NSD_GetText} $TopazInput $TopazKey
+  ${NSD_GetText} $OpenAIInput $OpenAIKey
+  ${NSD_GetText} $ApiKeyInput $LitellmApiKey
+  ${NSD_GetText} $BaseUrlInput $LitellmBaseUrl
+  Call ValidateEnvironment
+  IfErrors 0 valid
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Enter $InvalidVariable or go back and uncheck its provider." /SD IDOK
+    Abort
+  valid:
+FunctionEnd
+
+Function ValidateEnvironment
+  !insertmacro ProviderVariables RequireProviderVariable
+  ClearErrors
+FunctionEnd
+
+Function WriteEnvironment
+  IfSilent done
+  !insertmacro ProviderVariables WriteProviderVariable
+  SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
+  Goto done
+  failed:
+    MessageBox MB_OK|MB_ICONSTOP "gevanni is installed, but its user environment variables could not be saved or recorded. Check your user registry permissions and retry this installer." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  done:
+FunctionEnd
+
+Function un.RemoveEnvironment
+  !insertmacro ProviderVariables RemoveProviderVariable
+  SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
+FunctionEnd
+
+Function un.onInit
+  SetShellVarContext current
+  StrCpy $RemoveData 0
+FunctionEnd
+
+Function un.DataPageCreate
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 44u "Uninstalling removes gevanni, its shortcut, and only the environment variables recorded by this installer. uv, Python, and the uv cache are kept."
+  Pop $0
+  ${NSD_CreateCheckbox} 0 54u 100% 16u "Also delete generated files and records"
+  Pop $RemoveDataCheck
+  ${NSD_SetState} $RemoveDataCheck $RemoveData
+  ${NSD_CreateLabel} 0 80u 100% 40u "This optional deletion affects only:$\r$\n$PROFILE\.gevanni$\r$\nA storage directory configured elsewhere will be kept."
+  Pop $0
+  nsDialogs::Show
+FunctionEnd
+
+Function un.DataPageLeave
+  ${NSD_GetState} $RemoveDataCheck $RemoveData
+  ${If} $RemoveData == ${BST_CHECKED}
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Permanently delete all generated files and records in $PROFILE\.gevanni? This cannot be undone." /SD IDNO IDYES confirmed
+    StrCpy $RemoveData 0
+    Abort
+  ${EndIf}
+  confirmed:
+FunctionEnd
+
+Function un.RemoveData
+  IfSilent done
+  ${If} $RemoveData == ${BST_CHECKED}
+    RMDir /r "$PROFILE\.gevanni"
+  ${EndIf}
+  done:
 FunctionEnd
 
 Function ReadToolBin
@@ -144,12 +441,11 @@ Function ValidateToolBin
 FunctionEnd
 
 Section "Install"
+  Call InstallUv
   nsExec::ExecToLog '"$UvExe" --version'
   !insertmacro RequireSuccess "uv --version" "Repair your uv installation and reopen this installer."
-  nsExec::ExecToLog '"$GitExe" --version'
-  !insertmacro RequireSuccess "git --version" "Repair your Git installation and reopen this installer."
 
-  DetailPrint "Installing gevanni ${VERSION}. This requires network access and GitHub access to sync-dev-org/gevanni."
+  DetailPrint "Installing gevanni ${VERSION}. This requires network access to download dependencies."
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   ClearErrors
@@ -159,9 +455,16 @@ Section "Install"
     SetErrorLevel 1
     Abort
   constraints_ready:
+  ClearErrors
+  File /oname=${WHEEL_NAME} "${WHEEL_FILE}"
+  IfErrors 0 wheel_ready
+    MessageBox MB_OK|MB_ICONSTOP "Could not extract the gevanni wheel. Check your temporary directory and retry this installer." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  wheel_ready:
   ; Reinstall also repairs an existing tool environment with different dependencies.
-  nsExec::ExecToLog '"$UvExe" tool install --reinstall --constraints "$PLUGINSDIR\constraints.txt" "${SOURCE}"'
-  !insertmacro RequireSuccess "uv tool install" "Check network access and GitHub authentication for sync-dev-org/gevanni, close any running gevanni console, then retry. See the details above."
+  nsExec::ExecToLog '"$UvExe" tool install --reinstall --constraints "$PLUGINSDIR\constraints.txt" --system-certs --python "$PythonVersion" "$PLUGINSDIR\${WHEEL_NAME}[server,media]"'
+  !insertmacro RequireSuccess "uv tool install" "Check network access, close any running gevanni console, then retry. See the details above."
   nsExec::ExecToLog '"$UvExe" tool update-shell'
   !insertmacro RequireSuccess "uv tool update-shell" "gevanni is installed, but PATH setup failed. Run uv tool update-shell in a terminal, then retry this installer."
 
@@ -179,14 +482,14 @@ Section "Install"
     Abort
   executable_found:
 
-  ; Keep installer files separate from the service's data in LOCALAPPDATA\gevanni.
+  ; Keep installer files separate from the service's data in the user's .gevanni directory.
   ; The service creates its root at startup, including on the first launch.
   SetOutPath "$INSTDIR"
   ClearErrors
   WriteUninstaller "$INSTDIR\uninstall.exe"
   IfErrors registration_failed
   CreateShortcut "$SMPROGRAMS\gevanni.lnk" "$ToolBin\gev.exe" \
-    'serve --root "$LOCALAPPDATA\gevanni" --port 8716 --open' \
+    'serve --root "$PROFILE\.gevanni" --port 8716 --open' \
     "$ToolBin\gev.exe" 0 SW_SHOWNORMAL "" "Start gevanni. Close its console to stop the service."
   IfErrors registration_failed
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "gevanni"
@@ -199,6 +502,7 @@ Section "Install"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   IfErrors registration_failed
+  Call WriteEnvironment
   DetailPrint "Installed. Open gevanni from the Start menu, or open a new terminal to use gev. Close the service console to stop gevanni."
   Goto done
   registration_failed:
@@ -220,10 +524,12 @@ Section "Uninstall"
     ${EndIf}
   uv_found:
   nsExec::ExecToLog '"$UvExe" tool uninstall gevanni'
-  !insertmacro RequireSuccess "uv tool uninstall gevanni" "Close any running gevanni console, check uv in a terminal, then retry uninstalling. Your generated files and records are kept."
+  !insertmacro RequireSuccess "uv tool uninstall gevanni" "Close any running gevanni console, check uv in a terminal, then retry uninstalling. Your generated files and records have not been removed."
+  Call un.RemoveEnvironment
+  Call un.RemoveData
   Delete "$SMPROGRAMS\gevanni.lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
-  ; Never remove LOCALAPPDATA\gevanni, the artifact store, uv, or other uv tools.
+  ; uv, its Python installations, its cache, and other uv tools are kept.
 SectionEnd

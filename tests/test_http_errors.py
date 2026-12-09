@@ -363,3 +363,21 @@ def test_repeated_public_error_redaction_preserves_types_attributes_and_secrets(
         cause = twice.cause if kind == "accepted" else twice.errors[0]
         assert isinstance(cause, TransportError)
         assert cause.kind == "ConnectError"
+
+
+@pytest.mark.req("SP-GEVANNI-39")
+def test_connection_failure_message_names_the_cause_without_secrets():
+    """A failed connection says why it failed (such as a certificate error) and hides secrets."""
+    from gevanni.core import TransportError
+    from gevanni.core.errors import public_error
+
+    request = httpx.Request("POST", "https://gateway.test/v1beta/interactions")
+    error = httpx.ConnectError(
+        "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed key-secret-1",
+        request=request,
+    )
+    result = public_error(error, ["key-secret-1"])
+    assert isinstance(result, TransportError)
+    assert result.kind == "ConnectError"
+    assert "CERTIFICATE_VERIFY_FAILED" in str(result)
+    assert "key-secret-1" not in str(result)

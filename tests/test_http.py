@@ -181,3 +181,23 @@ def test_retry_obtains_fresh_headers_and_download_skips_provider_authentication(
         "Bearer token-2",
         None,
     ]
+
+
+@pytest.mark.req("SP-GEVANNI-24")
+def test_provider_client_verifies_tls_with_the_os_certificate_store(monkeypatch):
+    """Provider requests trust the OS certificate store, so corporate TLS proxies work."""
+    import truststore
+
+    from gevanni.core.http import RestClient
+
+    created = []
+    client = httpx.AsyncClient
+
+    def capture(**kwargs):
+        created.append(kwargs)
+        return client(**kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", capture)
+    RestClient("https://provider.test/")
+    [options] = created
+    assert isinstance(options["verify"], truststore.SSLContext)

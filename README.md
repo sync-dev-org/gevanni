@@ -1,63 +1,66 @@
 # gevanni
 
-gevanni は、画像と動画などの生成 API を Python と JSON の job から呼ぶライブラリと、
-生成物を保管庫に保存する REST の API、CLI `gev`、WebUI を持つ。provider の API ごとに subcommand を持ち、
-Gemini API は `gev gemini`、Google Cloud の Agent Platform (旧 Vertex AI) は `gev vertex-ai`、
-Topaz Labs の画像と動画の加工 API は `gev topaz`、fal.ai は `gev fal`、
-LiteLLM の proxy は `gev litellm` で呼ぶ。
+gevanni provides a Python library for calling image, video, and other generation APIs
+from Python and JSON jobs, a REST API that saves generated artifacts to a store, the
+`gev` CLI, and a WebUI. Each provider API has its own subcommand: `gev gemini` for the
+Gemini API, `gev vertex-ai` for Google Cloud Agent Platform (formerly Vertex AI),
+`gev topaz` for Topaz Labs image and video processing APIs, `gev fal` for fal.ai,
+and `gev litellm` for a LiteLLM proxy.
 
-Google の二つの subcommand は、共通の構造を持つ画像・動画・音声・音楽の job を受け付ける。`gev gemini` は API キー、
-`gev vertex-ai` は Google の ADC (Application Default Credentials) で認証する。
-音声は Gemini の TTS、音楽は Lyria を使う。`gev gemini` は全 model を Interactions API で呼び、
-画像・TTS・音楽は streaming を使わずに応答を受け取る。
+The two Google subcommands accept image, video, speech, and music jobs with a common
+structure. `gev gemini` authenticates with an API key, while `gev vertex-ai` uses
+Google ADC (Application Default Credentials). Speech uses Gemini TTS, and music uses
+Lyria. `gev gemini` calls every model through the Interactions API and receives image,
+TTS, and music responses without streaming.
 
-| model | `gev gemini` | `gev vertex-ai` |
+| Model | `gev gemini` | `gev vertex-ai` |
 |---|---|---|
-| `gemini-nano-banana-2.1` (画像) | Interactions API | `generateContent` (同期) |
-| `gemini-omni-1.2-flash` (動画) | Interactions API | Interactions API |
-| `gemini-3-pro-image` (画像) | Interactions API | `generateContent` (同期) |
-| `gemini-3.1-flash-image` (画像) | Interactions API | `generateContent` (同期) |
-| `gemini-3.1-flash-lite-image` (画像) | Interactions API | `generateContent` (同期) |
-| `gemini-2.5-flash-image` (画像) | Interactions API | `generateContent` (同期) |
-| `gemini-3.8-flash-tts` (音声) | Interactions API | `generateContent` (同期) |
-| `gemini-3.8-flash-lite-tts` (音声) | Interactions API | `generateContent` (同期) |
-| `lyria-002` (音楽) | — | `predict` (同期) |
-| `lyria-3-pro-preview` (音楽) | Interactions API | Interactions API (streaming、保存は完了後) |
-| `lyria-3-clip-preview` (音楽) | Interactions API | Interactions API (streaming、保存は完了後) |
-| `lyria-3.5` (音楽) | Interactions API | — |
+| `gemini-nano-banana-2.1` (image) | Interactions API | `generateContent` (synchronous) |
+| `gemini-omni-1.2-flash` (video) | Interactions API | Interactions API |
+| `gemini-3-pro-image` (image) | Interactions API | `generateContent` (synchronous) |
+| `gemini-3.1-flash-image` (image) | Interactions API | `generateContent` (synchronous) |
+| `gemini-3.1-flash-lite-image` (image) | Interactions API | `generateContent` (synchronous) |
+| `gemini-2.5-flash-image` (image) | Interactions API | `generateContent` (synchronous) |
+| `gemini-3.8-flash-tts` (speech) | Interactions API | `generateContent` (synchronous) |
+| `gemini-3.8-flash-lite-tts` (speech) | Interactions API | `generateContent` (synchronous) |
+| `lyria-002` (music) | — | `predict` (synchronous) |
+| `lyria-3-pro-preview` (music) | Interactions API | Interactions API (streaming; saved after completion) |
+| `lyria-3-clip-preview` (music) | Interactions API | Interactions API (streaming; saved after completion) |
+| `lyria-3.5` (music) | Interactions API | — |
 
-Python 3.12 以上を使う。
+Requires Python 3.12 or later.
 
-## インストール
+## Installation
 
-### PyPI から入れる
+### Install from PyPI
 
-WebUI と REST の API を使う場合は、`server` extra を指定して入れる。
-pip を使う場合は、利用する Python の環境で次を実行する。
+Install the `server` extra to use the WebUI and REST API.
+With pip, run the following in the Python environment you intend to use:
 
 ```bash
 pip install 'gevanni[server]'
 ```
 
-CLI を独立した環境に入れる場合は、uv の tool として入れる。
+To install the CLI in an isolated environment, install it as a uv tool:
 
 ```bash
 uv tool install 'gevanni[server]'
 uv tool update-shell
 ```
 
-PATH を更新した後は、新しい terminal で `gev` を使える。
-Python から import する場合は、Python のコードを実行する環境に pip などで入れる。
-画像の補助操作や Topaz の動画の情報の読み取りも使う場合は、
-上の package 名を `gevanni[server,media]` に替える。
-Python のライブラリと、別の service に接続する CLI だけを使う場合は、extra を省いて `gevanni` を入れられる。
-PyPI では wheel を配布する。
+After updating PATH, open a new terminal to use `gev`.
+To import the library from Python, install it with pip or another installer in the
+environment that runs your Python code. To use image helpers or read Topaz video
+metadata as well, replace the package name above with `gevanni[server,media]`.
+For just the Python library and the CLI that connects to a separate service,
+install `gevanni` without extras. PyPI distributes wheels.
 
-### GitHub Release の wheel から入れる
+### Install a wheel from GitHub Releases
 
-[GitHub Releases](https://github.com/sync-dev-org/gevanni/releases) から、使う version の
-`gevanni-X.Y.Z-py3-none-any.whl` を download する。`X.Y.Z` を download した version に置き換え、
-その file のある directory で、次のいずれかを実行する。
+Download `gevanni-X.Y.Z-py3-none-any.whl` for your chosen version from
+[GitHub Releases](https://github.com/sync-dev-org/gevanni/releases). Replace `X.Y.Z`
+with the downloaded version and run either command below in the directory containing
+the file:
 
 ```bash
 pip install './gevanni-X.Y.Z-py3-none-any.whl[server]'
@@ -68,63 +71,99 @@ uv tool install './gevanni-X.Y.Z-py3-none-any.whl[server]'
 uv tool update-shell
 ```
 
-`media` extra も使う場合は、`[server]` を `[server,media]` に替える。
-wheel から入れる場合も、依存する package の取得にはネットワーク接続が必要である。
+To include the `media` extra, replace `[server]` with `[server,media]`.
+Installing from a wheel still requires network access to download dependencies.
 
-### Windows のインストーラーから入れる
+### Install with the Windows installer
 
-Windows では、[uv](https://docs.astral.sh/uv/getting-started/installation/) と
-[Git for Windows](https://git-scm.com/downloads/win) を用意し、両方を PATH から使える状態にする。
-[GitHub Releases](https://github.com/sync-dev-org/gevanni/releases) から
-使う version の `gevanni-X.Y.Z-setup.exe` を download して実行する。
-インストーラーは、uv で同じ version の `gevanni[server,media]` と依存する package を入れる。
-Python の runtime と依存する package はインストーラーに同梱しないため、
-インストール時には GitHub と依存する package の取得先へのネットワーク接続が必要である。
-インストーラーには Authenticode の署名を付けていない。
+On Windows, download and run `gevanni-X.Y.Z-setup.exe` for your chosen version from
+[GitHub Releases](https://github.com/sync-dev-org/gevanni/releases). Network access is
+required to install or update uv and download Python and dependencies.
+The installer bundles the gevanni wheel and dependency version constraints and uses
+uv to install `gevanni[server,media]` from that wheel.
 
-インストール後は、新しい terminal で `gev` を使える。
-Start menu の「gevanni」を開くと、console の window で service が起動し、
-既定の browser で WebUI が開く。この起動では、root は `%LOCALAPPDATA%\gevanni`、
-port は `8716` となる。console の window を閉じると service が止まる。
-provider の認証情報は、service を起動する process の環境変数に設定する。
-terminal で認証情報を設定して使う場合は、その terminal から `gev serve` を起動する。
-アンインストールしても、生成物と job の記録は残る。
+On every installation, setup runs the
+[official uv PowerShell installer](https://astral.sh/uv/install.ps1) to install or
+update uv to the latest version and add it to PATH. If the script is blocked, setup
+stops and shows instructions for installing uv manually.
+Choose the Python version for gevanni's isolated tool environment; the default is
+3.12. Only versions that have passed the project's full test suite are offered.
+The installer has no Authenticode signature.
 
-## job、task、artifact と保管庫
+You can choose whether to save credentials for each provider in your Windows user
+environment variables. All providers start with saving disabled. If you enable a
+provider, all of its fields are required and replace any existing values. Variables
+for providers you leave disabled are preserved. API key fields are masked.
 
-REST の API が受け付けた一回の送信を job と呼ぶ。同じ内容を再び送っても、新しい job になる。
-service は `iterations` または matrix を一回の生成を表す task の並びに展開する。
-task は job の中の番号、確定した parameter と seed、表示用の label、送信の試行と provider の参照を持つ。
-一回の生成が返した各出力を artifact と呼び、task の中の順番で識別する。
-同じ bytes の出力が二つあっても、artifact は二つのまま残る。
+| Provider | Environment variables |
+|---|---|
+| `gev gemini` | `GEMINI_API_KEY` |
+| `gev fal` | `FAL_KEY` |
+| `gev topaz` | `TOPAZ_API_KEY` |
+| `gev openai` | `OPENAI_API_KEY` |
+| `gev litellm` | `LITELLM_API_KEY`, `LITELLM_BASE_URL` |
 
-service は artifact の bytes を digestore の保管庫に sha256 を key として置き、
-job、task、artifact の記録を `<root>/.gevanni/jobs.sqlite3` に持つ。
-artifact の記録は digest、MIME、byte 数、provider が示した拡張子の情報を持つ。
-保管庫の layout は `<先頭 2 文字>/<64 文字の sha256>` で、入力にも同じ保管庫を使う。
-service は起動時に、`--store-dir`、保存した設定、`<root>/store` の順に保管庫を一つ選ぶ。
-`gev serve --store-dir /data/shared-store` で、root の外や filmstrip と共用する保管庫も選べる。
+For providers with default endpoints, setup does not show endpoint override fields.
+`gev vertex-ai` uses Google ADC rather than an API key; prepare its credentials with
+`gcloud auth application-default login`, as explained by setup.
+Silent installation (`/S`) leaves environment variables unchanged.
 
-service は、一回の生成の全ての artifact を保管庫に置き、その一覧と task の完了を
-SQLite で確定した時だけ task を完了とする。provider の完了と、保管庫への保存の失敗、
-記録の確定の失敗は区別して返す。一部の artifact の保存に失敗した task は未完了であり、
-新しい送信の試行の出力と前の試行の出力を混ぜない。
-job の削除や生成の失敗でも、保管庫へ置き終えた bytes は消さない。
+After installation, open a new terminal to use `gev`.
+Open “gevanni” from the Start menu to start `gev serve` in a console window and open
+the WebUI in your default browser. The service root is `%USERPROFILE%\.gevanni`, the same root that `gev serve` uses without `--root`.
+Closing the console window stops the service. Provider credentials must be available
+in the service process's environment. If you set credentials in a terminal, start
+`gev serve` from that terminal.
 
-job は `app_id`、`parameters`、任意の `iterations`、`max_concurrency`、`matrix_axes` を持つ。
-生成の job に `output_dir`、`slug`、出力の `version` は指定しない。
-directory に file が必要な時は、下記の書き出しの操作を使う。
+Uninstalling removes gevanni's tool environment, its Start menu shortcut, its
+installer registration, and only the environment variables that setup recorded as
+having written. Generated artifacts and job records are kept by default.
+To remove `%USERPROFILE%\.gevanni` as well, select the option to delete generated
+artifacts and records, then confirm in the dialog. Stores in other directories
+selected through Settings are preserved. Silent uninstallation preserves artifacts
+and records. uv, Python installations managed by uv, and uv's cache are also kept.
 
-旧い形式の root から記録を移す処理はない。新しい空の directory を `--root` に指定して始める。
-旧い形式の記録がある root を指定すると、service は理由と新しい root の案内を返し、
-旧い記録を変更せずに起動を止める。
+## Jobs, tasks, artifacts, and the store
 
-## Python から使う
+A job is one submission accepted by the REST API. Submitting the same content again
+creates a new job. The service expands `iterations` or a matrix into a sequence of
+tasks, each representing one generation. A task has a number within its job, resolved
+parameters and seed, a display label, submission attempts, and a provider reference.
+Each output returned by a generation is an artifact, identified by its position
+within the task. Two outputs remain separate artifacts even if their bytes match.
 
-provider を呼ぶ公開の入口は `gevanni.core` である。`gevanni.server` は全体の job の展開、
-保管庫への保存と job queue を扱い、`gevanni.helper` は利用側が選んだ file の補助操作を扱う。
-`gevanni.core` は helper、server、CLI に依存せず、helper は server と database に依存しない。
-package の root の `gevanni` は公開名を持たない。
+The service stores artifact bytes in a digestore store keyed by sha256 and keeps
+job, task, and artifact records in `<root>/.gevanni/jobs.sqlite3`.
+Artifact records contain the digest, MIME type, byte count, and extension information
+provided by the provider. The store layout is `<first 2 characters>/<64-character sha256>`,
+and inputs use the same store. At startup, the service selects one store in this order:
+`--store-dir`, the saved setting, then `<root>/store`.
+Use `gev serve --store-dir /data/shared-store` to select a store outside the root or
+one shared with filmstrip.
+
+A task is complete only after the service has stored all artifacts from that
+generation and committed their list and task completion in SQLite. Provider
+completion, store write failures, and record commit failures are reported separately.
+A task remains incomplete if any artifact fails to save, and outputs from a new
+submission attempt are not mixed with outputs from an earlier attempt.
+Deleting a job or failing a generation does not remove bytes already in the store.
+
+A job has `app_id`, `parameters`, and optional `iterations`, `max_concurrency`, and
+`matrix_axes`. Generation jobs do not specify `output_dir`, `slug`, or an output
+`version`. Use the export operations below when you need files in a directory.
+
+There is no migration from roots using the old record format. Start with a new,
+empty directory passed to `--root`. If the selected root contains old records, the
+service explains why a new root is needed and stops startup without changing the
+existing records.
+
+## Use from Python
+
+`gevanni.core` is the public entry point for calling providers. `gevanni.server`
+handles job expansion, store writes, and the job queue; `gevanni.helper` provides
+optional file operations on files chosen by the caller. `gevanni.core` does not
+depend on helper, server, or CLI, and helper does not depend on server or the database.
+The package root, `gevanni`, exports no public names.
 
 ```python
 from pathlib import Path
@@ -141,37 +180,44 @@ async def generate():
         base_dir=Path.cwd(),
     )
     async with Session("gemini") as session:
-        validation = session.validate(job)  # 認証も通信も不要
+        validation = session.validate(job)  # No credentials or network access required
         result = await session.run(job)
         for artifact in result.artifacts:
             print(artifact.mime_type, len(artifact.data))
         return validation, result
 ```
 
-`gevanni.core.Job` は一回の生成の `app_id` と `parameters` を持つ。
-`Job.from_json(Path("job.json"))` と `Job.from_mapping(..., base_dir=...)` は同じ検証を行い、
-Python からの相対 path の入力を、それぞれ JSON の directory と指定した directory から解決する。
-`Session` は `async with` で開いて閉じ、同じ event loop の複数の task から共有できる。
-認証情報と HTTP client は最初の request の時に用意し、終了時に client を閉じる。
+`gevanni.core.Job` holds the `app_id` and `parameters` for one generation.
+`Job.from_json(Path("job.json"))` and `Job.from_mapping(..., base_dir=...)` perform
+the same validation. Relative input paths are resolved against the JSON file's
+directory or the explicitly supplied directory, respectively.
+Open and close `Session` with `async with`; multiple tasks in the same event loop
+can share it. Credentials and the HTTP client are initialized on the first request,
+and the client is closed when the session ends.
 
-`await session.run(job)` は完了まで poll し、`await session.fetch(result.reference)` は
-状態を一回取得する。`fetch(..., wait=True)` は完了まで待つ。
-`await session.cancel(result.reference)` は記録した参照で取り消す。
-ID だけで経路が決まる provider は、参照の代わりに ID の文字列も受け付ける。
-`Result` は `status`、nullable の `request_id`、参照、metadata、外部出力の受領と、
-生成の順を保つ artifact の並びを持つ。artifact は `data` (bytes)、MIME、`extension_hint` を持つ。
-core は service の job の ID、task の番号、artifact の順番を割り当てない。
+`await session.run(job)` polls until completion, while
+`await session.fetch(result.reference)` retrieves the status once.
+`fetch(..., wait=True)` waits for completion.
+`await session.cancel(result.reference)` cancels using the recorded reference.
+Providers whose routing can be determined from an ID alone also accept an ID string
+instead of a reference. `Result` contains `status`, a nullable `request_id`, a
+reference, metadata, an external output receipt, and artifacts in generation order.
+Each artifact has `data` (bytes), a MIME type, and `extension_hint`.
+Core does not assign service job IDs, task numbers, or artifact positions.
 
-歌詞と説明も `text/plain` の artifact として音声と同じ並びに入る。
-provider が file や外部出力を返さずに値だけを返した時は、完了の応答の値を
-`application/json` の artifact にする。file、値、外部出力のどれもない完了は失敗として知らせる。
+Lyrics and captions are included alongside audio as `text/plain` artifacts.
+If a provider returns only a value with no file or external output, the value in the
+completed response becomes an `application/json` artifact. A completed response with
+no file, value, or external output is reported as a failure.
 
-`Session(..., config=GeminiConfig(...))` などに明示の認証情報と接続先を渡せる。
-設定の型は `gevanni.core` から import する。明示した項目が環境変数より優先し、
-渡さない項目は環境変数で補う。Google の資格情報を渡さない時は ADC の通常の探索を使う。
+Pass explicit credentials and endpoints through configuration such as
+`Session(..., config=GeminiConfig(...))`. Import configuration types from
+`gevanni.core`. Explicit fields take precedence over environment variables;
+unspecified fields fall back to the environment. When Google credentials are not
+supplied, the standard ADC discovery process is used.
 
-local の入力は path の文字列に加えて、保管庫の内容を指す object を受け付ける。
-Python の呼び出し側は `Session(..., store=store)` に、その内容を持つ保管庫を渡す。
+Local inputs accept both path strings and objects referring to content in a store.
+Python callers pass the store containing that content as `Session(..., store=store)`.
 
 ```python
 from pathlib import Path
@@ -195,45 +241,54 @@ session = Session("gemini", store=store)
 session.validate(job)
 ```
 
-検証は保管庫の指定、内容の有無、記述の形と model が受け付ける MIME を確かめる。
-入力を読む間だけ `Store.materialize` で local の path を借り、使い終わると返す。
-job、task の記録、結果の JSON、画像への埋め込みには、入力の元の相対 path または object を保つ。
-借りた一時の path は記録しない。
+Validation checks that a store was supplied, the content exists, the descriptor is
+valid, and the model accepts the MIME type. `Store.materialize` provides a temporary
+local path only while the input is being read and releases it afterward.
+Job and task records, result JSON, and embedded image metadata retain the original
+relative path or input object. Temporary materialized paths are not recorded.
 
-検証の失敗は `JobValidationError.issues`、HTTP の失敗は `APIError.status_code` と
-provider の `code`、`message`、通信の失敗は `TransportError.kind` から調べられる。
-受理後の失敗は `AcceptedInteractionError` の `request_id`、`status`、`result`、`cause` を持つ。
-例外は `GevanniError` でまとめて捕捉できる。provider が返した失敗や取り消しは
-例外ではなく `Result.status` で返す。結果、通知、例外は既知の秘密値を伏せる。
+Inspect validation failures through `JobValidationError.issues`, HTTP failures
+through `APIError.status_code` and the provider's `code` and `message`, and transport
+failures through `TransportError.kind`. Failures after acceptance carry
+`AcceptedInteractionError.request_id`, `status`, `result`, and `cause`.
+Catch all library exceptions with `GevanniError`. Provider failures and cancellations
+are returned in `Result.status` rather than raised as exceptions.
+Results, events, and exceptions redact known secrets.
 
-`Session.run` の任意の `on_event` は、`GenerationEvent` を受け取る同期または非同期の callable である。
-`accepted` は受理の ID が分かった時、`submitted` は upload を含む作成の要求を送り終えた時、
-`finished` は結果または例外が確定した時を知らせる。呼び出し側は閉包で自分の管理する生成へ対応づける。
-`Session.register_secrets(values)` は、表示から除く秘密値を追加し、`Session.secrets` はその集合の copy を返す。
+The optional `on_event` argument to `Session.run` is a synchronous or asynchronous
+callable that receives a `GenerationEvent`. `accepted` reports when the acceptance
+ID becomes known; `submitted` reports when the creation request, including uploads,
+has finished sending; `finished` reports when the result or exception is final.
+Callers can associate events with their own generation records through a closure.
+`Session.register_secrets(values)` adds secrets to redact, and `Session.secrets`
+returns a copy of that set.
 
-全体の job を task に展開する Python の application は、`gevanni.server.Job` と
-`gevanni.server.Session.expand(job)` を使える。`plan.units` の各 `GenerationUnit` は
-`number`、`label`、確定した値を持つ `job` と `parameters` を持つ。
-`await session.run_unit(unit)` は、その task の provider の処理を実行して bytes を返す。
-`unit.to_json()` と `GenerationUnit.from_json(content, base_dir=..., context=...)` で、
-秘密値を伏せた task を書いて読み戻せる。読み戻した task の seed と入力の表記は変わらない。
-service はこの展開と provider の操作に、実行枠、保存と SQLite の確定を組み合わせる。
-job queue と保存を利用する application は、REST の API を通して job を送れる。
+Python applications that expand a job into tasks can use `gevanni.server.Job` and
+`gevanni.server.Session.expand(job)`. Each `GenerationUnit` in `plan.units` has a
+`number`, a `label`, and a `job` and `parameters` containing the resolved values.
+`await session.run_unit(unit)` runs that task's provider operation and returns bytes.
+Use `unit.to_json()` and
+`GenerationUnit.from_json(content, base_dir=..., context=...)` to serialize and reload
+a task with secrets redacted. Reloading preserves the seed and input representation.
+The service combines this expansion and provider access with concurrency limits,
+storage, and SQLite commits. Applications that need the job queue and storage can
+submit jobs through the REST API.
 
-## helper を任意に使う
+## Optional helpers
 
-service は画像への JSON の埋め込みを保管庫に置く前の bytes に行う。
-thumbnail、contact sheet、比較の画像、結果の JSON の file は、利用側の app が必要な時に作る。
-利用側は `gevanni.helper` の公開の操作へ、読み取り用の path と別の出力先を渡す。
+The service embeds JSON in image bytes before placing them in the store.
+Client applications create thumbnails, contact sheets, comparison images, and result
+JSON files when needed. Pass a source path for reading and a separate destination
+to the public operations in `gevanni.helper`.
 
-| 操作 | 入力と出力 |
+| Operation | Input and output |
 |---|---|
-| `write_contact_sheet(paths, path=..., mime_types=...)` | 二つ以上の静止画を半分の寸法にして並べた JPEG |
-| `write_thumbnail(source, path=..., mime_type=...)` | 長辺が最大 1024px の JPEG |
-| `write_comparison(source, output, path=..., source_mime=..., output_mime=...)` | 入力と生成物の中央を正方形に切り抜き、左右に並べた JPEG |
-| `build_result_record(job, result, provider=..., secrets=..., store=...)` | 一回の生成を再実行するための記録 |
-| `write_result_json(record, path=..., secrets=...)` | 渡した一回の記録の JSON の file |
-| `embed_result_metadata(data, record, secrets=...)` | 記録を埋め込んだ PNG/JPEG の bytes |
+| `write_contact_sheet(paths, path=..., mime_types=...)` | A JPEG arranging two or more still images at half their dimensions |
+| `write_thumbnail(source, path=..., mime_type=...)` | A JPEG with a maximum long edge of 1024px |
+| `write_comparison(source, output, path=..., source_mime=..., output_mime=...)` | A JPEG with centered square crops of the input and output side by side |
+| `build_result_record(job, result, provider=..., secrets=..., store=...)` | A record for reproducing one generation |
+| `write_result_json(record, path=..., secrets=...)` | A JSON file containing the supplied generation record |
+| `embed_result_metadata(data, record, secrets=...)` | PNG/JPEG bytes with the record embedded |
 
 ```python
 from pathlib import Path
@@ -244,88 +299,94 @@ with store.materialize(saved.sha256, suffix=".png") as source:
     report = write_thumbnail(source, path=Path("preview.jpg"))
 ```
 
-保管庫から借りた path は読み取り専用として扱い、helper の出力には別の path を選ぶ。
-file を作る helper は `HelperReport.paths` と `warnings` を返し、元の生成の状態を変えない。
-画像の補助操作には `media` extra の OpenCV、埋め込みには Pillow を使う。
-extra がない時や画像を扱えない時は警告を返す。
+Treat paths materialized from the store as read-only and choose a separate path
+for helper output. Helpers that create files return `HelperReport.paths` and
+`warnings` without changing the original generation status.
+Image helpers use OpenCV from the `media` extra, and embedding uses Pillow.
+They return warnings when the extra is missing or an image cannot be processed.
 
-埋め込みは `schema: "gevanni.result"`、`schema_version: 3` を持つ。
-記録は、その画像を作った一つの task の再実行の job、seed、送信と完了の時刻、
-入力の sha256 と入力の記述、provider の参照と metadata、`generator` を持つ。
-`generator` は `name: "gevanni"`、package の `version`、`provider`、`model` を持つ。
-PNG は keyword `gevanni` の iTXt、JPEG は Exif の `UserComment` に ASCII の JSON を置く。
-圧縮した画像の data を encode し直さず、秘密値と借りた一時の path は埋め込まない。
-容量や形式のために埋め込めない時は、元の bytes と警告を返し、service はその bytes を保管庫に置く。
-保管庫の key は埋め込みを終えた後の bytes の sha256 である。
+Embedded metadata uses `schema: "gevanni.result"` and `schema_version: 3`.
+The record contains the job needed to reproduce the task that created the image,
+the seed, submission and completion times, input sha256 digests and descriptors,
+the provider reference and metadata, and `generator`.
+`generator` contains `name: "gevanni"`, the package `version`, `provider`, and `model`.
+ASCII JSON is stored in PNG iTXt under the keyword `gevanni`, or in JPEG Exif
+`UserComment`. Compressed image data is not re-encoded, and secrets and temporary
+materialized paths are excluded. If size or format prevents embedding, the original
+bytes and a warning are returned, and the service stores those bytes.
+The store key is the sha256 of the bytes after embedding.
 
-| 記録の形式 | `schema_version` | 主な形 |
+| Record format | `schema_version` | Main structure |
 |---|---|---|
-| v0.14.0 の埋め込み | `1` | path の入力の `input_files` |
-| v0.15.0 の埋め込み | `1` | path と保管庫の入力の `input_files` |
-| v0.16.0 以降の旧い保存形式 | `2` | path と保管庫の入力の `input_files` |
-| job / task / artifact の記録 | `3` | 一つの task の記録。出力先の設定を持たない |
+| v0.14.0 embedded metadata | `1` | `input_files` with path inputs |
+| v0.15.0 embedded metadata | `1` | `input_files` with path and store inputs |
+| Old storage format from v0.16.0 onward | `2` | `input_files` with path and store inputs |
+| Job / task / artifact records | `3` | One task's record, without output destination settings |
 
-## REST の API を使う
+## Use the REST API
 
-server の依存は optional の extra `server` で入れる。
+Install server dependencies with the optional `server` extra.
 
 ```bash
 gev serve --root ./workspace
 ```
 
-`--root` の既定は現在の directory、`--host` は `127.0.0.1`、`--port` は `8000`。
-`--store-dir` は入力と artifact の保管庫を指定する。省略した時は保存した設定を使い、
-設定も無い時は `<root>/store` を使う。
-`--max-concurrency` は service 全体で同時に実行する task の上限で、既定は 8。
-service はこの上限と各 job の `max_concurrency` を同時に守り、
-provider への送信、完了待ち、画像への埋め込み、put と SQLite の確定まで枠を保つ。
-待機中も一覧、状態、取り消しを使え、処理中の job の削除は HTTP 409 で拒む。
-service は一つの process で動き、終了時は実行中の処理を止めてから session を閉じる。
-process の終了や CLI の Ctrl-C は、provider の生成を取り消す操作ではない。
+`--root` defaults to `~/.gevanni` in your home directory, `--host` to `127.0.0.1`, and `--port`
+to `8716`. `--store-dir` selects the store for inputs and artifacts. If omitted, the
+saved setting is used, falling back to `<root>/store` when no setting exists.
+`--max-concurrency` limits the number of tasks running across the service and defaults
+to 8. The service enforces this limit together with each job's `max_concurrency` and
+holds a slot through provider submission, completion polling, image embedding,
+store writes, and the SQLite commit. Listing jobs, checking status, and cancellation
+remain available while waiting. Deleting a running job returns HTTP 409.
+The service runs in one process and stops active operations before closing sessions
+on shutdown. Exiting the process or pressing Ctrl-C in the CLI does not cancel
+generation at the provider.
 
-provider の資格情報は、service を起動する process の環境変数に設定する。
-例えば、Gemini API のキーを設定してから service を起動する。
+Set provider credentials in the environment of the process that starts the service.
+For example, set the Gemini API key before starting it:
 
 ```bash
 export GEMINI_API_KEY='<your-api-key>'
 gev serve --root ./workspace
 ```
 
-PowerShell では、`export` の代わりに `$env:GEMINI_API_KEY = '<your-api-key>'` で設定する。
-CLI は provider の資格情報を読まない。
-一覧、schema、job の検証には資格情報も接続先も要らない。
-`server` extra を省いた環境でも、core と REST client の CLI を使える。
+In PowerShell, use `$env:GEMINI_API_KEY = '<your-api-key>'` instead of `export`.
+The CLI does not read provider credentials. Listing models, retrieving schemas, and
+validating jobs require neither credentials nor provider endpoints.
+Core and the REST client CLI work without the `server` extra.
 
-| 操作 | HTTP | 応答 |
+| Operation | HTTP | Response |
 |---|---|---|
-| 設定の取得 | `GET /api/settings` | 表示の言語、保存した保管庫の場所、現在の場所と選ばれ方 |
-| 設定の保存 | `PUT /api/settings` | 保存後の設定と、現在の保管庫の場所と選ばれ方 |
-| provider の一覧 | `GET /api/providers` | `{"providers": [...]}` |
-| model の一覧 | `GET /api/providers/{provider}/models` | `{"models": [...]}` |
-| parameter の schema | `GET /api/providers/{provider}/schema?model=<app_id>` | JSON Schema |
-| job の検証 | `POST /api/providers/{provider}/jobs/validate` | `{"status":"valid","app_id":"..."}` |
-| job の受け付け | `POST /api/providers/{provider}/jobs` | HTTP 202 と `id`、`status_url` |
-| job の一覧 | `GET /api/jobs` | 新しい順の `jobs` |
-| 状態と artifact の一覧 | `GET /api/jobs/{id}` | job と番号順の `tasks` |
-| 取り消し | `POST /api/jobs/{id}/cancel` | 更新した状態と task ごとの結果 |
-| 明示の取得 | `POST /api/jobs/{id}/fetch` | 未完了の task の取得と保存の結果 |
-| 未完了の task の再実行 | `POST /api/jobs/{id}/retry` | HTTP 202 と task ごとの次の操作 |
-| job の記録の削除 | `DELETE /api/jobs/{id}` | HTTP 204 |
-| artifact の取得 | `GET /api/jobs/{id}/tasks/{task}/artifacts/{number}` | 記録した MIME の bytes |
-| artifact の書き出し | `POST /api/jobs/{id}/export` | `id` と root からの相対 path の `files` |
-| 入力の upload | `POST /api/uploads` | HTTP 201 と `input`、`size_bytes` |
-| root の file の取得 | `GET /api/files/{path}` | file の bytes |
-| fal の CDN への upload | `POST /api/providers/fal/uploads` | HTTP 201 と `url` |
-| Topaz の費用の見積もり | `POST /api/providers/topaz/jobs/estimate` | provider の JSON |
-| Topaz の残高 | `GET /api/providers/topaz/credits` | provider の JSON |
+| Read settings | `GET /api/settings` | Display language, saved store location, active location, and selection source |
+| Save settings | `PUT /api/settings` | Updated settings, active store location, and selection source |
+| List providers | `GET /api/providers` | `{"providers": [...]}` |
+| List models | `GET /api/providers/{provider}/models` | `{"models": [...]}` |
+| Parameter schema | `GET /api/providers/{provider}/schema?model=<app_id>` | JSON Schema |
+| Validate a job | `POST /api/providers/{provider}/jobs/validate` | `{"status":"valid","app_id":"..."}` |
+| Submit a job | `POST /api/providers/{provider}/jobs` | HTTP 202 with `id` and `status_url` |
+| List jobs | `GET /api/jobs` | `jobs`, newest first |
+| Status and artifacts | `GET /api/jobs/{id}` | Job and `tasks` in numeric order |
+| Cancel | `POST /api/jobs/{id}/cancel` | Updated status and results for each task |
+| Explicit fetch | `POST /api/jobs/{id}/fetch` | Fetch and storage results for incomplete tasks |
+| Retry incomplete tasks | `POST /api/jobs/{id}/retry` | HTTP 202 with the next action for each task |
+| Delete job records | `DELETE /api/jobs/{id}` | HTTP 204 |
+| Retrieve an artifact | `GET /api/jobs/{id}/tasks/{task}/artifacts/{number}` | Bytes with the recorded MIME type |
+| Export artifacts | `POST /api/jobs/{id}/export` | `id` and `files` with paths relative to the root |
+| Upload input | `POST /api/uploads` | HTTP 201 with `input` and `size_bytes` |
+| Retrieve a file under the root | `GET /api/files/{path}` | File bytes |
+| Upload to the fal CDN | `POST /api/providers/fal/uploads` | HTTP 201 with `url` |
+| Estimate Topaz costs | `POST /api/providers/topaz/jobs/estimate` | Provider JSON |
+| Topaz credit balance | `GET /api/providers/topaz/credits` | Provider JSON |
 
-表示の言語と保管庫の場所の設定は、job の記録と同じ SQLite の database に保存する。
-`PUT /api/settings` は `{"language":"en","store_dir":"/data/shared-store"}` のように、
-送った key だけを変える。値 `null` は未設定に戻す。`language` は空でない文字列、
-`store_dir` は絶対 path の文字列を受け付け、不正な値には何も保存せず HTTP 422 を返す。
-保管庫の directory は保存時には存在しなくてもよい。
+Display language and store location settings are saved in the same SQLite database
+as job records. `PUT /api/settings` changes only the supplied keys, for example
+`{"language":"en","store_dir":"/data/shared-store"}`. A `null` value clears a setting.
+`language` accepts a nonempty string, and `store_dir` accepts an absolute path string.
+Invalid values return HTTP 422 without saving any changes. The store directory does
+not need to exist when the setting is saved.
 
-GET と PUT の応答は、例えば次の形になる。
+For example, GET and PUT return:
 
 ```json
 {
@@ -338,139 +399,159 @@ GET と PUT の応答は、例えば次の形になる。
 }
 ```
 
-`source` は、`--store-dir` なら `option`、保存した設定なら `settings`、
-root の下の `store` なら `default` となる。保管庫の場所の保存は次の起動で効き、
-service は現在の保管庫を使い続ける。service は前の保管庫の bytes を写さず、
-切り替えた後は前の保管庫を読まない。前の保管庫にしか無い artifact と入力は、
-利用者が新しい保管庫へ写すまで取得できない。設定の保存は job の記録を変えない。
+`source` is `option` for `--store-dir`, `settings` for a saved setting, or `default`
+for the `store` directory under the root. Saving a store location takes effect at the
+next startup; the service continues to use its current store. It does not copy bytes
+from the previous store or read that store after switching. Artifacts and inputs
+found only in the previous store remain unavailable until you copy them to the new
+store. Saving settings does not change job records.
 
 ```bash
-curl --get http://127.0.0.1:8000/api/providers/fal/schema \
+curl --get http://127.0.0.1:8716/api/providers/fal/schema \
   --data-urlencode 'model=alibaba/qwen-image-3/edit'
-curl http://127.0.0.1:8000/api/providers/gemini/jobs/validate \
+curl http://127.0.0.1:8716/api/providers/gemini/jobs/validate \
   -H 'Content-Type: application/json' \
   -d '{"app_id":"gemini-nano-banana-2.1","parameters":{"prompt":"A bird"}}'
 ```
 
-service は全ての task を送信の前に検証し、local の入力の path は root から解決する。
-symlink を解いた後に root の外を指す入力は拒む。
-入力の object は、root の外でも設定した保管庫で解決する。
+The service validates every task before submission and resolves local input paths
+against the root. Inputs that resolve outside the root after following symlinks are
+rejected. Input objects are resolved in the configured store, even when that store
+is outside the root.
 
-受け付けの `id` は provider の `request_id` とは別の値である。
-`status_url` を GET すると、ほかの task の完了を待たずに状態と確定した artifact を取得できる。
-task は `number`、`label`、`parameters`、`status`、`attempts`、`provider_result`、
-`artifacts`、`error`、`cancellation`、`helper_warnings` を持つ。
-artifact は `number`、`digest`、`mime_type`、`size_bytes`、`extension_hint`、
-`url`、download 用の `filename` を持つ。外部出力は bytes の代わりに `receipt` を持つ。
-file の取得は保管庫から path を借り、応答の送信が終わるまで保つ。Range も同じ経路を使う。
+The service's acceptance `id` is distinct from the provider's `request_id`.
+GET `status_url` to retrieve status and committed artifacts without waiting for other
+tasks to finish. Tasks have `number`, `label`, `parameters`, `status`, `attempts`,
+`provider_result`, `artifacts`, `error`, `cancellation`, and `helper_warnings`.
+Artifacts have `number`, `digest`, `mime_type`, `size_bytes`, `extension_hint`, `url`,
+and a download `filename`. External outputs have a `receipt` instead of bytes.
+File retrieval materializes a path from the store and holds it until the response
+has finished sending. Range requests use the same path.
 
-job の状態は task から集め、処理中は `running`、全て完了した時は `completed`、
-完了した task と失敗が混在する時は `partial_failure`、完了のない失敗は `failed` とする。
-実行中の処理がなく、未完了の task が残る時は `interrupted` などを返す。
-provider の完了の後でも保存に失敗した task は `storage_failed`、記録の確定の失敗は
-`record_failed` となり、provider の状態は `provider_result` に保つ。
+Job status is derived from its tasks: `running` while processing, `completed` when
+all tasks complete, `partial_failure` when completed tasks and failures coexist, and
+`failed` when failures occur with no completed tasks. When no operations are running
+but incomplete tasks remain, statuses such as `interrupted` are returned.
+A task whose provider operation completed but whose bytes could not be saved becomes
+`storage_failed`; a record commit failure becomes `record_failed`. The provider's
+status remains in `provider_result`.
 
-再実行は同じ job の完了していない task だけを処理し、parameter と seed を展開し直さない。
-参照で結果を取得できる task は取得を続け、新しい生成を作らない。
-新たに生成を送る task は、新しい送信の試行を記録する。
-明示の再実行は job の取り消しの求めを解く。重複して再実行しても同じ task を二重に起動しない。
-取り消しは未送信の task を `not_submitted` にし、受理済みの生成には provider の取り消しを使う。
-完了した task の結果は保ち、取り消しの結果と例外は task ごとに返す。
+Retry processes only incomplete tasks in the same job without expanding parameters
+or seeds again. Tasks whose results can be fetched by reference continue fetching
+without starting a new generation. Tasks that submit a new generation record a new
+submission attempt. An explicit retry clears the job's cancellation request.
+Duplicate retries do not start the same task twice.
+Cancellation marks unsubmitted tasks as `not_submitted` and uses provider cancellation
+for accepted generations. Completed task results are preserved, and cancellation
+results and exceptions are returned for each task.
 
-削除は job と task と artifact の記録を消し、その ID での取得、再実行、書き出しを終える。
-再起動の後も削除した job は戻らず、保管庫の bytes とほかの job は保つ。
-処理中の job の削除と明示の取得は HTTP 409 で拒む。
+Deletion removes job, task, and artifact records, ending retrieval, retry, and export
+for that ID. Deleted jobs stay deleted after restart; store bytes and other jobs
+are preserved. Deleting or explicitly fetching a running job returns HTTP 409.
 
-再起動の後、service は完了した task を保ち、未完了の task を自動で回復する。
-受理の参照がある task は取得を続け、確実に送っていない task と、受理の参照を記録できなかった
-task は送る。後者は provider が受理していた場合、二重の生成と課金になる。
-Topaz の upload の途中では参照で状態を調べ、進んでいれば取得を続け、upload 待ちや
-進み方を決められない状態なら取り消しを試みてから送り直す。
-記録した parameter、seed、入力の表記は保つ。再送に必要な秘密値を復元できない task は
-送らずに理由を返し、ほかの task の回復を続ける。
-
-```bash
-gev_job_id=... # 受け付けの id に置き換える
-curl "http://127.0.0.1:8000/api/jobs/${gev_job_id}"
-curl -X POST "http://127.0.0.1:8000/api/jobs/${gev_job_id}/retry"
-curl -X POST "http://127.0.0.1:8000/api/jobs/${gev_job_id}/fetch"
-curl -X POST "http://127.0.0.1:8000/api/jobs/${gev_job_id}/cancel"
-curl -X DELETE "http://127.0.0.1:8000/api/jobs/${gev_job_id}"
-```
-
-入力の upload は multipart の `file` 欄を受け付ける。
-応答の `input` は `digest: "sha256:<hex>"`、元の `filename`、`mime_type` を持つ object である。
-その object を job の `images`、`videos`、`documents`、OpenAI の `image`、
-fal の入力の URL 欄、Topaz の `source_path` などに渡せる。
-WebUI は編集、設定の復元、job の JSON の書き出しを経ても object を保つ。
+After restart, the service preserves completed tasks and automatically recovers
+incomplete ones. Tasks with acceptance references continue fetching. Tasks known
+not to have been sent, and tasks whose acceptance references could not be recorded,
+are submitted. In the latter case, an earlier acceptance by the provider can cause
+duplicate generation and charges.
+For an interrupted Topaz upload, the service checks status by reference. It continues
+fetching if processing has advanced; if the upload is still pending or the next step
+cannot be determined, it attempts cancellation before resubmitting.
+Recorded parameters, seeds, and input representations are preserved. If secrets
+needed for resubmission cannot be restored, the task is not sent and the reason is
+reported, while recovery continues for other tasks.
 
 ```bash
-curl http://127.0.0.1:8000/api/uploads -F 'file=@reference.png'
+gev_job_id=... # Replace with the acceptance ID
+curl "http://127.0.0.1:8716/api/jobs/${gev_job_id}"
+curl -X POST "http://127.0.0.1:8716/api/jobs/${gev_job_id}/retry"
+curl -X POST "http://127.0.0.1:8716/api/jobs/${gev_job_id}/fetch"
+curl -X POST "http://127.0.0.1:8716/api/jobs/${gev_job_id}/cancel"
+curl -X DELETE "http://127.0.0.1:8716/api/jobs/${gev_job_id}"
 ```
 
-存在しない job や artifact は HTTP 404、root の外の file の取得は HTTP 403 を返す。
-job の検証の失敗は HTTP 422 と `error.type: job_validation`、要求の形式の不正は
-HTTP 422 と `error.type: request_validation` で区別し、`issues` に場所と理由を返す。
-応答と記録は既知の秘密値を伏せる。`/docs` で OpenAPI の画面を開ける。
+Input upload accepts a multipart `file` field. The response's `input` is an object
+with `digest: "sha256:<hex>"`, the original `filename`, and `mime_type`.
+Pass this object in job fields such as `images`, `videos`, `documents`, OpenAI `image`,
+fal input URL fields, or Topaz `source_path`.
+The WebUI preserves the object through editing, restoring settings, and exporting
+job JSON.
 
-Python から app を組み立てる時は、server の extra を入れ、
-`from gevanni.server import create_app` と `create_app(Path("workspace"))` を使う。
+```bash
+curl http://127.0.0.1:8716/api/uploads -F 'file=@reference.png'
+```
 
-## artifact を directory に書き出す
+Missing jobs or artifacts return HTTP 404; retrieving a file outside the root
+returns HTTP 403. Job validation failures return HTTP 422 with
+`error.type: job_validation`, while invalid request structures return HTTP 422 with
+`error.type: request_validation`. Both report locations and reasons in `issues`.
+Responses and records redact known secrets. Open `/docs` for the OpenAPI UI.
 
-job を指定すると、確定した artifact の bytes を service の root の下へ copy できる。
+To create an app from Python, install the server extra and use
+`from gevanni.server import create_app` with `create_app(Path("workspace"))`.
+
+## Export artifacts to a directory
+
+Specify a job to copy its committed artifact bytes to a directory under the service
+root.
 
 ```bash
 gev gemini export --job-id <service-job-id> --directory exports
-curl -X POST "http://127.0.0.1:8000/api/jobs/${gev_job_id}/export" \
+curl -X POST "http://127.0.0.1:8716/api/jobs/${gev_job_id}/export" \
   -H 'Content-Type: application/json' -d '{"directory":"exports"}'
 ```
 
-`--directory` と JSON の `directory` は、service の root から解決する相対 path である。
-CLI を動かす machine の directory ではない。書き出した file は
-`exports/<job の ID>/<task の番号>-<artifact の順番>.<拡張子>` に並ぶ。
-拡張子は download と同じ MIME と provider の情報から決める。
-成功の応答は `{"id":"<job の ID>","files":["exports/<job の ID>/1-1.png", ...]}` とし、
-`files` は root からの相対 path を task の番号と artifact の順番の順に持つ。
-外部出力の受領だけの artifact は file に含めず、該当する bytes がなければ `files` は空になる。
+`--directory` and the JSON `directory` field are relative paths resolved against the
+service root, not directories on the machine running the CLI. Exported files use
+`exports/<job ID>/<task number>-<artifact number>.<extension>`.
+Extensions use the same MIME and provider information as downloads.
+A successful response is
+`{"id":"<job ID>","files":["exports/<job ID>/1-1.png", ...]}`.
+`files` contains paths relative to the root in task and artifact order.
+Artifacts containing only external output receipts are excluded; `files` is empty
+when there are no applicable bytes.
 
-書き出しは provider を呼ばず、task の状態と保管庫の bytes を変えない。
-既存の file と衝突する時は一つも書かずに HTTP 409 で失敗する。別の directory を指定すれば再度書き出せる。
-root の外と symlink を使う書き出し先は HTTP 403 で拒む。
-書き出しの途中で失敗した場合も、既存の file と保管庫は変えない。
+Export does not call providers or change task status or store bytes.
+If any destination file already exists, the operation returns HTTP 409 without
+writing any files. Choose another directory to export again.
+Destinations outside the root or using symlinks return HTTP 403.
+Existing files and the store are preserved even if an export fails partway through.
 
-一つの artifact を CLI の machine の file に受け取る時は `download` を使う。
+Use `download` to save one artifact to a file on the CLI machine:
 
 ```bash
 gev gemini download --job-id <service-job-id> --task 1 --artifact 1 --output image.png
 ```
 
-`download --output` は CLI 側の新しい file を指定し、既存の file を上書きしない。
-WebUI の job の JSON の書き出しは、同じ設定で新しい job を送るための操作であり、
-artifact の bytes の書き出しとは別である。
+`download --output` specifies a new file on the CLI machine and does not overwrite
+existing files. The WebUI's job JSON export prepares a new job with the same settings;
+it is separate from exporting artifact bytes.
 
-## WebUI を使う
+## Use the WebUI
 
-`gev serve --root ./workspace` を起動し、browser で `http://127.0.0.1:8000/` を開くと、
-Playground を使える。画面と REST の API は同じ address と port で配信する。
-Playground は、全ての job の履歴と最近使った model を置く top page (`/`)、
-全ての model を検索して選ぶ Models の画面 (`/models`)、model ごとの画面 (`/models/<provider>/<model>`)、
-job ごとの生成結果のページ (`/jobs/<job の ID>`)、表示の言語と保管庫の場所を変える Settings の画面 (`/settings`) に分かれる。
-画面の左の menu から、Home、Models、Settings へ移る。
-配布 package は build 済みの WebUI を含むため、利用には Python と `server` extra だけが要る。
-Node.js と npm の導入や WebUI の build は不要である。
+Start `gev serve --root ./workspace` and open `http://127.0.0.1:8716/` in a browser
+to use Playground. The UI and REST API share the same address and port.
+Playground has a home page (`/`) with all job history and recently used models,
+a Models page (`/models`) for searching and selecting models, a page for each model
+(`/models/<provider>/<model>`), a result page for each job (`/jobs/<job ID>`), and
+a Settings page (`/settings`) for display language and store location.
+Use the menu on the left to open Home, Models, or Settings.
+The distribution includes a built WebUI, so only Python and the `server` extra are
+needed. You do not need Node.js, npm, or a separate WebUI build.
 
-## tailnet の別の machine から使う
+## Access from another machine on your tailnet
 
-利用者は、自分の tailnet に参加した別の machine の browser から WebUI を使える。
-gevanni は `127.0.0.1` で待ち受け、同じ host の Tailscale Serve が HTTPS の入口を作る。
-WebUI、REST の API、入力と生成物の file は、その一つの入口から配信する。
-同じ host の localhost を使う時は、上の起動と操作の手順を使う。
+You can use the WebUI from a browser on another machine in your tailnet.
+gevanni listens on `127.0.0.1`, and Tailscale Serve on the same host provides an HTTPS
+entry point. The WebUI, REST API, inputs, and generated files are served through that
+single entry point. For localhost access on the same host, use the startup and
+operation instructions above.
 
-利用者は、tailnet の policy の grants で、接続を許す端末と公開側の TCP 443 を絞る。
-次は、一台だけの接続を許す policy の例である。利用者は、例示用の `hosts` の三つの IP を、
-接続を許す端末、gevanni の host、接続を許さない試験用の端末の Tailscale IP に置き換え、
-既存の policy に設定と test を組み込む。
+Use grants in your tailnet policy to restrict access to authorized devices and
+TCP 443 on the serving host. The following example permits one device.
+Replace the three example IPs in `hosts` with the Tailscale IPs of the authorized
+device, the gevanni host, and an unauthorized test device, then merge these settings
+and tests into your existing policy.
 
 ```json
 {
@@ -493,58 +574,66 @@ WebUI、REST の API、入力と生成物の file は、その一つの入口か
 }
 ```
 
-grants と既存の ACL は許可を足し合わせるため、この狭い grant を足すだけでは、
-別の規則が与えた広い許可を取り消せない。利用者は、allow-all を含めた policy 全体で、
-許す端末の接続と許さない端末の拒否を test する。`tests` の `deny` は拒否の検証であり、
-接続を拒む規則ではない。利用者は、許す端末と許さない端末の両方から、
-同じ入口の WebUI、API、file への到達の可否も確かめる。
-設定の詳細は [grants の仕組み](https://tailscale.com/docs/features/access-control/grants/grants-explained)、
-[grants の構文](https://tailscale.com/docs/reference/syntax/grants)、
-[policy の tests](https://tailscale.com/docs/reference/syntax/policy-file#tests) を参照する。
+Grants and existing ACLs are additive: adding this narrow grant does not revoke
+broader access allowed by another rule. Test authorized access and unauthorized
+denial against the entire policy, including any allow-all rules. `deny` in `tests`
+asserts that access is denied; it is not a rule that blocks connections.
+Also verify access to the WebUI, API, and files through the same entry point from
+both authorized and unauthorized devices.
+See [how grants work](https://tailscale.com/docs/features/access-control/grants/grants-explained),
+[grant syntax](https://tailscale.com/docs/reference/syntax/grants), and
+[policy tests](https://tailscale.com/docs/reference/syntax/policy-file#tests).
 
-利用者は、`gev serve --root ./workspace` を起動した host で、次を実行する。
-利用者は、Tailscale が HTTPS の有効化を案内した場合、その案内に従って設定する。
+Run the following on the host running `gev serve --root ./workspace`.
+If Tailscale prompts you to enable HTTPS, follow its instructions.
 
 ```bash
-tailscale serve --bg --https=443 http://127.0.0.1:8000
+tailscale serve --bg --https=443 http://127.0.0.1:8716
 tailscale serve status
 ```
 
-利用者は、`serve status` に表示された HTTPS URL を、接続を許した端末の browser で開く。
-`gev serve` の port を変えた時は、Serve の転送先の port も合わせる。
-`--bg` の Serve は host の再起動後も共有を再開するが、gevanni の process は別に起動する。
-Serve の command の詳細は [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) を参照する。
+Open the HTTPS URL shown by `serve status` in a browser on an authorized device.
+If you change the `gev serve` port, update Serve's forwarding destination as well.
+Serve with `--bg` resumes sharing after a host restart, but the gevanni process must
+be started separately.
+See [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) for command details.
 
-service は、GET、HEAD、OPTIONS 以外の method で、`Origin` の header が宛先の origin
-(scheme、host、port) と一致しない要求を、処理の前に HTTP 403 で拒む。
-service は、`Origin: null` も拒み、`Origin` の無い要求と同じ origin の要求を受け付ける。
-service は、uvicorn が信用した proxy の header を処理した後の scheme と `Host` から
-宛先の origin を組み、`X-Forwarded-Host` を独自に読まない。
-service は、localhost と tailnet に同じ規則を当てる。
+For methods other than GET, HEAD, and OPTIONS, the service rejects requests with
+HTTP 403 before processing if the `Origin` header differs from the destination origin
+(scheme, host, and port). It also rejects `Origin: null`, while accepting requests
+with no `Origin` and requests from the same origin.
+The destination origin uses the scheme after uvicorn processes trusted proxy headers
+and the `Host` header; the service does not read `X-Forwarded-Host` independently.
+The same rules apply on localhost and the tailnet.
 
-`Origin` の無い要求を受け付けるのは、同じ host の CLI と script を同じ手順で使うためである。
-この選択は、`Origin` も `Referer` も無い要求を代わりの対策なしに受け付けない
-[OWASP の推奨](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#using-standard-headers-to-verify-origin)
-より緩い。browser の form、fetch、no-referrer、sandbox の iframe の試験では、
-browser は実際の origin または `null` を送った。古い browser、拡張、途中の装置による
-header の除去は未確認であり、`Origin` が取り除かれた要求を service は拒まない。
+Requests without `Origin` are accepted so local CLI commands and scripts can use
+the same workflow. This is less strict than the
+[OWASP recommendation](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#using-standard-headers-to-verify-origin)
+to avoid accepting requests without both `Origin` and `Referer` unless an alternative
+protection is in place. In tests with browser forms, fetch, no-referrer, and sandboxed
+iframes, the browser sent the actual origin or `null`. Older browsers, extensions,
+and intermediaries that remove headers have not been verified. The service does not
+reject a request whose `Origin` header has been stripped.
 
-## CLI から使う
+## Use the CLI
 
-`gev serve` を除く全ての command は、先に起動した `gev serve` の REST client である。
-CLI の process は provider の資格情報を読まず、service が資格情報を使う。
-service に接続できない時は、接続先と `gev serve` の起動案内を示して失敗する。
+Every command except `gev serve` is a REST client for an already running
+`gev serve`. The CLI process does not read provider credentials; the service uses
+them. If the service cannot be reached, the command fails and shows the endpoint
+and instructions for starting `gev serve`.
 
-service の URL は `--server <URL>`、環境変数 `GEVANNI_SERVER_URL`、
-既定の `http://127.0.0.1:8000` の順で決まる。
-job は JSON の file で渡し、入力の相対 path は service の root を基準に書く。
-CLI は job の path を書き換えずに送る。root の外の path は service が拒む。
-WebUI が書き出した job を root に置いて `run` に渡すと、同じ model、parameter、入力で新しい job を送る。
-`validate` も同じ service の root と保管庫を使い、provider を呼ばずに全体の job を検証する。
+The service URL is selected in this order: `--server <URL>`, the
+`GEVANNI_SERVER_URL` environment variable, then `http://127.0.0.1:8716`.
+Supply jobs as JSON files, writing relative input paths against the service root.
+The CLI sends job paths unchanged; the service rejects paths outside the root.
+Place a job exported by the WebUI under the root and pass it to `run` to submit a new
+job with the same model, parameters, and inputs.
+`validate` uses the same service root and store to validate the entire job without
+calling a provider.
 
 ```bash
 gev serve --root ./workspace
-# 別の terminal から操作する
+# Run these from another terminal
 gev gemini validate -c workspace/job.json
 gev gemini run -c workspace/job.json
 gev gemini fetch --job-id <service-job-id>
@@ -552,25 +641,27 @@ gev gemini cancel --job-id <service-job-id>
 gev gemini retry --job-id <service-job-id>
 gev gemini export --job-id <service-job-id> --directory exports
 gev vertex-ai validate -c workspace/job.json
-gev vertex-ai run -c workspace/job.json --server http://127.0.0.1:8000
+gev vertex-ai run -c workspace/job.json --server http://127.0.0.1:8716
 gev vertex-ai fetch --job-id <service-job-id>
 gev vertex-ai cancel --job-id <service-job-id>
 ```
 
-`run` は受け付けの ID を stderr に出し、service の処理が終わるまで状態を取得する。
-CLI の生成も WebUI と同じ受け付けの記録と同時の数の上限に載る。
-`--iterations` (`-n`) と `--max-concurrency` は、送る job の値を上書きする。
-Ctrl-C は CLI の待機を止め、受け付けの ID を表示して終了する。生成の取り消しは
-`cancel --job-id` で明示する。`fetch` と `cancel` は service に記録した job と provider の参照を使う。
+`run` writes the acceptance ID to stderr and retrieves status until service processing
+finishes. CLI generations use the same acceptance records and concurrency limits as
+the WebUI. `--iterations` (`-n`) and `--max-concurrency` override the submitted job's
+values. Ctrl-C stops the CLI's wait, prints the acceptance ID, and exits.
+Explicitly cancel generation with `cancel --job-id`.
+`fetch` and `cancel` use the job and provider references recorded by the service.
 
-`fetch` と `cancel` は `--request-id`、`--config`、`--store-dir` を受け取らない。
-`run`、`validate`、`estimate` も `--store-dir` を受け取らない。`--job-id` は service の受け付けの ID であり、
-結果の provider の `request_id` とは別の値である。stdout は最後の結果の JSON 一つで、
-`id`、全体の `status`、task ごとの状態と artifact の一覧を持つ。
-artifact の `url` は service の取得先であり、保管庫の file の path は返さない。
-画像への埋め込みの警告は CLI の stderr に表示する。
+`fetch` and `cancel` do not accept `--request-id`, `--config`, or `--store-dir`.
+`run`, `validate`, and `estimate` also do not accept `--store-dir`.
+`--job-id` is the service's acceptance ID, distinct from the provider's `request_id`
+in the result. Stdout contains one final JSON result with `id`, overall `status`,
+and the status and artifacts of each task. Artifact `url` values point to the service's
+retrieval endpoints; store file paths are not returned.
+Image metadata embedding warnings are written to CLI stderr.
 
-画像の job の例 (`images` は参照画像がある時に指定する):
+Example image job (include `images` when using reference images):
 
 ```json
 {
@@ -586,7 +677,7 @@ artifact の `url` は service の取得先であり、保管庫の file の pat
 }
 ```
 
-動画の job の例:
+Example video job:
 
 ```json
 {
@@ -600,32 +691,34 @@ artifact の `url` は service の取得先であり、保管庫の file の pat
 }
 ```
 
-入力の `images` と `videos` は、local の file の path または入力の記述の配列であり、
-内容を inline の data として送る。生成の入力の相対 path は service の root から解決する。
-Interactions API では、`seed` を指定すると `generation_config.seed` に渡す。
-`gev vertex-ai` の画像の model は `seed` に対応せず、指定すると API を呼ぶ前に
-検証のエラーになる。`gev gemini` の画像の `seed` は引き続き指定できる。
-動画は `background: true`、`store: true` で要求する。
+`images` and `videos` are arrays of local file paths or input descriptors, with their
+content sent as inline data. Relative generation input paths are resolved against
+the service root. For the Interactions API, `seed` is passed as
+`generation_config.seed` when supplied. Image models in `gev vertex-ai` do not support
+`seed`; supplying it causes a validation error before any API call.
+Image generation in `gev gemini` continues to accept `seed`.
+Video requests use `background: true` and `store: true`.
 
-両方の subcommand で使う画像の指定:
+Image options for both subcommands:
 
-| model | `aspect_ratio` | `image_size` | 動画の入力 (`videos`) |
+| Model | `aspect_ratio` | `image_size` | Video input (`videos`) |
 |---|---|---|---|
-| `gemini-nano-banana-2.1` | 14 種 | `1K`、`2K`、`4K` | 対応 |
-| `gemini-3-pro-image` | 14 種 | `1K`、`2K`、`4K` | 非対応 |
-| `gemini-3.1-flash-image` | 14 種 | `"512"`、`1K`、`2K`、`4K` | 対応 |
-| `gemini-3.1-flash-lite-image` | 14 種 | `1K` | 対応 |
-| `gemini-2.5-flash-image` | 10 種 | 指定できない | 非対応 |
+| `gemini-nano-banana-2.1` | 14 ratios | `1K`, `2K`, `4K` | Yes |
+| `gemini-3-pro-image` | 14 ratios | `1K`, `2K`, `4K` | No |
+| `gemini-3.1-flash-image` | 14 ratios | `"512"`, `1K`, `2K`, `4K` | Yes |
+| `gemini-3.1-flash-lite-image` | 14 ratios | `1K` | Yes |
+| `gemini-2.5-flash-image` | 10 ratios | Not available | No |
 
-10 種の縦横比は `1:1`、`2:3`、`3:2`、`3:4`、`4:3`、`4:5`、`5:4`、`9:16`、`16:9`、`21:9`。
-14 種の model は、これらに `1:4`、`4:1`、`1:8`、`8:1` を加えて指定できる。
-`aspect_ratio` と `image_size` は省略できる。`"image_size": "512"` の値は文字列として指定する。
-Gemini API の画像の要求は `response_format` の `type: image`、`aspect_ratio`、`image_size` を使う。
-Agent Platform は `responseModalities: ["IMAGE"]` と `imageConfig` を使う。
-画像と一緒に返る補足の text は保存しない。
+The 10 aspect ratios are `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`,
+`16:9`, and `21:9`. Models with 14 ratios additionally accept `1:4`, `4:1`, `1:8`,
+and `8:1`. `aspect_ratio` and `image_size` are optional.
+Specify `"image_size": "512"` as a string.
+Gemini API image requests use `response_format` with `type: image`, `aspect_ratio`,
+and `image_size`. Agent Platform uses `responseModalities: ["IMAGE"]` and `imageConfig`.
+Supplementary text returned with images is not saved.
 
-例えば、次の job を `gev gemini run -c image.json` で呼ぶと、動画も参照できる
-`gemini-3.1-flash-image` で画像を生成する。
+For example, run the following job with `gev gemini run -c image.json` to generate
+an image with `gemini-3.1-flash-image`, which also accepts video references:
 
 ```json
 {
@@ -639,26 +732,27 @@ Agent Platform は `responseModalities: ["IMAGE"]` と `imageConfig` を使う�
 }
 ```
 
-`seed` は `gev gemini` の画像で任意に指定できる。ほかの画像の model を使う時は、上表に合わせて `app_id` と `parameters` を替える。
-`gev vertex-ai` では `seed` を省く。`gev gemini` の画像では、`seed` を request に渡すが、
-各 model での効き方は実測していない。
+`seed` is optional for image generation in `gev gemini`. To use another image model,
+adjust `app_id` and `parameters` according to the table above.
+Omit `seed` for `gev vertex-ai`. `gev gemini` passes image seeds in the request,
+but their effect on each model has not been measured.
 
-両方の subcommand の TTS で一人の読み上げを生成する job の例:
+Example single-speaker TTS job for either subcommand:
 
 ```json
 {
   "app_id": "gemini-3.8-flash-tts",
   "parameters": {
-    "prompt": "こんにちは。今日は良い天気ですね。",
+    "prompt": "Hello. The weather is lovely today.",
     "voice": "Kore",
     "style": "cheerful and friendly"
   }
 }
 ```
 
-一人の `voice` と `style` は省略できる。
+The single-speaker `voice` and `style` fields are optional.
 
-二人の話者による会話を生成する job の例:
+Example conversation with two speakers:
 
 ```json
 {
@@ -689,18 +783,21 @@ Agent Platform は `responseModalities: ["IMAGE"]` と `imageConfig` を使う�
 }
 ```
 
-発話ごとの `style` は省略できる。両方の例で `app_id` を `gemini-3.8-flash-lite-tts` に替えることもできる。
-`prompt` と (`speakers`、`turns`) はどちらか一方を指定する。
-`speakers` は名前が重ならないちょうど二人とし、それぞれの `voice` を指定する。
-`turns` には発話を順に並べ、`speaker` は `speakers` の名前に合わせる。
-一人の `style` と発話ごとの `style` は、Gemini API では各 text の `annotations` の
-`speech_metadata`、Agent Platform では `speechMetadata` に渡し、読み上げる本文に連結しない。
-Gemini API は `generation_config.speech_config` に声を、`response_format: {type: audio}` に
-出力の種類を指定する。
-TTS は、API が返す header 付きの WAV を変換せずに保存する。
-欄の対応と音声の形式は [Google の TTS 文書](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/text-to-speech/overview) に従う。
+Per-turn `style` is optional. In either example, you can replace `app_id` with
+`gemini-3.8-flash-lite-tts`.
+Specify either `prompt` or the pair (`speakers`, `turns`).
+`speakers` must contain exactly two uniquely named speakers, each with a `voice`.
+List turns in order, with each `speaker` matching a name in `speakers`.
+Single-speaker and per-turn `style` are passed through `speech_metadata` in each
+text's `annotations` for the Gemini API, or `speechMetadata` for Agent Platform;
+they are not appended to the spoken text.
+The Gemini API specifies voices in `generation_config.speech_config` and the output
+type as `response_format: {type: audio}`.
+TTS saves the API's WAV response, including its header, without conversion.
+Field mappings and audio format follow
+[Google's TTS documentation](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/text-to-speech/overview).
 
-`gev vertex-ai` の Lyria 2 で音楽を生成する job の例:
+Example Lyria 2 music job for `gev vertex-ai`:
 
 ```json
 {
@@ -713,16 +810,19 @@ TTS は、API が返す header 付きの WAV を変換せずに保存する。
 }
 ```
 
-`negative_prompt` と `sample_count` は省略でき、`sample_count` は 1 から 4 を指定できる。
-`prompt` は US English で記述する。`seed` も任意で指定できるが、`sample_count` と同時には指定できない。
-例えば、上の例の `sample_count: 2` を `seed: 98765` に置き換えると、seed を使った生成になる。
-`seed` を指定した時は、gevanni は `sample_count` を自動で足さない。
-`predict` の `instances` に `prompt`、`negative_prompt`、`seed` を、`parameters` に `sample_count` を渡す。
-Lyria 2 は、`predictions` に返った本数の WAV を変換せずに保存する。
-欄の対応は [Google の Lyria API reference](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/lyria-music-generation)、
-本数の上限と prompt の言語は [Lyria 2 の model の文書](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/lyria/lyria-002) に従う。
+`negative_prompt` and `sample_count` are optional; `sample_count` accepts 1 through 4.
+Write `prompt` in US English. `seed` is also optional, but cannot be combined with
+`sample_count`. For example, replace `sample_count: 2` above with `seed: 98765` to
+generate with a seed. gevanni does not add `sample_count` automatically when a seed
+is supplied. In `predict`, `prompt`, `negative_prompt`, and `seed` go in `instances`,
+while `sample_count` goes in `parameters`.
+Lyria 2 saves every WAV returned in `predictions` without conversion.
+Field mappings follow
+[Google's Lyria API reference](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/lyria-music-generation);
+the output count limit and prompt language follow the
+[Lyria 2 model documentation](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/lyria/lyria-002).
 
-両方の subcommand の Lyria 3 で音楽を生成する job の例:
+Example Lyria 3 music job for either subcommand:
 
 ```json
 {
@@ -736,36 +836,44 @@ Lyria 2 は、`predictions` に返った本数の WAV を変換せずに保存�
 }
 ```
 
-`images` は任意の local の参照画像である。`app_id` を `lyria-3-clip-preview` に替えると、短い曲を生成する model を使える。
-`gev gemini` では `app_id: lyria-3.5` も指定でき、`images` は 10 枚まで指定できる。
-ほかの二つの Lyria の model には、この枚数の上限を当てはめない。
-`prompt` は必須で、BPM や曲の長さも prompt の文章で指定する。
-画像の相対 path は service の root から解決し、inline の data として送る。
-画像の入力の形は [Google の Lyria 3 の生成例](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/music/generate-music) に従う。
-`gev vertex-ai` の両 model は `GOOGLE_CLOUD_LOCATION=global` で呼ぶ。
-`gev vertex-ai` は `stream: true`、`store: false` で Interactions API を呼び、SSE の応答を最後まで受け取る。
-`gev gemini` の Lyria は streaming を使わず、`prompt` と任意の画像を `input` に送る。
-両方とも MP3 の音声と、歌詞と説明の UTF-8 の text を artifact として保管庫に保存する。
-text の content ごとに一つの artifact を作り、同じ content に届いた歌詞と説明を分割・加工しない。
-音声が返らない音楽の応答はエラーになる。`gev vertex-ai` の streaming は、
-`interaction.complete` の前に切れた場合もエラーになる。
+`images` contains optional local reference images. Set `app_id` to
+`lyria-3-clip-preview` to use the model for shorter clips.
+`gev gemini` also accepts `app_id: lyria-3.5`, with up to 10 images.
+This image count limit does not apply to the other two Lyria models.
+`prompt` is required; describe BPM and duration in the prompt text.
+Relative image paths are resolved against the service root and sent as inline data.
+The image input format follows
+[Google's Lyria 3 generation examples](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/music/generate-music).
+Both `gev vertex-ai` models use `GOOGLE_CLOUD_LOCATION=global`.
+`gev vertex-ai` calls the Interactions API with `stream: true` and `store: false`,
+consuming the SSE response to completion. `gev gemini` uses no streaming for Lyria
+and sends the prompt and optional images in `input`.
+Both save MP3 audio and UTF-8 lyrics and captions as artifacts in the store.
+Each text content becomes one artifact; lyrics and captions arriving in the same
+content are not split or modified. Music responses without audio are errors.
+For `gev vertex-ai`, a stream ending before `interaction.complete` is also an error.
 
-`run` は service に生成から保存までを依頼し、`fetch` は受け付けの未完了の生成を一回取得する。
-未完了の `fetch` は file を作らず `status: in_progress` を返す。
-`fetch` と `cancel` は service の記録を使い、手元の job の file を要求しない。
-`validate` は service の API を通して、provider の API や認証情報を使わずに job と model の値を検証する。
-service は model の出力を artifact として保存する。補助の画像や結果の JSON の file は利用側が任意に作る。
-stdout は task と artifact の一覧を indent を付けた JSON で返す。
+`run` asks the service to handle generation through storage; `fetch` retrieves an
+accepted, incomplete generation once. An incomplete `fetch` creates no files and
+returns `status: in_progress`. `fetch` and `cancel` use service records and do not
+require a local job file.
+`validate` checks job and model values through the service API without provider API
+calls or credentials. The service stores model outputs as artifacts. Client
+applications can optionally create helper images or result JSON files.
+Stdout returns indented JSON containing tasks and artifacts.
 
-`gev vertex-ai` の画像・TTS・Lyria 2 と Lyria 3 では、provider の結果に
-取得や取り消しのための interaction ID が無く、結果の `request_id` は `null` になる。
-service の受け付けの `id` は、同期の API でも必ず持つ。`fetch` は完了して保存済みの
-artifact の記録をそのまま返し、新しい生成を送らない。`cancel` も完了済みの結果を保つ。
-受理済みで未完了の生成の取得と取り消しには、service が記録した provider の参照を使う。
-Python から provider を直接使う時は `gevanni.core.Session.fetch` と `cancel` に
-`Result.reference` を渡す。同期の API の参照では、その操作が使えないことを示す例外になる。
+For images, TTS, Lyria 2, and Lyria 3 in `gev vertex-ai`, provider results have no
+interaction ID for retrieval or cancellation, so `request_id` is `null`.
+The service always assigns an acceptance `id`, including for synchronous APIs.
+`fetch` returns already completed and stored artifact records without submitting
+another generation. `cancel` also preserves completed results.
+Retrieval and cancellation of accepted, incomplete generations use the provider
+references recorded by the service.
+When calling providers directly from Python, pass `Result.reference` to
+`gevanni.core.Session.fetch` or `cancel`. References for synchronous APIs raise an
+exception indicating that the operation is unavailable.
 
-CLI が表示する結果の例 (task の詳細は一部省略):
+Example CLI result (some task details omitted):
 
 ```json
 {
@@ -791,30 +899,34 @@ CLI が表示する結果の例 (task の詳細は一部省略):
 }
 ```
 
-CLI は job の file を書き換えず、受け付けと provider の参照は service の SQLite に記録する。
-呼び出す側は `id` を後の `fetch --job-id` と `cancel --job-id` のために保存する。
-受け付け後の生成や保存が失敗した時も、結果の JSON は `id` と分かった provider の
-`request_id`、task の状態、確定した artifact を持つ。保存に失敗した時は provider の状態が `completed` の
-場合もあるため、呼び出す側は終了 code も確認する。
-CLI は、通信の失敗で job の送信を自動で繰り返さない。
-検証や通信、保存の失敗は終了 code 1、生成の `failed` や `cancelled` などは終了 code 2 で返す。
-`cancel` は完了済みの結果を保ち、取り消せた生成と未送信の生成も正常な終了として返す。
+The CLI leaves job files unchanged; acceptance and provider references are recorded
+in the service's SQLite database. Save `id` for later `fetch --job-id` and
+`cancel --job-id` calls.
+Even when generation or storage fails after acceptance, the result JSON includes
+`id`, any known provider `request_id`, task statuses, and committed artifacts.
+Check the exit code as well: the provider may report `completed` despite a storage
+failure. The CLI does not automatically resubmit a job after a transport failure.
+Validation, transport, and storage failures return exit code 1; generation statuses
+such as `failed` and `cancelled` return exit code 2.
+`cancel` preserves completed results and also exits successfully for successfully
+cancelled or unsubmitted generations.
 
-service の process に渡す provider の接続先と認証の設定:
+Provider endpoint and authentication settings passed to the service process:
 
-| subcommand | 認証 | 接続先を差し替える環境変数 | 既定の接続先 |
+| Subcommand | Authentication | Endpoint override variable | Default endpoint |
 |---|---|---|---|
-| `gev gemini` | 環境変数 `GEMINI_API_KEY` | `GOOGLE_GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com` |
-| `gev vertex-ai` | Google の ADC | `GOOGLE_VERTEX_BASE_URL` | `https://aiplatform.googleapis.com` |
-| `gev topaz` | 環境変数 `TOPAZ_API_KEY` | `TOPAZ_BASE_URL` | `https://api.topazlabs.com` |
-| `gev fal` | 環境変数 `FAL_KEY` | `FAL_QUEUE_RUN_HOST` | `https://queue.fal.run` |
-| `gev litellm` | 環境変数 `LITELLM_API_KEY` | `LITELLM_BASE_URL` | なし (指定が必須) |
+| `gev gemini` | Environment variable `GEMINI_API_KEY` | `GOOGLE_GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com` |
+| `gev vertex-ai` | Google ADC | `GOOGLE_VERTEX_BASE_URL` | `https://aiplatform.googleapis.com` |
+| `gev topaz` | Environment variable `TOPAZ_API_KEY` | `TOPAZ_BASE_URL` | `https://api.topazlabs.com` |
+| `gev fal` | Environment variable `FAL_KEY` | `FAL_QUEUE_RUN_HOST` | `https://queue.fal.run` |
+| `gev litellm` | Environment variable `LITELLM_API_KEY` | `LITELLM_BASE_URL` | None (required) |
 
-`gev vertex-ai` は環境変数 `GOOGLE_CLOUD_PROJECT` を必須とし、`GOOGLE_CLOUD_LOCATION` は
-省略時 `global` を使う。`global` 以外を使う場合は、その location に対応する接続先を
-`GOOGLE_VERTEX_BASE_URL` にも指定する。gevanni は location から接続先の host を組み立てない。
+`gev vertex-ai` requires `GOOGLE_CLOUD_PROJECT` and defaults
+`GOOGLE_CLOUD_LOCATION` to `global`. For another location, also set
+`GOOGLE_VERTEX_BASE_URL` to that location's endpoint. gevanni does not construct an
+endpoint hostname from the location.
 
-ADC は、Google Cloud CLI を導入した host で次のように用意する。
+Prepare ADC on a host with the Google Cloud CLI installed:
 
 ```bash
 gcloud auth application-default login --no-launch-browser
@@ -823,27 +935,28 @@ export GOOGLE_CLOUD_PROJECT=<project-id>
 gev serve --root ./workspace
 ```
 
-利用者の account には対象 project の Agent Platform API の利用権限が必要である。
-資格情報は gcloud が管理する file に置かれ、gevanni は `google-auth` で ADC を読む。
-長い生成の待ち時間の間も、gevanni は request の前に access token を必要に応じて更新する。
-gevanni は認証情報を file や keychain に書き込まない。
-生成に使う Gemini の API キーは、`gev serve` を起動する process の環境変数 `GEMINI_API_KEY` に設定する。
-service は API キーと access token を応答から伏せ、CLI は service の応答を表示する。
-`validate`、fal の `upload`、Topaz の `estimate` と `credits` も service の REST client である。
-fal と Topaz の資格情報も `gev serve` の process に渡す。
+Your account needs permission to use the Agent Platform API in the target project.
+Credentials remain in files managed by gcloud; gevanni reads ADC through `google-auth`.
+It refreshes access tokens before requests as needed, including during long generation
+waits. gevanni does not write credentials to files or a keychain.
+Set the Gemini generation API key in `GEMINI_API_KEY` in the environment of the process
+that starts `gev serve`. The service redacts API keys and access tokens from responses,
+and the CLI displays those responses.
+`validate`, fal `upload`, and Topaz `estimate` and `credits` are also REST clients of
+the service. Pass fal and Topaz credentials to the `gev serve` process as well.
 
-## Topaz の画像と動画を加工する
+## Process images and videos with Topaz
 
-`gev topaz` は次の model を使える。
+`gev topaz` supports the following models:
 
-| 入力 | app_id |
+| Input | app_id |
 |---|---|
-| 画像 | `topaz/bloom-2`、`topaz/bloom-creative`、`topaz/bloom-realism` |
-| 動画 | `topaz/proteus`、`topaz/astra-2` |
-| 動画 (Starlight) | `topaz/starlight-precise-2.5`、`topaz/starlight-precise-2.6`、`topaz/starlight-fast-2`、`topaz/starlight-hq`、`topaz/starlight-mini`、`topaz/starlight-sharp` |
+| Image | `topaz/bloom-2`, `topaz/bloom-creative`, `topaz/bloom-realism` |
+| Video | `topaz/proteus`, `topaz/astra-2` |
+| Video (Starlight) | `topaz/starlight-precise-2.5`, `topaz/starlight-precise-2.6`, `topaz/starlight-fast-2`, `topaz/starlight-hq`, `topaz/starlight-mini`, `topaz/starlight-sharp` |
 
-画像の job は、入力を `source_path`、`source_url`、`source_id` のいずれか一つで指定する。
-Bloom 2 の `seed` は省略時 2、Bloom Creative と Bloom Realism の `seed` は省略時 1 である。
+For image jobs, specify exactly one of `source_path`, `source_url`, or `source_id`.
+The default `seed` is 2 for Bloom 2 and 1 for Bloom Creative and Bloom Realism.
 
 ```json
 {
@@ -855,7 +968,7 @@ Bloom 2 の `seed` は省略時 2、Bloom Creative と Bloom Realism の `seed` 
 }
 ```
 
-動画の job は、入力と出力の大きさを次のように指定する。
+For video jobs, specify the input and output dimensions as follows:
 
 ```json
 {
@@ -868,12 +981,15 @@ Bloom 2 の `seed` は省略時 2、Bloom Creative と Bloom Realism の `seed` 
 }
 ```
 
-入力の大きさ、frame rate、frame 数、長さ、file の大きさと container は、明示した値を保ち、
-足りない値を local の動画から補う。動画の読み取りと画像の費用の見積もりには、`media` extra を使う。
-extra を省いても library の import、model の schema の取得、動画の情報をすべて明示した job の検証は動く。
-生成に使う `media` extra は service の環境にも入れる。
-`pip install 'gevanni[server,media]'` または `uv tool install --reinstall 'gevanni[server,media]'` で入れ、
-`gev serve --root ./workspace` で起動する。
+Explicit input dimensions, frame rate, frame count, duration, file size, and container
+are preserved; missing values are read from the local video. Reading video metadata
+and estimating image costs require the `media` extra.
+Without that extra, importing the library, retrieving model schemas, and validating
+jobs with all video metadata supplied still work.
+Install the `media` extra in the service environment for generation as well, using
+`pip install 'gevanni[server,media]'` or
+`uv tool install --reinstall 'gevanni[server,media]'`, then start
+`gev serve --root ./workspace`.
 
 ```bash
 gev topaz validate -c job.json
@@ -884,21 +1000,25 @@ gev topaz fetch --job-id <service-job-id>
 gev topaz cancel --job-id <service-job-id>
 ```
 
-`gev topaz estimate` も `source_path` に入力の記述を受け付ける。保管庫と local の入力は
-service の設定を使う。画像の大きさの読み取りも service が行い、画像の見積もりには
-service に `media` extra を入れる。非 express 動画の見積もりは Topaz の `POST video/` を使い、
-応答の `requestId` や `estimates` をそのまま返す。
+`gev topaz estimate` also accepts an input descriptor in `source_path`.
+Store and local inputs use the service's configuration. Image dimensions are read
+by the service, which needs the `media` extra for image estimates.
+Non-express video estimates use Topaz `POST video/` and return response fields such
+as `requestId` and `estimates` unchanged.
 
-`TOPAZ_BASE_URL` は画像、動画、account の接続先をまとめて差し替える。
-Python では `from gevanni.core import TopazConfig` で設定の型を読み込み、
-`Session("topaz", config=TopazConfig(api_key=..., base_url=...))` に明示の値を渡せる。
-明示した欄は環境変数より優先し、`None` の欄だけを環境変数で補う。
-画像は 2 秒ごとに最大 1800 秒、動画は 15 秒ごとに最大 64800 秒待つ。
-Python の `Session` の `poll_interval` と `poll_timeout` に明示した値は、model の既定値に優先する。
-Python から取得と取り消しを行う時は、生成時に返った `Result.reference` を渡す。
-参照は request の ID と model を持つため、画像と動画の取得の経路を区別できる。
+`TOPAZ_BASE_URL` overrides image, video, and account endpoints together.
+In Python, import `TopazConfig` from `gevanni.core` and pass explicit values through
+`Session("topaz", config=TopazConfig(api_key=..., base_url=...))`.
+Explicit fields take precedence over environment variables; only `None` fields fall
+back to the environment. Images are polled every 2 seconds for up to 1800 seconds;
+videos every 15 seconds for up to 64800 seconds.
+Explicit `poll_interval` and `poll_timeout` values on the Python `Session` override
+model defaults. For retrieval and cancellation from Python, pass the
+`Result.reference` returned by generation. It contains the request ID and model,
+so image and video retrieval can use the appropriate route.
 
-動画の `destination_external` は S3 の出力先を指定する。例えば次の欄を `parameters` に足す。
+The video `destination_external` field specifies an S3 output destination.
+For example, add the following to `parameters`:
 
 ```json
 {
@@ -908,40 +1028,45 @@ Python から取得と取り消しを行う時は、生成時に返った `Resul
 }
 ```
 
-S3 の role を使う時は、`presigned_url` の代わりに `bucket_name`、`key`、
-`aws_credentials: {role_arn: ..., external_id: ...}` を指定する。
-外部への出力が完了すると、gevanni は生成物を download せず、署名や資格情報を含まない
-`Result.receipt` を返す。service は外部出力の受領と task の完了を SQLite に記録し、
-受領だけの artifact は書き出しの file に含めない。
-外部出力を後から取得する時も、外部の出力先を保持した `Result.reference` を `Session.fetch` に渡す。
-CLI の `fetch` は service が記録した provider の参照を使うため、
-生成時の入力動画を削除した後も、OpenCV を使わずに受領の記録を保存できる。
-画像の API が返す消費 `credits` は、`run` と `fetch` の `Result.metadata` に残る。
-動画の `express: true` は express の送信を使い、`source_external` で S3 の入力も指定できる。
-express の費用は送信後に API が返す `estimates` で調べる。
+To use an S3 role, replace `presigned_url` with `bucket_name`, `key`, and
+`aws_credentials: {role_arn: ..., external_id: ...}`.
+When external delivery completes, gevanni returns `Result.receipt` without downloading
+the output; the receipt excludes signatures and credentials.
+The service records the external output receipt and task completion in SQLite.
+Artifacts containing only receipts are excluded from exported files.
+To fetch an external output later, pass its `Result.reference`, which retains the
+external destination, to `Session.fetch`.
+The CLI's `fetch` uses the provider reference recorded by the service, so it can save
+the receipt without OpenCV even after the original input video has been deleted.
+Image API `credits` consumption is retained in `Result.metadata` for `run` and `fetch`.
+Video `express: true` uses express submission, and `source_external` can specify an
+S3 input. Check express costs in the API's `estimates` returned after submission.
 
-## LiteLLM の proxy を使う
+## Use a LiteLLM proxy
 
-`gev litellm` は、LiteLLM の proxy を通して次の model を呼ぶ。各 model の `parameters` は、
-同じ名前の model を持つ subcommand と同じ欄、既定値、値の範囲を持つ。
+`gev litellm` calls the following models through a LiteLLM proxy. Each model's
+`parameters` have the same fields, defaults, and value ranges as the subcommand
+that provides the model with the same name.
 
-| model | 送る API | 同じ定義を持つ subcommand |
+| Model | API used | Subcommand with the same definition |
 |---|---|---|
-| `gemini-nano-banana-2.1` (画像) | Interactions API | `gev gemini` |
-| `gemini-3-pro-image` (画像) | Interactions API | `gev gemini` |
-| `gemini-3.1-flash-lite-image` (画像) | Interactions API | `gev gemini` |
-| `gemini-omni-1.2-flash` (動画) | Interactions API | `gev gemini` |
-| `gpt-image-2.5-sunburst` (画像) | Images API | `gev openai` |
-| `gpt-image-2.5-flare` (画像) | Images API | `gev openai` |
-| `gpt-image-2` (画像) | Images API | `gev openai` |
+| `gemini-nano-banana-2.1` (image) | Interactions API | `gev gemini` |
+| `gemini-3-pro-image` (image) | Interactions API | `gev gemini` |
+| `gemini-3.1-flash-lite-image` (image) | Interactions API | `gev gemini` |
+| `gemini-omni-1.2-flash` (video) | Interactions API | `gev gemini` |
+| `gpt-image-2.5-sunburst` (image) | Images API | `gev openai` |
+| `gpt-image-2.5-flare` (image) | Images API | `gev openai` |
+| `gpt-image-2` (image) | Images API | `gev openai` |
 
-`gev litellm` は既定の接続先を持たない。service の process に、proxy が発行した API キーを
-環境変数 `LITELLM_API_KEY`、proxy の接続先を環境変数 `LITELLM_BASE_URL` で渡す。
-REST の API の provider の一覧は、二つが共に空でない時だけ `litellm` の認証情報が揃っていると返す。
-Interactions API の model は `<LITELLM_BASE_URL>/v1beta/interactions` へ送り、API キーを
-header `x-goog-api-key` で渡す。生成の取得と取り消しには、生成した model の名前を
-header `x-litellm-model` で添える。Images API の model は `<LITELLM_BASE_URL>/v1/images/generations` と
-`<LITELLM_BASE_URL>/v1/images/edits` へ送り、API キーを `Authorization: Bearer` で渡す。
+`gev litellm` has no default endpoint. Pass the proxy-issued API key in
+`LITELLM_API_KEY` and the proxy endpoint in `LITELLM_BASE_URL` to the service process.
+The REST provider list reports `litellm` credentials as configured only when both
+values are nonempty.
+Interactions API models use `<LITELLM_BASE_URL>/v1beta/interactions` with the API key
+in the `x-goog-api-key` header. Retrieval and cancellation include the generation's
+model name in `x-litellm-model`.
+Images API models use `<LITELLM_BASE_URL>/v1/images/generations` and
+`<LITELLM_BASE_URL>/v1/images/edits`, with `Authorization: Bearer` authentication.
 
 ```bash
 uv run gev litellm validate -c job.json
@@ -950,18 +1075,19 @@ uv run gev litellm fetch --job-id <service-job-id>
 uv run gev litellm cancel --job-id <service-job-id>
 ```
 
-Python の `fetch` と `cancel` では、生成結果の `result.reference` を渡す。
-request ID だけでは生成した model が分からないため、取得と取り消しを拒む。
+For Python `fetch` and `cancel`, pass the generation result's `result.reference`.
+A request ID alone does not identify the generating model, so retrieval and
+cancellation with only an ID are rejected.
 
-## fal.ai を使う
+## Use fal.ai
 
-`gev fal` は次の三つの model を queue API で呼ぶ。
+`gev fal` calls the following three models through the queue API:
 
-| model | 用途 |
+| Model | Purpose |
 |---|---|
-| `alibaba/qwen-image-3/text-to-image` | 画像の生成 |
-| `alibaba/qwen-image-3/edit` | 画像の編集 |
-| `kling/v4/flash/reference-to-video` | 参照画像や動画からの動画の生成 |
+| `alibaba/qwen-image-3/text-to-image` | Image generation |
+| `alibaba/qwen-image-3/edit` | Image editing |
+| `kling/v4/flash/reference-to-video` | Video generation from reference images or videos |
 
 ```json
 {
@@ -981,33 +1107,39 @@ gev fal cancel --job-id <service-job-id>
 gev fal upload reference.png reference.mp4
 ```
 
-`parameters` の `image_urls`、`video_urls`、`start_image_url` や、`elements` の中の URL の欄には、
-公開 URL、local の file の path、または入力の記述を指定する。
-gevanni は local の入力を CDN に upload して、
-得た URL を送る。生成の相対 path は service の root から解決する。`upload` command は
-CLI の local の file の bytes を multipart で service に渡し、service が fal へ送る。
-`upload` の file は service の root の外にあってもよい。`upload` command は、
-成功した file ごとに元の path と CDN の URL をタブで区切って stdout に返す。個々の失敗は
-stderr に示し、残りの file を続け、一つでも失敗があれば終了 code 1 を返す。
-CDN の file 名は ASCII 化し、残る文字が無い名前には hash を使う。local の file 名は変えない。
-upload は REST API から取得した短命の token で fal の CDN に送る。100 MiB を超える file は
-10 MiB ごとの multipart で送る。100 MiB 以下の file で CDN への送信に失敗した時は、
-REST API が返す presigned URL への PUT に切り替える。
+In `parameters`, fields such as `image_urls`, `video_urls`, `start_image_url`, and
+URL fields inside `elements` accept public URLs, local file paths, or input descriptors.
+gevanni uploads local inputs to the CDN and submits the resulting URLs.
+Relative generation paths are resolved against the service root.
+The `upload` command sends bytes from CLI-local files to the service as multipart
+data, and the service forwards them to fal. Uploaded files may be outside the service
+root. For each successful file, `upload` writes the original path and CDN URL to stdout,
+separated by a tab. Individual failures are reported on stderr; remaining files are
+still processed, and any failure causes exit code 1.
+CDN filenames are converted to ASCII, using a hash when no characters remain.
+Local filenames are unchanged.
+Uploads use a short-lived token obtained from the REST API to send to fal's CDN.
+Files larger than 100 MiB use multipart uploads in 10 MiB parts.
+If a CDN upload fails for a file of 100 MiB or less, it falls back to PUT against
+a presigned URL returned by the REST API.
 
-`FAL_QUEUE_RUN_HOST` は scheme を含まない host 名で指定する。省略時は
-`FAL_RUN_HOST` (既定 `fal.run`) に `queue.` を付ける。Python からは
-`from gevanni.core import FalConfig` で設定の型を読み、`Session("fal", config=FalConfig(...))`
-に渡す。`api_key` と `base_url` の明示の値は環境変数より優先する。
-`upload_base_url` は CDN の token の取得と fallback の upload の開始に使う REST の接続先で、
-既定は `https://rest.fal.ai`。
-`output_expiration_seconds` に正の整数を指定すると、生成の要求に生成物の有効期間の header を付ける。
-この二つは Python の設定にだけ指定でき、job の API parameter には含めない。
+Specify `FAL_QUEUE_RUN_HOST` as a hostname without a scheme. When omitted, it uses
+`queue.` followed by `FAL_RUN_HOST` (default `fal.run`). In Python, import `FalConfig`
+from `gevanni.core` and pass it to `Session("fal", config=FalConfig(...))`.
+Explicit `api_key` and `base_url` values take precedence over environment variables.
+`upload_base_url` is the REST endpoint for CDN tokens and initiating fallback uploads;
+it defaults to `https://rest.fal.ai`.
+Set `output_expiration_seconds` to a positive integer to include an output lifetime
+header in generation requests. These two settings are available only in Python
+configuration and are not job API parameters.
 
-Python の `fetch` と `cancel` では、生成結果の `result.reference` を渡す。
-参照は request ID、model、API が返した操作の URL を保持する。CLI は job の `app_id` を使い、
-生成時の `parameters` や local の入力を要求しない。取り消しの受け付けの応答だけでは完了とせず、
-状態を取得してから `cancelled` または処理中などの状態を返す。
+For Python `fetch` and `cancel`, pass the generation result's `result.reference`.
+The reference retains the request ID, model, and operation URLs returned by the API.
+The CLI uses the job's `app_id` and does not require generation `parameters` or local
+inputs. A cancellation acknowledgment alone is not treated as completion: the
+provider's status is fetched before returning `cancelled`, an in-progress status,
+or another status.
 
 ## License
 
-gevanni は [MIT License](LICENSE) で配布する。
+gevanni is distributed under the [MIT License](LICENSE).

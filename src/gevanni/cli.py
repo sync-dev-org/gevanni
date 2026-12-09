@@ -15,7 +15,7 @@ JobId = Annotated[str, typer.Option("--job-id", help="Job ID accepted by the gev
 Server = Annotated[
     str | None,
     typer.Option(
-        "--server", help="Service URL (GEVANNI_SERVER_URL; default: http://127.0.0.1:8000)"
+        "--server", help="Service URL (GEVANNI_SERVER_URL; default: http://127.0.0.1:8716)"
     ),
 ]
 
@@ -129,9 +129,12 @@ def create_app(
 
     @app.command()
     def serve(
-        root: Annotated[Path, typer.Option("--root", help="Service working directory")] = Path("."),
+        root: Annotated[
+            Path | None,
+            typer.Option("--root", help="Service working directory (default: ~/.gevanni)"),
+        ] = None,
         host: Annotated[str, typer.Option("--host", help="Listening address")] = "127.0.0.1",
-        port: Annotated[int, typer.Option("--port", min=1, max=65535)] = 8000,
+        port: Annotated[int, typer.Option("--port", min=1, max=65535)] = 8716,
         max_concurrency: Annotated[
             int, typer.Option("--max-concurrency", min=1, help="Service generation limit")
         ] = 8,
@@ -151,7 +154,7 @@ def create_app(
             from gevanni.server import serve as run_server
 
             run_server(
-                root,
+                root if root is not None else Path.home() / ".gevanni",
                 host=host,
                 port=port,
                 max_concurrency=max_concurrency,
