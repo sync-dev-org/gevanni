@@ -1,20 +1,14 @@
 """OpenAI Responses, Images, Transcriptions and Decisions API operations."""
 
-import base64
 import os
 from collections.abc import Mapping
-from contextlib import ExitStack
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 from urllib.parse import quote
 
 import httpx
 from pydantic import (
-    BaseModel,
-    ConfigDict,
     Field,
-    HttpUrl,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -22,10 +16,21 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from gevanni.core.errors import HTTPErrorDetails
-from gevanni.core.inputs import InputFile, LocalFile, input_mime, materialize, resolve_local
+from gevanni.core.inputs import InputFile, LocalFile, materialize
 from gevanni.core.jobs import Job
-from gevanni.core.media import Media, extension_for_mime
+from gevanni.core.media import extension_for_mime
 from gevanni.core.models import Model
+from gevanni.core.providers._openai import (
+    GPTImage2,
+    GPTImage25Flare,
+    GPTImage25Sunburst,
+    GPTImageModel,
+    RequestFields,
+    completed_interaction,
+    create_image,
+    local_file,
+    send_request,
+)
 from gevanni.core.providers.base import Interaction, Provider
 from gevanni.core.results import InteractionReference
 
@@ -69,10 +74,6 @@ class GPT62Sol(ResponsesModel):
 
 class GPT61Terra(ResponsesModel):
     app_id = "gpt-6.1-terra"
-
-
-class RequestFields(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
 
 
 class PredicateQuestion(RequestFields):
@@ -152,86 +153,6 @@ class GPT6Cyber(ResponsesModel):
     app_id = "gpt-6-cyber"
 
 
-def _local_file(path: LocalFile, info: ValidationInfo) -> LocalFile:
-    base_dir = (info.context or {}).get("base_dir", Path.cwd())
-    path = resolve_local(path, base_dir)
-    if not path.is_file():
-        raise ValueError(f"Local input file does not exist: {path}")
-    return path
-
-
-class ImageURL(RequestFields):
-    image_url: HttpUrl
-
-
-class GPTImageModel(Model):
-    """A single schema selects generation or editing from the API's source fields.
-
-    File inputs use multipart's image field; URL references use JSON's images
-    field. Only the static PNG, JPEG and WebP output formats are enabled here.
-    """
-
-    prompt: str = Field(min_length=1, max_length=32000)
-    image: LocalFile | list[LocalFile] | SkipJsonSchema[None] = Field(
-        default=None, json_schema_extra=lambda schema: schema.pop("default", None)
-    )
-    images: Annotated[list[ImageURL], Field(min_length=1, max_length=16)] | SkipJsonSchema[None] = (
-        Field(
-            default=None,
-            json_schema_extra=lambda schema: schema.pop("default", None),
-        )
-    )
-    n: int = Field(default=1, ge=1, le=10, strict=True)
-    output_format: Literal["png", "jpeg", "webp"] = "png"
-    size: Literal["auto", "1024x1024", "1536x1024", "1024x1536"] | None = None
-    quality: Literal["auto", "low", "medium", "high"] | None = None
-    background: Literal["auto", "transparent", "opaque"] | None = None
-    output_compression: int | None = Field(default=None, ge=0, le=100, strict=True)
-    moderation: Literal["auto", "low"] | None = None
-
-    @field_validator("image")
-    @classmethod
-    def local_images(
-        cls, value: LocalFile | list[LocalFile] | None, info: ValidationInfo
-    ) -> LocalFile | list[LocalFile] | None:
-        if value is None:
-            return None
-        paths = value if isinstance(value, list) else [value]
-        if not 1 <= len(paths) <= 16:
-            raise ValueError("Image editing requires 1 to 16 local files")
-        for path in paths:
-            mime = input_mime(path)
-            if mime not in {"image/png", "image/jpeg", "image/webp"}:
-                raise ValueError("Image inputs must be PNG, JPEG or WebP files")
-        resolved = [_local_file(path, info) for path in paths]
-        return resolved if isinstance(value, list) else resolved[0]
-
-    @model_validator(mode="after")
-    def valid_image_request(self) -> Self:
-        if self.image is not None and self.images is not None:
-            raise ValueError("Use either multipart image files or JSON images references")
-        for name in ("image", "images"):
-            if name in self.model_fields_set and getattr(self, name) is None:
-                raise ValueError(f"{name} must contain edit inputs when supplied")
-        if self.background == "transparent" and self.output_format == "jpeg":
-            raise ValueError("Transparent backgrounds require PNG or WebP output")
-        if self.output_compression is not None and self.output_format not in {"jpeg", "webp"}:
-            raise ValueError("Output compression requires JPEG or WebP output")
-        return self
-
-    def _request(self) -> tuple[str, dict[str, Any]]:
-        body = {
-            "model": self.app_id,
-            **self.model_dump(mode="json", exclude_none=True, exclude={"image"}),
-        }
-        path = (
-            "images/edits"
-            if self.image is not None or self.images is not None
-            else "images/generations"
-        )
-        return path, body
-
-
 class GPTImage26Sunburst(GPTImageModel):
     app_id = "gpt-image-2.6-sunburst"
 
@@ -240,24 +161,12 @@ class GPTImage26Flare(GPTImageModel):
     app_id = "gpt-image-2.6-flare"
 
 
-class GPTImage25Sunburst(GPTImageModel):
-    app_id = "gpt-image-2.5-sunburst"
-
-
-class GPTImage25Flare(GPTImageModel):
-    app_id = "gpt-image-2.5-flare"
-
-
 class GPTImage25SunburstSnapshot(GPTImageModel):
     app_id = "gpt-image-2.5-sunburst-2026-09-08"
 
 
 class GPTImage25FlareSnapshot(GPTImageModel):
     app_id = "gpt-image-2.5-flare-2026-09-08"
-
-
-class GPTImage2(GPTImageModel):
-    app_id = "gpt-image-2"
 
 
 class GPTImage2Snapshot(GPTImageModel):
@@ -289,7 +198,7 @@ class GPTTranscribe(Model):
         with materialize(path) as source:
             if source.suffix.lower() not in supported:
                 raise ValueError("Transcription input must be a supported local audio file")
-        return _local_file(path, info)
+        return local_file(path, info)
 
     def _request(self) -> tuple[str, dict[str, Any]]:
         return "audio/transcriptions", {
@@ -402,58 +311,14 @@ class OpenAIProvider(Provider):
     async def create(
         self, job: Job, parameters: ResponsesModel | GPTImageModel | GPTTranscribe
     ) -> Interaction:
+        if isinstance(parameters, GPTImageModel):
+            return await create_image(self.client, parameters, job.app_id)
         path, body = parameters._request()
-        files = []
-        if isinstance(parameters, GPTTranscribe):
-            files = [("file", parameters.file)]
-        elif isinstance(parameters, GPTImageModel) and parameters.image is not None:
-            images = parameters.image if isinstance(parameters.image, list) else [parameters.image]
-            files = [("image[]", image) for image in images]
-        if files:
-            with ExitStack() as stack:
-                parts = [
-                    (
-                        name,
-                        (
-                            source.name,
-                            stack.enter_context(source.open("rb")),
-                            input_mime(source) or "application/octet-stream",
-                        ),
-                    )
-                    for name, source in files
-                ]
-                response = await self.client.request(
-                    "POST",
-                    path,
-                    data={key: str(value) for key, value in body.items()},
-                    files=parts,
-                    create=True,
-                )
-        else:
-            response = await self.client.request("POST", path, json=body, create=True)
+        files = [("file", parameters.file)] if isinstance(parameters, GPTTranscribe) else []
+        response = await send_request(self.client, path, body, files)
         if path == "responses":
             return self._interpret(response, model=job.app_id)
-        payload = response.json()
-        metadata = {
-            key: value for key, value in payload.items() if key not in {"data", "answers", "text"}
-        }
-        if "x-request-id" in response.headers:
-            metadata["request_id"] = response.headers["x-request-id"]
-        common = {
-            "request_id": None,
-            "status": "completed",
-            "reference": InteractionReference(None, model=job.app_id),
-            "metadata": metadata,
-        }
-        if isinstance(parameters, GPTImageModel):
-            fmt = payload.get("output_format") or parameters.output_format
-            mime = {"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp"}[fmt]
-            media = tuple(
-                Media(mime, data=base64.b64decode(item["b64_json"], validate=True))
-                for item in payload.get("data", [])
-            )
-            return Interaction(**common, media=media)
-        return Interaction(**common, value=payload)
+        return completed_interaction(response, parameters, job.app_id)
 
     async def fetch(self, request_id: InteractionReference | str) -> Interaction:
         reference = self.operation_reference(request_id, "fetch")

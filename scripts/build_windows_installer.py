@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from check_package_words import report
+
 
 def version(value: str) -> str:
     if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value) is None:
@@ -78,6 +80,12 @@ def main() -> int:
             else str(exc)
         )
         print(f"Could not export dependencies for v{args.version}: {detail}", file=sys.stderr)
+        return 1
+    # NSIS compresses what it embeds, so check the embedded files before compiling them.
+    sources = root / "installer" / "windows"
+    embedded = [constraints, *sorted(p for p in sources.rglob("*") if p.is_file())]
+    if report(embedded, root / "noren-words.txt") != 0:
+        print("Did not build the installer.", file=sys.stderr)
         return 1
     # The POSIX compiler uses '-' for the documented Windows '/' switches.
     switch = "/" if os.name == "nt" else "-"

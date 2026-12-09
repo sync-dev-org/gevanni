@@ -12,6 +12,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "scripts" / "build_windows_installer.py"
+CHECK = ROOT / "scripts" / "check_package_words.py"
+# A fictional word list; the real list stays out of public files.
+WORD = "Quillfeather Labs"
 
 
 @pytest.fixture
@@ -20,8 +23,10 @@ def installer_source(tmp_path):
         pytest.skip("makensis is not installed")
     root = tmp_path / "source with spaces"
     (root / "scripts").mkdir(parents=True)
-    shutil.copy2(BUILD, root / "scripts" / BUILD.name)
+    for script in (BUILD, CHECK):
+        shutil.copy2(script, root / "scripts" / script.name)
     shutil.copytree(ROOT / "installer", root / "installer")
+    (root / "noren-words.txt").write_text(f"{WORD}\n", encoding="utf-8")
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy2(ROOT / name, root / name)
     for args in (
@@ -130,6 +135,52 @@ def test_build_installer_stops_without_release_dependencies(tmp_path, installer_
     assert result.returncode != 0
     assert not (root / "dist" / "gevanni-1.2.3-setup.exe").exists()
     assert "uv.lock" in result.stderr or "v1.2.3" in result.stderr
+
+
+@pytest.mark.req("SP-GEVANNI-149")
+@pytest.mark.parametrize("source", ["installer-file", "constraints"])
+def test_build_installer_checks_embedded_files_before_compiling(tmp_path, installer_source, source):
+    """A listed word in an embedded file stops the build before makensis, without the word."""
+    root = installer_source
+    subprocess.run(["git", "-C", str(root), "tag", "v1.2.3"], check=True)
+    if source == "installer-file":
+        script = root / "installer" / "windows" / "gevanni.nsi"
+        lines = script.read_text(encoding="utf-8").splitlines()
+        script.write_text("\n".join([*lines, f"; {WORD.upper()}"]) + "\n", encoding="utf-8")
+        location = f"{script} at line {len(lines) + 1}."
+        word = WORD
+    else:
+        # The release's constraints pin fastapi, so a list naming it must stop the build.
+        word = "FastAPI"
+        (root / "noren-words.txt").write_text(f"{word}\n", encoding="utf-8")
+        location = f"{root / 'dist' / 'gevanni-1.2.3-constraints.txt'} at line "
+    result = subprocess.run(
+        [sys.executable, str(root / "scripts" / BUILD.name), "1.2.3"],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode != 0
+    assert not (root / "dist" / "gevanni-1.2.3-setup.exe").exists()
+    assert f"Forbidden word in {location}" in result.stdout
+    assert word.casefold() not in (result.stdout + result.stderr).casefold()
+
+
+@pytest.mark.req("SP-GEVANNI-149")
+def test_build_installer_requires_word_list(tmp_path, installer_source):
+    """Without the word list the embedded files cannot be checked, so no installer is built."""
+    root = installer_source
+    subprocess.run(["git", "-C", str(root), "tag", "v1.2.3"], check=True)
+    (root / "noren-words.txt").unlink()
+    result = subprocess.run(
+        [sys.executable, str(root / "scripts" / BUILD.name), "1.2.3"],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode != 0
+    assert not (root / "dist" / "gevanni-1.2.3-setup.exe").exists()
+    assert "Could not read the word list" in result.stderr
 
 
 @pytest.fixture

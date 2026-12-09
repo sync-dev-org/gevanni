@@ -3,6 +3,8 @@ name = "gevanni"
 dynamic = ["version"]
 description = "Generate and save media from JSON jobs with provider APIs"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "typer>=0.12",

@@ -33,6 +33,7 @@ depends_on = [
     "gevanni.core.providers.base",
     "gevanni.core.providers.fal",
     "gevanni.core.providers.gemini",
+    "gevanni.core.providers.litellm",
     "gevanni.core.providers.openai",
     "gevanni.core.providers.topaz",
     "gevanni.core.providers.vertex_ai",
@@ -256,6 +257,17 @@ depends_on = [
 ]
 
 [[modules]]
+path = "gevanni.core.providers._openai"
+depends_on = [
+    "gevanni.core.http",
+    "gevanni.core.inputs",
+    "gevanni.core.media",
+    "gevanni.core.models",
+    "gevanni.core.providers.base",
+    "gevanni.core.results",
+]
+
+[[modules]]
 path = "gevanni.core.providers.base"
 depends_on = [
     "gevanni.core.errors",
@@ -326,6 +338,17 @@ path = "gevanni.core.providers.gemini"
 depends_on = ["gevanni.core.inputs", "gevanni.core.parameters", "gevanni.core.providers._google"]
 
 [[modules]]
+path = "gevanni.core.providers.litellm"
+depends_on = [
+    "gevanni.core.jobs",
+    "gevanni.core.models",
+    "gevanni.core.providers._google",
+    "gevanni.core.providers._openai",
+    "gevanni.core.providers.base",
+    "gevanni.core.results",
+]
+
+[[modules]]
 path = "gevanni.core.providers.openai"
 depends_on = [
     "gevanni.core.errors",
@@ -333,6 +356,7 @@ depends_on = [
     "gevanni.core.jobs",
     "gevanni.core.media",
     "gevanni.core.models",
+    "gevanni.core.providers._openai",
     "gevanni.core.providers.base",
     "gevanni.core.results",
 ]
@@ -378,6 +402,7 @@ depends_on = [
     "gevanni.core.providers.base",
     "gevanni.core.providers.fal",
     "gevanni.core.providers.gemini",
+    "gevanni.core.providers.litellm",
     "gevanni.core.providers.openai",
     "gevanni.core.providers.topaz",
     "gevanni.core.providers.vertex_ai",
@@ -550,6 +575,7 @@ expose = [
     "^Job$",
     "^JobFields$",
     "^JobValidationError$",
+    "^LiteLLMConfig$",
     "^LocalFile$",
     "^Media$",
     "^Model$",

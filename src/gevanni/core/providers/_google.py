@@ -12,7 +12,14 @@ from gevanni.core.inputs import input_mime
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
-from gevanni.core.parameters import ImageParameters, MediaParameters, MusicParameters, TTSParameters
+from gevanni.core.parameters import (
+    FlashLiteImageParameters,
+    ImageParameters,
+    MediaParameters,
+    MusicParameters,
+    ProImageParameters,
+    TTSParameters,
+)
 from gevanni.core.providers.base import Interaction, Provider
 from gevanni.core.results import InteractionReference
 
@@ -23,6 +30,19 @@ class GeminiModel(MediaParameters):
     generation_api: ClassVar[str] = "interactions"
 
     seed: int | None = Field(default=None, strict=True)
+
+
+class NanoBanana(ImageParameters, GeminiModel):
+    app_id = "gemini-nano-banana-2.1"
+    output_type = "image"
+
+
+class ProImage(ProImageParameters, NanoBanana):
+    app_id = "gemini-3-pro-image"
+
+
+class FlashLiteImage(FlashLiteImageParameters, NanoBanana):
+    app_id = "gemini-3.1-flash-lite-image"
 
 
 class OmniFlash(GeminiModel):
@@ -69,6 +89,10 @@ class GoogleInteractionsProvider(Provider):
             retryable=(status_code == 429 or 500 <= status_code < 600)
             and code not in {"quota_exceeded", "unimplemented", "deadline_exceeded"},
         )
+
+    def operation_headers(self, reference: InteractionReference) -> dict[str, str]:
+        """Return headers that route retrieval and cancellation of one generation."""
+        return {}
 
     @staticmethod
     def _speech_body(parameters: TTSParameters) -> dict[str, Any]:
@@ -241,6 +265,7 @@ class GoogleInteractionsProvider(Provider):
         response = await self.client.request(
             "GET",
             f"{self.interactions_path}/{quote(reference.request_id, safe='')}",
+            headers=self.operation_headers(reference),
             retry=True,
         )
         return self._interpret(response.json(), model=reference.model)
@@ -250,6 +275,7 @@ class GoogleInteractionsProvider(Provider):
         response = await self.client.request(
             "POST",
             f"{self.interactions_path}/{quote(reference.request_id, safe='')}/cancel",
+            headers=self.operation_headers(reference),
         )
         if not response.content:
             return None

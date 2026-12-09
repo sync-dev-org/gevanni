@@ -3,7 +3,8 @@
 gevanni は、画像と動画などの生成 API を Python と JSON の job から呼ぶライブラリと、
 生成物を保管庫に保存する REST の API、CLI `gev`、WebUI を持つ。provider の API ごとに subcommand を持ち、
 Gemini API は `gev gemini`、Google Cloud の Agent Platform (旧 Vertex AI) は `gev vertex-ai`、
-Topaz Labs の画像と動画の加工 API は `gev topaz`、fal.ai は `gev fal` で呼ぶ。
+Topaz Labs の画像と動画の加工 API は `gev topaz`、fal.ai は `gev fal`、
+LiteLLM の proxy は `gev litellm` で呼ぶ。
 
 Google の二つの subcommand は、共通の構造を持つ画像・動画・音声・音楽の job を受け付ける。`gev gemini` は API キー、
 `gev vertex-ai` は Google の ADC (Application Default Credentials) で認証する。
@@ -25,7 +26,69 @@ Google の二つの subcommand は、共通の構造を持つ画像・動画・�
 | `lyria-3-clip-preview` (音楽) | Interactions API | Interactions API (streaming、保存は完了後) |
 | `lyria-3.5` (音楽) | Interactions API | — |
 
-Python 3.12 以上と uv を使う。
+Python 3.12 以上を使う。
+
+## インストール
+
+### PyPI から入れる
+
+WebUI と REST の API を使う場合は、`server` extra を指定して入れる。
+pip を使う場合は、利用する Python の環境で次を実行する。
+
+```bash
+pip install 'gevanni[server]'
+```
+
+CLI を独立した環境に入れる場合は、uv の tool として入れる。
+
+```bash
+uv tool install 'gevanni[server]'
+uv tool update-shell
+```
+
+PATH を更新した後は、新しい terminal で `gev` を使える。
+Python から import する場合は、Python のコードを実行する環境に pip などで入れる。
+画像の補助操作や Topaz の動画の情報の読み取りも使う場合は、
+上の package 名を `gevanni[server,media]` に替える。
+Python のライブラリと、別の service に接続する CLI だけを使う場合は、extra を省いて `gevanni` を入れられる。
+PyPI では wheel を配布する。
+
+### GitHub Release の wheel から入れる
+
+[GitHub Releases](https://github.com/sync-dev-org/gevanni/releases) から、使う version の
+`gevanni-X.Y.Z-py3-none-any.whl` を download する。`X.Y.Z` を download した version に置き換え、
+その file のある directory で、次のいずれかを実行する。
+
+```bash
+pip install './gevanni-X.Y.Z-py3-none-any.whl[server]'
+```
+
+```bash
+uv tool install './gevanni-X.Y.Z-py3-none-any.whl[server]'
+uv tool update-shell
+```
+
+`media` extra も使う場合は、`[server]` を `[server,media]` に替える。
+wheel から入れる場合も、依存する package の取得にはネットワーク接続が必要である。
+
+### Windows のインストーラーから入れる
+
+Windows では、[uv](https://docs.astral.sh/uv/getting-started/installation/) と
+[Git for Windows](https://git-scm.com/downloads/win) を用意し、両方を PATH から使える状態にする。
+[GitHub Releases](https://github.com/sync-dev-org/gevanni/releases) から
+使う version の `gevanni-X.Y.Z-setup.exe` を download して実行する。
+インストーラーは、uv で同じ version の `gevanni[server,media]` と依存する package を入れる。
+Python の runtime と依存する package はインストーラーに同梱しないため、
+インストール時には GitHub と依存する package の取得先へのネットワーク接続が必要である。
+インストーラーには Authenticode の署名を付けていない。
+
+インストール後は、新しい terminal で `gev` を使える。
+Start menu の「gevanni」を開くと、console の window で service が起動し、
+既定の browser で WebUI が開く。この起動では、root は `%LOCALAPPDATA%\gevanni`、
+port は `8716` となる。console の window を閉じると service が止まる。
+provider の認証情報は、service を起動する process の環境変数に設定する。
+terminal で認証情報を設定して使う場合は、その terminal から `gev serve` を起動する。
+アンインストールしても、生成物と job の記録は残る。
 
 ## job、task、artifact と保管庫
 
@@ -207,11 +270,9 @@ PNG は keyword `gevanni` の iTXt、JPEG は Exif の `UserComment` に ASCII �
 server の依存は optional の extra `server` で入れる。
 
 ```bash
-uv sync --extra server
-uv run --extra server gev serve --root ./workspace
+gev serve --root ./workspace
 ```
 
-配布 package は `pip install 'gevanni[server]'` で入れられる。
 `--root` の既定は現在の directory、`--host` は `127.0.0.1`、`--port` は `8000`。
 `--store-dir` は入力と artifact の保管庫を指定する。省略した時は保存した設定を使い、
 設定も無い時は `<root>/store` を使う。
@@ -222,9 +283,16 @@ provider への送信、完了待ち、画像への埋め込み、put と SQLite
 service は一つの process で動き、終了時は実行中の処理を止めてから session を閉じる。
 process の終了や CLI の Ctrl-C は、provider の生成を取り消す操作ではない。
 
-provider の資格情報は service の process に渡す。開発では、例えば
-`nf secret exec --key GEMINI_API_KEY -- uv run --extra server gev serve --root ./workspace`
-で child process にだけ渡す。CLI は provider の資格情報を読まない。
+provider の資格情報は、service を起動する process の環境変数に設定する。
+例えば、Gemini API のキーを設定してから service を起動する。
+
+```bash
+export GEMINI_API_KEY='<your-api-key>'
+gev serve --root ./workspace
+```
+
+PowerShell では、`export` の代わりに `$env:GEMINI_API_KEY = '<your-api-key>'` で設定する。
+CLI は provider の資格情報を読まない。
 一覧、schema、job の検証には資格情報も接続先も要らない。
 `server` extra を省いた環境でも、core と REST client の CLI を使える。
 
@@ -389,90 +457,60 @@ Playground は、全ての job の履歴と最近使った model を置く top p
 全ての model を検索して選ぶ Models の画面 (`/models`)、model ごとの画面 (`/models/<provider>/<model>`)、
 job ごとの生成結果のページ (`/jobs/<job の ID>`)、表示の言語と保管庫の場所を変える Settings の画面 (`/settings`) に分かれる。
 画面の左の menu から、Home、Models、Settings へ移る。
-画面の構成は [`webui/README.md`](webui/README.md) に記す。
 配布 package は build 済みの WebUI を含むため、利用には Python と `server` extra だけが要る。
-Node.js は開発で WebUI を変更する時に使う。build 済みの WebUI が無い source の環境では、
-server は警告を出し、REST の API を起動する。
-
-WebUI を開発する時は、Node.js と npm を用意し、`webui/` で次を実行する。
-
-```bash
-npm ci
-npm run dev
-```
-
-別の terminal で `gev serve --root ./workspace` を起動する。
-Vite の開発用 server は `/api` を `http://127.0.0.1:8000` に proxy する。
-test と TypeScript の型検査を含む build も `webui/` で実行する。
-
-```bash
-npm test
-npm run build
-```
-
-`npm run build` は `src/gevanni/server/webui/` の内容を置き換える。
-WebUI の source を変更した時は、この directory の変更も commit する。
-公開前は repository の root で次を実行し、一時 directory に build し直した結果と、
-package に入れる WebUI の file 名と bytes が一致することを確かめる。
-この検査は package の WebUI を書き換えず、不一致があれば終了 code 1 を返す。
-
-```bash
-uv run --frozen python scripts/check_webui.py
-```
-
-Python の wheel と sdist の build は Node.js や npm を呼ばず、保存済みの WebUI を収録する。
+Node.js と npm の導入や WebUI の build は不要である。
 
 ## tailnet の別の machine から使う
 
-所有者は、同じ tailnet に参加した別の machine の browser から WebUI を使える。
+利用者は、自分の tailnet に参加した別の machine の browser から WebUI を使える。
 gevanni は `127.0.0.1` で待ち受け、同じ host の Tailscale Serve が HTTPS の入口を作る。
 WebUI、REST の API、入力と生成物の file は、その一つの入口から配信する。
 同じ host の localhost を使う時は、上の起動と操作の手順を使う。
 
-所有者は、tailnet の policy の grants で、接続を許す端末と公開側の TCP 443 を絞る。
-次は、所有者の一台だけを許す policy の例である。所有者は、`hosts` の三つの IP を、
+利用者は、tailnet の policy の grants で、接続を許す端末と公開側の TCP 443 を絞る。
+次は、一台だけの接続を許す policy の例である。利用者は、例示用の `hosts` の三つの IP を、
 接続を許す端末、gevanni の host、接続を許さない試験用の端末の Tailscale IP に置き換え、
 既存の policy に設定と test を組み込む。
 
 ```json
 {
   "hosts": {
-    "owner-device": "100.100.100.10",
+    "client-device": "100.100.100.10",
     "gevanni-host": "100.100.100.20",
     "other-device": "100.100.100.30"
   },
   "grants": [
     {
-      "src": ["owner-device"],
+      "src": ["client-device"],
       "dst": ["gevanni-host"],
       "ip": ["tcp:443"]
     }
   ],
   "tests": [
-    {"src": "owner-device", "proto": "tcp", "accept": ["gevanni-host:443"]},
+    {"src": "client-device", "proto": "tcp", "accept": ["gevanni-host:443"]},
     {"src": "other-device", "proto": "tcp", "deny": ["gevanni-host:443"]}
   ]
 }
 ```
 
 grants と既存の ACL は許可を足し合わせるため、この狭い grant を足すだけでは、
-別の規則が与えた広い許可を取り消せない。所有者は、allow-all を含めた policy 全体で、
+別の規則が与えた広い許可を取り消せない。利用者は、allow-all を含めた policy 全体で、
 許す端末の接続と許さない端末の拒否を test する。`tests` の `deny` は拒否の検証であり、
-接続を拒む規則ではない。所有者は、許す端末と許さない端末の両方から、
+接続を拒む規則ではない。利用者は、許す端末と許さない端末の両方から、
 同じ入口の WebUI、API、file への到達の可否も確かめる。
 設定の詳細は [grants の仕組み](https://tailscale.com/docs/features/access-control/grants/grants-explained)、
 [grants の構文](https://tailscale.com/docs/reference/syntax/grants)、
 [policy の tests](https://tailscale.com/docs/reference/syntax/policy-file#tests) を参照する。
 
-所有者は、`gev serve --root ./workspace` を起動した host で、次を実行する。
-所有者は、Tailscale が HTTPS の有効化を案内した場合、その案内に従って設定する。
+利用者は、`gev serve --root ./workspace` を起動した host で、次を実行する。
+利用者は、Tailscale が HTTPS の有効化を案内した場合、その案内に従って設定する。
 
 ```bash
 tailscale serve --bg --https=443 http://127.0.0.1:8000
 tailscale serve status
 ```
 
-所有者は、`serve status` に表示された HTTPS URL を、接続を許した端末の browser で開く。
+利用者は、`serve status` に表示された HTTPS URL を、接続を許した端末の browser で開く。
 `gev serve` の port を変えた時は、Serve の転送先の port も合わせる。
 `--bg` の Serve は host の再起動後も共有を再開するが、gevanni の process は別に起動する。
 Serve の command の詳細は [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) を参照する。
@@ -505,19 +543,18 @@ WebUI が書き出した job を root に置いて `run` に渡すと、同じ m
 `validate` も同じ service の root と保管庫を使い、provider を呼ばずに全体の job を検証する。
 
 ```bash
-uv sync --extra server
-uv run --extra server gev serve --root ./workspace
+gev serve --root ./workspace
 # 別の terminal から操作する
-uv run gev gemini validate -c workspace/job.json
-uv run gev gemini run -c workspace/job.json
-uv run gev gemini fetch --job-id <service-job-id>
-uv run gev gemini cancel --job-id <service-job-id>
-uv run gev gemini retry --job-id <service-job-id>
-uv run gev gemini export --job-id <service-job-id> --directory exports
-uv run gev vertex-ai validate -c workspace/job.json
-uv run gev vertex-ai run -c workspace/job.json --server http://127.0.0.1:8000
-uv run gev vertex-ai fetch --job-id <service-job-id>
-uv run gev vertex-ai cancel --job-id <service-job-id>
+gev gemini validate -c workspace/job.json
+gev gemini run -c workspace/job.json
+gev gemini fetch --job-id <service-job-id>
+gev gemini cancel --job-id <service-job-id>
+gev gemini retry --job-id <service-job-id>
+gev gemini export --job-id <service-job-id> --directory exports
+gev vertex-ai validate -c workspace/job.json
+gev vertex-ai run -c workspace/job.json --server http://127.0.0.1:8000
+gev vertex-ai fetch --job-id <service-job-id>
+gev vertex-ai cancel --job-id <service-job-id>
 ```
 
 `run` は受け付けの ID を stderr に出し、service の処理が終わるまで状態を取得する。
@@ -771,25 +808,26 @@ service の process に渡す provider の接続先と認証の設定:
 | `gev vertex-ai` | Google の ADC | `GOOGLE_VERTEX_BASE_URL` | `https://aiplatform.googleapis.com` |
 | `gev topaz` | 環境変数 `TOPAZ_API_KEY` | `TOPAZ_BASE_URL` | `https://api.topazlabs.com` |
 | `gev fal` | 環境変数 `FAL_KEY` | `FAL_QUEUE_RUN_HOST` | `https://queue.fal.run` |
+| `gev litellm` | 環境変数 `LITELLM_API_KEY` | `LITELLM_BASE_URL` | なし (指定が必須) |
 
 `gev vertex-ai` は環境変数 `GOOGLE_CLOUD_PROJECT` を必須とし、`GOOGLE_CLOUD_LOCATION` は
 省略時 `global` を使う。`global` 以外を使う場合は、その location に対応する接続先を
 `GOOGLE_VERTEX_BASE_URL` にも指定する。gevanni は location から接続先の host を組み立てない。
 
-開発で使う ADC は、Google Cloud CLI を導入した host で次のように用意する。
+ADC は、Google Cloud CLI を導入した host で次のように用意する。
 
 ```bash
 gcloud auth application-default login --no-launch-browser
 gcloud auth application-default set-quota-project <project-id>
 export GOOGLE_CLOUD_PROJECT=<project-id>
-uv run --extra server gev serve --root ./workspace
+gev serve --root ./workspace
 ```
 
 利用者の account には対象 project の Agent Platform API の利用権限が必要である。
 資格情報は gcloud が管理する file に置かれ、gevanni は `google-auth` で ADC を読む。
 長い生成の待ち時間の間も、gevanni は request の前に access token を必要に応じて更新する。
 gevanni は認証情報を file や keychain に書き込まない。
-生成に使う Gemini の API キーは、秘密値の管理の仕組みから `gev serve` の process の環境変数にだけ渡す。
+生成に使う Gemini の API キーは、`gev serve` を起動する process の環境変数 `GEMINI_API_KEY` に設定する。
 service は API キーと access token を応答から伏せ、CLI は service の応答を表示する。
 `validate`、fal の `upload`、Topaz の `estimate` と `credits` も service の REST client である。
 fal と Topaz の資格情報も `gev serve` の process に渡す。
@@ -833,16 +871,17 @@ Bloom 2 の `seed` は省略時 2、Bloom Creative と Bloom Realism の `seed` 
 入力の大きさ、frame rate、frame 数、長さ、file の大きさと container は、明示した値を保ち、
 足りない値を local の動画から補う。動画の読み取りと画像の費用の見積もりには、`media` extra を使う。
 extra を省いても library の import、model の schema の取得、動画の情報をすべて明示した job の検証は動く。
-生成に使う `media` extra は service の環境にも入れ、例えば
-`uv run --extra server --extra media gev serve --root ./workspace` で起動する。
+生成に使う `media` extra は service の環境にも入れる。
+`pip install 'gevanni[server,media]'` または `uv tool install --reinstall 'gevanni[server,media]'` で入れ、
+`gev serve --root ./workspace` で起動する。
 
 ```bash
-uv run gev topaz validate -c job.json
-uv run gev topaz estimate -c job.json
-uv run gev topaz credits
-uv run gev topaz run -c job.json
-uv run gev topaz fetch --job-id <service-job-id>
-uv run gev topaz cancel --job-id <service-job-id>
+gev topaz validate -c job.json
+gev topaz estimate -c job.json
+gev topaz credits
+gev topaz run -c job.json
+gev topaz fetch --job-id <service-job-id>
+gev topaz cancel --job-id <service-job-id>
 ```
 
 `gev topaz estimate` も `source_path` に入力の記述を受け付ける。保管庫と local の入力は
@@ -881,6 +920,39 @@ CLI の `fetch` は service が記録した provider の参照を使うため、
 動画の `express: true` は express の送信を使い、`source_external` で S3 の入力も指定できる。
 express の費用は送信後に API が返す `estimates` で調べる。
 
+## LiteLLM の proxy を使う
+
+`gev litellm` は、LiteLLM の proxy を通して次の model を呼ぶ。各 model の `parameters` は、
+同じ名前の model を持つ subcommand と同じ欄、既定値、値の範囲を持つ。
+
+| model | 送る API | 同じ定義を持つ subcommand |
+|---|---|---|
+| `gemini-nano-banana-2.1` (画像) | Interactions API | `gev gemini` |
+| `gemini-3-pro-image` (画像) | Interactions API | `gev gemini` |
+| `gemini-3.1-flash-lite-image` (画像) | Interactions API | `gev gemini` |
+| `gemini-omni-1.2-flash` (動画) | Interactions API | `gev gemini` |
+| `gpt-image-2.5-sunburst` (画像) | Images API | `gev openai` |
+| `gpt-image-2.5-flare` (画像) | Images API | `gev openai` |
+| `gpt-image-2` (画像) | Images API | `gev openai` |
+
+`gev litellm` は既定の接続先を持たない。service の process に、proxy が発行した API キーを
+環境変数 `LITELLM_API_KEY`、proxy の接続先を環境変数 `LITELLM_BASE_URL` で渡す。
+REST の API の provider の一覧は、二つが共に空でない時だけ `litellm` の認証情報が揃っていると返す。
+Interactions API の model は `<LITELLM_BASE_URL>/v1beta/interactions` へ送り、API キーを
+header `x-goog-api-key` で渡す。生成の取得と取り消しには、生成した model の名前を
+header `x-litellm-model` で添える。Images API の model は `<LITELLM_BASE_URL>/v1/images/generations` と
+`<LITELLM_BASE_URL>/v1/images/edits` へ送り、API キーを `Authorization: Bearer` で渡す。
+
+```bash
+uv run gev litellm validate -c job.json
+uv run gev litellm run -c job.json
+uv run gev litellm fetch --job-id <service-job-id>
+uv run gev litellm cancel --job-id <service-job-id>
+```
+
+Python の `fetch` と `cancel` では、生成結果の `result.reference` を渡す。
+request ID だけでは生成した model が分からないため、取得と取り消しを拒む。
+
 ## fal.ai を使う
 
 `gev fal` は次の三つの model を queue API で呼ぶ。
@@ -902,11 +974,11 @@ express の費用は送信後に API が返す `estimates` で調べる。
 ```
 
 ```bash
-uv run gev fal validate -c job.json
-uv run gev fal run -c job.json
-uv run gev fal fetch --job-id <service-job-id>
-uv run gev fal cancel --job-id <service-job-id>
-uv run gev fal upload reference.png reference.mp4
+gev fal validate -c job.json
+gev fal run -c job.json
+gev fal fetch --job-id <service-job-id>
+gev fal cancel --job-id <service-job-id>
+gev fal upload reference.png reference.mp4
 ```
 
 `parameters` の `image_urls`、`video_urls`、`start_image_url` や、`elements` の中の URL の欄には、
@@ -935,14 +1007,7 @@ Python の `fetch` と `cancel` では、生成結果の `result.reference` を�
 参照は request ID、model、API が返した操作の URL を保持する。CLI は job の `app_id` を使い、
 生成時の `parameters` や local の入力を要求しない。取り消しの受け付けの応答だけでは完了とせず、
 状態を取得してから `cancelled` または処理中などの状態を返す。
-三つの最小の job の例は `tests/fixtures/fal/` にある。
 
-開発用の検査:
+## License
 
-```bash
-uv run pytest
-uv run ruff check
-uv run ruff format --check
-```
-
-test の並列数は host の構成と共有資源の割当に合わせて `pytest -n` に渡す。
+gevanni は [MIT License](LICENSE) で配布する。

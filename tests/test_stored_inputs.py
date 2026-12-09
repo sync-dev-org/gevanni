@@ -336,6 +336,7 @@ def test_every_model_schema_offers_stored_inputs_alongside_local_paths(provider)
         "vertex-ai": {"images", "videos", "documents"},
         "openai": {"image", "file"},
         "topaz": {"source_path"},
+        "litellm": {"images", "videos", "documents", "image"},
     }
     missing = []
 

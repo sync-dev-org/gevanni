@@ -9,11 +9,12 @@ API_KEYS = {
     "topaz": "TOPAZ_API_KEY",
     "openai": "OPENAI_API_KEY",
 }
+LITELLM = ("LITELLM_API_KEY", "LITELLM_BASE_URL")
 
 
 @pytest.fixture
 def isolated_credentials(tmp_path, monkeypatch):
-    for name in (*API_KEYS.values(), "GOOGLE_APPLICATION_CREDENTIALS"):
+    for name in (*API_KEYS.values(), *LITELLM, "GOOGLE_APPLICATION_CREDENTIALS"):
         monkeypatch.delenv(name, raising=False)
     cloud_sdk = tmp_path / "gcloud"
     cloud_sdk.mkdir()
@@ -80,6 +81,31 @@ def test_vertex_credentials_require_an_adc_file_without_loading_it(
     credentials = core.provider_credentials()
     assert credentials["vertex-ai"] is configured
     assert all(value is False for name, value in credentials.items() if name != "vertex-ai")
+
+
+@pytest.mark.req("SP-GEVANNI-137")
+@pytest.mark.req("SP-GEVANNI-147")
+@pytest.mark.parametrize(
+    ("key", "base_url"),
+    [
+        (None, None),
+        ("synthetic-litellm-key", None),
+        (None, "https://litellm.test"),
+        ("", "https://litellm.test"),
+        ("synthetic-litellm-key", ""),
+        ("synthetic-litellm-key", "https://litellm.test"),
+    ],
+)
+def test_litellm_credentials_need_both_a_key_and_an_endpoint(
+    isolated_credentials, monkeypatch, key, base_url
+):
+    """litellm has no default endpoint, so only a nonempty key and base URL together count."""
+    for name, value in zip(LITELLM, (key, base_url), strict=True):
+        if value is not None:
+            monkeypatch.setenv(name, value)
+    credentials = core.provider_credentials()
+    assert credentials["litellm"] is bool(key and base_url)
+    assert all(value is False for name, value in credentials.items() if name != "litellm")
 
 
 @pytest.mark.req("SP-GEVANNI-137")

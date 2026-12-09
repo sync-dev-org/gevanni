@@ -13,11 +13,18 @@ API_KEYS = {
     "topaz": "TOPAZ_API_KEY",
     "openai": "OPENAI_API_KEY",
 }
+# Each provider's credential variables; litellm needs both its key and its endpoint.
+CREDENTIALS = [
+    *API_KEYS.items(),
+    ("litellm", "LITELLM_API_KEY"),
+    ("litellm", "LITELLM_BASE_URL"),
+]
+VARIABLES = [name for _, name in CREDENTIALS]
 
 
 @pytest.fixture
 def credential_service(tmp_path, monkeypatch):
-    for name in (*API_KEYS.values(), "GOOGLE_APPLICATION_CREDENTIALS"):
+    for name in (*VARIABLES, "GOOGLE_APPLICATION_CREDENTIALS"):
         monkeypatch.delenv(name, raising=False)
     cloud_sdk = tmp_path / "gcloud"
     cloud_sdk.mkdir()
@@ -36,18 +43,19 @@ def credential_service(tmp_path, monkeypatch):
 
 @pytest.mark.req("SP-GEVANNI-137")
 @pytest.mark.req("SP-GEVANNI-74")
-@pytest.mark.parametrize("missing", API_KEYS)
+@pytest.mark.req("SP-GEVANNI-147")
+@pytest.mark.parametrize(("missing", "variable"), CREDENTIALS, ids=VARIABLES)
 @pytest.mark.parametrize("empty", [False, True], ids=["unset", "empty"])
 def test_provider_list_reports_only_credential_presence_on_each_request(
-    credential_service, monkeypatch, missing, empty
+    credential_service, monkeypatch, missing, variable, empty
 ):
     """Every provider has a boolean credential flag, with no credential details in the response."""
     client, adc = credential_service
     adc.write_text(
         "This file is detected without reading or validating its contents", encoding="utf-8"
     )
-    for provider, name in API_KEYS.items():
-        monkeypatch.setenv(name, f"synthetic-private-key-for-{provider}")
+    for name in VARIABLES:
+        monkeypatch.setenv(name, f"synthetic-private-value-for-{name}")
     providers = [p.name for p in default_registry().all()]
     expected = {
         "providers": providers,
@@ -58,9 +66,9 @@ def test_provider_list_reports_only_credential_presence_on_each_request(
     assert response.json() == expected
 
     if empty:
-        monkeypatch.setenv(API_KEYS[missing], "")
+        monkeypatch.setenv(variable, "")
     else:
-        monkeypatch.delenv(API_KEYS[missing])
+        monkeypatch.delenv(variable)
     expected["credentials"][missing]["configured"] = False
     response = client.get("/api/providers")
     assert response.status_code == 200

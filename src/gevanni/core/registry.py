@@ -3,6 +3,7 @@
 from gevanni.core.providers.base import Provider
 from gevanni.core.providers.fal import FalProvider
 from gevanni.core.providers.gemini import GeminiProvider
+from gevanni.core.providers.litellm import LiteLLMProvider
 from gevanni.core.providers.openai import OpenAIProvider
 from gevanni.core.providers.topaz import TopazProvider
 from gevanni.core.providers.vertex_ai import VertexAIProvider
@@ -28,6 +29,7 @@ def default_registry() -> ProviderRegistry:
     registry.register(TopazProvider)
     registry.register(FalProvider)
     registry.register(OpenAIProvider)
+    registry.register(LiteLLMProvider)
     return registry
 
 

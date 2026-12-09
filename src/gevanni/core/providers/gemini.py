@@ -10,13 +10,16 @@ from gevanni.core.inputs import LocalFile
 from gevanni.core.parameters import (
     Flash25ImageParameters,
     FlashImageParameters,
-    FlashLiteImageParameters,
-    ImageParameters,
     MusicParameters,
-    ProImageParameters,
     TTSParameters,
 )
-from gevanni.core.providers._google import GeminiModel, GoogleInteractionsProvider, OmniFlash
+from gevanni.core.providers._google import (
+    FlashLiteImage,
+    GoogleInteractionsProvider,
+    NanoBanana,
+    OmniFlash,
+    ProImage,
+)
 
 
 @dataclass(frozen=True)
@@ -38,21 +41,8 @@ class GeminiConfig:
         return GeminiConfig(api_key=key, base_url=base_url.rstrip("/") + "/")
 
 
-class NanoBanana(ImageParameters, GeminiModel):
-    app_id = "gemini-nano-banana-2.1"
-    output_type = "image"
-
-
-class ProImage(ProImageParameters, NanoBanana):
-    app_id = "gemini-3-pro-image"
-
-
 class FlashImage(FlashImageParameters, NanoBanana):
     app_id = "gemini-3.1-flash-image"
-
-
-class FlashLiteImage(FlashLiteImageParameters, NanoBanana):
-    app_id = "gemini-3.1-flash-lite-image"
 
 
 class Flash25Image(Flash25ImageParameters, NanoBanana):
