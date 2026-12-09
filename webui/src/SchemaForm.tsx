@@ -97,7 +97,7 @@ function NullableArrayField(props: FieldProps) {
 }
 
 const defaultFormStateBehavior: Experimental_DefaultFormStateBehavior = {
-  arrayMinItems: { computeSkipPopulate: (_validator, schema) => allowsNull(schema) },
+  arrayMinItems: { populate: 'requiredOnly', computeSkipPopulate: (_validator, schema) => allowsNull(schema) },
 }
 
 function TextWidget(props: WidgetProps) {

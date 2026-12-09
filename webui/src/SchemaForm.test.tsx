@@ -189,3 +189,10 @@ test('[SP-GEVANNI-89] clearing a nullable input descriptor returns null', async 
   await userEvent.clear(screen.getByRole('textbox', { name: 'Image' }))
   expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toEqual({ image: null })
 })
+
+test('[SP-GEVANNI-88] an optional array with minItems starts without items and sends no value', async () => {
+  const schema = { type: 'object', required: ['prompt'], properties: { prompt: { type: 'string', title: 'Prompt' }, images: { type: 'array', title: 'Images', minItems: 1, items: { type: 'object', title: 'ImageURL', properties: { image_url: { type: 'string', title: 'Image Url' } }, required: ['image_url'] } } } } as RJSFSchema
+  render(<EditingForm schema={schema} initial={{ prompt: 'a photo' }} />)
+  expect(screen.queryByRole('button', { name: 'Remove item 1' })).toBeNull()
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).images).toBeUndefined()
+})
