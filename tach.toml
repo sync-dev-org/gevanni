@@ -340,6 +340,7 @@ depends_on = ["gevanni.core.inputs", "gevanni.core.parameters", "gevanni.core.pr
 [[modules]]
 path = "gevanni.core.providers.litellm"
 depends_on = [
+    "gevanni.core.inputs",
     "gevanni.core.jobs",
     "gevanni.core.media",
     "gevanni.core.models",

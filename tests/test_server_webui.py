@@ -38,6 +38,7 @@ def test_packaged_playground_and_its_assets_share_the_api_origin(tmp_path, monke
 
 
 @pytest.mark.req("SP-GEVANNI-129")
+@pytest.mark.req("SP-GEVANNI-128")
 @pytest.mark.parametrize(
     "url",
     [
@@ -46,6 +47,9 @@ def test_packaged_playground_and_its_assets_share_the_api_origin(tmp_path, monke
         "/models/",
         "/models/gemini/gemini-nano-banana-2.1",
         "/models/gemini/gemini-3.1-flash-image",
+        "/models/openai/gpt-image-2/edit",
+        "/models/openai/gpt-image-2.5-sunburst-2026-09-08/edit",
+        "/models/litellm/gemini-nano-banana-2.1/edit",
         "/models/fal/kotoba-technologies/kotoba-stt/v1/speech-to-text",
         "/jobs/",
         "/jobs/job.with.dots",

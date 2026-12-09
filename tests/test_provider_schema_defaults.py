@@ -65,6 +65,10 @@ def input_examples(provider, app_id, schema, audio_file):
     base = required_value(schema, definitions, audio_file)
     if app_id == "minimax/h3-max/insert-video":
         base.update(start_time=2, resume_time=3)
+    if provider.name in {"openai", "litellm"} and app_id.endswith("/edit"):
+        image_file = audio_file.with_suffix(".png")
+        image_file.write_bytes(b"\x89PNG\r\n\x1a\nsource-image")
+        base["image"] = str(image_file)
     yield base
     alternatives = (
         "prompt",

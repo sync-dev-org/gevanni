@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ErrorSchema, RJSFSchema } from '@rjsf/utils'
+import { retrieveSchema, type ErrorSchema, type RJSFSchema } from '@rjsf/utils'
+import validator from '@rjsf/validator-ajv8'
 import { ApiError, errorMessage, post, request } from './api'
 import { useCatalog } from './catalog'
 import type { Issue, Job } from './types'
@@ -26,6 +27,24 @@ export function parameterErrors(issues: Issue[], schema: RJSFSchema, parameters:
     ;(target.__errors ??= []).push(issue.message)
   }
   return errors
+}
+
+// Empty optional arrays represent an unset input. Keep the editing value (including an empty
+// multi-file control) in the form, and omit it only from the job sent or exported.
+function submissionParameters(schema: RJSFSchema, value: unknown, root = schema): unknown {
+  if (value === null || typeof value !== 'object') return value
+  const resolved = retrieveSchema(validator, schema, root, value)
+  if (Array.isArray(value)) {
+    const items = resolved.items
+    return items && !Array.isArray(items) && typeof items === 'object'
+      ? value.map(item => submissionParameters(items, item, root)) : value
+  }
+  return Object.fromEntries(Object.entries(value).flatMap(([name, item]) => {
+    const field = resolved.properties?.[name]
+    if (!field || typeof field === 'boolean') return [[name, item]]
+    if (!resolved.required?.includes(name) && Array.isArray(item) && item.length === 0) return []
+    return [[name, submissionParameters(field, item, root)]]
+  }))
 }
 
 const newJob = (model: string): Job => ({ app_id: model, parameters: {}, iterations: 1, max_concurrency: 8 })
@@ -90,6 +109,8 @@ export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOpti
     }
   }
 
+  const submission: Job = schema ? { ...job, parameters: submissionParameters(schema, job.parameters) as Job['parameters'] } : job
+
   // Resolves true once the service has accepted the job.
   async function generate() {
     if (!schema || busy || matrixError || credentials !== 'set') return false
@@ -97,8 +118,8 @@ export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOpti
     clearErrors()
     try {
       const base = `/api/providers/${encodeURIComponent(provider)}/jobs`
-      await post(`${base}/validate`, job)
-      const result = await post<{ id: string; status_url: string }>(base, job)
+      await post(`${base}/validate`, submission)
+      const result = await post<{ id: string; status_url: string }>(base, submission)
       setNotice(t('editor.accepted', { id: result.id }))
       await onSubmitted(result.id)
       return true
@@ -113,7 +134,7 @@ export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOpti
   const unplaced = issues.filter(issue => !issue.location?.length || (!jobFields.includes(String(issue.location[0])) && !(String(issue.location[0] === 'parameters' ? issue.location[1] : issue.location[0]) in (schema?.properties ?? {}))))
 
   return {
-    provider, model, job, schema, issues, error, sending, uploadingId, notice, matrixText, matrixError, busy, credentials, reloadProviders,
+    provider, model, job, submission, schema, issues, error, sending, uploadingId, notice, matrixText, matrixError, busy, credentials, reloadProviders,
     blocked: !schema || busy || Boolean(matrixError),
     updateJob, updateMatrix, restore, generate, setUploadingId, jobFieldError, unplaced,
   }

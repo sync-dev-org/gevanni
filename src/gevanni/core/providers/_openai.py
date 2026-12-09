@@ -42,13 +42,35 @@ class ImageURL(RequestFields):
 
 
 class GPTImageModel(Model):
-    """A single schema selects generation or editing from the API's source fields.
-
-    File inputs use multipart's image field; URL references use JSON's images
-    field. Only the static PNG, JPEG and WebP output formats are enabled here.
-    """
+    """Generate static PNG, JPEG or WebP images without source images."""
 
     prompt: str = Field(min_length=1, max_length=32000)
+    n: int = Field(default=1, ge=1, le=10, strict=True)
+    output_format: Literal["png", "jpeg", "webp"] = "png"
+    size: Literal["auto", "1024x1024", "1536x1024", "1024x1536"] | None = None
+    quality: Literal["auto", "low", "medium", "high"] | None = None
+    background: Literal["auto", "transparent", "opaque"] | None = None
+    output_compression: int | None = Field(default=None, ge=0, le=100, strict=True)
+    moderation: Literal["auto", "low"] | None = None
+
+    @model_validator(mode="after")
+    def valid_output_options(self) -> Self:
+        if self.background == "transparent" and self.output_format == "jpeg":
+            raise ValueError("Transparent backgrounds require PNG or WebP output")
+        if self.output_compression is not None and self.output_format not in {"jpeg", "webp"}:
+            raise ValueError("Output compression requires JPEG or WebP output")
+        return self
+
+    def _request(self) -> tuple[str, dict[str, Any]]:
+        return "images/generations", {
+            "model": self.app_id,
+            **self.model_dump(mode="json", exclude_none=True),
+        }
+
+
+class GPTImageEditModel(GPTImageModel):
+    """Edit images using either multipart local files or JSON URL references."""
+
     image: LocalFile | list[LocalFile] | SkipJsonSchema[None] = Field(
         default=None, json_schema_extra=lambda schema: schema.pop("default", None)
     )
@@ -58,13 +80,6 @@ class GPTImageModel(Model):
             json_schema_extra=lambda schema: schema.pop("default", None),
         )
     )
-    n: int = Field(default=1, ge=1, le=10, strict=True)
-    output_format: Literal["png", "jpeg", "webp"] = "png"
-    size: Literal["auto", "1024x1024", "1536x1024", "1024x1536"] | None = None
-    quality: Literal["auto", "low", "medium", "high"] | None = None
-    background: Literal["auto", "transparent", "opaque"] | None = None
-    output_compression: int | None = Field(default=None, ge=0, le=100, strict=True)
-    moderation: Literal["auto", "low"] | None = None
 
     @field_validator("image")
     @classmethod
@@ -84,29 +99,21 @@ class GPTImageModel(Model):
         return resolved if isinstance(value, list) else resolved[0]
 
     @model_validator(mode="after")
-    def valid_image_request(self) -> Self:
+    def valid_edit_inputs(self) -> Self:
+        if self.image is None and self.images is None:
+            raise ValueError("Image editing needs input images in image or images")
         if self.image is not None and self.images is not None:
             raise ValueError("Use either multipart image files or JSON images references")
         for name in ("image", "images"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} must contain edit inputs when supplied")
-        if self.background == "transparent" and self.output_format == "jpeg":
-            raise ValueError("Transparent backgrounds require PNG or WebP output")
-        if self.output_compression is not None and self.output_format not in {"jpeg", "webp"}:
-            raise ValueError("Output compression requires JPEG or WebP output")
         return self
 
     def _request(self) -> tuple[str, dict[str, Any]]:
-        body = {
-            "model": self.app_id,
+        return "images/edits", {
+            "model": self.app_id.removesuffix("/edit"),
             **self.model_dump(mode="json", exclude_none=True, exclude={"image"}),
         }
-        path = (
-            "images/edits"
-            if self.image is not None or self.images is not None
-            else "images/generations"
-        )
-        return path, body
 
 
 class GPTImage25Sunburst(GPTImageModel):
@@ -119,6 +126,18 @@ class GPTImage25Flare(GPTImageModel):
 
 class GPTImage2(GPTImageModel):
     app_id = "gpt-image-2"
+
+
+class GPTImage25SunburstEdit(GPTImageEditModel):
+    app_id = GPTImage25Sunburst.app_id + "/edit"
+
+
+class GPTImage25FlareEdit(GPTImageEditModel):
+    app_id = GPTImage25Flare.app_id + "/edit"
+
+
+class GPTImage2Edit(GPTImageEditModel):
+    app_id = GPTImage2.app_id + "/edit"
 
 
 async def send_request(
@@ -178,7 +197,8 @@ async def create_image(
 ) -> Interaction:
     """Generate or edit images below path_prefix, sending local edit inputs as image[] parts."""
     path, body = parameters._request()
-    images = parameters.image if isinstance(parameters.image, list) else [parameters.image]
+    image = parameters.image if isinstance(parameters, GPTImageEditModel) else None
+    images = image if isinstance(image, list) else [image]
     files = [("image[]", image) for image in images if image is not None]
     response = await send_request(client, path_prefix + path, body, files)
     return completed_interaction(response, parameters, app_id)

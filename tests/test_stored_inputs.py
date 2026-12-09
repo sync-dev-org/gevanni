@@ -55,7 +55,7 @@ class BorrowingStore(Store):
         ("gemini", "gemini-nano-banana-2.1", "images", True),
         ("gemini", "lyria-3.5", "images", True),
         ("vertex-ai", "gemini-nano-banana-2.1", "images", True),
-        ("openai", "gpt-image-2", "image", False),
+        ("openai", "gpt-image-2/edit", "image", False),
         ("fal", "alibaba/qwen-image-3/edit", "image_urls", True),
         ("topaz", "topaz/bloom-2", "source_path", False),
     ],
@@ -234,7 +234,10 @@ def test_multipart_inputs_keep_original_filename_and_release_on_every_exit(tmp_p
             task = asyncio.create_task(
                 session.run(
                     Job.from_mapping(
-                        {"app_id": "gpt-image-2", "parameters": {"prompt": "Bird", "image": ref}},
+                        {
+                            "app_id": "gpt-image-2/edit",
+                            "parameters": {"prompt": "Bird", "image": ref},
+                        },
                         base_dir=tmp_path,
                     )
                 )

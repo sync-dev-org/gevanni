@@ -29,7 +29,8 @@ GEMINI_IMAGE_MODELS = (
 )
 INTERACTIONS_MODELS = ("gemini-omni-1.2-flash",)
 IMAGES_MODELS = ("gpt-image-2.5-sunburst", "gpt-image-2.5-flare", "gpt-image-2")
-MODELS = GEMINI_IMAGE_MODELS + INTERACTIONS_MODELS + IMAGES_MODELS
+EDIT_MODELS = tuple(model + "/edit" for model in GEMINI_IMAGE_MODELS + IMAGES_MODELS)
+MODELS = GEMINI_IMAGE_MODELS + INTERACTIONS_MODELS + IMAGES_MODELS + EDIT_MODELS
 PNG = b"\x89PNG\r\n\x1a\n" + b"generated"
 KEY = "litellm-test-secret"
 
@@ -107,7 +108,7 @@ def form_parts(request):
 
 @pytest.mark.req("SP-GEVANNI-152")
 def test_litellm_offers_the_listed_models_with_the_gemini_and_openai_definitions():
-    """litellm accepts the listed models; Gemini image models take only a prompt and a count."""
+    """litellm lists separate image generation and editing models and shares OpenAI definitions."""
     registered = providers()
     litellm = registered["litellm"]
     assert tuple(litellm.models) == MODELS
@@ -116,18 +117,47 @@ def test_litellm_offers_the_listed_models_with_the_gemini_and_openai_definitions
     for model in GEMINI_IMAGE_MODELS:
         schema = litellm.model_for(model).model_json_schema()
         assert set(schema["properties"]) == {"prompt", "n"}
-    for model in IMAGES_MODELS:
+        edit = litellm.model_for(model + "/edit").model_json_schema()
+        assert set(edit["properties"]) == {"prompt", "image", "n"}
+        assert "image" in edit["required"]
+        assert "default" not in edit["properties"]["image"]
+        assert schema["properties"] == {
+            key: value for key, value in edit["properties"].items() if key != "image"
+        }
+    for model in IMAGES_MODELS + tuple(model + "/edit" for model in IMAGES_MODELS):
         assert litellm.model_for(model) is registered["openai"].model_for(model)
 
 
 @pytest.mark.req("SP-GEVANNI-152")
 @pytest.mark.parametrize("model", MODELS)
-def test_listed_models_validate_without_credentials_or_requests(monkeypatch, model):
-    """Listed models validate a prompt job without an API key, an endpoint or HTTP."""
+def test_listed_models_validate_without_credentials_or_requests(monkeypatch, tmp_path, model):
+    """Listed models validate their inputs without an API key, an endpoint or HTTP."""
     monkeypatch.delenv("LITELLM_API_KEY")
     monkeypatch.delenv("LITELLM_BASE_URL")
     session = Session("litellm", transport=httpx.MockTransport(lambda request: pytest.fail()))
-    assert session.validate(Job(app_id=model, parameters={"prompt": "A robot"})).app_id == model
+    parameters = {"prompt": "A robot"}
+    if model.endswith("/edit"):
+        image = tmp_path / "input.png"
+        image.write_bytes(PNG)
+        parameters["image"] = image
+    assert session.validate(Job(app_id=model, parameters=parameters)).app_id == model
+
+
+@pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.parametrize("model", GEMINI_IMAGE_MODELS + IMAGES_MODELS)
+def test_generation_rejects_image_inputs_and_editing_requires_them(tmp_path, model):
+    """Generation rejects source images, while every /edit model rejects a missing source."""
+    image = tmp_path / "input.png"
+    image.write_bytes(PNG)
+    session = Session("litellm", transport=httpx.MockTransport(lambda request: pytest.fail()))
+    for app_id, fields in (
+        (model, {"image": image}),
+        (model, {"images": [{"image_url": "https://images.test/input.png"}]}),
+        (model + "/edit", {}),
+        (model + "/edit", {"image": None}),
+    ):
+        with pytest.raises(JobValidationError):
+            session.validate(Job(app_id=app_id, parameters={"prompt": "A robot", **fields}))
 
 
 @pytest.mark.req("SP-GEVANNI-152")
@@ -290,7 +320,10 @@ def test_image_edits_send_the_openai_multipart_request_with_a_bearer_key(tmp_pat
     """GPT Image edits post the gev openai multipart parts to v1/images/edits with Bearer."""
     (tmp_path / "input.png").write_bytes(b"source-image")
     job = Job.from_mapping(
-        {"app_id": model, "parameters": {"prompt": "Paint it blue", "image": ["input.png"]}},
+        {
+            "app_id": model + "/edit",
+            "parameters": {"prompt": "Paint it blue", "image": ["input.png"]},
+        },
         base_dir=tmp_path,
     )
     respond = lambda request: httpx.Response(200, json=image_response())  # noqa: E731
@@ -306,9 +339,33 @@ def test_image_edits_send_the_openai_multipart_request_with_a_bearer_key(tmp_pat
     ]
     assert form_parts(requests[0]) == form_parts(openai[0])
     assert ("image[]", "input.png", "image/png", b"source-image") in form_parts(requests[0])
+    assert ("model", None, "text/plain", model.encode()) in form_parts(requests[0])
     assert requests[0].headers["authorization"] == f"Bearer {KEY}"
     assert "x-goog-api-key" not in requests[0].headers
     assert [a.data for a in result.artifacts] == [b"generated"]
+    assert result.reference.model == model + "/edit"
+
+
+@pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.parametrize("model", IMAGES_MODELS)
+def test_image_edits_send_url_references_as_json(model):
+    """A GPT Image /edit model posts URL references and the upstream model name as JSON."""
+    parameters = {"prompt": "Paint it blue", "images": [{"image_url": "https://images.test/i.png"}]}
+    result, requests = sent_requests(
+        "litellm",
+        Job(app_id=model + "/edit", parameters=parameters),
+        lambda request: httpx.Response(200, json=image_response()),
+    )
+    [request] = requests
+    assert (request.method, str(request.url)) == ("POST", "https://litellm.test/v1/images/edits")
+    assert json.loads(request.content) == {
+        "model": model,
+        "n": 1,
+        "output_format": "png",
+        **parameters,
+    }
+    assert request.headers["authorization"] == f"Bearer {KEY}"
+    assert result.reference.model == model + "/edit"
 
 
 @pytest.mark.req("SP-GEVANNI-147")
@@ -430,7 +487,9 @@ def test_rest_discovery_lists_litellm_models_with_the_shared_schemas(tmp_path, m
     with TestClient(create_app(tmp_path)) as client:
         assert "litellm" in client.get("/api/providers").json()["providers"]
         assert client.get("/api/providers/litellm/models").json()["models"] == list(MODELS)
-        for model in INTERACTIONS_MODELS + IMAGES_MODELS:
+        for model in (
+            INTERACTIONS_MODELS + IMAGES_MODELS + tuple(model + "/edit" for model in IMAGES_MODELS)
+        ):
             source = registered["gemini" if model in INTERACTIONS_MODELS else "openai"]
             response = client.get("/api/providers/litellm/schema", params={"model": model})
             assert response.status_code == 200
@@ -461,3 +520,79 @@ def test_gemini_image_models_use_the_images_api_with_a_bearer_key(model):
     assert requests[0].headers["authorization"] == f"Bearer {KEY}"
     assert "x-goog-api-key" not in requests[0].headers
     assert [(a.mime_type, a.data) for a in result.artifacts] == [("image/png", PNG)]
+
+
+@pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.parametrize("model", GEMINI_IMAGE_MODELS)
+def test_gemini_image_references_post_multipart_edits_with_a_bearer_key(tmp_path, model):
+    """Reference images send the prompt and image[] files to v1/images/edits."""
+    (tmp_path / "ref.png").write_bytes(PNG)
+    job = Job.from_mapping(
+        {
+            "app_id": model + "/edit",
+            "parameters": {"prompt": "Same scene at night", "image": ["ref.png"]},
+        },
+        base_dir=tmp_path,
+    )
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(PNG).decode()}]})
+
+    async def exercise():
+        async with Session("litellm", transport=httpx.MockTransport(respond)) as session:
+            return await run_task(session, job)
+
+    result = asyncio.run(exercise())
+    assert [(r.method, str(r.url)) for r in requests] == [
+        ("POST", "https://litellm.test/v1/images/edits")
+    ]
+    parts = form_parts(requests[0])
+    assert ("image[]", "ref.png", "image/png", PNG) in parts
+    assert ("model", None, "text/plain", model.encode()) in parts
+    assert ("prompt", None, "text/plain", b"Same scene at night") in parts
+    assert requests[0].headers["authorization"] == f"Bearer {KEY}"
+    assert [a.data for a in result.artifacts] == [PNG]
+    assert result.reference.model == model + "/edit"
+
+
+@pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.parametrize("model", GEMINI_IMAGE_MODELS)
+@pytest.mark.parametrize("count", [1, 16])
+def test_gemini_edits_accept_one_to_sixteen_local_images(tmp_path, model, count):
+    """Nano Banana edit inputs accept local PNG, JPEG and WebP files within the image limit."""
+    paths = [tmp_path / name for name in ("input.png", "input.jpg", "input.webp")]
+    for image in paths:
+        image.write_bytes(PNG)
+    session = Session("litellm", transport=httpx.MockTransport(lambda request: pytest.fail()))
+    session.validate(
+        Job(
+            app_id=model + "/edit",
+            parameters={"prompt": "A robot", "image": [paths[i % 3] for i in range(count)]},
+        )
+    )
+
+
+@pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.parametrize("model", GEMINI_IMAGE_MODELS)
+@pytest.mark.parametrize("source", ["empty", "too_many", "url", "wrong_type", "missing"])
+def test_gemini_edits_reject_invalid_image_sources_before_http(tmp_path, model, source):
+    """Edits reject empty, oversized, remote, unsupported and missing local image inputs."""
+    image = tmp_path / "input.png"
+    image.write_bytes(PNG)
+    other = tmp_path / "input.txt"
+    other.write_text("text")
+    inputs = {
+        "empty": [],
+        "too_many": [image] * 17,
+        "url": "https://images.test/input.png",
+        "wrong_type": other,
+        "missing": tmp_path / "missing.png",
+    }
+    session = Session("litellm", transport=httpx.MockTransport(lambda request: pytest.fail()))
+    with pytest.raises(JobValidationError) as caught:
+        session.validate(
+            Job(app_id=model + "/edit", parameters={"prompt": "A robot", "image": inputs[source]})
+        )
+    assert "Unknown model" not in repr(caught.value.issues)

@@ -246,3 +246,40 @@ test('[SP-GEVANNI-90] on narrow screens, returning settings to the form shows th
   await resultOf('submitted-2')
   expect(pressed()).toEqual(['Result'])
 })
+
+test('[SP-GEVANNI-88] clearing an optional image list omits it from both validation and submission', async () => {
+  const schema = { type: 'object', required: ['prompt', 'required_list'], properties: {
+    prompt: { type: 'string', title: 'Prompt' },
+    images: { type: 'array', title: 'Images', minItems: 1, items: { type: 'object', properties: { image_url: { type: 'string', title: 'Image Url' } }, required: ['image_url'] } },
+    required_list: { type: 'array', title: 'Required List', items: { type: 'string' } },
+    default_list: { type: 'array', title: 'Default List', default: ['keep'], items: { type: 'string' } },
+  } }
+  const blobs: Blob[] = []
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL(blob: Blob) { blobs.push(blob); return 'blob:job' }
+    static revokeObjectURL() {}
+  })
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  const api = mockApi([], url => url.includes('/schema?') ? json(schema) : undefined)
+  renderAt(imageModelPath)
+  const prompt = await screen.findByRole('textbox', { name: /^Prompt/ })
+  await userEvent.type(prompt, 'A bird')
+  await userEvent.click(screen.getByRole('button', { name: 'Add Images' }))
+  const images = screen.getByText('Images', { selector: 'legend' }).closest('fieldset')!
+  await userEvent.click(within(images).getByRole('button', { name: 'Remove item 1' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Export JSON' }))
+  const exported = JSON.parse(await blobText(blobs[0]))
+  click.mockRestore()
+  await userEvent.click(screen.getByRole('button', { name: 'Generate' }))
+  await screen.findByText('submitted', { exact: true })
+  const sent = api.mock.calls.filter(([url, init]) => String(url).includes('/jobs') && init?.method === 'POST')
+  expect(sent.map(([url]) => String(url))).toEqual(['/api/providers/fal/jobs/validate', '/api/providers/fal/jobs'])
+  for (const [, init] of sent) {
+    expect(JSON.parse(String(init?.body))).toEqual(exported)
+    const parameters = JSON.parse(String(init?.body)).parameters
+    expect(parameters.prompt).toBe('A bird')
+    expect(parameters).not.toHaveProperty('images')
+    expect(parameters.required_list).toEqual([])
+    expect(parameters.default_list).toEqual(['keep'])
+  }
+})

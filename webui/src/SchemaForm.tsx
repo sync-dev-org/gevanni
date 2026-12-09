@@ -41,7 +41,8 @@ function nullableFields(schema: RJSFSchema, root = schema): RJSFSchema {
   if (!option || typeof option !== 'object') return result
   const definition = option.$ref ? findSchemaDefinition(option.$ref, root) : option
   const type = option.type ?? definition.type
-  if (typeof type !== 'string' || type === 'null' || definition.anyOf || definition.oneOf) return result
+  // Objects need the union selector: treating a null as an object makes rjsf fill its children.
+  if (typeof type !== 'string' || type === 'null' || type === 'object' || definition.anyOf || definition.oneOf) return result
   const { anyOf: _anyOf, ...outer } = result
   const { const: constant, ...valueSchema } = option
   const normalized: RJSFSchema = { ...valueSchema, ...outer, type: [type, 'null'] }

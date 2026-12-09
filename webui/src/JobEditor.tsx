@@ -57,7 +57,7 @@ export function JobEditor({ draft, headingRef, onGenerate, source }: Props) {
         </div>}
         <div className="editor-buttons">
           {credentials === 'unknown' && <Button onClick={draft.reloadProviders}>{t('actions.reloadProviders')}</Button>}
-          <Button disabled={blocked} onClick={() => exportJob(job)}>{t('actions.exportJson')}</Button>
+          <Button disabled={blocked} onClick={() => exportJob(draft.submission)}>{t('actions.exportJson')}</Button>
           <Button type="submit" variant="primary" disabled={blocked || credentials !== 'set'} aria-describedby={unsendable ? credentialsId : undefined}>{sending ? t('actions.sending') : t('actions.generate')}</Button>
         </div>
       </footer>

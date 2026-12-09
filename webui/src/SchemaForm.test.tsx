@@ -196,3 +196,19 @@ test('[SP-GEVANNI-88] an optional array with minItems starts without items and s
   expect(screen.queryByRole('button', { name: 'Remove item 1' })).toBeNull()
   expect(JSON.parse(screen.getByTestId('parameters').textContent!).images).toBeUndefined()
 })
+
+test('[SP-GEVANNI-88] an optional object stays null until selected even when its children have defaults and requirements', async () => {
+  const schema: RJSFSchema = {
+    type: 'object', required: ['prompt'],
+    $defs: { Connection: { type: 'object', title: 'Connection', properties: { provider: { type: 'string', title: 'Provider', default: 's3' }, role: { type: 'string', title: 'Role' } }, required: ['role'] } },
+    properties: { prompt: { type: 'string', title: 'Prompt' }, external: { title: 'External', anyOf: [{ $ref: '#/$defs/Connection' }, { type: 'null' }], default: null } },
+  }
+  render(<EditingForm schema={schema} />)
+  await userEvent.type(screen.getByRole('textbox', { name: 'Prompt' }), 'A bird')
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).external).toBeNull()
+  expect(screen.queryByRole('textbox', { name: 'Role' })).toBeNull()
+  await userEvent.click(screen.getByRole('combobox', { name: 'External format' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Connection' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Role' }), 'example-role')
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).external).toEqual({ provider: 's3', role: 'example-role' })
+})

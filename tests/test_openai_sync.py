@@ -11,7 +11,13 @@ import pytest
 from digestore import Store
 from task_support import run_iterations, run_task
 
-from gevanni.core import APIError, JobValidationError, OperationNotSupportedError, Session
+from gevanni.core import (
+    APIError,
+    JobValidationError,
+    OperationNotSupportedError,
+    Session,
+    default_registry,
+)
 from gevanni.core import Job as CoreJob
 from gevanni.server import Job
 
@@ -103,13 +109,33 @@ def test_stored_transcription_uses_portable_audio_extensions(tmp_path, host_mime
 @pytest.mark.req("SP-GEVANNI-78")
 @pytest.mark.req("SP-GEVANNI-35")
 @pytest.mark.parametrize("model", IMAGE_MODELS)
-def test_image_models_accept_generation_and_url_edit_without_credentials(monkeypatch, model):
-    """Each image model validates both API inputs without authentication or HTTP."""
+def test_image_models_offer_separate_generation_and_edit_inputs_without_credentials(
+    monkeypatch, model
+):
+    """Generation has no source fields; /edit accepts URL inputs and requires an edit source."""
     monkeypatch.delenv("OPENAI_API_KEY")
     session = Session("openai", transport=httpx.MockTransport(lambda request: pytest.fail()))
-    for inputs in ({}, {"images": [{"image_url": "https://images.test/input.png"}]}):
-        result = session.validate(Job(app_id=model, parameters={"prompt": "A bird", **inputs}))
-        assert result.app_id == model
+    provider = next(p for p in default_registry().all() if p.name == "openai")
+    generation = provider.model_for(model).model_json_schema()
+    editing = provider.model_for(model + "/edit").model_json_schema()
+    assert not {"image", "images"} & generation["properties"].keys()
+    assert generation["properties"] == {
+        name: field
+        for name, field in editing["properties"].items()
+        if name not in {"image", "images"}
+    }
+    assert session.validate(Job(app_id=model, parameters={"prompt": "A bird"})).app_id == model
+    inputs = {"images": [{"image_url": "https://images.test/input.png"}]}
+    assert (
+        session.validate(
+            Job(app_id=model + "/edit", parameters={"prompt": "A bird", **inputs})
+        ).app_id
+        == model + "/edit"
+    )
+    with pytest.raises(JobValidationError):
+        session.validate(Job(app_id=model + "/edit", parameters={"prompt": "A bird"}))
+    with pytest.raises(JobValidationError):
+        session.validate(Job(app_id=model, parameters={"prompt": "A bird", **inputs}))
 
 
 @pytest.mark.req("SP-GEVANNI-78")
@@ -117,13 +143,14 @@ def test_image_models_accept_generation_and_url_edit_without_credentials(monkeyp
 @pytest.mark.req("SP-GEVANNI-42")
 @pytest.mark.req("SP-GEVANNI-36")
 @pytest.mark.req("SP-GEVANNI-49")
+@pytest.mark.parametrize("model", IMAGE_MODELS)
 @pytest.mark.parametrize("stored", [False])
 @pytest.mark.parametrize(
     "fmt,mime,suffix",
     [("png", "image/png", "png"), ("jpeg", "image/jpeg", "jpg"), ("webp", "image/webp", "webp")],
 )
 def test_image_batch_is_saved_or_returned_separately_from_iterations(
-    tmp_path, stored, fmt, mime, suffix
+    tmp_path, stored, fmt, mime, suffix, model
 ):
     """Two iterations send n=2 twice and each returns both decoded images in order."""
     requests = []
@@ -137,7 +164,7 @@ def test_image_batch_is_saved_or_returned_separately_from_iterations(
             return await run_iterations(
                 session,
                 Job(
-                    app_id=IMAGE_MODELS[0],
+                    app_id=model,
                     parameters={"prompt": "A bird", "n": 2, "output_format": fmt},
                     iterations=2,
                 ),
@@ -148,7 +175,7 @@ def test_image_batch_is_saved_or_returned_separately_from_iterations(
     for request in requests:
         assert (request.method, request.url.path) == ("POST", "/v1/images/generations")
         assert json.loads(request.content) == {
-            "model": IMAGE_MODELS[0],
+            "model": model,
             "prompt": "A bird",
             "n": 2,
             "output_format": fmt,
@@ -156,7 +183,7 @@ def test_image_batch_is_saved_or_returned_separately_from_iterations(
     for _take, result in enumerate(results, 1):
         assert result.status == "completed"
         assert result.request_id is None
-        assert result.reference.model == IMAGE_MODELS[0]
+        assert result.reference.model == model
         assert not result.reference.can_fetch and (not result.reference.can_cancel)
         assert result.metadata["request_id"] == "image-http"
         assert result.metadata["usage"] == {"total_tokens": 30}
@@ -173,12 +200,13 @@ def test_image_batch_is_saved_or_returned_separately_from_iterations(
 
 @pytest.mark.req("SP-GEVANNI-78")
 @pytest.mark.req("SP-GEVANNI-38")
+@pytest.mark.parametrize("model", IMAGE_MODELS)
 @pytest.mark.parametrize(
     "source,mime_database",
     [("local", "system"), ("local", "builtin"), ("local", "overridden"), ("url", "system")],
 )
 def test_image_edits_send_local_files_as_multipart_and_public_urls_as_json(
-    tmp_path, monkeypatch, source, mime_database
+    tmp_path, monkeypatch, source, mime_database, model
 ):
     """The edit endpoint receives original file bytes or URL references without downloading URLs."""
     if mime_database != "system":
@@ -206,7 +234,7 @@ def test_image_edits_send_local_files_as_multipart_and_public_urls_as_json(
                 session,
                 Job.from_mapping(
                     {
-                        "app_id": IMAGE_MODELS[1],
+                        "app_id": model + "/edit",
                         "parameters": {"prompt": "Paint it blue", "n": 2, **inputs},
                     },
                     base_dir=tmp_path,
@@ -228,19 +256,21 @@ def test_image_edits_send_local_files_as_multipart_and_public_urls_as_json(
         ]
         assert {
             name: p.get_payload(decode=True).decode() for name, p in parts if name != "image[]"
-        } == {"model": IMAGE_MODELS[1], "prompt": "Paint it blue", "n": "2", "output_format": "png"}
+        } == {"model": model, "prompt": "Paint it blue", "n": "2", "output_format": "png"}
     else:
         assert json.loads(request.content) == {
-            "model": IMAGE_MODELS[1],
+            "model": model,
             "prompt": "Paint it blue",
             "n": 2,
             "output_format": "png",
             **inputs,
         }
     assert [a.data for a in result.artifacts] == [b"first", b"second"]
+    assert result.reference.model == model + "/edit"
 
 
 @pytest.mark.req("SP-GEVANNI-78")
+@pytest.mark.parametrize("operation", ["", "/edit"])
 @pytest.mark.parametrize(
     "parameters",
     [
@@ -267,12 +297,29 @@ def test_image_edits_send_local_files_as_multipart_and_public_urls_as_json(
         {"prompt": "x", "output_format": "png", "output_compression": 40},
     ],
 )
-def test_invalid_image_jobs_fail_before_http(parameters):
+def test_invalid_image_jobs_fail_before_http(parameters, operation):
     """Invalid counts, ambiguous edit sources and unsupported format combinations never submit."""
     session = Session("openai", transport=httpx.MockTransport(lambda request: pytest.fail()))
     with pytest.raises(JobValidationError) as caught:
-        session.validate(Job(app_id=IMAGE_MODELS[0], parameters=parameters))
+        session.validate(Job(app_id=IMAGE_MODELS[0] + operation, parameters=parameters))
     assert "Unknown model" not in repr(caught.value.issues)
+
+
+@pytest.mark.req("SP-GEVANNI-78")
+@pytest.mark.parametrize("model", IMAGE_MODELS)
+def test_image_edits_require_exactly_one_valid_input_source(tmp_path, model):
+    """Edits accept files or URL references, reject both together, and generation rejects files."""
+    image = tmp_path / "input.png"
+    image.write_bytes(b"source-image")
+    session = Session("openai", transport=httpx.MockTransport(lambda request: pytest.fail()))
+    local = {"prompt": "A bird", "image": image}
+    session.validate(Job(app_id=model + "/edit", parameters=local))
+    for app_id, parameters in (
+        (model, local),
+        (model + "/edit", local | {"images": [{"image_url": "https://images.test/input.png"}]}),
+    ):
+        with pytest.raises(JobValidationError):
+            session.validate(Job(app_id=app_id, parameters=parameters))
 
 
 @pytest.mark.req("SP-GEVANNI-79")
@@ -475,7 +522,8 @@ def test_sync_creation_errors_are_parsed_without_retrying(tmp_path, api):
     jobs = {
         "image": Job(app_id=IMAGE_MODELS[0], parameters={"prompt": "x"}),
         "edit": Job(
-            app_id=IMAGE_MODELS[0], parameters={"prompt": "x", "image": tmp_path / "image.png"}
+            app_id=IMAGE_MODELS[0] + "/edit",
+            parameters={"prompt": "x", "image": tmp_path / "image.png"},
         ),
         "transcription": Job(app_id="gpt-transcribe", parameters={"file": tmp_path / "speech.wav"}),
         "decisions": Job(app_id="gpt-6-luna", parameters={"input": "x", "questions": QUESTIONS}),
@@ -519,7 +567,9 @@ def test_rest_rejects_local_sync_inputs_outside_root(tmp_path, api, outside):
     root = tmp_path / "root"
     root.mkdir()
     suffix, field, model = (
-        ("png", "image", IMAGE_MODELS[0]) if api == "image" else ("wav", "file", "gpt-transcribe")
+        ("png", "image", IMAGE_MODELS[0] + "/edit")
+        if api == "image"
+        else ("wav", "file", "gpt-transcribe")
     )
     external = tmp_path / f"outside.{suffix}"
     external.write_bytes(b"input")
@@ -559,18 +609,23 @@ def test_rest_discovers_sync_models_and_both_luna_input_schemas(tmp_path, monkey
     monkeypatch.delenv("OPENAI_API_KEY")
     with TestClient(create_app(tmp_path)) as client:
         models = client.get("/api/providers/openai/models").json()["models"]
-        assert set((*IMAGE_MODELS, "gpt-transcribe", "gpt-6-luna")) <= set(models)
+        edits = tuple(model + "/edit" for model in IMAGE_MODELS)
+        assert set((*IMAGE_MODELS, *edits, "gpt-transcribe", "gpt-6-luna")) <= set(models)
         assert len(models) == len(set(models))
-        for model in (*IMAGE_MODELS, "gpt-transcribe", "gpt-6-luna"):
+        for model in (*IMAGE_MODELS, *edits, "gpt-transcribe", "gpt-6-luna"):
             res = client.get("/api/providers/openai/schema", params={"model": model})
             assert res.status_code == 200
             schema = res.json()
             assert schema == OpenAIProvider.model_for(model).model_json_schema()
             fields = schema["properties"]
-            if model in IMAGE_MODELS:
-                assert {"prompt", "image", "images", "n"} <= fields.keys()
+            if model in IMAGE_MODELS or model in edits:
+                assert {"prompt", "n"} <= fields.keys()
                 assert fields["n"]["minimum"] == 1 and fields["n"]["maximum"] == 10
                 for name in ("image", "images"):
+                    if model in IMAGE_MODELS:
+                        assert name not in fields
+                        continue
+                    assert name in fields
                     assert name not in schema["required"]
                     assert "default" not in fields[name]
                     assert {"type": "null"} not in fields[name].get("anyOf", [])
@@ -603,3 +658,15 @@ def test_transcription_requires_an_existing_local_audio_file(tmp_path, monkeypat
     ):
         with pytest.raises(JobValidationError):
             session.validate(Job(app_id="gpt-transcribe", parameters=parameters))
+
+
+@pytest.mark.req("SP-GEVANNI-78")
+def test_edit_model_without_input_images_says_images_are_needed():
+    """An edit job without image or images fails validation with a message naming the inputs."""
+    from gevanni.core import JobValidationError, Session
+    from gevanni.server import Job
+
+    session = Session("openai", transport=httpx.MockTransport(lambda request: pytest.fail()))
+    with pytest.raises(JobValidationError) as caught:
+        session.validate(Job(app_id="gpt-image-2/edit", parameters={"prompt": "A robot"}))
+    assert any("needs input images" in issue.message for issue in caught.value.issues)

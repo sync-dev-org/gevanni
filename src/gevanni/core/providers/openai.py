@@ -22,8 +22,12 @@ from gevanni.core.media import extension_for_mime
 from gevanni.core.models import Model
 from gevanni.core.providers._openai import (
     GPTImage2,
+    GPTImage2Edit,
     GPTImage25Flare,
+    GPTImage25FlareEdit,
     GPTImage25Sunburst,
+    GPTImage25SunburstEdit,
+    GPTImageEditModel,
     GPTImageModel,
     RequestFields,
     completed_interaction,
@@ -173,6 +177,26 @@ class GPTImage2Snapshot(GPTImageModel):
     app_id = "gpt-image-2-2026-04-21"
 
 
+class GPTImage26SunburstEdit(GPTImageEditModel):
+    app_id = GPTImage26Sunburst.app_id + "/edit"
+
+
+class GPTImage26FlareEdit(GPTImageEditModel):
+    app_id = GPTImage26Flare.app_id + "/edit"
+
+
+class GPTImage25SunburstSnapshotEdit(GPTImageEditModel):
+    app_id = GPTImage25SunburstSnapshot.app_id + "/edit"
+
+
+class GPTImage25FlareSnapshotEdit(GPTImageEditModel):
+    app_id = GPTImage25FlareSnapshot.app_id + "/edit"
+
+
+class GPTImage2SnapshotEdit(GPTImageEditModel):
+    app_id = GPTImage2Snapshot.app_id + "/edit"
+
+
 class GPTTranscribe(Model):
     app_id = "gpt-transcribe"
 
@@ -231,6 +255,14 @@ class OpenAIProvider(Provider):
             GPTImage2,
             GPTImage2Snapshot,
             GPTTranscribe,
+            GPTImage26SunburstEdit,
+            GPTImage26FlareEdit,
+            GPTImage25SunburstEdit,
+            GPTImage25FlareEdit,
+            GPTImage25SunburstSnapshotEdit,
+            GPTImage25FlareSnapshotEdit,
+            GPTImage2Edit,
+            GPTImage2SnapshotEdit,
         )
     }
     status_map = {

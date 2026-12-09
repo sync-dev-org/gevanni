@@ -1044,19 +1044,29 @@ S3 input. Check express costs in the API's `estimates` returned after submission
 
 ## Use a LiteLLM proxy
 
-`gev litellm` calls the following models through a LiteLLM proxy. Each model's
-`parameters` have the same fields, defaults, and value ranges as the subcommand
-that provides the model with the same name.
+`gev litellm` calls the following models through a LiteLLM proxy. Omni and GPT Image
+use the same parameter fields, defaults, and value ranges as `gev gemini` and
+`gev openai`, respectively. Nano Banana generation accepts `prompt` and `n`
+(1–10, default 1); its `/edit` models also require `image`, containing 1–16 local
+PNG, JPEG, or WebP files.
 
 | Model | API used | Subcommand with the same definition |
 |---|---|---|
-| `gemini-nano-banana-2.1` (image) | Interactions API | `gev gemini` |
-| `gemini-3-pro-image` (image) | Interactions API | `gev gemini` |
-| `gemini-3.1-flash-lite-image` (image) | Interactions API | `gev gemini` |
+| `gemini-nano-banana-2.1` (image) | Images API generation | — |
+| `gemini-3-pro-image` (image) | Images API generation | — |
+| `gemini-3.1-flash-lite-image` (image) | Images API generation | — |
 | `gemini-omni-1.2-flash` (video) | Interactions API | `gev gemini` |
 | `gpt-image-2.5-sunburst` (image) | Images API | `gev openai` |
 | `gpt-image-2.5-flare` (image) | Images API | `gev openai` |
 | `gpt-image-2` (image) | Images API | `gev openai` |
+
+Each image model also has an editing model with `/edit` appended to its ID, such as
+`gemini-nano-banana-2.1/edit` or `gpt-image-2/edit`. Generation models accept no source
+image fields and always use `images/generations`. Editing models require source
+images and always use `images/edits`. GPT Image editing accepts either local files
+in `image` or URL references in `images`, with exactly one of those fields supplied.
+The same split applies to every GPT Image model in `gev openai`, including snapshots.
+The model name sent to the provider excludes the `/edit` suffix.
 
 `gev litellm` has no default endpoint. Pass the proxy-issued API key in
 `LITELLM_API_KEY` and the proxy endpoint in `LITELLM_BASE_URL` to the service process.

@@ -6,18 +6,23 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx
-from pydantic import Field
+from pydantic import Field, ValidationInfo, field_validator
 
+from gevanni.core.inputs import LocalFile, input_mime
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
 from gevanni.core.providers._google import GoogleInteractionsProvider, OmniFlash
 from gevanni.core.providers._openai import (
     GPTImage2,
+    GPTImage2Edit,
     GPTImage25Flare,
+    GPTImage25FlareEdit,
     GPTImage25Sunburst,
+    GPTImage25SunburstEdit,
     GPTImageModel,
     create_image,
+    local_file,
     send_request,
 )
 from gevanni.core.providers.base import Interaction
@@ -31,6 +36,29 @@ class GeminiImage(Model):
     n: int = Field(default=1, ge=1, le=10, strict=True)
 
 
+class GeminiImageEdit(GeminiImage):
+    """Edit images through litellm with one to sixteen required local image files."""
+
+    image: LocalFile | list[LocalFile]
+
+    @field_validator("image")
+    @classmethod
+    def reference_images(
+        cls, value: LocalFile | list[LocalFile], info: ValidationInfo
+    ) -> LocalFile | list[LocalFile]:
+        paths = value if isinstance(value, list) else [value]
+        if not 1 <= len(paths) <= 16:
+            raise ValueError("Reference images require 1 to 16 local files")
+        for path in paths:
+            if input_mime(path) not in {"image/png", "image/jpeg", "image/webp"}:
+                raise ValueError("Reference images must be PNG, JPEG or WebP files")
+        resolved = [local_file(path, info) for path in paths]
+        return resolved if isinstance(value, list) else resolved[0]
+
+    def references(self) -> list[LocalFile]:
+        return self.image if isinstance(self.image, list) else [self.image]
+
+
 class NanoBanana(GeminiImage):
     app_id = "gemini-nano-banana-2.1"
 
@@ -41,6 +69,18 @@ class ProImage(GeminiImage):
 
 class FlashLiteImage(GeminiImage):
     app_id = "gemini-3.1-flash-lite-image"
+
+
+class NanoBananaEdit(GeminiImageEdit):
+    app_id = NanoBanana.app_id + "/edit"
+
+
+class ProImageEdit(GeminiImageEdit):
+    app_id = ProImage.app_id + "/edit"
+
+
+class FlashLiteImageEdit(GeminiImageEdit):
+    app_id = FlashLiteImage.app_id + "/edit"
 
 
 _SIGNATURES = (
@@ -92,6 +132,12 @@ class LiteLLMProvider(GoogleInteractionsProvider):
             GPTImage25Sunburst,
             GPTImage25Flare,
             GPTImage2,
+            NanoBananaEdit,
+            ProImageEdit,
+            FlashLiteImageEdit,
+            GPTImage25SunburstEdit,
+            GPTImage25FlareEdit,
+            GPTImage2Edit,
         )
     }
 
@@ -127,10 +173,18 @@ class LiteLLMProvider(GoogleInteractionsProvider):
 
     async def create(self, job: Job, parameters: Model) -> Interaction:
         if isinstance(parameters, GeminiImage):
-            body = {"model": job.app_id, "prompt": parameters.prompt, "n": parameters.n}
-            response = await send_request(
-                self.client, self.images_path + "images/generations", body, []
-            )
+            body = {
+                "model": job.app_id.removesuffix("/edit"),
+                "prompt": parameters.prompt,
+                "n": parameters.n,
+            }
+            if isinstance(parameters, GeminiImageEdit):
+                path = "images/edits"
+                files = [("image[]", image) for image in parameters.references()]
+            else:
+                path = "images/generations"
+                files = []
+            response = await send_request(self.client, self.images_path + path, body, files)
             payload = response.json()
             images = [base64.b64decode(item["b64_json"]) for item in payload.get("data", [])]
             metadata = {key: value for key, value in payload.items() if key != "data"}
