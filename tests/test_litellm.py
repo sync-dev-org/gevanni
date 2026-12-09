@@ -22,14 +22,15 @@ from gevanni.core import (
 )
 from gevanni.server import Job
 
-INTERACTIONS_MODELS = (
+GEMINI_IMAGE_MODELS = (
     "gemini-nano-banana-2.1",
     "gemini-3-pro-image",
     "gemini-3.1-flash-lite-image",
-    "gemini-omni-1.2-flash",
 )
+INTERACTIONS_MODELS = ("gemini-omni-1.2-flash",)
 IMAGES_MODELS = ("gpt-image-2.5-sunburst", "gpt-image-2.5-flare", "gpt-image-2")
-MODELS = INTERACTIONS_MODELS + IMAGES_MODELS
+MODELS = GEMINI_IMAGE_MODELS + INTERACTIONS_MODELS + IMAGES_MODELS
+PNG = b"\x89PNG\r\n\x1a\n" + b"generated"
 KEY = "litellm-test-secret"
 
 
@@ -106,12 +107,15 @@ def form_parts(request):
 
 @pytest.mark.req("SP-GEVANNI-152")
 def test_litellm_offers_the_listed_models_with_the_gemini_and_openai_definitions():
-    """litellm accepts exactly the listed models, each declared once by gemini or openai."""
+    """litellm accepts the listed models; Gemini image models take only a prompt and a count."""
     registered = providers()
     litellm = registered["litellm"]
     assert tuple(litellm.models) == MODELS
     for model in INTERACTIONS_MODELS:
         assert litellm.model_for(model) is registered["gemini"].model_for(model)
+    for model in GEMINI_IMAGE_MODELS:
+        schema = litellm.model_for(model).model_json_schema()
+        assert set(schema["properties"]) == {"prompt", "n"}
     for model in IMAGES_MODELS:
         assert litellm.model_for(model) is registered["openai"].model_for(model)
 
@@ -345,7 +349,7 @@ def test_connection_settings_override_only_supplied_environment_fields(raw_respo
     )
     _, requests = sent_requests(
         "litellm",
-        Job(app_id="gemini-nano-banana-2.1", parameters={"prompt": "A robot"}),
+        Job(app_id="gemini-omni-1.2-flash", parameters={"prompt": "A robot"}),
         respond_to_generation(raw_response),
         config=config,
     )
@@ -410,7 +414,7 @@ def test_litellm_cli_runs_through_the_default_registry(write_job, raw_response, 
     assert requests == []
     result = cli.invoke(app, ["litellm", "run", "--config", str(path)])
     assert result.exit_code == 0, result.output
-    assert [str(r.url) for r in requests] == ["https://litellm.test/v1beta/interactions"]
+    assert [str(r.url) for r in requests] == ["https://litellm.test/v1/images/generations"]
     assert json.loads(result.stdout)["tasks"][0]["artifacts"][0]["mime_type"] == "image/png"
     assert KEY not in result.output
 
@@ -426,8 +430,34 @@ def test_rest_discovery_lists_litellm_models_with_the_shared_schemas(tmp_path, m
     with TestClient(create_app(tmp_path)) as client:
         assert "litellm" in client.get("/api/providers").json()["providers"]
         assert client.get("/api/providers/litellm/models").json()["models"] == list(MODELS)
-        for model in MODELS:
+        for model in INTERACTIONS_MODELS + IMAGES_MODELS:
             source = registered["gemini" if model in INTERACTIONS_MODELS else "openai"]
             response = client.get("/api/providers/litellm/schema", params={"model": model})
             assert response.status_code == 200
             assert response.json() == source.model_for(model).model_json_schema()
+
+
+@pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.parametrize("model", GEMINI_IMAGE_MODELS)
+def test_gemini_image_models_use_the_images_api_with_a_bearer_key(model):
+    """litellm serves Gemini image models as image_generation, so they post to v1/images."""
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(PNG).decode()}]})
+
+    async def exercise():
+        async with Session("litellm", transport=httpx.MockTransport(respond)) as session:
+            return await run_task(
+                session, Job(app_id=model, parameters={"prompt": "A robot", "n": 2})
+            )
+
+    result = asyncio.run(exercise())
+    assert [(r.method, str(r.url)) for r in requests] == [
+        ("POST", "https://litellm.test/v1/images/generations")
+    ]
+    assert json.loads(requests[0].content) == {"model": model, "prompt": "A robot", "n": 2}
+    assert requests[0].headers["authorization"] == f"Bearer {KEY}"
+    assert "x-goog-api-key" not in requests[0].headers
+    assert [(a.mime_type, a.data) for a in result.artifacts] == [("image/png", PNG)]

@@ -341,6 +341,7 @@ depends_on = ["gevanni.core.inputs", "gevanni.core.parameters", "gevanni.core.pr
 path = "gevanni.core.providers.litellm"
 depends_on = [
     "gevanni.core.jobs",
+    "gevanni.core.media",
     "gevanni.core.models",
     "gevanni.core.providers._google",
     "gevanni.core.providers._openai",

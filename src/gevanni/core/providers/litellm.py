@@ -1,29 +1,57 @@
 """litellm proxy routes for the Gemini Interactions and OpenAI Images models it relays."""
 
+import base64
 import os
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx
+from pydantic import Field
 
 from gevanni.core.jobs import Job
+from gevanni.core.media import Media
 from gevanni.core.models import Model
-from gevanni.core.providers._google import (
-    FlashLiteImage,
-    GoogleInteractionsProvider,
-    NanoBanana,
-    OmniFlash,
-    ProImage,
-)
+from gevanni.core.providers._google import GoogleInteractionsProvider, OmniFlash
 from gevanni.core.providers._openai import (
     GPTImage2,
     GPTImage25Flare,
     GPTImage25Sunburst,
     GPTImageModel,
     create_image,
+    send_request,
 )
 from gevanni.core.providers.base import Interaction
 from gevanni.core.results import InteractionReference
+
+
+class GeminiImage(Model):
+    """A Gemini image model that litellm lists as image_generation behind the Images API."""
+
+    prompt: str = Field(min_length=1, max_length=32000)
+    n: int = Field(default=1, ge=1, le=10, strict=True)
+
+
+class NanoBanana(GeminiImage):
+    app_id = "gemini-nano-banana-2.1"
+
+
+class ProImage(GeminiImage):
+    app_id = "gemini-3-pro-image"
+
+
+class FlashLiteImage(GeminiImage):
+    app_id = "gemini-3.1-flash-lite-image"
+
+
+_SIGNATURES = (
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"\xff\xd8\xff", "image/jpeg"),
+    (b"RIFF", "image/webp"),
+)
+
+
+def _image_mime(data: bytes) -> str:
+    return next((mime for prefix, mime in _SIGNATURES if data.startswith(prefix)), "image/png")
 
 
 @dataclass(frozen=True)
@@ -44,7 +72,7 @@ class LiteLLMConfig:
 
 
 class LiteLLMProvider(GoogleInteractionsProvider):
-    """Send Gemini models as Interactions and GPT Image models to the OpenAI Images paths.
+    """Send Omni as an Interaction and image models to the OpenAI Images paths.
 
     litellm resolves an interaction by the model name it was created with, so bare IDs
     need a model and references keep the requested name rather than the response's.
@@ -98,6 +126,21 @@ class LiteLLMProvider(GoogleInteractionsProvider):
         return replace(interaction, reference=replace(interaction.reference, model=model))
 
     async def create(self, job: Job, parameters: Model) -> Interaction:
+        if isinstance(parameters, GeminiImage):
+            body = {"model": job.app_id, "prompt": parameters.prompt, "n": parameters.n}
+            response = await send_request(
+                self.client, self.images_path + "images/generations", body, []
+            )
+            payload = response.json()
+            images = [base64.b64decode(item["b64_json"]) for item in payload.get("data", [])]
+            metadata = {key: value for key, value in payload.items() if key != "data"}
+            return Interaction(
+                request_id=None,
+                status="completed",
+                reference=InteractionReference(None, model=job.app_id),
+                metadata=metadata,
+                media=tuple(Media(_image_mime(data), data=data) for data in images),
+            )
         if isinstance(parameters, GPTImageModel):
             return await create_image(
                 self.client, parameters, job.app_id, path_prefix=self.images_path
