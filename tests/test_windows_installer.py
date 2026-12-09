@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+import xml.etree.ElementTree as ET
 import zipfile
 from contextlib import suppress
 from pathlib import Path
@@ -80,6 +81,7 @@ def test_installer_explains_missing_compiler(tmp_path):
 
 @pytest.mark.req("SP-GEVANNI-142")
 @pytest.mark.req("SP-GEVANNI-144")
+@pytest.mark.req("SP-GEVANNI-158")
 @pytest.mark.parametrize("version", ["0.0.0", "12.34.56"])
 def test_build_installer_uses_version_for_source_and_exe(tmp_path, installer_source, version):
     """The EXE embeds the tagged wheel and installs it with the release's locked dependencies."""
@@ -140,6 +142,9 @@ def test_build_installer_uses_version_for_source_and_exe(tmp_path, installer_sou
     assert 'GetFileAttributesW(w "$ToolBin\\gev.exe")' in result.stdout
     assert 'IfFileExists: "$ToolBin\\gev.exe"' not in result.stdout
     assert "warnings" not in result.stderr.lower()
+    assert 'File: "autostart.ps1"' in result.stdout
+    assert 'File: "autostart-task.xml"' in result.stdout
+    assert '-Mode Install -Launcher "$ToolBin\\gev-background.exe"' in result.stdout
 
 
 @pytest.mark.req("SP-GEVANNI-144")
@@ -638,3 +643,64 @@ def test_installer_build_rejects_a_wheel_without_the_bundled_skill(tmp_path, ins
     assert result.returncode != 0
     assert "Skill" in result.stderr
     assert not (root / "dist/gevanni-1.2.3-setup.exe").exists()
+
+
+@pytest.mark.req("SP-GEVANNI-158")
+def test_autostart_task_runs_as_its_logon_user_without_a_time_limit():
+    """The task selects one user's logon and runs indefinitely with failure recovery."""
+    task = ET.parse(ROOT / "installer/windows/autostart-task.xml")
+    ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+
+    def value(path):
+        return task.findtext(path, namespaces=ns)
+
+    assert (
+        value("t:Triggers/t:LogonTrigger/t:UserId")
+        == value("t:Principals/t:Principal/t:UserId")
+        == "USER_SID"
+    )
+    assert value("t:Principals/t:Principal/t:LogonType") == "InteractiveToken"
+    assert value("t:Principals/t:Principal/t:RunLevel") == "LeastPrivilege"
+    assert value("t:Settings/t:ExecutionTimeLimit") == "PT0S"
+    assert value("t:Settings/t:RestartOnFailure/t:Interval") == "PT1M"
+    assert int(value("t:Settings/t:RestartOnFailure/t:Count")) > 0
+    assert value("t:Settings/t:DisallowStartIfOnBatteries") == "false"
+    assert value("t:Settings/t:StopIfGoingOnBatteries") == "false"
+    assert value("t:Settings/t:MultipleInstancesPolicy") == "IgnoreNew"
+
+
+@pytest.mark.req("SP-GEVANNI-158")
+def test_installer_selects_windowless_autostart_and_browser_only_shortcut():
+    """Opt-in setup registers the task invisibly; silent setup and manual mode do not."""
+    source = (ROOT / "installer/windows/gevanni.nsi").read_text(encoding="utf-8")
+    assert "Page custom AutostartPageCreate AutostartPageLeave" in source
+    assert "StrCpy $AutostartSelected 0" in source
+    configure = re.search(r"^Function ConfigureAutostart\n.*?^FunctionEnd", source, re.M | re.S)
+    assert configure is not None
+    assert "IfSilent" in configure.group()
+    assert "${BST_CHECKED}" in configure.group()
+    assert "nsExec::ExecToLog" in configure.group()
+    assert '-Mode Install -Launcher "$ToolBin\\gev-background.exe"' in configure.group()
+    assert 'WriteINIStr "$SMPROGRAMS\\gevanni.url" "InternetShortcut" "URL"' in source
+    install = source.split('Section "Install"', 1)[1].split("SectionEnd", 1)[0]
+    assert install.index("Call PrepareAutostart") < install.index("tool install")
+    assert install.index("Call WriteEnvironment") < install.index("Call ConfigureAutostart")
+    uninstall = source.split('Section "Uninstall"', 1)[1]
+    assert uninstall.index("Call un.RemoveAutostart") < uninstall.index("tool uninstall")
+    remove = re.search(r"^Function un.RemoveAutostart\n.*?^FunctionEnd", source, re.M | re.S)
+    assert remove is not None and "nsExec::ExecToLog" in remove.group()
+
+
+@pytest.mark.req("SP-GEVANNI-158")
+def test_task_helper_records_ownership_and_waits_for_stop_before_removal():
+    """The helper identifies the current user and stops only setup's recorded task."""
+    helper = (ROOT / "installer/windows/autostart.ps1").read_text(encoding="utf-8")
+    assert "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value" in helper
+    assert "RegisterTask(" in helper and "AutostartTask" in helper
+    assert "SelectNodes('//t:UserId'" in helper
+    assert ".InnerText = $sid" in helper
+    assert "$task.Enabled = $false" in helper
+    assert helper.index("$task.Stop(0)") < helper.index("$folder.DeleteTask(")
+    assert "GetInstances(0).Count" in helper
+    assert "$task.Run($null)" in helper
+    assert "/SC ONLOGON" not in helper

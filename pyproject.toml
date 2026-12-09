@@ -18,6 +18,9 @@ dependencies = [
 [project.scripts]
 gev = "gevanni.cli:app"
 
+[project.gui-scripts]
+gev-background = "gevanni._windows_serve:main"
+
 [project.optional-dependencies]
 media = [
     "opencv-python-headless>=4.13.0.92",

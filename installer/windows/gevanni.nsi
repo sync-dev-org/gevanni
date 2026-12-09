@@ -33,6 +33,7 @@ Page custom PythonPageCreate PythonPageLeave
 Page custom ProvidersPageCreate ProvidersPageLeave
 Page custom EnvironmentPageCreate EnvironmentPageLeave
 Page custom SkillPageCreate SkillPageLeave
+Page custom AutostartPageCreate AutostartPageLeave
 Page instfiles
 UninstPage uninstConfirm
 UninstPage custom un.DataPageCreate un.DataPageLeave
@@ -73,6 +74,8 @@ Var SkillCheck
 Var SkillOutput
 Var SkillConfigDir
 Var GevExe
+Var AutostartSelected
+Var AutostartCheck
 
 ; Keep the tested versions here; the first entry is the default, including /S.
 !macro PythonVersions action
@@ -145,6 +148,78 @@ Function .onInit
   StrCpy $OpenAISelected 0
   StrCpy $LitellmSelected 0
   StrCpy $SkillSelected ${BST_CHECKED}
+  StrCpy $AutostartSelected 0
+FunctionEnd
+
+Function AutostartPageCreate
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 40u "Choose how to start gevanni. Background mode starts when you sign in, without a console window. Your Start menu shortcut will only open the WebUI."
+  Pop $0
+  ${NSD_CreateCheckbox} 0 50u 100% 20u "Run gevanni in the background when I sign in"
+  Pop $AutostartCheck
+  ${NSD_SetState} $AutostartCheck $AutostartSelected
+  ${NSD_CreateLabel} 0 82u 100% 50u "If unchecked, the Start menu shortcut starts the service in a console. Close that console to stop it.$\r$\nBackground logs: $PROFILE\.gevanni\logs\serve.log"
+  Pop $0
+  nsDialogs::Show
+FunctionEnd
+
+Function AutostartPageLeave
+  ${NSD_GetState} $AutostartCheck $AutostartSelected
+FunctionEnd
+
+Function PrepareAutostart
+  ; Keep these helpers available to uninstall even if a later installation step fails.
+  SetOutPath "$INSTDIR"
+  ClearErrors
+  File "autostart.ps1"
+  File "autostart-task.xml"
+  IfErrors 0 helpers_ready
+    MessageBox MB_OK|MB_ICONSTOP "Could not extract gevanni's background setup files. Check your install directory and retry." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  helpers_ready:
+  ; Only an owned task is stopped. Do so before uv replaces its executable environment.
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\autostart.ps1" -Mode Stop'
+  !insertmacro RequireSuccess "Stopping gevanni background mode" "The existing tool environment was kept. Check Task Scheduler and retry."
+FunctionEnd
+
+Function ConfigureAutostart
+  IfSilent manual_mode
+  ${If} $AutostartSelected == ${BST_CHECKED}
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\autostart.ps1" -Mode Install -Launcher "$ToolBin\gev-background.exe"'
+    !insertmacro RequireSuccess "Registering gevanni background mode" "Check Task Scheduler permissions and retry, or reinstall with background mode unchecked."
+    Delete "$SMPROGRAMS\gevanni.lnk"
+    ClearErrors
+    WriteINIStr "$SMPROGRAMS\gevanni.url" "InternetShortcut" "URL" "http://127.0.0.1:8716/"
+    IfErrors shortcut_failed
+    Return
+  ${EndIf}
+  manual_mode:
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\autostart.ps1" -Mode Remove'
+  !insertmacro RequireSuccess "Removing gevanni background mode" "Check Task Scheduler and retry."
+  Delete "$SMPROGRAMS\gevanni.url"
+  ClearErrors
+  CreateShortcut "$SMPROGRAMS\gevanni.lnk" "$ToolBin\gev.exe" \
+    'serve --root "$PROFILE\.gevanni" --port 8716 --open' \
+    "$ToolBin\gev.exe" 0 SW_SHOWNORMAL "" "Start gevanni. Close its console to stop the service."
+  IfErrors shortcut_failed
+  Return
+  shortcut_failed:
+    MessageBox MB_OK|MB_ICONSTOP "Could not create gevanni's Start menu shortcut. Check your Start menu permissions and retry." /SD IDOK
+    SetErrorLevel 1
+    Abort
+FunctionEnd
+
+Function un.RemoveAutostart
+  ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "AutostartTask"
+  ${If} $0 != ""
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\autostart.ps1" -Mode Remove'
+    !insertmacro RequireSuccess "Removing gevanni background mode" "The tool environment and your generated files were kept. Check Task Scheduler and retry uninstalling."
+  ${EndIf}
 FunctionEnd
 
 Function InstallUv
@@ -528,6 +603,7 @@ Function ValidateToolBin
 FunctionEnd
 
 Section "Install"
+  Call PrepareAutostart
   Call InstallUv
   nsExec::ExecToLog '"$UvExe" --version'
   !insertmacro RequireSuccess "uv --version" "Repair your uv installation and reopen this installer."
@@ -575,10 +651,6 @@ Section "Install"
   ClearErrors
   WriteUninstaller "$INSTDIR\uninstall.exe"
   IfErrors registration_failed
-  CreateShortcut "$SMPROGRAMS\gevanni.lnk" "$ToolBin\gev.exe" \
-    'serve --root "$PROFILE\.gevanni" --port 8716 --open' \
-    "$ToolBin\gev.exe" 0 SW_SHOWNORMAL "" "Start gevanni. Close its console to stop the service."
-  IfErrors registration_failed
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "gevanni"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "sync-dev-org"
@@ -591,7 +663,8 @@ Section "Install"
   IfErrors registration_failed
   Call WriteEnvironment
   Call InstallSkill
-  DetailPrint "Installed. Open gevanni from the Start menu, or open a new terminal to use gev. Close the service console to stop gevanni."
+  Call ConfigureAutostart
+  DetailPrint "Installed. Open gevanni from the Start menu, or open a new terminal to use gev."
   Goto done
   registration_failed:
     MessageBox MB_OK|MB_ICONSTOP "gevanni is installed, but its shortcut or uninstall registration could not be created. Close any running gevanni console and retry this installer." /SD IDOK
@@ -602,6 +675,7 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
+  Call un.RemoveAutostart
   ReadRegStr $UvExe HKCU "${UNINSTALL_KEY}" "UvExecutable"
   IfFileExists "$UvExe" uv_found
     SearchPath $UvExe "uv.exe"
@@ -617,7 +691,10 @@ Section "Uninstall"
   Call un.RemoveEnvironment
   Call un.RemoveData
   Delete "$SMPROGRAMS\gevanni.lnk"
+  Delete "$SMPROGRAMS\gevanni.url"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
+  Delete "$INSTDIR\autostart.ps1"
+  Delete "$INSTDIR\autostart-task.xml"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   ; uv, its Python installations, its cache, and other uv tools are kept.

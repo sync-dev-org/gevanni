@@ -109,11 +109,32 @@ For providers with default endpoints, setup does not show endpoint override fiel
 Silent installation (`/S`) leaves environment variables unchanged.
 
 After installation, open a new terminal to use `gev`.
-Open “gevanni” from the Start menu to start `gev serve` in a console window and open
-the WebUI in your default browser. The service root is `%USERPROFILE%\.gevanni`, the same root that `gev serve` uses without `--root`.
-Closing the console window stops the service. Provider credentials must be available
+Setup offers **Run gevanni in the background when I sign in**, initially unchecked.
+If selected, gevanni starts immediately and whenever you sign in, without a console
+or PowerShell window. It runs as your user without administrator privileges. The
+Start menu shortcut opens `http://127.0.0.1:8716/` in your default browser. Silent
+installation (`/S`) does not enable background mode.
+
+Without background mode, the Start menu shortcut starts `gev serve` in a console
+window and opens the WebUI. Closing that console stops the service. The service
+root is `%USERPROFILE%\.gevanni`, the same root that `gev serve` uses without `--root`.
+Provider credentials must be available
 in the service process's environment. If you set credentials in a terminal, start
-`gev serve` from that terminal.
+`gev serve` from that terminal. Sign out and back in after changing user environment
+variables so background mode receives the updated credentials.
+
+Background logs, including startup errors, are saved to
+`%USERPROFILE%\.gevanni\logs\serve.log`. Each file rotates at 10 MiB, keeping three
+older files (`serve.log.1` through `serve.log.3`). In Task Scheduler's Task Scheduler
+Library, the task is named `gevanni-<your Windows SID>` (run `whoami /user` to find
+your SID). It has no runtime limit and retries an abnormal exit up to three times,
+one minute apart. To stop it, **Disable** the task first, then choose **End**. To
+start it again, **Enable** it and choose **Run**. Ending the task forces the service
+to stop; interrupted jobs recover when the service starts again.
+
+To remove background mode, rerun setup with the option unchecked, or uninstall
+gevanni. Setup and uninstall stop and remove only the task recorded by setup before
+removing or replacing the tool environment.
 
 Uninstalling removes gevanni's tool environment, its Start menu shortcut, its
 installer registration, and only the environment variables that setup recorded as

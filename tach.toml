@@ -22,6 +22,11 @@ path = "gevanni._skill_cli"
 depends_on = []
 
 [[modules]]
+# SP-GEVANNI-122: this windowless entry point belongs to the CLI.
+path = "gevanni._windows_serve"
+depends_on = ["gevanni.cli"]
+
+[[modules]]
 path = "gevanni.cli"
 depends_on = ["gevanni._service_cli", "gevanni._skill_cli", "gevanni.core", "gevanni.server"]
 
