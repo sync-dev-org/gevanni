@@ -97,8 +97,12 @@ test('[SP-GEVANNI-165] a validation failure the form cannot place beside a field
   const user = userEvent.setup()
   renderAt(imageModelPath)
   await user.type(await screen.findByRole('textbox', { name: /^Prompt/ }), 'A bird')
-  await user.click(screen.getByRole('textbox', { name: 'Matrix axes (JSON)' }))
-  await user.paste('{"mode": "cartesian", "axes": [{"field": "num_images", "values": [1, 8]}]}')
+  await user.click(screen.getByRole('button', { name: /^Additional Settings/ }))
+  await user.click(screen.getByRole('button', { name: 'Vary Num Images' }))
+  const counts = screen.getByRole('group', { name: 'Num Images values' })
+  await user.click(within(counts).getByRole('button', { name: 'Add value' }))
+  await user.clear(within(counts).getByRole('spinbutton', { name: 'Num Images value 2' }))
+  await user.type(within(counts).getByRole('spinbutton', { name: 'Num Images value 2' }), '8')
   await user.click(screen.getByRole('button', { name: 'Generate' }))
   const unplaced = (await screen.findByText(unnamed)).closest<HTMLElement>('[role="alert"]')!
   expect([...unplaced.querySelectorAll('p')].map(line => line.textContent)).toEqual([
@@ -290,7 +294,7 @@ test('[SP-GEVANNI-88] clearing an optional image list omits it from both validat
   await userEvent.type(prompt, 'A bird')
   await userEvent.click(screen.getByRole('button', { name: /^Additional Settings/ }))
   await userEvent.click(screen.getByRole('button', { name: 'Add Images' }))
-  const images = screen.getByText('Images', { selector: 'legend' }).closest('fieldset')!
+  const images = screen.getByRole('group', { name: 'Images' })
   await userEvent.click(within(images).getByRole('button', { name: 'Remove item 1' }))
   await userEvent.click(screen.getByRole('button', { name: 'Export form JSON' }))
   const exported = JSON.parse(await blobText(blobs[0]))

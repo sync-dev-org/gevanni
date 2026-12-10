@@ -72,11 +72,11 @@ export function slideTo(range: Range, raw: number, reason: string): number {
   return value
 }
 
-// The field's heading row (its name, the (i) of its description, Reset, and the switch of a parameter that may be
-// unset), then the slider with the number field at its right and the bounds under the track. The number field keeps
+// The field's heading row (its name, the (i) of its description, Reset, the switch of a parameter that may be unset,
+// and the parameter's Vary switch), then the slider with the number field at its right and the bounds under the track. The number field keeps
 // what was typed, a value outside the range included, for the REST API's validation to judge. Clearing it, or turning
 // the switch off, unsets a parameter that may be null; turning the switch on, or pressing the track, sets a value again.
-export function RangeWidget({ id, label, value, onChange, onBlur, onFocus, schema, disabled, readonly, rawErrors, range, info }: WidgetProps & { range: Range; info?: ReactNode }) {
+export function RangeWidget({ id, label, value, onChange, onBlur, onFocus, schema, disabled, readonly, rawErrors, range, info, vary }: WidgetProps & { range: Range; info?: ReactNode; vary?: ReactNode }) {
   const { t } = useTranslation('schemaForm')
   const current = typeof value === 'number' ? value : null
   const last = useRef<number | null>(current)
@@ -92,9 +92,10 @@ export function RangeWidget({ id, label, value, onChange, onBlur, onFocus, schem
   return <div className="range-field" data-unset={unset || undefined} data-invalid={Boolean(rawErrors?.length) || undefined}>
     <div className="range-head">
       <label id={labelId} className="ui-label" htmlFor={id}>{label}</label>{info}
-      {(changed || range.nullable) && <div className="range-head-actions">
+      {(changed || range.nullable || vary) && <div className="range-head-actions">
         {changed && <button type="button" className="range-reset" disabled={off} aria-describedby={labelId} onClick={() => onChange(range.defaultValue)}>{t('resetTo', { value: String(range.defaultValue) })}</button>}
         {range.nullable && <Field.Root className="range-switch"><Switch.Root className="ui-switch" checked={!unset} disabled={off} aria-label={t('setValue', { label })} onCheckedChange={on => onChange(on ? resting : null)}><Switch.Thumb className="ui-switch-thumb" /></Switch.Root></Field.Root>}
+        {vary}
       </div>}
     </div>
     <div className="range-body">

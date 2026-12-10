@@ -1,0 +1,238 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, test, vi } from 'vitest'
+import { editModelPath, imageModel, imageModelPath, json, mockApi, renderAt, trial, uploadedInput } from './testApi'
+import type { Job } from './types'
+import falImage from './fixtures/fal-image.json'
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+// The job as a person writes it in a job JSON file: every parameter the form shows with its schema default included.
+function written(job: Job): Job {
+  const parameters = { ...job.parameters }
+  for (const [key, field] of Object.entries(falImage.properties) as [string, { default?: unknown }][]) if (!(key in parameters) && 'default' in field) parameters[key] = field.default
+  return { ...job, parameters }
+}
+// The body of the form's request to the REST API's validation, and of its submission.
+function sent(api: ReturnType<typeof mockApi>) {
+  const body = (call: unknown[] | undefined) => JSON.parse(String((call?.[1] as RequestInit | undefined)?.body))
+  return {
+    validated: body(api.mock.calls.find(([url]) => String(url).endsWith('/jobs/validate'))),
+    submitted: body(api.mock.calls.find(([url, init]) => String(url) === '/api/providers/fal/jobs' && init?.method === 'POST')),
+  }
+}
+const generate = () => screen.getByRole('button', { name: 'Generate' }) as HTMLButtonElement
+const checked = (group: HTMLElement, name: string) => within(group).getByRole('checkbox', { name }).getAttribute('aria-checked')
+const valueOf = (element: HTMLElement) => (element as HTMLInputElement).value
+// Groups a varied field's values with another field's into one table, from the field's Group with… menu.
+async function groupWith(values: HTMLElement, other: string) {
+  await act(async () => { fireEvent.click(within(values).getByRole('button', { name: 'Group with…' })) })
+  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: other })) })
+}
+
+test('[SP-GEVANNI-166] the form has no field to write the matrix as JSON, and every parameter, folded ones included, has its Vary switch', async () => {
+  mockApi([])
+  const user = userEvent.setup()
+  renderAt(imageModelPath)
+  await screen.findByRole('textbox', { name: /^Prompt/ })
+  expect(screen.queryByRole('textbox', { name: /matrix/i })).toBeNull()
+  expect(screen.queryByText(/JSON/, { selector: 'label' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: /^Additional Settings/ }))
+  const switches = screen.getAllByRole('button', { name: /^Vary / }).map(button => button.getAttribute('aria-label'))
+  expect(switches).toEqual(Object.values(falImage.properties).map(field => `Vary ${field.title}`))
+  expect(screen.getAllByRole('button', { name: /^Vary / }).every(button => button.getAttribute('aria-pressed') === 'false')).toBe(true)
+})
+
+test('[SP-GEVANNI-166] [SP-GEVANNI-88] fields varied in the form are sent as one axis each, with a value list, a multiple choice and the job’s value, as the same job the matrix written in JSON makes', async () => {
+  const api = mockApi([])
+  const user = userEvent.setup()
+  renderAt(imageModelPath)
+  await user.type(await screen.findByRole('textbox', { name: /^Prompt/ }), 'Bird')
+  expect(screen.getByText('1 task')).toBeTruthy()
+
+  await user.click(screen.getByRole('button', { name: 'Vary Prompt' }))
+  expect(screen.getByRole('button', { name: 'Vary Prompt' }).getAttribute('aria-pressed')).toBe('true')
+  const prompts = screen.getByRole('group', { name: 'Prompt values' })
+  expect(valueOf(within(prompts).getByRole('textbox', { name: 'Prompt value 1' }))).toBe('Bird')
+  await user.click(within(prompts).getByRole('button', { name: 'Add value' }))
+  const second = within(prompts).getByRole('textbox', { name: 'Prompt value 2' })
+  await user.clear(second)
+  await user.type(second, 'Heron')
+  await user.click(within(prompts).getByRole('button', { name: 'Add job’s value' }))
+  expect(within(prompts).getByText('Job’s value')).toBeTruthy()
+  expect(screen.getByText('3 tasks')).toBeTruthy()
+
+  // A field with choices takes several of them; Output Format is folded under Additional Settings.
+  await user.click(screen.getByRole('button', { name: /^Additional Settings/ }))
+  await user.click(screen.getByRole('button', { name: 'Vary Output Format' }))
+  const formats = screen.getByRole('group', { name: 'Output Format values' })
+  expect(['jpeg', 'png', 'webp', 'Job’s value'].map(name => checked(formats, name))).toEqual(['false', 'true', 'false', 'false'])
+  await user.click(within(formats).getByRole('checkbox', { name: 'webp' }))
+  expect(screen.getByText('3 × 2 = 6 tasks')).toBeTruthy()
+  expect(generate().getAttribute('aria-describedby')).toBe(screen.getByText('3 × 2 = 6 tasks').id)
+
+  await user.click(generate())
+  await screen.findByRole('article', { name: / submitted$/ })
+  const job = written({ app_id: imageModel, parameters: { prompt: 'Bird' }, iterations: 1, max_concurrency: 8, matrix_axes: { mode: 'cartesian', axes: [
+    { field: 'prompt', values: ['Bird', 'Heron', null] },
+    { field: 'output_format', values: ['png', 'webp'] },
+  ] } })
+  expect(sent(api)).toEqual({ validated: job, submitted: job })
+})
+
+test('[SP-GEVANNI-166] two varied fields grouped in the form become one table whose rows are the value sets, sent as one axis of fields and value sets', async () => {
+  const api = mockApi([])
+  const user = userEvent.setup()
+  renderAt(imageModelPath)
+  await user.type(await screen.findByRole('textbox', { name: /^Prompt/ }), 'Bird')
+  await user.click(screen.getByRole('button', { name: 'Vary Prompt' }))
+  await user.click(within(screen.getByRole('group', { name: 'Prompt values' })).getByRole('button', { name: 'Add value' }))
+  const heron = screen.getByRole('textbox', { name: 'Prompt value 2' })
+  await user.clear(heron)
+  await user.type(heron, 'Heron')
+  await user.click(screen.getByRole('button', { name: /^Additional Settings/ }))
+  await user.click(screen.getByRole('button', { name: 'Vary Num Images' }))
+  const counts = screen.getByRole('group', { name: 'Num Images values' })
+  expect(valueOf(within(counts).getByRole('spinbutton', { name: 'Num Images value 1' }))).toBe('1')
+  await user.click(within(counts).getByRole('button', { name: 'Add value' }))
+  const two = within(counts).getByRole('spinbutton', { name: 'Num Images value 2' })
+  await user.clear(two)
+  await user.type(two, '2')
+  expect(screen.getByText('2 × 2 = 4 tasks')).toBeTruthy()
+
+  await groupWith(screen.getByRole('group', { name: 'Prompt values' }), 'Num Images')
+  expect(screen.queryByRole('group', { name: 'Prompt values' })).toBeNull()
+  const block = screen.getByRole('group', { name: 'Prompt, Num Images values' })
+  const table = within(block).getByRole('table', { name: 'Prompt, Num Images values' })
+  expect(within(table).getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['#', 'Prompt', 'Num Images'])
+  expect(valueOf(within(table).getByRole('textbox', { name: 'Prompt in row 2' }))).toBe('Heron')
+  expect(valueOf(within(table).getByRole('spinbutton', { name: 'Num Images in row 2' }))).toBe('2')
+  expect(screen.getByText('Varied with Prompt in the table above.')).toBeTruthy()
+  expect(screen.getByText('2 tasks')).toBeTruthy()
+
+  await user.click(within(block).getByRole('button', { name: 'Add row' }))
+  const egret = within(table).getByRole('textbox', { name: 'Prompt in row 3' })
+  await user.clear(egret)
+  await user.type(egret, 'Egret')
+  await user.click(within(table).getByRole('button', { name: 'Use job’s value for Num Images in row 3' }))
+  expect(within(within(table).getAllByRole('row')[3]).getByText('Job’s value')).toBeTruthy()
+  expect(screen.getByText('3 tasks')).toBeTruthy()
+
+  await user.click(generate())
+  await screen.findByRole('article', { name: / submitted$/ })
+  const job = written({ app_id: imageModel, parameters: { prompt: 'Bird' }, iterations: 1, max_concurrency: 8, matrix_axes: { mode: 'cartesian', axes: [
+    { fields: ['prompt', 'num_images'], value_set: [['Bird', 1], ['Heron', 2], ['Egret', null]] },
+  ] } })
+  expect(sent(api)).toEqual({ validated: job, submitted: job })
+})
+
+test('[SP-GEVANNI-166] ungrouping a table gives each field its own axis again, with the table’s column as its values', async () => {
+  const stored = trial('stored')
+  stored.job = written({ app_id: imageModel, parameters: { prompt: 'Bird' }, iterations: 1, max_concurrency: 8, matrix_axes: { mode: 'cartesian', axes: [
+    { fields: ['prompt', 'num_images'], value_set: [['Bird', 1], ['Heron', 2]] },
+  ] } })
+  const api = mockApi([stored])
+  const user = userEvent.setup()
+  renderAt('/jobs/stored')
+  const block = await screen.findByRole('group', { name: 'Prompt, Num Images values' })
+  await user.click(within(block).getByRole('button', { name: 'Ungroup' }))
+  expect(screen.queryByRole('table')).toBeNull()
+  expect(within(screen.getByRole('group', { name: 'Prompt values' })).getAllByRole('textbox').map(valueOf)).toEqual(['Bird', 'Heron'])
+  expect(screen.getByText('2 × 2 = 4 tasks')).toBeTruthy()
+  await user.click(generate())
+  await screen.findByRole('article', { name: / submitted$/ })
+  expect(sent(api).submitted.matrix_axes).toEqual({ mode: 'cartesian', axes: [{ field: 'prompt', values: ['Bird', 'Heron'] }, { field: 'num_images', values: [1, 2] }] })
+})
+
+test('[SP-GEVANNI-166] [SP-GEVANNI-92] [SP-GEVANNI-128] a job with a matrix, a table included, put back into the form shows the same matrix, and exports and sends it unchanged', async () => {
+  const blobs: Blob[] = []
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL(blob: Blob) { blobs.push(blob); return 'blob:job' }
+    static revokeObjectURL() {}
+  })
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  const stored = trial('stored')
+  stored.job = written({ app_id: imageModel, parameters: { prompt: 'Bird', num_images: 1 }, iterations: 1, max_concurrency: 8, matrix_axes: { mode: 'cartesian', axes: [
+    { field: 'output_format', values: ['webp', 'png'] },
+    { fields: ['prompt', 'num_images'], value_set: [['Bird', 2], [null, 3], ['Egret', null]] },
+  ] } })
+  const original = structuredClone(stored.job)
+  const api = mockApi([stored])
+  const user = userEvent.setup()
+  renderAt('/jobs/stored')
+  const table = await screen.findByRole('table', { name: 'Prompt, Num Images values' })
+  const rows = within(table).getAllByRole('row').slice(1)
+  expect(rows.map(row => within(row).queryAllByRole('textbox').map(valueOf).concat(within(row).queryAllByRole('spinbutton').map(valueOf), within(row).queryAllByText('Job’s value').map(() => 'job')))).toEqual([
+    ['Bird', '2'], ['3', 'job'], ['Egret', 'job'],
+  ])
+  expect(screen.getByRole('button', { name: 'Vary Output Format' }).getAttribute('aria-pressed')).toBe('true')
+  const formats = screen.getByRole('group', { name: 'Output Format values' })
+  expect(['jpeg', 'png', 'webp', 'Job’s value'].map(name => checked(formats, name))).toEqual(['false', 'true', 'true', 'false'])
+  expect(screen.getByText('2 × 3 = 6 tasks')).toBeTruthy()
+
+  await user.click(within(screen.getByRole('form', { name: 'Job editor' })).getByRole('button', { name: 'Export form JSON' }))
+  expect(JSON.parse(await blobs[0].text())).toEqual(original)
+  await user.click(generate())
+  await waitFor(() => expect(window.location.pathname).toBe('/jobs/submitted'))
+  expect(sent(api)).toEqual({ validated: original, submitted: original })
+})
+
+test('[SP-GEVANNI-166] a varied value left empty keeps the job from being sent or exported until it is filled in', async () => {
+  const api = mockApi([])
+  const user = userEvent.setup()
+  renderAt(imageModelPath)
+  await user.type(await screen.findByRole('textbox', { name: /^Prompt/ }), 'Bird')
+  await user.click(screen.getByRole('button', { name: /^Additional Settings/ }))
+  // Seed is not set, so the first value waits to be entered.
+  await user.click(screen.getByRole('button', { name: 'Vary Seed' }))
+  const seeds = screen.getByRole('group', { name: 'Seed values' })
+  expect(valueOf(within(seeds).getByRole('spinbutton', { name: 'Seed value 1' }))).toBe('')
+  expect(within(seeds).getByText('Enter a value, or remove it.')).toBeTruthy()
+  expect(generate().disabled).toBe(true)
+  expect((screen.getByRole('button', { name: 'Export form JSON' }) as HTMLButtonElement).disabled).toBe(true)
+  await user.type(within(seeds).getByRole('spinbutton', { name: 'Seed value 1' }), '7')
+  expect(generate().disabled).toBe(false)
+  await user.click(generate())
+  await screen.findByRole('article', { name: / submitted$/ })
+  // The job keeps Seed in its parameters, as a matrix's fields must be, at the value the form had for it.
+  const { submitted } = sent(api)
+  expect(submitted.parameters.seed).toBeNull()
+  expect(submitted.matrix_axes).toEqual({ mode: 'cartesian', axes: [{ field: 'seed', values: [7] }] })
+})
+
+test('[SP-GEVANNI-166] turning Vary off takes the field out of the matrix and gives it back its single value', async () => {
+  const api = mockApi([])
+  const user = userEvent.setup()
+  renderAt(imageModelPath)
+  await user.type(await screen.findByRole('textbox', { name: /^Prompt/ }), 'Bird')
+  await user.click(screen.getByRole('button', { name: 'Vary Prompt' }))
+  await user.click(within(screen.getByRole('group', { name: 'Prompt values' })).getByRole('button', { name: 'Add value' }))
+  await user.click(screen.getByRole('button', { name: 'Vary Prompt' }))
+  expect(screen.queryByRole('group', { name: 'Prompt values' })).toBeNull()
+  expect(valueOf(screen.getByRole('textbox', { name: /^Prompt/ }))).toBe('Bird')
+  expect(screen.getByText('1 task')).toBeTruthy()
+  await user.click(generate())
+  await screen.findByRole('article', { name: / submitted$/ })
+  expect(sent(api).submitted).not.toHaveProperty('matrix_axes')
+})
+
+test('[SP-GEVANNI-166] [SP-GEVANNI-89] a varied field of input files takes each value with its own upload, and sends the stored inputs as objects', async () => {
+  const second = { ...uploadedInput, digest: `sha256:${'c'.repeat(64)}`, filename: 'second.png' }
+  const uploads = [uploadedInput, second]
+  const api = mockApi([], (url, init) => url === '/api/uploads' && init?.method === 'POST' ? json({ input: uploads.shift(), size_bytes: 5 }) : undefined)
+  const user = userEvent.setup()
+  renderAt(editModelPath)
+  await user.type(await screen.findByRole('textbox', { name: /^Prompt/ }), 'Bird')
+  await user.click(screen.getByRole('button', { name: 'Vary Image Urls' }))
+  const images = screen.getByRole('group', { name: 'Image Urls values' })
+  await user.click(within(images).getByRole('button', { name: 'Add Image Urls value 1' }))
+  await user.upload(within(images).getByLabelText('Upload file for Image Urls value 1 1'), new File(['image'], 'reference.png', { type: 'image/png' }))
+  await within(images).findByText('reference.png')
+  await user.click(within(images).getByRole('button', { name: 'Add value' }))
+  await user.upload(within(images).getByLabelText('Replace file for Image Urls value 2 1'), new File(['other'], 'second.png', { type: 'image/png' }))
+  await within(images).findByText('second.png')
+  expect(screen.getByText('2 tasks')).toBeTruthy()
+  await user.click(generate())
+  await screen.findByRole('article', { name: / submitted$/ })
+  expect(sent(api).submitted.matrix_axes).toEqual({ mode: 'cartesian', axes: [{ field: 'image_urls', values: [[uploadedInput], [second]] }] })
+})

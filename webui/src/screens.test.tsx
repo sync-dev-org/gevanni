@@ -159,11 +159,13 @@ test('[SP-GEVANNI-128] the result page form holds the job\'s model, parameters, 
   const api = mockApi([stored])
   renderAt('/jobs/stored')
   expect(await editorFor(editModel)).toBeTruthy()
-  await waitFor(() => expect((screen.getByRole('textbox', { name: /^Prompt/ }) as HTMLInputElement).value).toBe('Bird'))
+  // The job varies Prompt, so the form shows Prompt's values in its place (SP-GEVANNI-166).
+  const prompts = await screen.findByRole('group', { name: 'Prompt values' })
   expect(within(screen.getByRole('group', { name: 'Image Urls 1' })).getByText(uploadedInput.filename)).toBeTruthy()
   expect((screen.getByRole('spinbutton', { name: 'Iterations' }) as HTMLInputElement).value).toBe('3')
   expect((screen.getByRole('spinbutton', { name: 'Max concurrency' }) as HTMLInputElement).value).toBe('2')
-  expect(JSON.parse((screen.getByRole('textbox', { name: 'Matrix axes (JSON)' }) as HTMLTextAreaElement).value)).toEqual(original.matrix_axes)
+  expect(screen.getByRole('button', { name: 'Vary Prompt' }).getAttribute('aria-pressed')).toBe('true')
+  expect(within(prompts).getAllByRole('textbox').map(field => (field as HTMLTextAreaElement).value)).toEqual(['Bird', 'Heron'])
   await userEvent.click(screen.getByRole('button', { name: 'Generate' }))
   await waitFor(() => expect(path()).toBe('/jobs/submitted'))
   const validate = api.mock.calls.find(([url]) => String(url) === '/api/providers/fal/jobs/validate')!

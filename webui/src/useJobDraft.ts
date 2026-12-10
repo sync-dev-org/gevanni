@@ -5,9 +5,12 @@ import validator from '@rjsf/validator-ajv8'
 import { ApiError, errorMessage, post, request, schemaUrl } from './api'
 import { useCatalog } from './catalog'
 import { DEFAULT_ITERATIONS, DEFAULT_MAX_CONCURRENCY } from './jobDefaults'
+import { axesOf, fieldsOf, incomplete, matrixOf, type Axis } from './matrix'
 import type { Issue, Job } from './types'
 
-const jobFields = ['iterations', 'max_concurrency', 'matrix_axes']
+// The job's own fields that the form shows a validation failure beside. A failure of the matrix, which the parameters'
+// fields write (SP-GEVANNI-166), shows with the failures the form cannot place.
+const jobFields = ['iterations', 'max_concurrency']
 
 // Pydantic locations can include union branch names, while rjsf error paths follow only the data.
 export function parameterErrors(issues: Issue[], schema: RJSFSchema, parameters: Job['parameters']) {
@@ -49,7 +52,13 @@ function submissionParameters(schema: RJSFSchema, value: unknown, root = schema)
 }
 
 const newJob = (model: string): Job => ({ app_id: model, parameters: {}, iterations: DEFAULT_ITERATIONS, max_concurrency: DEFAULT_MAX_CONCURRENCY })
-const matrixJSON = (job: Job) => job.matrix_axes == null ? '' : JSON.stringify(job.matrix_axes, null, 2)
+
+// A matrix names only fields the job's parameters hold (SP-GEVANNI-44): a varied field without a value in the form is
+// sent as null, which every value but the job's value replaces.
+function withVariedFields(parameters: Job['parameters'], axes: Axis[]) {
+  const varied = axes.flatMap(fieldsOf).filter(field => parameters[field] === undefined)
+  return varied.length === 0 ? parameters : { ...parameters, ...Object.fromEntries(varied.map(field => [field, null])) }
+}
 
 type DraftOptions = {
   provider: string
@@ -70,9 +79,10 @@ export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOpti
   const [sending, setSending] = useState(false)
   const [uploadingId, setUploadingId] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
-  const [matrixText, setMatrixText] = useState(() => initial ? matrixJSON(initial) : '')
-  const [matrixError, setMatrixError] = useState('')
   const busy = sending || uploadingId !== null
+  // A matrix of a shape the form cannot show stays as it is until the person varies a field (axesOf).
+  const axes = axesOf(job.matrix_axes)
+  const waiting = incomplete(axes ?? [])
   // The form sends a job only once the REST API has listed the provider without reporting that the service lacks its
   // credentials (SP-GEVANNI-138): not while the provider list is on its way or could not be read.
   const { credentials: credentialsOf, reloadProviders } = useCatalog()
@@ -93,28 +103,24 @@ export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOpti
   // Puts a job's sent settings back into the form.
   function restore(saved: Job) {
     setJob(structuredClone(saved))
-    setMatrixText(matrixJSON(saved))
-    setMatrixError('')
     clearErrors()
     setNotice(t('editor.restored'))
   }
 
-  function updateMatrix(text: string) {
-    setMatrixText(text)
-    try {
-      const matrix = text.trim() ? JSON.parse(text) : undefined
-      updateJob({ matrix_axes: matrix })
-      setMatrixError('')
-    } catch {
-      setMatrixError(t('editor.matrixInvalid'))
-    }
+  // The matrix the parameters' Vary switches write. Without axes the job has no matrix.
+  function updateMatrix(next: Axis[]) {
+    setJob(({ matrix_axes: _matrix, ...previous }) => {
+      const matrix = matrixOf(next)
+      return matrix ? { ...previous, matrix_axes: matrix } : previous
+    })
+    clearErrors()
   }
 
-  const submission: Job = schema ? { ...job, parameters: submissionParameters(schema, job.parameters) as Job['parameters'] } : job
+  const submission: Job = schema ? { ...job, parameters: withVariedFields(submissionParameters(schema, job.parameters) as Job['parameters'], axes ?? []) } : job
 
   // Resolves true once the service has accepted the job.
   async function generate() {
-    if (!schema || busy || matrixError || credentials !== 'set') return false
+    if (!schema || busy || waiting || credentials !== 'set') return false
     setSending(true)
     clearErrors()
     try {
@@ -135,8 +141,9 @@ export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOpti
   const unplaced = issues.filter(issue => !issue.location?.length || (!jobFields.includes(String(issue.location[0])) && !(String(issue.location[0] === 'parameters' ? issue.location[1] : issue.location[0]) in (schema?.properties ?? {}))))
 
   return {
-    provider, model, job, submission, schema, issues, error, sending, uploadingId, notice, matrixText, matrixError, busy, credentials, reloadProviders,
-    blocked: !schema || busy || Boolean(matrixError),
+    provider, model, job, submission, schema, issues, error, sending, uploadingId, notice, axes, busy, credentials, reloadProviders,
+    // A value of a varied field that waits to be entered keeps the job from being sent or exported.
+    blocked: !schema || busy || waiting,
     updateJob, updateMatrix, restore, generate, setUploadingId, jobFieldError, unplaced,
   }
 }

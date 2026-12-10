@@ -14,6 +14,9 @@ import { Icon } from './ui/Icon'
 import { InfoPopover } from './ui/InfoPopover'
 import { rangeOf, RangeWidget } from './RangeField'
 import { isSeed, SeedWidget } from './SeedField'
+import { MatrixValues, toggleVary, VaryButton, type MatrixState, type ValueEditor } from './MatrixFields'
+import { fieldTitle } from './TrialSettings'
+import { indexOfField, type Axis } from './matrix'
 import type { InputDescriptor } from './types'
 import type { UiSchema } from '@rjsf/utils'
 import type { TFunction } from 'i18next'
@@ -27,7 +30,13 @@ export type SchemaFormProps = {
   disabled?: boolean
   uploadingId?: string | null
   onUploadStateChange?: (fieldId: string | null) => void
+  // The job's matrix, which the parameters' Vary switches write (SP-GEVANNI-166). Without it the fields have no switch.
+  matrix?: { axes: Axis[]; onChange: (axes: Axis[]) => void }
 }
+// The form's context for its fields. A value form edits one value of a varied field (`compact`, ValueForm), whose root
+// control has the id `rootId`.
+type FormContext = Pick<SchemaFormProps, 'uploadingId' | 'onUploadStateChange'> & { matrix?: MatrixState; compact?: boolean; rootId?: string }
+const contextOf = (registry: { formContext?: unknown }) => (registry.formContext ?? {}) as FormContext
 
 // RJSF renders [type, 'null'] directly, while anyOf adds a format selector.
 // Visit schema keywords only: defaults and enum values may themselves contain objects.
@@ -106,6 +115,11 @@ function FieldInfo({ label, text }: { label: string; text: string }) {
 const helpText = (id: string, text: string | undefined) => text ? <span id={`${id}-help`} hidden>{text}</span> : null
 // The (i) of a field of several types, which its selector draws after the name the selector goes by (SelectWidget).
 const UnionInfo = createContext<ReactNode>(null)
+// The Vary switch of a parameter whose name row a widget or a legend draws rather than FieldTemplate: a slider's
+// heading row, a checkbox's row, a union's selector, a list's or group's legend. Fields within a parameter have none.
+const VaryHere = createContext<ReactNode>(null)
+// Whether a field lies within one of the parameters, rather than being a parameter itself.
+const WithinParameter = createContext(false)
 
 // rjsf names a list's item after the list and the item's place, `Image Urls-1` and `image_urls-0`. A stored input in a
 // list goes by the list's title and the item's number instead, `Image Urls 1`.
@@ -180,13 +194,14 @@ function TextWidget(props: WidgetProps) {
   const [uploadError, setUploadError] = useState('')
   // The file last uploaded through this field, and the stored input the service made of it.
   const [chosen, setChosen] = useState<{ digest: string; file: File } | null>(null)
-  const { uploadingId, onUploadStateChange } = props.registry.formContext as Pick<SchemaFormProps, 'uploadingId' | 'onUploadStateChange'>
+  const { uploadingId, onUploadStateChange, rootId } = contextOf(props.registry)
   const uploading = uploadingId === id
   const type = getSchemaType(schema)
   const numeric = type === 'number' || type === 'integer'
-  const empty = allowsNull(schema) ? null : undefined
-  const inputProps = getInputProps(schema, numeric ? 'number' : 'text')
   const storedInput = Boolean(props.options.storedInput)
+  // A varied text field's value is the text, an empty one included: its value of null would keep the job's value.
+  const empty = id === rootId && !numeric && !storedInput ? '' : allowsNull(schema) ? null : undefined
+  const inputProps = getInputProps(schema, numeric ? 'number' : 'text')
   const descriptor = value && typeof value === 'object' && 'digest' in value ? value as InputDescriptor : undefined
   async function upload(file: File) {
     onUploadStateChange?.(id)
@@ -205,19 +220,22 @@ function TextWidget(props: WidgetProps) {
   return <>
     {descriptor
       ? <StoredInput id={id} label={label} descriptor={descriptor} preview={preview} disabled={disabled || readonly || uploading} onClear={() => onChange(empty)} />
-      : <Input {...inputProps} render={!numeric && !storedInput && multiLine(schema) ? <textarea rows={4} /> : undefined} id={id} className="ui-input" value={value ?? ''} disabled={disabled || uploading} readOnly={readonly || schema.const !== undefined} aria-label={label} aria-invalid={Boolean(rawErrors?.length) || undefined} aria-describedby={`${id}-help ${id}-error`} onChange={event => onChange(event.target.value === '' ? empty : numeric ? Number(event.target.value) : event.target.value)} onBlur={event => onBlur(id, event.target.value)} onFocus={event => onFocus(id, event.target.value)} />}
+      : <Input {...inputProps} render={!numeric && !storedInput && multiLine(schema) ? <textarea rows={id === rootId ? 3 : 4} /> : undefined} id={id} className="ui-input" value={value ?? ''} disabled={disabled || uploading} readOnly={readonly || schema.const !== undefined} aria-label={label} aria-invalid={Boolean(rawErrors?.length) || undefined} aria-describedby={`${id}-help ${id}-error`} onChange={event => onChange(event.target.value === '' ? empty : numeric ? Number(event.target.value) : event.target.value)} onBlur={event => onBlur(id, event.target.value)} onFocus={event => onFocus(id, event.target.value)} />}
     {storedInput && <label className="ui-upload"><Icon name="upload" />{uploading ? t('uploading') : descriptor ? t('replace') : t('upload')}<input type="file" disabled={disabled || readonly || uploading} aria-label={t(descriptor ? 'replaceFor' : 'uploadFor', { label })} aria-describedby={`${id}-help`} onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = '' }} /></label>}
     {uploadError && <p className="ui-error" role="alert">{uploadError}</p>}
   </>
 }
 
 // The model's seed takes its own number field with New seed; a number with a range takes a slider beside its number
-// field; every other value keeps its text or number field.
+// field; every other value keeps its text or number field. A varied field's values take the number field alone, to stay
+// compact in a list or a table.
 function ValueWidget(props: WidgetProps) {
-  if (isSeed(props.schema)) return <SeedWidget {...props} />
-  const range = rangeOf(props.schema)
+  const vary = useContext(VaryHere)
+  const compact = contextOf(props.registry).compact
+  if (isSeed(props.schema) && !compact) return <SeedWidget {...props} />
+  const range = compact ? null : rangeOf(props.schema)
   const { description } = props.schema
-  return range ? <RangeWidget {...props} range={range} info={description ? <FieldInfo label={props.label} text={description} /> : null} /> : <TextWidget {...props} />
+  return range ? <RangeWidget {...props} range={range} vary={vary} info={description ? <FieldInfo label={props.label} text={description} /> : null} /> : <TextWidget {...props} />
 }
 
 // The select of a field of several types, which rjsf names after the field. It is described by the field's description
@@ -227,29 +245,42 @@ const unionSelector = /__(anyof|oneof)_select$/
 function SelectWidget({ id, label, options, value, onChange, disabled, readonly, rawErrors, schema }: WidgetProps) {
   const { t } = useTranslation('schemaForm')
   const unionInfo = useContext(UnionInfo)
+  const vary = useContext(VaryHere)
   const choices = options.enumOptions ?? []
   const nullable = allowsNull(schema)
   const selected = choices.findIndex(option => option.value === (nullable && value === undefined ? null : value))
   const union = unionSelector.test(id)
   const field = id.replace(unionSelector, '')
-  return <Select id={id} label={union && !options.optionalChoice ? t('format', { label }) : label} labelledElsewhere={!union} info={union ? unionInfo : undefined} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? t('unset') : option.label, unset: (nullable && option.value === null) || (union && option.value === options.unsetChoice) }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${field}-help ${field}-error`} />
+  return <Select id={id} label={union && !options.optionalChoice ? t('format', { label }) : label} labelledElsewhere={!union} info={union && (unionInfo || vary) ? <>{unionInfo}{vary}</> : undefined} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? t('unset') : option.label, unset: (nullable && option.value === null) || (union && option.value === options.unsetChoice) }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${field}-help ${field}-error`} />
 }
 
 function CheckboxWidget(props: WidgetProps) {
   const { id, label, value, onChange, disabled, readonly, schema } = props
+  const vary = useContext(VaryHere)
+  // A varied field's value goes by its place in the list or the table, which shows the field's name.
+  const compact = contextOf(props.registry).compact
   if (schema.enum && allowsNull(schema)) return <SelectWidget {...props} />
   // The (i) follows the words right of the checkbox, outside the label that toggles it (SP-GEVANNI-163).
   return <div className="field-check-row">
-    <label className="ui-check-field" htmlFor={id}><Checkbox.Root id={id} className="ui-checkbox" checked={Boolean(value)} onCheckedChange={checked => onChange(checked)} disabled={disabled || readonly} aria-describedby={`${id}-help ${id}-error`}><Checkbox.Indicator><Icon name="check" width="14" height="14" strokeWidth="2.4" /></Checkbox.Indicator></Checkbox.Root><span>{label}</span></label>
-    {schema.description && <FieldInfo label={label} text={schema.description} />}
+    <label className="ui-check-field" htmlFor={id}><Checkbox.Root id={id} className="ui-checkbox" checked={Boolean(value)} onCheckedChange={checked => onChange(checked)} disabled={disabled || readonly} aria-describedby={`${id}-help ${id}-error`}><Checkbox.Indicator><Icon name="check" width="14" height="14" strokeWidth="2.4" /></Checkbox.Indicator></Checkbox.Root><span className={compact ? 'sr-only' : undefined}>{label}</span></label>
+    {schema.description && !compact && <FieldInfo label={label} text={schema.description} />}{vary}
   </div>
 }
 
 function FieldTemplate(props: FieldTemplateProps) {
   const { t } = useTranslation('schemaForm')
-  const { id, hidden, children, rawErrors, help, schema, uiSchema } = props
+  const { id, hidden, children, rawErrors, help, schema, uiSchema, registry } = props
+  const within = useContext(WithinParameter)
   const label = uiSchema?.['ui:field'] === DescriptorField ? itemName(props.label, props.fieldPathId.path, t) : props.label
   if (hidden) return <div hidden>{children}</div>
+  const errors = rawErrors?.map((error, index) => <p className="ui-error" role="alert" id={index === 0 ? `${id}-error` : undefined} key={index}>{error}</p>)
+  const { matrix, compact } = contextOf(registry)
+  // A varied field's one value: its control alone, named by its place in the list or the table (SP-GEVANNI-166).
+  if (compact && props.fieldPathId.path.length === 0) return <Field.Root name={id} className="schema-field" invalid={Boolean(rawErrors?.length)}>{children}{errors}</Field.Root>
+  const name = props.fieldPathId.path[0]
+  const parameter = !within && props.fieldPathId.path.length === 1 && typeof name === 'string' && matrix ? name : null
+  const varied = parameter !== null && indexOfField(matrix!.axes, parameter) !== -1
+  const vary = parameter !== null ? <VaryButton title={label} pressed={varied} disabled={props.disabled || props.readonly} onPressedChange={on => toggleVary(matrix!, parameter, registry.rootSchema, on)} /> : null
   const type = getSchemaType(schema)
   const container = type === 'object' || type === 'array'
   const union = Boolean((schema.oneOf || schema.anyOf) && !uiSchema?.['ui:field'])
@@ -264,20 +295,33 @@ function FieldTemplate(props: FieldTemplateProps) {
   const ranged = named && rangeOf(schema) !== null
   const text = container ? undefined : schema.description
   const info = text ? <FieldInfo label={label} text={text} /> : null
+  // A varied parameter shows its values in its place, under its name, its (i) and its Vary switch. Its own control
+  // stays out of sight, keeping the job's value that a value of null keeps.
+  if (varied) return <AdditionalTemplate {...props}><div className="schema-field" data-varied="">
+    <div className="field-head"><span className="ui-label">{label}</span>{schema.description ? <FieldInfo label={label} text={schema.description} /> : null}{vary}</div>
+    {helpText(id, schema.description)}
+    <MatrixValues state={matrix!} field={parameter} root={registry.rootSchema} editor={valueEditor(registry, props.disabled || props.readonly)} disabled={props.disabled || props.readonly} />
+  </div></AdditionalTemplate>
+  const heading = named && !ranged
   return <AdditionalTemplate {...props}><Field.Root name={id} className="schema-field" invalid={Boolean(rawErrors?.length)}>
-    {named && !ranged && <div className="field-head"><Field.Label className="ui-label" htmlFor={id}>{label}</Field.Label>{info}</div>}
-    {helpText(id, text)}<UnionInfo.Provider value={union ? info : null}>{children}</UnionInfo.Provider>
-    {rawErrors?.map((error, index) => <p className="ui-error" role="alert" id={index === 0 ? `${id}-error` : undefined} key={index}>{error}</p>)}{help}
+    {heading && <div className="field-head"><Field.Label className="ui-label" htmlFor={id}>{label}</Field.Label>{info}{vary}</div>}
+    {helpText(id, text)}
+    <WithinParameter.Provider value={props.fieldPathId.path.length > 0}><VaryHere.Provider value={heading ? null : vary}>
+      <UnionInfo.Provider value={union ? info : null}>{children}</UnionInfo.Provider>
+    </VaryHere.Provider></WithinParameter.Provider>
+    {errors}{help}
   </Field.Root></AdditionalTemplate>
 }
 
 // The legend of a list or a group of fields: its title, then the (i) of its description. With an (i), the title alone
 // names the fieldset (`<id>-title`, fieldsetProps), so that the (i)'s own name stays out of the group's name.
 function Legend({ id, title, text }: { id: string; title?: string; text?: string }) {
-  if (!text) return <legend>{title}</legend>
-  return <legend className="field-head"><span id={`${id}-title`}>{title}</span><FieldInfo label={title ?? ''} text={text} /></legend>
+  const vary = useContext(VaryHere)
+  if (!text && !vary) return <legend>{title}</legend>
+  return <legend className="field-head"><span id={`${id}-title`}>{title}</span>{text && <FieldInfo label={title ?? ''} text={text} />}{vary}</legend>
 }
-const fieldsetProps = (id: string, text: string | undefined) => text ? { 'aria-labelledby': `${id}-title`, 'aria-describedby': `${id}-help` } : {}
+// A legend that holds a Vary switch also leaves the switch's name out of the group's name.
+const fieldsetProps = (id: string, text: string | undefined, vary?: ReactNode) => ({ ...(text || vary ? { 'aria-labelledby': `${id}-title` } : {}), ...(text ? { 'aria-describedby': `${id}-help` } : {}) })
 
 const propertyRow = (property: ObjectFieldTemplatePropertyType) => <div key={property.name} hidden={property.hidden}>{property.content}</div>
 
@@ -315,13 +359,22 @@ function ParameterFields({ schema, properties, formData, errorSchema, registry }
   const folded = first.length > 0 ? rest.filter(property => !property.hidden) : []
   const defaults = useMemo(() => registry.schemaUtils.getDefaultFormState(registry.rootSchema, undefined) as Record<string, unknown> | undefined, [registry.schemaUtils, registry.rootSchema])
   const values = (formData ?? {}) as Record<string, unknown>
-  const changed = folded.filter(property => changedFromDefault(values[property.name], defaults?.[property.name])).length
+  // A varied field counts as changed: it no longer holds one value (SP-GEVANNI-166).
+  const axes = contextOf(registry).matrix?.axes ?? []
+  const changed = folded.filter(property => indexOfField(axes, property.name) !== -1 || changedFromDefault(values[property.name], defaults?.[property.name])).length
   const failing = folded.filter(property => messages(errorSchema?.[property.name]).length > 0).map(property => property.name).join(' ')
+  // A folded field that varies opens the fold too, as when a job with a matrix is put back into the form.
+  const varying = folded.filter(property => indexOfField(axes, property.name) !== -1).map(property => property.name).join(' ')
   const [open, setOpen] = useState(false)
   const [shownFailures, setShownFailures] = useState('')
+  const [shownVarying, setShownVarying] = useState('')
   if (failing !== shownFailures) {
     setShownFailures(failing)
     if (failing) setOpen(true)
+  }
+  if (varying !== shownVarying) {
+    setShownVarying(varying)
+    if (varying) setOpen(true)
   }
   if (folded.length === 0) return properties.map(propertyRow)
   return <>
@@ -345,16 +398,18 @@ function ObjectTemplate(props: ObjectFieldTemplateProps) {
   const { title, properties, description, fieldPathId, onAddProperty, disabled, readonly, optionalDataControl } = props
   // The parameters themselves are the root object, which is not a field: the model's description of them stays in sight
   // at the top of the form. Objects within them list their fields as they come, with their (i) in their legend.
-  const root = fieldPathId.path.length === 0
+  const root = fieldPathId.path.length === 0 && !contextOf(props.registry).compact
   const fields = root ? <ParameterFields {...props} /> : properties.map(propertyRow)
   const text = root ? undefined : props.schema.description
-  return <fieldset className="schema-object" {...fieldsetProps(fieldPathId.$id, text)}><Legend id={fieldPathId.$id} title={title} text={text} />{helpText(fieldPathId.$id, text)}{root && description && <div className="ui-description">{description}</div>}{optionalDataControl}{fields}{canExpand(props.schema, props.uiSchema, props.formData) && <Button className="ui-add-item" size="small" disabled={disabled || readonly} onClick={onAddProperty}><Icon name="plus" />{t('addProperty')}</Button>}<span id={fieldPathId.$id} /></fieldset>
+  const vary = useContext(VaryHere)
+  return <fieldset className="schema-object" {...fieldsetProps(fieldPathId.$id, text, vary)}><Legend id={fieldPathId.$id} title={title} text={text} />{helpText(fieldPathId.$id, text)}{root && description && <div className="ui-description">{description}</div>}{optionalDataControl}{fields}{canExpand(props.schema, props.uiSchema, props.formData) && <Button className="ui-add-item" size="small" disabled={disabled || readonly} onClick={onAddProperty}><Icon name="plus" />{t('addProperty')}</Button>}<span id={fieldPathId.$id} /></fieldset>
 }
 
 function ArrayTemplate({ title, items, canAdd, onAddClick, disabled, readonly, optionalDataControl, schema, fieldPathId }: ArrayFieldTemplateProps) {
   const { t } = useTranslation('schemaForm')
   const id = fieldPathId.$id
-  return <fieldset className="schema-array" {...fieldsetProps(id, schema.description)}><Legend id={id} title={title} text={schema.description} />{helpText(id, schema.description)}{optionalDataControl}{items}{canAdd && <Button className="ui-add-item" size="small" onClick={onAddClick} disabled={disabled || readonly}><Icon name="plus" />{title ? t('addNamed', { title }) : t('addItem')}</Button>}</fieldset>
+  const vary = useContext(VaryHere)
+  return <fieldset className="schema-array" {...fieldsetProps(id, schema.description, vary)}><Legend id={id} title={title} text={schema.description} />{helpText(id, schema.description)}{optionalDataControl}{items}{canAdd && <Button className="ui-add-item" size="small" onClick={onAddClick} disabled={disabled || readonly}><Icon name="plus" />{title ? t('addNamed', { title }) : t('addItem')}</Button>}</fieldset>
 }
 
 function ArrayItemTemplate({ children, hasToolbar, buttonsProps, index }: ArrayFieldItemTemplateProps) {
@@ -379,15 +434,69 @@ const templates = { FieldTemplate, ObjectFieldTemplate: ObjectTemplate, ArrayFie
 // rjsf's own words, such as the "Option 1" names of union choices, come from the dictionary under their rjsf names.
 const rjsfNames = new Map(Object.entries(TranslatableString).map(([name, text]) => [text, name as keyof typeof TranslatableString]))
 
-export function SchemaForm({ schema, value, onChange, errors, disabled, uploadingId, onUploadStateChange }: SchemaFormProps) {
+function useTranslateString() {
   const { t } = useTranslation('schemaForm')
-  const translateString = useCallback((text: TranslatableString, params?: string[]) => {
+  return useCallback((text: TranslatableString, params?: string[]) => {
     const name = rjsfNames.get(text)
     return replaceStringParameters(name ? t(`rjsf.${name}`) : text, params)
   }, [t])
+}
+
+// One value of a varied field (SP-GEVANNI-166) is a value of the field's schema, other than null, which keeps the job's
+// value. The field's default is left out, so that a value yet to be entered stays empty instead of taking it.
+function valueSchema(field: RJSFSchema, root: RJSFSchema, title: string): RJSFSchema {
+  const { default: _default, ...schema } = field
+  if (Array.isArray(schema.type)) {
+    const types = schema.type.filter(type => type !== 'null')
+    schema.type = types.length === 1 ? types[0] : types
+  }
+  if (Array.isArray(schema.enum)) schema.enum = schema.enum.filter(choice => choice !== null)
+  let result: RJSFSchema = schema
+  for (const key of ['anyOf', 'oneOf'] as const) {
+    const options = schema[key]?.filter(option => !(typeof option === 'object' && option.type === 'null'))
+    if (!options) continue
+    if (options.length === 1 && typeof options[0] === 'object') {
+      const { [key]: _options, ...rest } = result
+      result = { ...options[0], ...rest }
+    } else result = { ...result, [key]: options }
+  }
+  return { ...result, title, ...(root.$defs ? { $defs: root.$defs } : {}), ...(root.definitions ? { definitions: root.definitions } : {}) }
+}
+
+type ValueFormProps = { id: string; label: string; schema: RJSFSchema; root: RJSFSchema; value: unknown; onChange: (value: unknown) => void; disabled?: boolean } & Pick<SchemaFormProps, 'uploadingId' | 'onUploadStateChange'>
+
+// The editor of one value of a varied field: the field's own control, as the form draws it, without its name row.
+function ValueForm({ id, label, schema, root, value, onChange, disabled, uploadingId, onUploadStateChange }: ValueFormProps) {
+  const { t } = useTranslation('schemaForm')
+  const translateString = useTranslateString()
+  const formSchema = useMemo(() => valueSchema(schema, root, label), [schema, root, label])
+  const uiSchema = useMemo(() => inputFields(formSchema, t('unset')), [formSchema, t])
+  return <Form schema={formSchema} uiSchema={uiSchema} formData={value} validator={validator} widgets={widgets} fields={fields} templates={templates} experimental_defaultFormStateBehavior={defaultFormStateBehavior} formContext={{ uploadingId, onUploadStateChange, compact: true, rootId: id }} translateString={translateString} tagName="div" idPrefix={id} noValidate noHtml5Validate showErrorList={false} disabled={disabled} onChange={event => onChange(event.formData)}>
+    <span />
+  </Form>
+}
+
+function valueEditor(registry: FieldTemplateProps['registry'], disabled: boolean | undefined): ValueEditor {
+  const { uploadingId, onUploadStateChange, matrix } = contextOf(registry)
+  return ({ id, label, field, value, onChange }) => <ValueForm id={id} label={label} schema={matrix!.schemaOf(field)} root={registry.rootSchema} value={value} onChange={onChange} disabled={disabled} uploadingId={uploadingId} onUploadStateChange={onUploadStateChange} />
+}
+
+export function SchemaForm({ schema, value, onChange, errors, disabled, uploadingId, onUploadStateChange, matrix }: SchemaFormProps) {
+  const { t } = useTranslation('schemaForm')
+  const translateString = useTranslateString()
   const formSchema = useMemo(() => nullableFields(schema), [schema])
   const uiSchema = useMemo(() => inputFields(formSchema, t('unset')), [formSchema, t])
-  return <Form schema={formSchema} uiSchema={uiSchema} formData={value} validator={validator} widgets={widgets} fields={fields} templates={templates} experimental_defaultFormStateBehavior={defaultFormStateBehavior} formContext={{ uploadingId, onUploadStateChange }} translateString={translateString} tagName="div" idPrefix="parameters" noValidate noHtml5Validate extraErrors={errors} showErrorList={false} disabled={disabled} onChange={event => onChange(event.formData ?? {})}>
+  // The fields in the order the form shows them: those shown first, then those under Additional Settings (ParameterFields).
+  const order = useMemo(() => {
+    const names = Object.keys(formSchema.properties ?? {})
+    return [...names.filter(name => shownFirst(formSchema, name)), ...names.filter(name => !shownFirst(formSchema, name))]
+  }, [formSchema])
+  const matrixState: MatrixState | undefined = matrix && {
+    ...matrix, parameters: value, order,
+    titleOf: field => fieldTitle(formSchema, field),
+    schemaOf: field => { const property = formSchema.properties?.[field]; return property && typeof property === 'object' ? property : {} },
+  }
+  return <Form schema={formSchema} uiSchema={uiSchema} formData={value} validator={validator} widgets={widgets} fields={fields} templates={templates} experimental_defaultFormStateBehavior={defaultFormStateBehavior} formContext={{ uploadingId, onUploadStateChange, matrix: matrixState }} translateString={translateString} tagName="div" idPrefix="parameters" noValidate noHtml5Validate extraErrors={errors} showErrorList={false} disabled={disabled} onChange={event => onChange(event.formData ?? {})}>
     <span />
   </Form>
 }

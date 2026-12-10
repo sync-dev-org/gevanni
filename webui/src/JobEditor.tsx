@@ -4,6 +4,7 @@ import { SchemaForm } from './SchemaForm'
 import { exportJob } from './download'
 import { DEFAULT_ITERATIONS, DEFAULT_MAX_CONCURRENCY } from './jobDefaults'
 import { parameterErrors, type JobDraft } from './useJobDraft'
+import { taskCount } from './matrix'
 import { Button } from './ui/Button'
 import { TextField } from './ui/Controls'
 import { ModelName } from './ModelName'
@@ -15,12 +16,15 @@ type Props = { draft: JobDraft; headingRef?: Ref<HTMLHeadingElement>; onGenerate
 // reach. `source` says where the form's values came from, such as the job whose result page this is.
 export function JobEditor({ draft, headingRef, onGenerate, source }: Props) {
   const { t } = useTranslation('playground')
-  const { provider, model, job, schema, issues, error, sending, uploadingId, notice, matrixText, matrixError, busy, blocked, unplaced, credentials } = draft
-  const matrixMessage = matrixError || draft.jobFieldError('matrix_axes')
+  const { provider, model, job, schema, issues, error, sending, uploadingId, notice, axes, busy, blocked, unplaced, credentials } = draft
   // Why the form cannot send: the service lacks the provider's credentials, or the provider list could not be read.
   const unsendable = credentials === 'missing' || credentials === 'unknown'
   const messages = unplaced.length > 0 || error || notice
   const credentialsId = useId()
+  const countId = useId()
+  // How many tasks the job makes, by Generate (SP-GEVANNI-166): the product of the matrix's axes, as "3 × 2 = 6 tasks", or
+  // its iterations without a matrix. A matrix of a shape the form cannot show has no count.
+  const tasks = axes && taskCount(axes, job.iterations ?? DEFAULT_ITERATIONS)
   return <aside className="editor-panel" aria-labelledby="editor-heading">
     <form className="editor" aria-label={t('editor.label')} noValidate onSubmit={event => { event.preventDefault(); onGenerate() }}>
       <header className="editor-heading">
@@ -37,7 +41,7 @@ export function JobEditor({ draft, headingRef, onGenerate, source }: Props) {
         <section className="editor-section" aria-labelledby="parameter-heading">
           <h3 id="parameter-heading">{t('editor.parameters')}</h3>
           {schema
-            ? <SchemaForm key={`${provider}:${model}`} schema={schema} value={job.parameters} disabled={busy} uploadingId={uploadingId} onUploadStateChange={draft.setUploadingId} errors={parameterErrors(issues, schema, job.parameters)} onChange={parameters => draft.updateJob({ parameters })} />
+            ? <SchemaForm key={`${provider}:${model}`} schema={schema} value={job.parameters} disabled={busy} uploadingId={uploadingId} onUploadStateChange={draft.setUploadingId} errors={parameterErrors(issues, schema, job.parameters)} onChange={parameters => draft.updateJob({ parameters })} matrix={axes ? { axes, onChange: draft.updateMatrix } : undefined} />
             : <p className="ui-description" role="status">{t('editor.loading')}</p>}
         </section>
         <section className="editor-section" aria-labelledby="run-heading">
@@ -45,12 +49,6 @@ export function JobEditor({ draft, headingRef, onGenerate, source }: Props) {
           <div className="field-pair">
             <TextField label={t('editor.iterations')} type="number" min={1} value={job.iterations ?? DEFAULT_ITERATIONS} onValueChange={value => draft.updateJob({ iterations: Number(value) })} error={draft.jobFieldError('iterations')} disabled={busy} />
             <TextField label={t('editor.maxConcurrency')} type="number" min={1} value={job.max_concurrency ?? DEFAULT_MAX_CONCURRENCY} onValueChange={value => draft.updateJob({ max_concurrency: Number(value) })} error={draft.jobFieldError('max_concurrency')} disabled={busy} />
-          </div>
-          <div className="ui-field">
-            <label className="ui-label" htmlFor="matrix-axes">{t('editor.matrixAxes')}</label>
-            <textarea id="matrix-axes" className="ui-input matrix-input" rows={4} value={matrixText} disabled={busy} onChange={event => draft.updateMatrix(event.target.value)} aria-invalid={Boolean(matrixMessage) || undefined} aria-describedby="matrix-axes-help" />
-            <p id="matrix-axes-help" className="ui-description">{t('editor.matrixHelp')}</p>
-            {matrixMessage && <p className="ui-error" role="alert">{matrixMessage}</p>}
           </div>
         </section>
       </div>
@@ -63,7 +61,8 @@ export function JobEditor({ draft, headingRef, onGenerate, source }: Props) {
         <div className="editor-buttons">
           {credentials === 'unknown' && <Button onClick={draft.reloadProviders}>{t('actions.reloadProviders')}</Button>}
           <Button disabled={blocked} onClick={() => exportJob(draft.submission)}>{t('actions.exportFormJson')}</Button>
-          <Button type="submit" variant="primary" disabled={blocked || credentials !== 'set'} aria-describedby={unsendable ? credentialsId : undefined}>{sending ? t('actions.sending') : t('actions.generate')}</Button>
+          {tasks && <output id={countId} className="task-count">{tasks.sizes.length > 1 ? t('editor.taskProduct', { factors: tasks.sizes.join(t('editor.factorSeparator')), count: tasks.count }) : t('editor.taskCount', { count: tasks.count })}</output>}
+          <Button type="submit" variant="primary" disabled={blocked || credentials !== 'set'} aria-describedby={unsendable ? credentialsId : tasks ? countId : undefined}>{sending ? t('actions.sending') : t('actions.generate')}</Button>
         </div>
       </footer>
     </form>

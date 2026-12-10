@@ -268,13 +268,32 @@ const screens: [string, () => Promise<void>][] = [
     cleanup(); renderAt('/models/openai/gpt-6.2-astra')
     await screen.findByText('Text the model reads.')
   }],
-  ['a job result page with its settings put back and an invalid matrix', async () => {
+  ['a job result page with its settings put back', async () => {
     serve(); renderAt('/jobs/newest')
     await screen.findByLabelText('Prompt')
     await userEvent.click(screen.getByRole('button', { name: '⟦Reuse settings⟧' }))
     await screen.findByText('⟦Loaded the job’s settings into the form.⟧')
-    await userEvent.type(screen.getByRole('textbox', { name: '⟦Matrix axes (JSON)⟧' }), '{{')
-    await screen.findByText('⟦Enter valid JSON.⟧')
+  }],
+  ['a model page whose form varies fields as a list, a multiple choice and a table, with values still to enter', async () => {
+    serve(); renderAt(`/models/fal/${imageModel}`)
+    await screen.findByLabelText('Prompt')
+    await userEvent.click(screen.getByRole('button', { name: '⟦Vary Prompt⟧' }))
+    await userEvent.click(screen.getByRole('button', { name: '⟦Add job’s value⟧' }))
+    await userEvent.click(screen.getByRole('button', { name: /^⟦Additional Settings⟧/ }))
+    await userEvent.click(screen.getByRole('button', { name: '⟦Vary Seed⟧' }))
+    await screen.findByText('⟦Enter a value, or remove it.⟧')
+    await userEvent.click(screen.getByRole('button', { name: '⟦Vary Output Format⟧' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'png' }))
+    await screen.findByText('⟦Choose a value, or turn Vary off.⟧')
+    await userEvent.click(screen.getByRole('button', { name: '⟦Vary Negative Prompt⟧' }))
+    await userEvent.click(screen.getByRole('button', { name: '⟦Remove Negative Prompt value 1⟧' }))
+    await screen.findByText('⟦Add a value, or turn Vary off.⟧')
+    await userEvent.click(screen.getByRole('button', { name: '⟦Vary Num Images⟧' }))
+    const counts = screen.getByRole('group', { name: '⟦Num Images values⟧' })
+    await act(async () => { within(counts).getByRole('button', { name: '⟦Group with…⟧' }).click() })
+    await act(async () => { screen.getByRole('menuitem', { name: 'Prompt' }).click() })
+    await screen.findByRole('table', { name: '⟦Prompt⟦, ⟧Num Images values⟧' })
+    await screen.findByText('⟦Varied with Prompt in the table above.⟧')
   }],
   ['an interrupted job', async () => {
     serve(); renderAt('/jobs/stopped')

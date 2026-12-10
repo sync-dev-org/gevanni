@@ -35,20 +35,3 @@ test('[SP-GEVANNI-90] unfinished jobs expose retry for the same job', async () =
   await chooseJobAction(await screen.findByRole('article'), 'Retry unfinished tasks (1)')
   expect(api.mock.calls.some(([url, init]) => url === '/api/jobs/unfinished/retry' && init?.method === 'POST')).toBe(true)
 })
-
-test('[SP-GEVANNI-88] matrix edits preserve typed axes and reject invalid JSON before submission', async () => {
-  const api = mockApi([])
-  const { fireEvent } = await import('@testing-library/react')
-  renderAt(imageModelPath)
-  const prompt = await screen.findByRole('textbox', { name: 'Prompt' })
-  fireEvent.change(prompt, { target: { value: 'Bird' } })
-  const field = screen.getByRole('textbox', { name: 'Matrix axes (JSON)' })
-  fireEvent.change(field, { target: { value: '{' } })
-  expect((screen.getByRole('button', { name: 'Generate' }) as HTMLButtonElement).disabled).toBe(true)
-  const axes = { mode: 'cartesian', axes: [{ field: 'prompt', values: ['One', 'Two', null] }] }
-  fireEvent.change(field, { target: { value: JSON.stringify(axes) } })
-  await userEvent.click(screen.getByRole('button', { name: 'Generate' }))
-  await screen.findByRole('article', { name: / submitted$/ })
-  const sent = api.mock.calls.find(([url]) => url === '/api/providers/fal/jobs')
-  expect(JSON.parse(String(sent?.[1]?.body)).matrix_axes).toEqual(axes)
-})
