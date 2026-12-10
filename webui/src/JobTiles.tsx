@@ -10,7 +10,7 @@ import { Selectable, type Selection } from './HistorySelection'
 import { ModelName } from './ModelName'
 import { promptOf, sentPrompt } from './prompt'
 import { jobPath } from './routes'
-import { statusTone, useStatusLabel } from './status'
+import { GENERATING, statusTone, useStatusLabel } from './status'
 import type { Artifact, Trial } from './types'
 import { StatusBadge } from './ui/Display'
 import { Icon, type IconName } from './ui/Icon'
@@ -61,6 +61,14 @@ function Outputs({ trial, outputs, quiet }: { trial: Trial; outputs: Output[]; q
   return quiet ? null : <span className="job-kind">{t('tiles.noOutput')}</span>
 }
 
+// When a processing job's tile starts counting its time: the earliest start among the latest attempts of the tasks the
+// service is generating, as the result page counts each of those tasks' time from its latest attempt. None while no
+// such task has begun an attempt.
+function generatingSince(trial: Trial) {
+  const starts = trial.tasks.filter(task => GENERATING.includes(task.status)).map(task => Date.parse(task.attempts?.at(-1)?.started_at ?? '')).filter(Number.isFinite)
+  return starts.length ? new Date(Math.min(...starts)).toISOString() : null
+}
+
 // One job of the history: what it made, its state while it is not completed, its prompt, its model and when the
 // service accepted it (SP-GEVANNI-128).
 function JobTile({ trial }: { trial: Trial }) {
@@ -72,7 +80,7 @@ function JobTile({ trial }: { trial: Trial }) {
   const schema = useSchema(sentPrompt(trial.job) ? null : trial.provider, model)
   const prompt = promptOf(trial.job, schema).trim().split(/\r?\n/).slice(0, PROMPT_LINES).join('\n')
   const running = trial.status === 'running'
-  const elapsed = useElapsed(running ? trial.accepted_at : null)
+  const elapsed = useElapsed(running ? generatingSince(trial) : null)
   const failure = trial.tasks.find(task => task.error)?.error
   const reason = failure ? failureReason(failure) : ''
   const outputs = trial.tasks.flatMap(task => task.artifacts.filter((item): item is Artifact => 'digest' in item).map(artifact => ({ task: task.number, artifact })))

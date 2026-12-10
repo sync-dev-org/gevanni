@@ -12,7 +12,7 @@ import { useElapsed } from './elapsed'
 import { DEFAULT_MAX_CONCURRENCY } from './jobDefaults'
 import { formatDate, formatTime } from './i18n/format'
 import { promptOf } from './prompt'
-import { statusTone, useStatusLabel } from './status'
+import { GENERATING, statusTone, useStatusLabel } from './status'
 import type { Job, Task, Trial } from './types'
 import { Button, IconButton } from './ui/Button'
 import { ConfirmDialog } from './ui/ConfirmDialog'
@@ -64,13 +64,10 @@ function menuGroups(trial: Trial, linked: boolean, onAction: (operation: Operati
   const operations: MenuItem[] = []
   if (linked) operations.push({ label: t('actions.openResult'), render: <Link to={jobPath(trial.id)} /> })
   if (trial.status === 'interrupted') operations.push({ label: t('actions.fetch'), onSelect: () => onAction('fetch') })
-  if (!processing && unfinished > 0) operations.push({ label: t('actions.retryFailed', { count: unfinished }), onSelect: () => onAction('retry') })
+  if (!processing && unfinished > 0) operations.push({ label: t('actions.retryUnfinished', { count: unfinished }), onSelect: () => onAction('retry') })
   if (cancellable(trial.status)) operations.push({ label: t('actions.cancel'), onSelect: () => onAction('cancel') })
   return [operations, processing ? [] : [{ label: t('actions.remove'), danger: true, onSelect: onRemove }]]
 }
-
-// The task states in which the service is generating; a task waits for a free slot in `waiting` (SP-GEVANNI-90).
-const GENERATING = ['running', 'in_progress']
 
 // Why a task of a processing job waits: the job already runs as many tasks as it allows at a time (its `max_concurrency`,
 // SP-GEVANNI-88), or the service, whose own limit spans every job, has not started it yet.

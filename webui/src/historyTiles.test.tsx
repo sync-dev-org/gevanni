@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { imageModel, json, mockApi, renderAt, trial } from './testApi'
 import type { Artifact, Failure, Task, Trial } from './types'
@@ -157,19 +157,48 @@ test('[SP-GEVANNI-128] a tile of a job with a failure shows the first sentence o
   expect(invalid.textContent).not.toContain('Add one image')
 })
 
-test('[SP-GEVANNI-128] a processing job’s tile shows how long the job has run, counted each second, over a progress line, and a finished job’s tile shows neither', async () => {
+// The attempts of a task, begun at the given times.
+const attempts = (...starts: (string | null)[]) => starts.map(started_at => ({ started_at }))
+// The history's tile at `index`, read again each time.
+const tile = (index: number) => within(screen.getByRole('region', { name: /^History/ })).getAllByRole('link')[index]
+
+test('[SP-GEVANNI-128] a processing job’s tile counts how long it has run, each second, from the earliest start among the latest attempts of the tasks the service is generating, as the result page counts their time, over a progress line, and a finished job’s tile shows neither', async () => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-11-30T01:04:10Z'))
+  // The job was accepted at 01:02:00. Task 2 began its latest attempt at 01:03:20, after an earlier one, and task 3 at
+  // 01:03:00. The completed task 1 and the waiting task 4, which a retry left with an earlier attempt, are not generating.
   mockApi([
-    job('active', 'running', [{ ...task(1, []), status: 'in_progress' }, { ...task(2, []), status: 'waiting' }]),
+    job('active', 'running', [
+      { ...task(1, [output('active', 1, 1, 'image/png')]), attempts: attempts('2026-11-30T01:02:01Z') },
+      { ...task(2, []), status: 'in_progress', attempts: attempts('2026-11-30T01:02:05Z', '2026-11-30T01:03:20Z') },
+      { ...task(3, []), status: 'running', attempts: attempts('2026-11-30T01:03:00Z') },
+      { ...task(4, []), status: 'waiting', attempts: attempts('2026-11-30T01:02:30Z') },
+    ]),
     job('done', 'completed', [task(1, [output('done', 1, 1, 'image/png')])]),
   ])
   await act(async () => { renderAt('/') })
-  const tile = (index: number) => within(screen.getByRole('region', { name: /^History/ })).getAllByRole('link')[index]
-  expect(tile(0).textContent).toContain('2 min 10 s')
-  expect(within(tile(0)).getByRole('progressbar')).toBeTruthy()
+  expect(tile(0).textContent).toContain('1 min 10 s')
+  expect(within(tile(0)).getByRole('progressbar').getAttribute('aria-valuetext')).toBe('Generating for 1 min 10 s')
   await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-  expect(tile(0).textContent).toContain('2 min 11 s')
+  expect(tile(0).textContent).toContain('1 min 11 s')
   expect(within(tile(1)).queryByRole('progressbar')).toBeNull()
   expect(tile(1).textContent).not.toMatch(/\d+ (s|min|h)\b/)
+  // The job's result page counts task 3, the task generating longest, from the same time.
+  cleanup()
+  await act(async () => { renderAt('/jobs/active') })
+  expect(within(screen.getByRole('region', { name: 'Task 3' })).getByText('1 min 11 s')).toBeTruthy()
+})
+
+test('[SP-GEVANNI-128] a processing job’s tile shows no elapsed time while none of the tasks the service is generating has begun an attempt, and still shows its progress line', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-11-30T01:04:10Z'))
+  // Accepted at 01:02:00. The generating tasks have no attempt, or one without a start; only the waiting task has one.
+  mockApi([job('starting', 'running', [
+    { ...task(1, []), status: 'in_progress' },
+    { ...task(2, []), status: 'in_progress', attempts: attempts(null) },
+    { ...task(3, []), status: 'waiting', attempts: attempts('2026-11-30T01:02:30Z') },
+  ])])
+  await act(async () => { renderAt('/') })
+  expect(tile(0).textContent).not.toMatch(/\d+ (s|min|h)\b/)
+  expect(within(tile(0)).getByRole('progressbar').getAttribute('aria-valuetext')).toBe('Generating')
 })

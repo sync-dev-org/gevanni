@@ -272,7 +272,7 @@ test('[SP-GEVANNI-90] busy controls prevent sending the same trial operation twi
   replace(record, 'cancelled')
   await answer(gate, json(record))
   // The cancelled job has nothing left to cancel; its other operations are no longer busy.
-  expect(await jobMenuItems(row('once'))).toEqual(['Open result', 'Retry failed (1)', 'Remove'])
+  expect(await jobMenuItems(row('once'))).toEqual(['Open result', 'Retry unfinished tasks (1)', 'Remove'])
 })
 
 test('[SP-GEVANNI-90] unmount stops a delayed list without starting further requests', async () => {

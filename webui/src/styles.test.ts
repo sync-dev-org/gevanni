@@ -110,6 +110,14 @@ test('[SP-GEVANNI-89] a stored input’s short digest is drawn in a text color a
   expect(digest.panel).toBeGreaterThanOrEqual(4.5)
 })
 
+test('[SP-GEVANNI-128] the mark between the breadcrumb’s places is drawn in a text color at 4.5:1 or more on the Stage and the Panel, not in a border color', () => {
+  const mark = textColor(playground, '.crumbs li + li::before')
+  expect(mark.tokens.filter(name => BORDER_TOKENS.includes(name))).toEqual([])
+  expect(mark.tokens.some(name => name.startsWith('--text'))).toBe(true)
+  expect(mark.stage).toBeGreaterThanOrEqual(4.5)
+  expect(mark.panel).toBeGreaterThanOrEqual(4.5)
+})
+
 test('[SP-GEVANNI-128] a job’s slate draws its heading, the prompt, larger than the small line that names the model', () => {
   const properties = rootProperties(tokens)
   const size = (selector: string) => parseFloat(resolve(/(?:^|;)\s*font-size:\s*([^;]+);/.exec(declarations(playground, selector))![1].trim(), properties))

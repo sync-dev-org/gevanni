@@ -18,6 +18,9 @@ const tones: Record<string, StatusTone> = {
   failed: 'failed', rejected: 'failed', storage_failed: 'failed', record_failed: 'failed',
 }
 
+// The task states in which the service is generating; a task waits for a free slot in `waiting` (SP-GEVANNI-90).
+export const GENERATING = ['running', 'in_progress']
+
 export function useStatusLabel() {
   const { t } = useTranslation('playground')
   return (status: string) => Object.hasOwn(labels, status) ? t(labels[status as keyof typeof labels]) : status

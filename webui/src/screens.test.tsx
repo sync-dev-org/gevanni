@@ -2,6 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { App } from './App'
+import { DEFAULT_ITERATIONS } from './jobDefaults'
 import { dottedModel, editModel, imageModel, imageModelPath, isJobList, json, mockApi, openJobMenu, renderAt, speechModel, trial, uploadedInput } from './testApi'
 import type { Job, Trial } from './types'
 import falEdit from './fixtures/fal-edit.json'
@@ -397,6 +398,21 @@ test('[SP-GEVANNI-88] a job that does not say how many tasks it runs at a time i
   renderAt(imageModelPath)
   await editorFor(imageModel)
   expect((screen.getByRole('spinbutton', { name: 'Max concurrency' }) as HTMLInputElement).value).toBe('8')
+})
+
+test('[SP-GEVANNI-88] a job that does not say how many times it runs is shown and edited with the service’s default of one iteration, and a new job starts at it, all three read from the one default the WebUI holds', async () => {
+  expect(DEFAULT_ITERATIONS).toBe(1)
+  const item = trial('once')
+  delete item.job!.iterations
+  mockApi([item])
+  renderAt('/jobs/once')
+  const entry = await screen.findByRole('article')
+  expect(within(entry).getByText('Iterations').nextElementSibling?.textContent).toBe(String(DEFAULT_ITERATIONS))
+  await waitFor(() => expect((screen.getByRole('spinbutton', { name: 'Iterations' }) as HTMLInputElement).value).toBe(String(DEFAULT_ITERATIONS)))
+  cleanup()
+  renderAt(imageModelPath)
+  await editorFor(imageModel)
+  expect((screen.getByRole('spinbutton', { name: 'Iterations' }) as HTMLInputElement).value).toBe(String(DEFAULT_ITERATIONS))
 })
 
 test('[SP-GEVANNI-128] the result page shows the job ID cut to the breadcrumb’s eight characters, with the whole ID in its title', async () => {

@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { RJSFSchema } from '@rjsf/utils'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -36,19 +37,19 @@ test('[SP-GEVANNI-90] a job’s slate shows Reuse settings and Export job JSON, 
 
 test.each([
   ['completed', ['completed'], ['Open result', 'Remove']],
-  ['partial_failure', ['completed', 'failed', 'completed'], ['Open result', 'Retry failed (1)', 'Remove']],
-  ['failed', ['failed', 'failed'], ['Open result', 'Retry failed (2)', 'Remove']],
-  ['cancelled', ['completed', 'cancelled', 'cancelled'], ['Open result', 'Retry failed (2)', 'Remove']],
+  ['partial_failure', ['completed', 'failed', 'completed'], ['Open result', 'Retry unfinished tasks (1)', 'Remove']],
+  ['failed', ['failed', 'failed'], ['Open result', 'Retry unfinished tasks (2)', 'Remove']],
+  ['cancelled', ['completed', 'cancelled', 'cancelled'], ['Open result', 'Retry unfinished tasks (2)', 'Remove']],
   ['running', ['completed', 'in_progress', 'waiting'], ['Open result', 'Cancel']],
-  ['interrupted', ['completed', 'in_progress'], ['Open result', 'Fetch results', 'Retry failed (1)', 'Cancel', 'Remove']],
-])('[SP-GEVANNI-90] the menu of a %s job offers only the operations its state allows, and Retry counts the tasks it sends again', async (status, states, offered) => {
+  ['interrupted', ['completed', 'in_progress'], ['Open result', 'Fetch results', 'Retry unfinished tasks (1)', 'Cancel', 'Remove']],
+])('[SP-GEVANNI-90] the menu of a %s job offers only the operations its state allows, and Retry unfinished tasks counts the unfinished tasks it sends again', async (status, states, offered) => {
   const job = showInHistory(jobOf('job', status, states))
   expect(await jobMenuItems(job)).toEqual(offered)
 })
 
 test('[SP-GEVANNI-128] on a job’s result page the job menu leaves out Open result, the page it is on', async () => {
   render(<MemoryRouter><TrialEntry trial={jobOf('here', 'partial_failure', ['completed', 'failed'])} busy={false} onRestore={() => {}} onAction={() => {}} /></MemoryRouter>)
-  expect(await jobMenuItems(screen.getByRole('article'))).toEqual(['Retry failed (1)', 'Remove'])
+  expect(await jobMenuItems(screen.getByRole('article'))).toEqual(['Retry unfinished tasks (1)', 'Remove'])
 })
 
 test('[SP-GEVANNI-90] the job menu’s button says it opens a menu, and the menu opens under the button with their right edges in line', async () => {
@@ -85,6 +86,20 @@ test('[SP-GEVANNI-90] with no room under its button, the job menu opens above it
   const menu = await openJobMenu(job)
   await waitFor(() => expect(menu.getAttribute('data-side')).toBe('top'))
   expect(menu.getAttribute('data-align')).toBe('end')
+})
+
+test.each([
+  ['Keep', (question: HTMLElement) => userEvent.click(within(question).getByRole('button', { name: 'Keep' }))],
+  ['Escape', () => userEvent.keyboard('{Escape}')],
+])('[SP-GEVANNI-90] closing the Remove question with %s returns focus to the “…” button of the job’s menu', async (_way, close) => {
+  render(<MemoryRouter><TrialHistory trials={[trial('first'), trial('second')]} busy={[]} loading={false} onRestore={() => {}} onAction={() => {}} /></MemoryRouter>)
+  const second = screen.getAllByRole('article')[1]
+  await chooseJobAction(second, 'Remove')
+  const question = await screen.findByRole('alertdialog', { name: 'Remove this job?' })
+  await close(question)
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  // Focus is back on the button that opened the menu, not left on the page's body or moved to another job's button.
+  await waitFor(() => expect(document.activeElement).toBe(within(second).getByRole('button', { name: 'Open job menu' })))
 })
 
 test('[SP-GEVANNI-90] Open result in the job menu opens the job’s result page', async () => {

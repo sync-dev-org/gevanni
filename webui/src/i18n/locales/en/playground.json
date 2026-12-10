@@ -27,8 +27,8 @@
     "openJobMenu": "Open job menu",
     "fetch": "Fetch results",
     "retry": "Retry",
-    "retryFailed_one": "Retry failed ({{count}})",
-    "retryFailed_other": "Retry failed ({{count}})",
+    "retryUnfinished_one": "Retry unfinished tasks ({{count}})",
+    "retryUnfinished_other": "Retry unfinished tasks ({{count}})",
     "cancel": "Cancel",
     "remove": "Remove",
     "reloadProviders": "Reload provider list"

@@ -4,7 +4,7 @@ import { retrieveSchema, type ErrorSchema, type RJSFSchema } from '@rjsf/utils'
 import validator from '@rjsf/validator-ajv8'
 import { ApiError, errorMessage, post, request, schemaUrl } from './api'
 import { useCatalog } from './catalog'
-import { DEFAULT_MAX_CONCURRENCY } from './jobDefaults'
+import { DEFAULT_ITERATIONS, DEFAULT_MAX_CONCURRENCY } from './jobDefaults'
 import type { Issue, Job } from './types'
 
 const jobFields = ['iterations', 'max_concurrency', 'matrix_axes']
@@ -48,7 +48,7 @@ function submissionParameters(schema: RJSFSchema, value: unknown, root = schema)
   }))
 }
 
-const newJob = (model: string): Job => ({ app_id: model, parameters: {}, iterations: 1, max_concurrency: DEFAULT_MAX_CONCURRENCY })
+const newJob = (model: string): Job => ({ app_id: model, parameters: {}, iterations: DEFAULT_ITERATIONS, max_concurrency: DEFAULT_MAX_CONCURRENCY })
 const matrixJSON = (job: Job) => job.matrix_axes == null ? '' : JSON.stringify(job.matrix_axes, null, 2)
 
 type DraftOptions = {

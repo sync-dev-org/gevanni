@@ -32,7 +32,7 @@ test('[SP-GEVANNI-88] the job editor offers execution controls without folder se
 test('[SP-GEVANNI-90] unfinished jobs expose retry for the same job', async () => {
   const api = mockApi([trial('unfinished', 'failed')])
   renderAt(imageModelPath)
-  await chooseJobAction(await screen.findByRole('article'), 'Retry failed (1)')
+  await chooseJobAction(await screen.findByRole('article'), 'Retry unfinished tasks (1)')
   expect(api.mock.calls.some(([url, init]) => url === '/api/jobs/unfinished/retry' && init?.method === 'POST')).toBe(true)
 })
 

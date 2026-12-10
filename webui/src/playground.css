@@ -39,7 +39,7 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .crumbs { min-width: 0; }
 .crumbs ol { display: flex; align-items: baseline; min-width: 0; margin: 0; padding: 0; list-style: none; color: var(--text-muted); font-size: var(--text-sm); }
 .crumbs li { display: flex; align-items: baseline; min-width: 0; white-space: nowrap; }
-.crumbs li + li::before { content: '/'; flex: none; padding: 0 var(--space-2); color: var(--border-strong); }
+.crumbs li + li::before { content: '/'; flex: none; padding: 0 var(--space-2); color: var(--text-subtle); }
 .crumbs li:has(.model-name) { flex: 0 1 auto; overflow: hidden; }
 .crumbs li > * { overflow: hidden; text-overflow: ellipsis; }
 .crumbs a:hover { color: var(--aux); }

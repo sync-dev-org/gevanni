@@ -3,7 +3,7 @@ import type { RJSFSchema } from '@rjsf/utils'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { Icon } from './ui/Icon'
-import { DEFAULT_MAX_CONCURRENCY } from './jobDefaults'
+import { DEFAULT_ITERATIONS, DEFAULT_MAX_CONCURRENCY } from './jobDefaults'
 import type { InputDescriptor, Job } from './types'
 
 // `lines` holds a matrix's axes, one line each, in place of its JSON.
@@ -55,7 +55,7 @@ function rows(job: Job, t: TFunction<'playground'>, schema?: RJSFSchema): Row[] 
   const name = (key: string) => fieldTitle(schema, key)
   return [
     ...Object.entries(job.parameters).map(([key, value]) => ({ key: `parameters.${key}`, label: name(key), value })),
-    { key: 'iterations', label: t('settings.iterations'), value: job.iterations ?? 1 },
+    { key: 'iterations', label: t('settings.iterations'), value: job.iterations ?? DEFAULT_ITERATIONS },
     { key: 'max_concurrency', label: t('settings.maxConcurrency'), value: job.max_concurrency ?? DEFAULT_MAX_CONCURRENCY },
     ...(job.matrix_axes == null ? [] : [{ key: 'matrix_axes', label: t('settings.matrixAxes'), value: job.matrix_axes, lines: matrixLines(job.matrix_axes, name, t) }]),
   ]
