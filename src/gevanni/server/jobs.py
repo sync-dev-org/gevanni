@@ -133,6 +133,8 @@ class JobService:
         statuses = [t["status"] for t in record["tasks"]]
         if self.running(identifier):
             status = "running"
+        elif any(s in {"running", "in_progress", "waiting"} for s in statuses):
+            status = "interrupted"
         elif all(s == "completed" for s in statuses):
             status = "completed"
         elif any(

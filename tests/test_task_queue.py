@@ -306,6 +306,72 @@ def test_origin_check_covers_retry_before_processing(tmp_path):
 
 
 @pytest.mark.req("SP-GEVANNI-63")
+@pytest.mark.parametrize(
+    "failure", ["failed", "rejected", "incomplete", "storage_failed", "record_failed"]
+)
+@pytest.mark.parametrize(
+    "stopped,completed",
+    [("in_progress", False), ("waiting", True), ("running", False)],
+)
+def test_stopped_tasks_keep_job_interrupted_despite_failed_siblings(
+    tmp_path, failure, stopped, completed
+):
+    """Jobs report interruption for stopped work while preserving each task's recorded status."""
+
+    async def exercise():
+        async with service(tmp_path, lambda r: response()) as (client, app):
+            statuses = (["completed"] if completed else []) + [failure, stopped]
+            url = await submit(client, job(iterations=len(statuses)))
+            await settled(client, app, url)
+            identifier = url.rsplit("/", 1)[1]
+            assert not app.state.jobs.running(identifier)
+            record = app.state.jobs.record(identifier)
+            for task, status in zip(record["tasks"], statuses, strict=True):
+                if status != "completed":
+                    task.update(status=status, artifacts=[], provider_result=None)
+            app.state.jobs.store.write(record)
+
+            result = await client.get(url)
+            assert result.status_code == 200
+            body = result.json()
+            assert body["status"] == "interrupted"
+            assert [task["status"] for task in body["tasks"]] == statuses
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-66")
+@pytest.mark.parametrize(
+    "statuses,expected",
+    [
+        (["completed"], "completed"),
+        (["failed"], "failed"),
+        (["completed", "failed"], "partial_failure"),
+        (["cancelled", "not_submitted"], "cancelled"),
+        (["not_submitted"], "not_submitted"),
+    ],
+)
+def test_jobs_without_stopped_tasks_keep_their_outcomes(tmp_path, statuses, expected):
+    """Jobs without stopped work retain completed, failed, cancelled and not-submitted outcomes."""
+
+    async def exercise():
+        async with service(tmp_path, lambda r: response()) as (client, app):
+            url = await submit(client, job(iterations=len(statuses)))
+            await settled(client, app, url)
+            record = app.state.jobs.record(url.rsplit("/", 1)[1])
+            for task, status in zip(record["tasks"], statuses, strict=True):
+                if status != "completed":
+                    task.update(status=status, artifacts=[], provider_result=None)
+            app.state.jobs.store.write(record)
+
+            result = await client.get(url)
+            assert result.status_code == 200
+            assert result.json()["status"] == expected
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-63")
 @pytest.mark.req("SP-GEVANNI-109")
 @pytest.mark.parametrize("reference,submitted", [(False, False), (True, False), (True, True)])
 def test_restart_preserves_settled_values_and_prefers_provider_reference(
