@@ -107,14 +107,15 @@ function dataTexts(): Set<string> {
 }
 
 // Text a component wrote itself: neither from a ⟦dictionary⟧ entry nor a name or value from the data. Dates are left to
-// the date tests below, and a language's name in its own language, marked with its `lang`, to the Settings tests.
+// the date tests below, and a language's name in its own language, marked with its `lang`, to the Settings tests. A
+// progress line tells its value by `aria-valuetext`; the text within it is Base UI's own.
 function writtenByComponents() {
   const data = dataTexts()
   const texts: string[] = []
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) if (!node.parentElement?.closest('time, body [lang]')) texts.push(node.textContent ?? '')
-  for (const element of document.body.querySelectorAll('[aria-label], [placeholder], [title], [alt]')) {
-    for (const name of ['aria-label', 'placeholder', 'title', 'alt']) texts.push(element.getAttribute(name) ?? '')
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) if (!node.parentElement?.closest('time, body [lang], [role=progressbar]')) texts.push(node.textContent ?? '')
+  for (const element of document.body.querySelectorAll('[aria-label], [aria-valuetext], [placeholder], [title], [alt]')) {
+    for (const name of ['aria-label', 'aria-valuetext', 'placeholder', 'title', 'alt']) texts.push(element.getAttribute(name) ?? '')
   }
   texts.push(document.title)
   return [...new Set(texts)].filter(text => {
@@ -138,7 +139,9 @@ test('[SP-GEVANNI-132] the menu and top page show the English dictionary text', 
   expect(within(history).getByText(playground.kind.audio)).toBeTruthy()
   expect(within(history.querySelector<HTMLElement>('a[href="/jobs/blank"]')!).getByText(playground.tiles.noOutput)).toBeTruthy()
   expect(within(history).getByText('2 outputs')).toBeTruthy()
-  expect(within(history).getAllByText(playground.status.completed).length).toBeGreaterThan(0)
+  // A tile shows a job's state only while the job is not completed (SP-GEVANNI-128).
+  expect(within(history).queryByText(playground.status.completed)).toBeNull()
+  expect(within(history).getByText(playground.status.interrupted)).toBeTruthy()
   expect(screen.getByRole('button', { name: playground.actions.refresh })).toBeTruthy()
   expect(document.title).toBe('Home | gevanni Playground')
   expect(document.documentElement.lang).toBe('en')

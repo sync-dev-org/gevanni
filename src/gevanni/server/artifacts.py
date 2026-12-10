@@ -136,7 +136,7 @@ def artifact_path(store, artifact):
 def thumbnail_path(store, root, artifact):
     """Reuse a disposable preview or build it from a temporary, read-only store lease."""
     mime = (artifact.get("mime_type") or "").split(";", 1)[0].strip().lower()
-    if not mime.startswith("image/"):
+    if not mime.startswith(("image/", "video/")):
         raise FileNotFoundError("Artifact has no thumbnail")
     key = artifact["digest"].removeprefix("sha256:")
     if not store.exists(key):

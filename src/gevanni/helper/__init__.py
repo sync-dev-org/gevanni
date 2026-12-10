@@ -6,6 +6,7 @@ import os
 import re
 import tempfile
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from importlib.metadata import version
 from math import ceil, sqrt
@@ -113,6 +114,28 @@ def _read_image(path: LocalFile) -> Any:
     return image
 
 
+def _read_video_frame(source: LocalFile) -> Any:
+    import cv2
+
+    with source.materialize() if isinstance(source, InputFile) else nullcontext(source) as path:
+        capture = cv2.VideoCapture(str(path))
+        try:
+            fps = capture.get(cv2.CAP_PROP_FPS)
+            frames = capture.get(cv2.CAP_PROP_FRAME_COUNT)
+            position = min(1.0, frames / fps / 4) if frames > 0 and fps > 0 else 0
+            if position > 0 and capture.set(cv2.CAP_PROP_POS_MSEC, position * 1000):
+                ok, image = capture.read()
+                if ok:
+                    return image
+            capture.set(cv2.CAP_PROP_POS_MSEC, 0)
+            ok, image = capture.read()
+            if not ok:
+                raise ValueError("Could not read video frame")
+            return image
+        finally:
+            capture.release()
+
+
 def _jpeg(image: Any) -> bytes:
     import cv2
 
@@ -142,10 +165,10 @@ def _contact(paths: tuple[LocalFile, ...]) -> bytes:
     return _jpeg(canvas)
 
 
-def _thumbnail(path: LocalFile) -> bytes:
+def _thumbnail(path: LocalFile, *, video: bool = False) -> bytes:
     import cv2
 
-    image = _read_image(path)
+    image = _read_video_frame(path) if video else _read_image(path)
     height, width = image.shape[:2]
     if max(width, height) > 1024:
         scale = 1024 / max(width, height)
@@ -193,10 +216,21 @@ def write_contact_sheet(
 
 
 def write_thumbnail(source: LocalFile, *, path: Path, mime_type: str | None = None) -> HelperReport:
-    """Write a JPEG preview fitting 1024 pixels without enlarging the source."""
-    if not _static_image(source, mime_type):
+    """Write an image/video JPEG preview fitting 1024 pixels without enlarging it.
+
+    Videos use the earlier of one second and a quarter of their duration, falling
+    back to the first frame if seeking or decoding fails. MIME hints can identify
+    read-only files borrowed under names without extensions.
+    """
+    mime = (mime_type or input_mime(source) or "").split(";", 1)[0].strip().lower()
+    if not mime.startswith(("image/", "video/")):
         return HelperReport()
-    return _write(path, "thumbnail", lambda: _thumbnail(source), inputs=(source,))
+    return _write(
+        path,
+        "thumbnail",
+        lambda: _thumbnail(source, video=mime.startswith("video/")),
+        inputs=(source,),
+    )
 
 
 def write_comparison(

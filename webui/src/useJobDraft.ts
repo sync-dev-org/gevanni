@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { retrieveSchema, type ErrorSchema, type RJSFSchema } from '@rjsf/utils'
 import validator from '@rjsf/validator-ajv8'
-import { ApiError, errorMessage, post, request } from './api'
+import { ApiError, errorMessage, post, request, schemaUrl } from './api'
 import { useCatalog } from './catalog'
 import { DEFAULT_MAX_CONCURRENCY } from './jobDefaults'
 import type { Issue, Job } from './types'
@@ -81,7 +81,7 @@ export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOpti
   useEffect(() => {
     setSchema(undefined)
     const controller = new AbortController()
-    void request<RJSFSchema>(`/api/providers/${encodeURIComponent(provider)}/schema?model=${encodeURIComponent(model)}`, { signal: controller.signal }).then(result => {
+    void request<RJSFSchema>(schemaUrl(provider, model), { signal: controller.signal }).then(result => {
       if (!controller.signal.aborted) setSchema(result)
     }).catch(error => { if (!controller.signal.aborted) setError(errorMessage(error)) })
     return () => controller.abort()

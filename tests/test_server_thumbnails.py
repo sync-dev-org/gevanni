@@ -13,6 +13,7 @@ import httpx
 import pytest
 from test_task_format_boundaries import format_provider
 from test_task_queue import service, settled, submit
+from video_fixtures import DIRECTORY, VIDEO_CASES, assert_video_jpeg
 
 
 @pytest.fixture(autouse=True)
@@ -150,6 +151,63 @@ def test_thumbnail_is_cached_and_recreated_without_storage_or_record_changes(
 
 
 @pytest.mark.req("SP-GEVANNI-141")
+@pytest.mark.parametrize("filename,mime,color", VIDEO_CASES, ids=[case[0] for case in VIDEO_CASES])
+def test_video_thumbnail_selects_the_frame_and_reuses_a_disposable_cache(
+    tmp_path, filename, mime, color
+):
+    """Actual video codecs select the early frame, fall back to the start and preserve storage."""
+    pytest.importorskip("cv2")
+    data = (DIRECTORY / filename).read_bytes()
+    root, store_dir = tmp_path / "root", tmp_path / "outside"
+
+    async def exercise():
+        async with service(
+            root,
+            lambda request: image_response(data),
+            provider=format_provider(mime, None),
+            store_dir=store_dir,
+        ) as (client, app):
+            url = await submit(client)
+            before = await settled(client, app, url)
+            artifact = before["tasks"][0]["artifacts"][0]
+            stored = stored_bytes(store_dir)
+            with app.state.record_store.connection() as db:
+                records = list(db.iterdump())
+            cache_dir = root / ".gevanni/thumbnails"
+            assert not cache_dir.exists()
+
+            preview = await client.get(artifact["url"] + "/thumbnail")
+            assert preview.status_code == 200, preview.text
+            assert preview.headers["content-type"] == "image/jpeg"
+            assert preview.headers["cache-control"] == "public, max-age=31536000, immutable"
+            assert_video_jpeg(preview.content, color)
+            key = artifact["digest"].removeprefix("sha256:")
+            cache = cache_dir / f"{key}.jpg"
+            assert list(cache_dir.iterdir()) == [cache]
+            assert cache.read_bytes() == preview.content
+
+            os.utime(cache, ns=(1_000_000_000, 1_000_000_000))
+            cached_stat = cache.stat()
+            again = await client.get(artifact["url"] + "/thumbnail")
+            assert again.status_code == 200 and again.content == preview.content
+            assert cache.stat().st_mtime_ns == cached_stat.st_mtime_ns
+            assert cache.stat().st_ino == cached_stat.st_ino
+
+            cache.unlink()
+            recreated = await client.get(artifact["url"] + "/thumbnail")
+            assert recreated.status_code == 200
+            assert recreated.content == preview.content == cache.read_bytes()
+            assert (await client.get(artifact["url"])).content == data
+            assert stored_bytes(store_dir) == stored
+            assert (await client.get(url)).json() == before
+            with app.state.record_store.connection() as db:
+                assert list(db.iterdump()) == records
+            assert not list((store_dir / "tmp").glob("lend-*"))
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-141")
 def test_missing_job_task_or_artifact_has_no_thumbnail(tmp_path):
     """Unknown identifiers and positions return 404 without creating cache entries."""
 
@@ -173,8 +231,8 @@ def test_missing_job_task_or_artifact_has_no_thumbnail(tmp_path):
 
 @pytest.mark.req("SP-GEVANNI-141")
 @pytest.mark.parametrize("mime", ["video/mp4", "audio/wav", "application/json", "image/png"])
-def test_non_images_and_unreadable_images_have_no_thumbnail(tmp_path, mime):
-    """Video, audio, JSON and corrupt image bytes remain downloadable but have no preview."""
+def test_audio_json_and_unreadable_media_have_no_thumbnail(tmp_path, mime):
+    """Audio, JSON and corrupt image/video bytes remain downloadable but have no preview."""
 
     async def exercise():
         async with service(
@@ -199,12 +257,18 @@ def test_non_images_and_unreadable_images_have_no_thumbnail(tmp_path, mime):
 @pytest.mark.parametrize(
     "problem", ["missing_media", "encode", "cache_directory", "cache_destination", "missing_bytes"]
 )
-def test_thumbnail_failure_preserves_tasks_and_other_requests(tmp_path, monkeypatch, problem):
+@pytest.mark.parametrize("video", [False, True], ids=["image", "video"])
+def test_thumbnail_failure_preserves_tasks_and_other_requests(
+    tmp_path, monkeypatch, problem, video
+):
     """Media, encoding, cache and source failures yield 404 without partial files or leases."""
-    data = image_bytes()
+    data = (DIRECTORY / "2s-h264.mp4").read_bytes() if video else image_bytes()
+    mime = "video/mp4" if video else "image/png"
 
     async def exercise():
-        async with service(tmp_path, lambda request: image_response(data)) as (client, app):
+        async with service(
+            tmp_path, lambda request: image_response(data), provider=format_provider(mime, None)
+        ) as (client, app):
             url = await submit(client)
             before = await settled(client, app, url)
             artifact = before["tasks"][0]["artifacts"][0]
@@ -246,7 +310,10 @@ def test_thumbnail_failure_preserves_tasks_and_other_requests(tmp_path, monkeypa
             if problem in {"missing_media", "encode"}:
                 recovered = await client.get(artifact["url"] + "/thumbnail")
                 assert recovered.status_code == 200
-                assert_jpeg(recovered.content)
+                if video:
+                    assert_video_jpeg(recovered.content, (0, 255, 0))
+                else:
+                    assert_jpeg(recovered.content)
 
     asyncio.run(exercise())
 

@@ -47,14 +47,15 @@ test('[SP-GEVANNI-141] a history tile loads only the reduced image of its image 
   await waitFor(() => expect(within(result).getByRole('img').getAttribute('src')).toBe(original('picture/tasks/1/artifacts/1')))
 })
 
-test('[SP-GEVANNI-141] when the reduced image does not load, the tile shows the artifact\'s kind and the job\'s state', async () => {
+test('[SP-GEVANNI-141] when the reduced image does not load, the tile shows the artifact\'s kind', async () => {
   mockApi(records())
   renderAt('/')
   const { picture, later } = await tiles()
   fireEvent.error(picture.querySelector('img')!)
   await waitFor(() => expect(picture.querySelector('img')).toBeNull())
   expect(within(picture).getByText('Image')).toBeTruthy()
-  expect(within(picture).getByText('Completed')).toBeTruthy()
+  // The job is completed, so its tile shows no state (SP-GEVANNI-128).
+  expect(within(picture).queryByText('Completed')).toBeNull()
   expect(picture.textContent).toContain(imageModel)
   // The other tile keeps its reduced image.
   expect(later.querySelector('img')?.getAttribute('src')).toBe(reduced('later/tasks/2/artifacts/3'))

@@ -56,9 +56,11 @@ test('[SP-GEVANNI-128] the top page opened directly offers model search, and a t
   expect(tiles[0].textContent).toContain(imageModel)
   expect(tiles[1].querySelector('img')).toBeNull()
   expect(within(tiles[1]).getByText('Audio')).toBeTruthy()
-  expect(within(tiles[1]).getByText('Completed')).toBeTruthy()
+  // A tile shows a job's state only while the job is not completed.
+  expect(within(tiles[1]).queryByText('Completed')).toBeNull()
   expect(within(tiles[2]).getByText('JSON')).toBeTruthy()
-  expect(within(tiles[3]).getByText('Video')).toBeTruthy()
+  // A video's tile shows the service's reduced image of the video (SP-GEVANNI-141).
+  expect(tiles[3].querySelector('img')?.getAttribute('src')).toBe('/api/jobs/clip/tasks/1/artifacts/1/thumbnail')
   expect(within(tiles[4]).getByText('Processing')).toBeTruthy()
   expect(within(tiles[4]).queryByText(/^(Image|Video|Audio|JSON)$/)).toBeNull()
   expect(listRequests(api)).toContain('/api/jobs')
@@ -231,7 +233,7 @@ test('[SP-GEVANNI-90] while a job is processing, the top page updates its tile b
   expect(within(tile()).getByText('Processing')).toBeTruthy()
   Object.assign(active, record('active', 'fal', imageModel, 'image/png'))
   await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
-  expect(within(tile()).getByText('Completed')).toBeTruthy()
+  expect(within(tile()).queryByText('Processing')).toBeNull()
   expect(tile().querySelector('img')?.getAttribute('src')).toBe('/api/jobs/active/tasks/1/artifacts/1/thumbnail')
   // A finished history is not read again.
   await act(async () => { await vi.advanceTimersByTimeAsync(10000) })

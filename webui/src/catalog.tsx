@@ -1,13 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { errorMessage, request } from './api'
+import type { RJSFSchema } from '@rjsf/utils'
+import { errorMessage, request, schemaUrl } from './api'
+import { usageKey } from './usage'
 
 // The providers and their models as the REST API lists them (SP-GEVANNI-64). Each list is read once per App and shared
-// by the screens, so moving between the top page and model pages does not read them again.
+// by the screens, so moving between the top page and model pages does not read them again. The parameter schemas the
+// history reads, such as for the top page's tiles, are kept the same way, by `usageKey`.
 type Catalog = {
   providers: string[] | null
   models: Record<string, string[] | undefined>
+  schemas: Record<string, RJSFSchema | undefined>
   error: string
   loadModels: (provider: string) => void
+  loadSchema: (provider: string, model: string) => void
   // Reads the provider list again, such as after it could not be read.
   reloadProviders: () => void
   credentials: (provider: string) => Credentials
@@ -26,12 +31,14 @@ const CatalogContext = createContext<Catalog | null>(null)
 export function CatalogProvider({ children }: { children: ReactNode }) {
   const [providers, setProviders] = useState<string[] | null>(null)
   const [models, setModels] = useState<Record<string, string[] | undefined>>({})
+  const [schemas, setSchemas] = useState<Record<string, RJSFSchema | undefined>>({})
   const [error, setError] = useState('')
   const [unset, setUnset] = useState<string[]>([])
   const [providersFailed, setProvidersFailed] = useState(false)
   // Each change starts a new read of the provider list.
   const [providerReads, setProviderReads] = useState(0)
   const requested = useRef(new Set<string>())
+  const requestedSchemas = useRef(new Set<string>())
   const mounted = useRef(true)
 
   useEffect(() => {
@@ -64,11 +71,22 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       })
   }, [])
 
+  // A schema that could not be read is read again when a screen next asks for it. The screens that need a schema to
+  // send a job read it themselves and say why it could not be read.
+  const loadSchema = useCallback((provider: string, model: string) => {
+    const key = usageKey(provider, model)
+    if (requestedSchemas.current.has(key)) return
+    requestedSchemas.current.add(key)
+    void request<RJSFSchema>(schemaUrl(provider, model))
+      .then(result => { if (mounted.current) setSchemas(previous => ({ ...previous, [key]: result })) })
+      .catch(() => { requestedSchemas.current.delete(key) })
+  }, [])
+
   const credentials = useCallback((provider: string): Credentials => {
     if (providers === null) return providersFailed ? 'unknown' : 'checking'
     return unset.includes(provider) ? 'missing' : 'set'
   }, [providers, providersFailed, unset])
-  return <CatalogContext.Provider value={{ providers, models, error, loadModels, reloadProviders, credentials }}>{children}</CatalogContext.Provider>
+  return <CatalogContext.Provider value={{ providers, models, schemas, error, loadModels, loadSchema, reloadProviders, credentials }}>{children}</CatalogContext.Provider>
 }
 
 export function useCatalog() {
@@ -82,4 +100,12 @@ export function useModels(provider: string | null) {
   const { models, loadModels } = useCatalog()
   useEffect(() => { if (provider) loadModels(provider) }, [provider, loadModels])
   return provider ? models[provider] : undefined
+}
+
+// The parameter schema of one provider's model, read when a screen first needs it. Undefined until it arrives, and
+// while `provider` is null, which asks for no schema.
+export function useSchema(provider: string | null, model: string) {
+  const { schemas, loadSchema } = useCatalog()
+  useEffect(() => { if (provider && model) loadSchema(provider, model) }, [provider, model, loadSchema])
+  return provider ? schemas[usageKey(provider, model)] : undefined
 }

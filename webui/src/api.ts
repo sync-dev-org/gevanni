@@ -27,7 +27,12 @@ export function put<T>(path: string, payload: unknown) {
   return request<T>(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
 }
 
-// The service's reduced JPEG of an image artifact, made and cached on the first request (SP-GEVANNI-141).
+// The JSON Schema of a model's parameters (SP-GEVANNI-64).
+export function schemaUrl(provider: string, model: string) {
+  return `/api/providers/${encodeURIComponent(provider)}/schema?model=${encodeURIComponent(model)}`
+}
+
+// The service's reduced JPEG of an image or video artifact, made and cached on the first request (SP-GEVANNI-141).
 export function thumbnailUrl(job: string, task: number, artifact: number) {
   return `/api/jobs/${encodeURIComponent(job)}/tasks/${task}/artifacts/${artifact}/thumbnail`
 }

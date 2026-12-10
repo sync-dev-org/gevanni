@@ -22,6 +22,12 @@ test('[SP-GEVANNI-90] a task’s failure record breaks a field’s name between 
   expect(names).toMatch(/overflow-wrap:\s*break-word/)
 })
 
+test('[SP-GEVANNI-128] a history tile shows at most the first two lines of the prompt, keeping the prompt’s own line breaks', () => {
+  const prompt = declarations(playground, '.job-prompt')
+  expect(prompt).toMatch(/-webkit-line-clamp:\s*2\b/)
+  expect(prompt).toMatch(/white-space:\s*pre-line/)
+})
+
 const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 // The custom properties the `:root` rules of `css` declare, a later declaration of a name taking its place.
 function rootProperties(css: string) {

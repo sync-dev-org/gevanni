@@ -1,16 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import type { RJSFSchema } from '@rjsf/utils'
 import { Link } from 'react-router'
 import { ArtifactView } from './ArtifactView'
 import { FailureMessage } from './Failure'
-import { multiLine } from './SchemaForm'
 import { JobId } from './JobId'
 import { TrialSettings, fieldTitle, formatValue } from './TrialSettings'
 import { exportJob } from './download'
+import { useElapsed } from './elapsed'
 import { DEFAULT_MAX_CONCURRENCY } from './jobDefaults'
 import { formatDate, formatTime } from './i18n/format'
+import { promptOf } from './prompt'
 import { statusTone, useStatusLabel } from './status'
 import type { Job, Task, Trial } from './types'
 import { Button } from './ui/Button'
@@ -64,24 +65,6 @@ function waitReason(trial: Trial, t: TFunction<'playground'>) {
 
 type EntryProps = { trial: Trial; schema?: RJSFSchema; previous?: Job; busy: boolean; linked?: boolean; onRestore: () => void; onAction: (operation: Operation) => void }
 
-// Whether a parameter's schema is a text field, possibly unset, that the form writes over several lines (SP-GEVANNI-162).
-function multiLineText(field: RJSFSchema | boolean | undefined) {
-  if (!field || typeof field !== 'object') return false
-  const types = Array.isArray(field.type) ? field.type : [field.type]
-  const text = types.includes('string') || Boolean(field.anyOf?.some(option => typeof option === 'object' && option.type === 'string'))
-  return text && multiLine(field)
-}
-
-// The prompt the job sent, when it sent one as text: its `prompt`, or for a model without one, the first text field its
-// schema writes over several lines, such as the words to read aloud or a song's lyrics (SP-GEVANNI-162). Until the
-// schema is read, the job's `prompt`.
-function promptOf(job?: Job, schema?: RJSFSchema) {
-  const fields = schema?.properties
-  const key = !fields || 'prompt' in fields ? 'prompt' : Object.keys(fields).find(name => multiLineText(fields[name]))
-  const prompt = key === undefined ? undefined : job?.parameters[key]
-  return typeof prompt === 'string' && prompt.trim() ? prompt : ''
-}
-
 // One job: its slate, results, sent settings and operations. `linked` adds the way to its result page (SP-GEVANNI-128).
 // The sent settings are open beside the result on wide screens; on phones the result comes first and the settings open
 // on request. While they are closed, the slate shows the first lines of the prompt, so the prompt is always in sight.
@@ -125,33 +108,11 @@ export function TrialEntry({ trial, schema, previous, busy, linked, onRestore, o
   </article>
 }
 
-// The current time, read again each second while `ticking`.
-function useNow(ticking: boolean) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!ticking) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [ticking])
-  return now
-}
-
-function elapsedText(milliseconds: number, t: TFunction<'playground'>) {
-  const total = Math.max(0, Math.floor(milliseconds / 1000))
-  const hours = Math.floor(total / 3600)
-  const minutes = Math.floor(total / 60) % 60
-  const seconds = total % 60
-  if (hours) return t('trial.elapsedHours', { hours, minutes })
-  return minutes ? t('trial.elapsedMinutes', { minutes, seconds }) : t('trial.elapsedSeconds', { seconds })
-}
-
 // A task the service is generating: how long its latest attempt has run, over a progress line that claims no amount,
 // since providers report no share of the work done.
 function TaskProgress({ startedAt }: { startedAt?: string | null }) {
   const { t } = useTranslation('playground')
-  const start = startedAt ? Date.parse(startedAt) : NaN
-  const now = useNow(Number.isFinite(start))
-  const elapsed = Number.isFinite(start) ? elapsedText(now - start, t) : ''
+  const elapsed = useElapsed(startedAt)
   return <div className="task-progress">
     <p className="task-progress-text"><span>{t('trial.generating')}</span>{elapsed && <span className="task-elapsed">{elapsed}</span>}</p>
     <Progress label={t('trial.generating')} valueText={elapsed ? t('trial.generatingFor', { elapsed }) : t('trial.generating')} />

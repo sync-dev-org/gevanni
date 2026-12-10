@@ -18,6 +18,27 @@ const titles = { api_error: 'failure.types.api_error', job_validation: 'failure.
 // Fields shown in their own way rather than in the list of fields.
 const structural = ['type', 'issues', 'cause']
 
+// The first sentence of a text, as the Unicode rules for sentence boundaries find it.
+function firstSentence(text: string) {
+  const [first] = new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(text.trim())
+  return first ? first.segment.trim() : ''
+}
+
+// The first sentence of the reason a failure gives, for a short mention such as a history tile (SP-GEVANNI-128). The
+// reason is the failure the record's causes lead to, since a failure that holds a cause, such as a failure after the
+// provider accepted the generation, says only where the work stopped. A failure is told by its message, or without one,
+// by its first issue or the name of its kind, as its full record names it.
+export function useFailureReason() {
+  const { t } = useTranslation('playground')
+  return (error: Failure) => {
+    let reason = error
+    while (reason.cause) reason = reason.cause
+    const text = reason.message || reason.issues?.[0]?.message
+      || (Object.hasOwn(titles, reason.type) ? t(titles[reason.type as keyof typeof titles]) : reason.type)
+    return firstSentence(text)
+  }
+}
+
 // A task's failure or failed cancellation, with every field of the record and of the failure that caused it.
 export function FailureMessage({ error }: { error?: Failure | null }) {
   if (!error) return null

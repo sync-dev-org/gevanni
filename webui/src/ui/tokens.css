@@ -182,6 +182,11 @@
   --progress-height: 4px;
   --duration-progress: 1400ms;
   --gevanni-mark-size: 22px;
+  /* The top page's history tiles: the narrowest a tile becomes before the grid drops a column, the space between the
+     reduced images of one tile, and the narrowest count of its artifacts. */
+  --tile-min-width: 220px;
+  --tile-cell-gap: 2px;
+  --tile-count-size: 20px;
   /* Text quieter than --text-muted, such as a stored input's short digest: the muted text color set back toward the
      Stage, keeping a contrast of 4.5:1 or more on the Stage and the Panel. */
   --text-faint: color-mix(in srgb, var(--text-muted) 80%, var(--stage));
