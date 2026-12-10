@@ -66,7 +66,22 @@ test('[SP-GEVANNI-90] Sent settings lists each matrix axis on a line of its own,
   const matrix = settings('matrix').getByText('Matrix axes').closest('div')!
   expect(within(matrix).getAllByRole('listitem').map(line => line.textContent)).toEqual([
     'Aspect Ratio × 3: 16:9, 1:1, 9:16',
-    'Width + Height × 2: (512, 768), (1024, Not set)',
+    'Width + Height × 2: (512, 768), (1024, Job’s value)',
   ])
   expect(settings('matrix').queryByText(/"mode"|"axes"/)).toBeNull()
+})
+
+test('[SP-GEVANNI-44] [SP-GEVANNI-90] a matrix value of null reads as the job’s value, as the form names it, in Sent settings and in the heading of its task, and a parameter left unset outside the matrix still reads as Not set', () => {
+  const item = trial('matrix')
+  // The earlier job of the model set image_size, which this job leaves unset.
+  item.job!.parameters = { prompt: 'A heron' }
+  item.job!.matrix_axes = { mode: 'cartesian', axes: [{ field: 'prompt', values: ['A kingfisher', null] }] }
+  item.tasks[0].label = { prompt: null }
+  render(<MemoryRouter><TrialHistory trials={[item, trial('oldest')]} schema={titled} busy={[]} loading={false} onRestore={() => {}} onAction={() => {}} /></MemoryRouter>)
+  const matrix = settings('matrix').getByText('Matrix axes').closest('div')!
+  expect(within(matrix).getAllByRole('listitem').map(line => line.textContent)).toEqual(['Prompt × 2: A kingfisher, Job’s value'])
+  const task = within(settings('matrix').getByRole('region', { name: 'Task 1' }))
+  expect(task.getByText('Prompt: Job’s value')).toBeTruthy()
+  expect(task.queryByText(/Not set/)).toBeNull()
+  expect(settings('matrix').getByText('image_size').nextElementSibling?.textContent).toBe('Not set (changed)')
 })

@@ -25,6 +25,9 @@ export function JobEditor({ draft, headingRef, onGenerate, source }: Props) {
   // How many tasks the job makes, by Generate (SP-GEVANNI-166): the product of the matrix's axes, as "3 × 2 = 6 tasks", or
   // its iterations without a matrix. A matrix of a shape the form cannot show has no count.
   const tasks = axes && taskCount(axes, job.iterations ?? DEFAULT_ITERATIONS)
+  // The service makes one task for each combination of a matrix and does not use the job's iterations (SP-GEVANNI-42),
+  // so while a field varies Iterations keeps its value but cannot be changed, and says why.
+  const varied = (axes?.length ?? 0) > 0
   return <aside className="editor-panel" aria-labelledby="editor-heading">
     <form className="editor" aria-label={t('editor.label')} noValidate onSubmit={event => { event.preventDefault(); onGenerate() }}>
       <header className="editor-heading">
@@ -47,7 +50,7 @@ export function JobEditor({ draft, headingRef, onGenerate, source }: Props) {
         <section className="editor-section" aria-labelledby="run-heading">
           <h3 id="run-heading">{t('editor.run')}</h3>
           <div className="field-pair">
-            <TextField label={t('editor.iterations')} type="number" min={1} value={job.iterations ?? DEFAULT_ITERATIONS} onValueChange={value => draft.updateJob({ iterations: Number(value) })} error={draft.jobFieldError('iterations')} disabled={busy} />
+            <TextField label={t('editor.iterations')} type="number" min={1} value={job.iterations ?? DEFAULT_ITERATIONS} onValueChange={value => draft.updateJob({ iterations: Number(value) })} error={draft.jobFieldError('iterations')} disabled={busy || varied} description={varied ? t('editor.iterationsWithMatrix') : undefined} />
             <TextField label={t('editor.maxConcurrency')} type="number" min={1} value={job.max_concurrency ?? DEFAULT_MAX_CONCURRENCY} onValueChange={value => draft.updateJob({ max_concurrency: Number(value) })} error={draft.jobFieldError('max_concurrency')} disabled={busy} />
           </div>
         </section>

@@ -173,7 +173,8 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 /* A section's heading leads its fields: the body color in the semibold weight, a step above the fields' medium names, so
    the sections of a long form are found at a glance. */
 .editor-section > h3 { margin: 0; color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
-.field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+/* Each field keeps its own height, so a note under one field leaves the other as it is. */
+.field-pair { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: var(--space-3); }
 .editor-actions { flex: none; display: grid; gap: var(--space-3); padding: var(--space-4) var(--space-6); border-top: 1px solid var(--border); background: var(--panel); }
 .editor-messages { display: grid; gap: var(--space-2); max-height: var(--messages-max-height); overflow-y: auto; }
 .editor-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2); }
@@ -226,7 +227,10 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .model-search-field .ui-input { padding-left: calc(var(--space-3) + var(--icon-size) + var(--space-2)); }
 .model-search-field .ui-input::-webkit-search-cancel-button { filter: grayscale(1); }
 .recent-models { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: 0 var(--space-4) var(--space-8); scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
-.recent-models > h3 { margin: 0 var(--space-2) var(--space-2); color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); }
+/* Recently used is set as the form's section headings in the same column, such as Parameters: the body color in the
+   semibold weight. Its side margin lines it up with the model names, and with their padding it keeps the form's space
+   between a heading and the first field. */
+.recent-models > h3 { margin: 0 var(--space-2) var(--space-2); color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
 .recent-list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .recent-model { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name" "facts"; gap: var(--space-1) var(--space-2); padding: var(--space-2); border-radius: var(--radius-control); line-height: var(--leading-ui); }
 .recent-model:hover { background: var(--surface-2); }
@@ -318,6 +322,9 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .schema-object > legend.field-head, .schema-array > legend.field-head { width: 100%; }
 .field-check-row > .ui-check-field { min-width: 0; }
 .rjsf > div > .schema-field > .schema-object > legend { display: none; }
+/* The parameters' fieldset ends with the empty element that holds its id. As one more row of the grid it would add a
+   gap under the last field or Additional Settings, so Parameters would close lower than the form's other sections. */
+.rjsf > div > .schema-field > .schema-object > span:last-child:empty { display: none; }
 .schema-object .schema-object { margin-top: var(--space-1); padding-left: var(--space-3); border-left: 1px solid var(--border); }
 .schema-array-item { min-width: 0; padding-left: var(--space-3); border-left: 1px solid var(--border); }
 .schema-array-content { min-width: 0; }
@@ -457,6 +464,9 @@ h1, h2, h3 { line-height: var(--leading-tight); }
   .trial { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "slate" "output" "settings" "actions"; gap: var(--space-4); padding: var(--space-5) 0 var(--space-6); }
   .trial-results { grid-template-columns: minmax(0, 1fr); gap: var(--space-5) var(--space-3); }
   .trial-results:not([data-count='1']) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* A failure in one of the two columns: each field's name sits over its value, so the value wraps across the column. */
+  .trial-results:not([data-count='1']) .failure-fields { grid-template-columns: minmax(0, 1fr); }
+  .trial-results:not([data-count='1']) .failure-fields dd + dt { margin-top: var(--space-1); }
   .artifact img, .artifact video { max-height: none; }
 
   .editor-panel { position: static; height: auto; background: var(--stage); }

@@ -30,6 +30,10 @@ test('[SP-GEVANNI-128] a history tile shows at most the first two lines of the p
   expect(prompt).toMatch(/white-space:\s*pre-line/)
 })
 
+test('[SP-GEVANNI-42] [SP-GEVANNI-166] the two Run fields sit at the top of their row, so the note under Iterations leaves Max concurrency at its own height', () => {
+  expect(declarations(playground, '.field-pair')).toMatch(/align-items:\s*start/)
+})
+
 const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 // The custom properties the `:root` rules of `css` declare, a later declaration of a name taking its place.
 function rootProperties(css: string) {

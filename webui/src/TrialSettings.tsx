@@ -32,12 +32,13 @@ export function fieldTitle(schema: RJSFSchema | undefined, key: string) {
 
 // One line for each axis of a matrix (SP-GEVANNI-44): the parameters it varies, how many values it takes and the values,
 // as "Aspect Ratio × 3: 16:9, 1:1, 9:16". An axis that varies several parameters together lists each set of values in
-// parentheses. A matrix of any other shape has no lines and shows as its JSON.
+// parentheses. A value of null, which keeps the parameter at the job's value, reads as the form names it. A matrix of any
+// other shape has no lines and shows as its JSON.
 function matrixLines(matrix: unknown, name: (key: string) => string, t: TFunction<'playground'>): string[] | null {
   const axes = matrix && typeof matrix === 'object' ? (matrix as { axes?: unknown }).axes : undefined
   if (!Array.isArray(axes)) return null
-  const unset = t('settings.unset')
-  const list = (values: unknown[]) => values.map(value => formatValue(value, unset)).join(t('settings.valueSeparator'))
+  const jobValue = t('settings.jobValue')
+  const list = (values: unknown[]) => values.map(value => formatValue(value, jobValue)).join(t('settings.valueSeparator'))
   const lines: string[] = []
   for (const axis of axes) {
     const { field, values, fields, value_set: sets } = (axis && typeof axis === 'object' ? axis : {}) as Record<string, unknown>

@@ -134,7 +134,8 @@ function TaskProgress({ startedAt }: { startedAt?: string | null }) {
 }
 
 // `pending` says the service is working on the task's job; `waitReason` is why a waiting task of it waits. The model's
-// `schema` names the parameters of the task's matrix values by their titles, as Sent settings does. A task last recorded
+// `schema` names the parameters of the task's matrix values by their titles, as Sent settings does, and a value of null,
+// which kept the parameter at the job's value, reads as the form names it. A task last recorded
 // as generating or waiting in a job the service is no longer processing reads as interrupted, as the job does.
 function TaskResult({ task, schema, pending, waitReason }: { task: Task; schema?: RJSFSchema; pending: boolean; waitReason: string }) {
   const { t } = useTranslation('playground')
@@ -145,7 +146,7 @@ function TaskResult({ task, schema, pending, waitReason }: { task: Task; schema?
   return <section className="task" aria-label={t('trial.task', { number: task.number })}>
     <div className="task-caption">
       <span className="task-name">{t('trial.task', { number: task.number })}</span>
-      {task.label && Object.entries(task.label).map(([key, value]) => <span key={key} className="task-label">{fieldTitle(schema, key)}: {formatValue(value, t('settings.unset'))}</span>)}
+      {task.label && Object.entries(task.label).map(([key, value]) => <span key={key} className="task-label">{fieldTitle(schema, key)}: {formatValue(value, t('settings.jobValue'))}</span>)}
       <span className="task-status" data-tone={statusTone(status)}>{statusLabel(status)}</span>
     </div>
     {generating && <TaskProgress startedAt={task.attempts?.at(-1)?.started_at} />}

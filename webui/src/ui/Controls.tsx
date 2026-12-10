@@ -34,9 +34,10 @@ export function Select({ id, label, hideLabel, labelledElsewhere, info, options,
     const option = options.find(item => item.value === selected)
     return option ? <span lang={option.lang}>{option.label}</span> : t('actions.choose')
   }
-  // The select holds no value while it shows Choose… or an unset option; `data-unset` draws that in a quieter color.
+  // The select holds no value while it shows Choose…, the null option or an unset option; `data-unset` draws that in a
+  // quieter color.
   const chosen = options.find(item => item.value === value)
-  const unset = !chosen || chosen.unset
+  const unset = !chosen || chosen.value === null || chosen.unset
   const labelElement = <label className={hideLabel ? 'sr-only' : 'ui-label'} htmlFor={controlId}>{label}</label>
   return <div className="ui-select-field">
     {!labelledElsewhere && (info && !hideLabel ? <div className="ui-select-head">{labelElement}{info}</div> : labelElement)}
@@ -51,10 +52,12 @@ export function Select({ id, label, hideLabel, labelledElsewhere, info, options,
   </div>
 }
 
-export function TextField({ label, error, ...props }: ComponentProps<typeof Input> & { label: string; error?: string }) {
+// `description` is a line under the input that says something about the field, such as why it cannot be changed.
+export function TextField({ label, error, description, ...props }: ComponentProps<typeof Input> & { label: string; error?: string; description?: string }) {
   const generated = useId()
   const id = props.id ?? generated
-  return <div className="ui-field"><label className="ui-label" htmlFor={id}>{label}</label><Input {...props} id={id} className="ui-input" aria-invalid={Boolean(error) || undefined} aria-describedby={error ? `${id}-error` : undefined} />{error && <p id={`${id}-error`} className="ui-error">{error}</p>}</div>
+  const describedBy = [description && `${id}-description`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
+  return <div className="ui-field"><label className="ui-label" htmlFor={id}>{label}</label><Input {...props} id={id} className="ui-input" aria-invalid={Boolean(error) || undefined} aria-describedby={describedBy} />{description && <p id={`${id}-description`} className="ui-description">{description}</p>}{error && <p id={`${id}-error`} className="ui-error">{error}</p>}</div>
 }
 
 // filmstrip's shared Menu (Base UI's Menu, as SP-GEVANNI-94 has it): the items in groups, a line between the groups, and

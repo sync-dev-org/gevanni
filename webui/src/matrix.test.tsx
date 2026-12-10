@@ -216,6 +216,44 @@ test('[SP-GEVANNI-166] turning Vary off takes the field out of the matrix and gi
   expect(sent(api).submitted).not.toHaveProperty('matrix_axes')
 })
 
+// What Iterations says while the form has a matrix, whose job the service runs once for each combination.
+const iterationsNote = 'A job with a matrix makes one task for each combination and does not use Iterations.'
+
+test('[SP-GEVANNI-42] [SP-GEVANNI-166] [SP-GEVANNI-88] while a field varies, Iterations cannot be changed and says why, turning Vary off gives it back as it was, and the job is sent and validated with the iterations the form holds', async () => {
+  const api = mockApi([])
+  const user = userEvent.setup()
+  renderAt(imageModelPath)
+  await user.type(await screen.findByRole('textbox', { name: /^Prompt/ }), 'Bird')
+  const iterations = () => screen.getByRole('spinbutton', { name: 'Iterations' }) as HTMLInputElement
+  fireEvent.change(iterations(), { target: { value: '3' } })
+  expect(screen.getByText('3 tasks')).toBeTruthy()
+  expect(screen.queryByText(iterationsNote)).toBeNull()
+
+  await user.click(screen.getByRole('button', { name: 'Vary Prompt' }))
+  expect(iterations().disabled).toBe(true)
+  expect(iterations().value).toBe('3')
+  expect(screen.getByRole('spinbutton', { name: 'Iterations', description: iterationsNote })).toBe(iterations())
+  expect(screen.getByText('1 task')).toBeTruthy()
+
+  await user.click(screen.getByRole('button', { name: 'Vary Prompt' }))
+  expect(iterations().disabled).toBe(false)
+  expect(iterations().value).toBe('3')
+  expect(screen.queryByText(iterationsNote)).toBeNull()
+  expect(screen.getByText('3 tasks')).toBeTruthy()
+
+  await user.click(screen.getByRole('button', { name: 'Vary Prompt' }))
+  const prompts = screen.getByRole('group', { name: 'Prompt values' })
+  await user.click(within(prompts).getByRole('button', { name: 'Add value' }))
+  const second = within(prompts).getByRole('textbox', { name: 'Prompt value 2' })
+  await user.clear(second)
+  await user.type(second, 'Heron')
+  expect(iterations().disabled).toBe(true)
+  await user.click(generate())
+  await screen.findByRole('article', { name: / submitted$/ })
+  const job = written({ app_id: imageModel, parameters: { prompt: 'Bird' }, iterations: 3, max_concurrency: 8, matrix_axes: { mode: 'cartesian', axes: [{ field: 'prompt', values: ['Bird', 'Heron'] }] } })
+  expect(sent(api)).toEqual({ validated: job, submitted: job })
+})
+
 test('[SP-GEVANNI-166] [SP-GEVANNI-89] a varied field of input files takes each value with its own upload, and sends the stored inputs as objects', async () => {
   const second = { ...uploadedInput, digest: `sha256:${'c'.repeat(64)}`, filename: 'second.png' }
   const uploads = [uploadedInput, second]

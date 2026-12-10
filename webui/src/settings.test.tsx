@@ -91,6 +91,33 @@ test('[SP-GEVANNI-140] a display language chosen in Settings is saved, shows eve
   expect(document.documentElement.lang).toBe('en')
 })
 
+// Whether a select marks the value it shows as unset, which its stylesheet draws in an empty field's placeholder color,
+// as the form's selects mark their Not set.
+const markedUnset = (select: HTMLElement) => select.hasAttribute('data-unset')
+
+test('[SP-GEVANNI-140] the display language marks its Not set (English) as unset, as the form marks its Not set, and a chosen language is not marked', async () => {
+  const service = settingsService(store('default', '/srv/gevanni/store'))
+  renderAt('/settings')
+  const language = await screen.findByRole('combobox', { name: 'Display language' })
+  expect(language.textContent).toContain('Not set (English)')
+  expect(markedUnset(language)).toBe(true)
+
+  await userEvent.click(language)
+  await userEvent.click(await screen.findByRole('option', { name: 'English' }))
+  await waitFor(() => expect(service.state.language).toBe('en'))
+  const chosen = await screen.findByRole('combobox', { name: 'Display language' })
+  await waitFor(() => expect(chosen.textContent).toContain('English'))
+  expect(chosen.textContent).not.toContain('Not set')
+  expect(markedUnset(chosen)).toBe(false)
+
+  await userEvent.click(chosen)
+  await userEvent.click(await screen.findByRole('option', { name: 'Not set (English)' }))
+  await waitFor(() => expect(service.state.language).toBeNull())
+  const cleared = await screen.findByRole('combobox', { name: 'Display language' })
+  await waitFor(() => expect(cleared.textContent).toContain('Not set (English)'))
+  expect(markedUnset(cleared)).toBe(true)
+})
+
 test('[SP-GEVANNI-140] a saved display language without a dictionary shows the screens in English and stays chosen in Settings', async () => {
   settingsService({ ...store('default', '/srv/gevanni/store'), language: 'fr' })
   renderAt('/settings')
