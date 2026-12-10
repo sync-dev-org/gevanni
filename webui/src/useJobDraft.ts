@@ -8,9 +8,19 @@ import { DEFAULT_ITERATIONS, DEFAULT_MAX_CONCURRENCY } from './jobDefaults'
 import { axesOf, fieldsOf, incomplete, matrixOf, type Axis } from './matrix'
 import type { Issue, Job } from './types'
 
-// The job's own fields that the form shows a validation failure beside. A failure of the matrix, which the parameters'
-// fields write (SP-GEVANNI-166), shows with the failures the form cannot place.
+// The job's own fields, which the form's Run section shows and shows a validation failure beside. A failure of the
+// matrix, which the parameters' fields write (SP-GEVANNI-166), shows with the failures the form cannot place.
 const jobFields = ['iterations', 'max_concurrency']
+
+// The job as the form holds it. A job field the person emptied is null, so that the field stays empty, while a job
+// without the field shows the service's default.
+type FormJob = Omit<Job, 'iterations' | 'max_concurrency'> & { iterations?: number | null; max_concurrency?: number | null }
+
+// The job the form sends and exports leaves out a job field the person emptied, so the service uses its default
+// (SP-GEVANNI-42), as a parameter's number field leaves out a value cleared from it.
+function sentJob(job: FormJob) {
+  return Object.fromEntries(Object.entries(job).filter(([name, value]) => !(value === null && jobFields.includes(name)))) as Job
+}
 
 // Pydantic locations can include union branch names, while rjsf error paths follow only the data.
 export function parameterErrors(issues: Issue[], schema: RJSFSchema, parameters: Job['parameters']) {
@@ -72,7 +82,7 @@ type DraftOptions = {
 // The job being refined in the editor for one provider and model: the schema form, validation and submission.
 export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOptions) {
   const { t } = useTranslation('playground')
-  const [job, setJob] = useState<Job>(() => initial ? structuredClone(initial) : newJob(model))
+  const [job, setJob] = useState<FormJob>(() => initial ? structuredClone(initial) : newJob(model))
   const [schema, setSchema] = useState<RJSFSchema>()
   const [issues, setIssues] = useState<Issue[]>([])
   const [error, setError] = useState('')
@@ -98,7 +108,7 @@ export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOpti
   }, [provider, model])
 
   function clearErrors() { setIssues([]); setError(''); setNotice('') }
-  function updateJob(patch: Partial<Job>) { setJob(previous => ({ ...previous, ...patch })); clearErrors() }
+  function updateJob(patch: Partial<FormJob>) { setJob(previous => ({ ...previous, ...patch })); clearErrors() }
 
   // Puts a job's sent settings back into the form.
   function restore(saved: Job) {
@@ -116,7 +126,8 @@ export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOpti
     clearErrors()
   }
 
-  const submission: Job = schema ? { ...job, parameters: withVariedFields(submissionParameters(schema, job.parameters) as Job['parameters'], axes ?? []) } : job
+  const sent = sentJob(job)
+  const submission: Job = schema ? { ...sent, parameters: withVariedFields(submissionParameters(schema, job.parameters) as Job['parameters'], axes ?? []) } : sent
 
   // Resolves true once the service has accepted the job.
   async function generate() {

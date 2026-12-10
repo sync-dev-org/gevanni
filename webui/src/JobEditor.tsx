@@ -12,6 +12,11 @@ import { IssueLine } from './IssueLine'
 
 type Props = { draft: JobDraft; headingRef?: Ref<HTMLHeadingElement>; onGenerate: () => void; source?: string }
 
+// A Run field the person emptied stays empty, as a parameter's number field does, and the next number typed becomes its
+// value. A job without the field shows the service's default.
+const shownCount = (value: number | null | undefined, fallback: number) => value === null ? '' : value ?? fallback
+const typedCount = (text: string) => text === '' ? null : Number(text)
+
 // The inspector beside the results: one job of the screen's model being refined, with the generate action always in
 // reach. `source` says where the form's values came from, such as the job whose result page this is.
 export function JobEditor({ draft, headingRef, onGenerate, source }: Props) {
@@ -50,8 +55,8 @@ export function JobEditor({ draft, headingRef, onGenerate, source }: Props) {
         <section className="editor-section" aria-labelledby="run-heading">
           <h3 id="run-heading">{t('editor.run')}</h3>
           <div className="field-pair">
-            <TextField label={t('editor.iterations')} type="number" min={1} value={job.iterations ?? DEFAULT_ITERATIONS} onValueChange={value => draft.updateJob({ iterations: Number(value) })} error={draft.jobFieldError('iterations')} disabled={busy || varied} description={varied ? t('editor.iterationsWithMatrix') : undefined} />
-            <TextField label={t('editor.maxConcurrency')} type="number" min={1} value={job.max_concurrency ?? DEFAULT_MAX_CONCURRENCY} onValueChange={value => draft.updateJob({ max_concurrency: Number(value) })} error={draft.jobFieldError('max_concurrency')} disabled={busy} />
+            <TextField label={t('editor.iterations')} type="number" min={1} value={shownCount(job.iterations, DEFAULT_ITERATIONS)} onValueChange={value => draft.updateJob({ iterations: typedCount(value) })} error={draft.jobFieldError('iterations')} disabled={busy || varied} description={varied ? t('editor.iterationsWithMatrix') : undefined} />
+            <TextField label={t('editor.maxConcurrency')} type="number" min={1} value={shownCount(job.max_concurrency, DEFAULT_MAX_CONCURRENCY)} onValueChange={value => draft.updateJob({ max_concurrency: typedCount(value) })} error={draft.jobFieldError('max_concurrency')} disabled={busy} />
           </div>
         </section>
       </div>
