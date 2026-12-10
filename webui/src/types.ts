@@ -18,12 +18,14 @@ export type GenerationResult = {
   metadata?: Record<string, unknown>
   reference?: Record<string, unknown>
 }
+// One try at a task's generation; `started_at` is when the service began it.
+export type TaskAttempt = { started_at?: string | null; [key: string]: unknown }
 export type Task = {
   number: number
   label?: Record<string, unknown> | null
   status: string
   parameters?: Parameters
-  attempts?: unknown[]
+  attempts?: TaskAttempt[]
   provider_result?: GenerationResult | null
   artifacts: (Artifact | Receipt)[]
   error: Failure | null

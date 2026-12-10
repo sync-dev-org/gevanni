@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
+import type { RJSFSchema } from '@rjsf/utils'
 import { TrialHistory } from './TrialHistory'
 import { editModel, trial, uploadedInput } from './testApi'
 
@@ -34,4 +35,37 @@ test('[SP-GEVANNI-90] a parameter the same model\'s previous trial set and this 
 
   expect(settings('newest').getByText('1 change from this model’s previous job')).toBeTruthy()
   expect(settings('newest').getByText('image_size').nextElementSibling?.textContent).toBe('Not set (changed)')
+})
+
+// The model's parameter schema, whose titles the form shows as the fields' names (SP-GEVANNI-88).
+const titled: RJSFSchema = { type: 'object', properties: {
+  prompt: { type: 'string', title: 'Prompt' },
+  prompt_expansion_mode: { type: 'string', title: 'Prompt Expansion Mode' },
+  aspect_ratio: { type: 'string', title: 'Aspect Ratio' },
+  width: { type: 'integer', title: 'Width' },
+  height: { type: 'integer', title: 'Height' },
+} }
+const names = (id: string) => [...settings(id).getAllByRole('term')].map(term => term.textContent)
+
+test('[SP-GEVANNI-90] Sent settings names each parameter by its schema title, as the form does, and a parameter the schema lacks by its key', () => {
+  const item = trial('titled')
+  item.job!.parameters = { prompt: 'A heron', prompt_expansion_mode: 'balanced', legacy_flag: true }
+  render(<MemoryRouter><TrialHistory trials={[item]} schema={titled} busy={[]} loading={false} onRestore={() => {}} onAction={() => {}} /></MemoryRouter>)
+  expect(names('titled')).toEqual(['Prompt', 'Prompt Expansion Mode', 'legacy_flag', 'Iterations', 'Max concurrency'])
+})
+
+test('[SP-GEVANNI-90] Sent settings lists each matrix axis on a line of its own, by the parameters it varies and its values', () => {
+  const item = trial('matrix')
+  item.job!.parameters = { prompt: 'A heron' }
+  item.job!.matrix_axes = { mode: 'cartesian', axes: [
+    { field: 'aspect_ratio', values: ['16:9', '1:1', '9:16'] },
+    { fields: ['width', 'height'], value_set: [[512, 768], [1024, null]] },
+  ] }
+  render(<MemoryRouter><TrialHistory trials={[item]} schema={titled} busy={[]} loading={false} onRestore={() => {}} onAction={() => {}} /></MemoryRouter>)
+  const matrix = settings('matrix').getByText('Matrix axes').closest('div')!
+  expect(within(matrix).getAllByRole('listitem').map(line => line.textContent)).toEqual([
+    'Aspect Ratio × 3: 16:9, 1:1, 9:16',
+    'Width + Height × 2: (512, 768), (1024, Not set)',
+  ])
+  expect(settings('matrix').queryByText(/"mode"|"axes"/)).toBeNull()
 })

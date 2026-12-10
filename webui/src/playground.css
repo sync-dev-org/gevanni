@@ -84,6 +84,8 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .trial-model { margin: 0; font-size: var(--text-lg); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
 .trial-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; color: var(--text-muted); font-size: var(--text-xs); line-height: var(--leading-ui); }
 .trial-id { color: var(--text-subtle); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* The prompt the job sent, in its first two lines, while the sent settings that hold it in full are closed. */
+.trial-prompt { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 0; color: var(--text); font-size: var(--text-sm); line-height: var(--leading-ui); white-space: pre-line; overflow-wrap: break-word; }
 
 .trial-output { grid-area: output; display: grid; align-content: start; gap: var(--space-3); min-width: 0; }
 .trial-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--artifact-column)), 1fr)); align-items: start; gap: var(--space-6) var(--space-4); }
@@ -93,9 +95,17 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .task-label { overflow-wrap: anywhere; }
 .task-status { margin-left: auto; }
 .task-status[data-tone=ready] { color: var(--status-ready); }
+.task-status[data-tone=processing] { color: var(--status-processing); }
+.task-status[data-tone=pending] { color: var(--status-pending); }
+.task-status[data-tone=unsent] { color: var(--status-unsent); }
 .task-status[data-tone=failed] { color: var(--status-failed); }
 .task-status[data-tone=expired] { color: var(--status-expired); }
-.task-placeholder { width: min(100%, var(--placeholder-width)); aspect-ratio: 3 / 2; border: 1px dashed var(--border-strong); border-radius: var(--radius-media); background: var(--surface-1); }
+/* A task the service is generating holds the place of its result, with how long it has run over a progress line. A
+   task waiting for a free slot is a low frame that says why it waits. */
+.task-progress { display: grid; align-content: end; gap: var(--space-2); width: min(100%, var(--placeholder-width)); aspect-ratio: 3 / 2; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-media); background: var(--surface-1); }
+.task-progress-text { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); margin: 0; color: var(--text-muted); font-size: var(--text-sm); line-height: var(--leading-ui); }
+.task-elapsed { color: var(--text); font-variant-numeric: tabular-nums; }
+.task-waiting { width: min(100%, var(--placeholder-width)); margin: 0; padding: var(--space-3) var(--space-4); border: 1px dashed var(--border-strong); border-radius: var(--radius-media); color: var(--text-muted); font-size: var(--text-sm); line-height: var(--leading-ui); }
 .task-receipt { display: grid; gap: var(--space-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .task-receipt p { margin: 0; }
 
@@ -132,9 +142,12 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .settings-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; padding-left: var(--space-3); }
 .settings-row[data-long] { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); }
 .settings-row[data-changed] { box-shadow: inset var(--line-width) 0 var(--selection); }
-.settings-row dt { color: var(--text-muted); font-size: var(--text-xs); line-height: var(--leading-ui); overflow-wrap: anywhere; }
+/* A parameter's name breaks between its words, and inside a word only when the word alone is wider than the column. */
+.settings-row dt { color: var(--text-muted); font-size: var(--text-xs); line-height: var(--leading-ui); overflow-wrap: break-word; }
 .settings-row dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .settings-list:has([data-changed]) .settings-row:not([data-changed]) dd { color: var(--text-muted); }
+/* A matrix's axes, one line each. */
+.matrix-lines { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 
 .trial-actions { grid-area: actions; align-self: start; display: grid; gap: var(--space-2); }
 .trial-actions-group { display: flex; flex-wrap: wrap; gap: var(--space-1); }
@@ -239,7 +252,7 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .credentials-badge { display: inline-flex; flex: none; cursor: help; }
 
 /* Settings (SP-GEVANNI-140): filmstrip's account settings, a column of sections on the Panel's color. The store
-   location's facts read as label and value rows, and a path keeps every character, breaking anywhere. */
+   location's facts read as label and value rows, and a path keeps every character, breaking after a slash. */
 .settings-page > * { max-width: var(--form-width); }
 .settings-sections { display: grid; gap: var(--space-6); }
 .settings-section { display: grid; gap: var(--space-4); min-width: 0; padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-1); }
@@ -251,7 +264,10 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .settings-facts > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
 .settings-facts dt { color: var(--text-muted); font-size: var(--text-xs); }
 .settings-facts dd { min-width: 0; margin: 0; }
-.settings-path { font-family: var(--font-data); font-size: inherit; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.settings-path { font-family: var(--font-data); font-size: inherit; font-variant-numeric: tabular-nums; }
+/* A folder name with its slash keeps its characters on one line, and the line breaks between pieces; a piece wider than
+   the line alone breaks inside. */
+.path-piece { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 .settings-unset { color: var(--text-muted); }
 .settings-waiting { box-shadow: inset var(--line-width) 0 var(--selection); }
 .settings-store-form { display: grid; gap: var(--space-3); }
@@ -286,6 +302,18 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .schema-array-content .schema-object { padding: 0; border: 0; }
 .schema-array-actions, .schema-property-actions { display: flex; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-2); }
 .ui-add-item { justify-self: start; border-style: dashed; }
+/* A stored input the field holds: a small picture when the browser still holds the chosen image, the file's
+   name over its type and short digest, and Clear at the right. */
+.stored-input { display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: var(--target); padding: var(--space-2) var(--space-1) var(--space-2) var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface-1); }
+.stored-input-preview { flex: none; width: var(--list-thumbnail-width); height: var(--list-thumbnail-width); margin-left: calc(-1 * var(--space-1)); border-radius: var(--radius-media); background: var(--surface-2); object-fit: cover; }
+.stored-input-text { display: grid; flex: 1; gap: var(--space-1); min-width: 0; line-height: var(--leading-tight); }
+.stored-input-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: var(--weight-medium); }
+/* The type keeps its place on one line with the digest, set apart by space and the digest's quieter color; the digest
+   gives way at its end when the line is short. */
+.stored-input-meta { display: flex; gap: var(--space-3); min-width: 0; color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stored-input-meta > :first-child { flex: none; }
+.stored-input-digest { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--border-strong); }
+.stored-input > .ui-button { flex: none; }
 /* Additional Settings (SP-GEVANNI-160, 161): the fields not shown first, folded under one heading the way a trial's sent
    settings fold. The heading counts the folded fields, and under it the selection line counts those changed from the
    defaults, so a changed value stays in sight while folded. The fields keep the form's own spacing when opened. */
@@ -343,7 +371,9 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 @media (width < 700px) {
   .playground, .playground[data-layout=single] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "content"; }
   .app-bar { position: sticky; top: 0; z-index: 10; gap: var(--space-2); min-height: var(--toolbar-mobile-height); padding: var(--space-2) var(--space-4) var(--space-2) var(--space-2); border-bottom: 1px solid var(--border); background: var(--stage); }
-  .app-bar .brand-product, .crumbs { display: none; }
+  .crumbs { display: none; }
+  /* The screen's name in place of the hidden breadcrumb; a long model ID takes a second line. */
+  .bar-name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; font-size: var(--text-base); font-weight: var(--weight-medium); line-height: var(--leading-tight); overflow-wrap: anywhere; }
   .menu-trigger { color: var(--text-muted); }
   .view-switch { display: flex; margin-left: auto; gap: var(--space-1); padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-control); }
   .view-switch button { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--target-small); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-muted); font-size: var(--text-sm); font-weight: var(--weight-medium); white-space: nowrap; }
@@ -355,6 +385,9 @@ h1, h2, h3 { line-height: var(--leading-tight); }
   .history-panel { padding: 0 var(--space-4) var(--space-12); }
   .history-heading { padding: var(--space-3) 0; }
   .history-heading h1 { font-size: var(--text-lg); letter-spacing: var(--tracking-ui); }
+  /* The bar names a screen of one level, so the heading that would repeat the name under it is left to assistive
+     technology; its row keeps the space between the bar and the screen's first part. */
+  .screen-heading > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .trial { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "slate" "output" "settings" "actions"; gap: var(--space-4); padding: var(--space-5) 0 var(--space-6); }
   .trial-results { grid-template-columns: minmax(0, 1fr); gap: var(--space-5) var(--space-3); }
   .trial-results:not([data-count='1']) { grid-template-columns: repeat(2, minmax(0, 1fr)); }

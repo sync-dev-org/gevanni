@@ -51,7 +51,7 @@ test('[SP-GEVANNI-88] restored nullable parameters keep nulls and typed values i
     fireEvent.click(within(editor).getByRole('button', { name: 'Export form JSON' }))
     expect(JSON.parse(await blobText(blobs[1]))).toEqual(edited)
     fireEvent.click(within(editor).getByRole('button', { name: 'Generate' }))
-    await screen.findByText('submitted', { exact: true })
+    await screen.findByRole('article', { name: / submitted$/ })
     const validate = api.mock.calls.find(([url]) => String(url).endsWith('/jobs/validate'))!
     const submit = api.mock.calls.find(([url]) => url === '/api/providers/fal/jobs')!
     expect(JSON.parse(String(validate[1]?.body))).toEqual(edited)
@@ -115,7 +115,7 @@ test('[SP-GEVANNI-90] a validated generation is submitted once and appears at th
   await screen.findByRole('textbox', { name: /^Prompt/ })
   await userEvent.type(screen.getByRole('textbox', { name: /^Prompt/ }), 'A bird')
   await userEvent.click(screen.getByRole('button', { name: 'Generate' }))
-  await screen.findByText('submitted', { exact: true })
+  await screen.findByRole('article', { name: / submitted$/ })
   const validateIndex = api.mock.calls.findIndex(([url]) => String(url).endsWith('/jobs/validate'))
   const submitIndex = api.mock.calls.findIndex(([url]) => String(url) === '/api/providers/fal/jobs')
   expect(validateIndex).toBeLessThan(submitIndex)
@@ -134,7 +134,7 @@ test('[SP-GEVANNI-89] generation waits for the selected input upload and sends t
   await act(async () => { finish(json({ input: uploadedInput, size_bytes: 5 }, 201)) })
   await waitFor(() => expect((screen.getByRole('button', { name: 'Generate' }) as HTMLButtonElement).disabled).toBe(false))
   await userEvent.click(screen.getByRole('button', { name: 'Generate' }))
-  await screen.findByText('submitted', { exact: true })
+  await screen.findByRole('article', { name: / submitted$/ })
   expect(JSON.parse(String(api.mock.calls.find(([url]) => url === '/api/providers/fal/jobs')?.[1]?.body)).parameters.image_urls).toEqual([uploadedInput])
 })
 
@@ -212,7 +212,7 @@ test('[SP-GEVANNI-92] form and trial JSON exports contain exactly the job mappin
   const editor = screen.getByRole('form', { name: 'Job editor' })
   await userEvent.click(within(editor).getByRole('button', { name: 'Export form JSON' }))
   await userEvent.click(within(editor).getByRole('button', { name: 'Generate' }))
-  await screen.findByText('submitted', { exact: true })
+  await screen.findByRole('article', { name: / submitted$/ })
   const submitted = JSON.parse(String(api.mock.calls.find(([url]) => url === '/api/providers/fal/jobs')?.[1]?.body))
   expect(JSON.parse(await blobText(blobs[0]))).toEqual(submitted)
   const saved = screen.getAllByRole('article').find(row => row.getAttribute('data-trial-id') === 'saved')!
@@ -295,7 +295,7 @@ test('[SP-GEVANNI-88] clearing an optional image list omits it from both validat
   const exported = JSON.parse(await blobText(blobs[0]))
   click.mockRestore()
   await userEvent.click(screen.getByRole('button', { name: 'Generate' }))
-  await screen.findByText('submitted', { exact: true })
+  await screen.findByRole('article', { name: / submitted$/ })
   const sent = api.mock.calls.filter(([url, init]) => String(url).includes('/jobs') && init?.method === 'POST')
   expect(sent.map(([url]) => String(url))).toEqual(['/api/providers/fal/jobs/validate', '/api/providers/fal/jobs'])
   for (const [, init] of sent) {

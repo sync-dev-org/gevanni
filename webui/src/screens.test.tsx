@@ -157,7 +157,7 @@ test('[SP-GEVANNI-128] the result page form holds the job\'s model, parameters, 
   renderAt('/jobs/stored')
   expect(await editorFor(editModel)).toBeTruthy()
   await waitFor(() => expect((screen.getByRole('textbox', { name: /^Prompt/ }) as HTMLInputElement).value).toBe('Bird'))
-  expect(screen.getByDisplayValue(uploadedInput.digest)).toBeTruthy()
+  expect(within(screen.getByRole('group', { name: 'Image Urls 1' })).getByText(uploadedInput.filename)).toBeTruthy()
   expect((screen.getByRole('spinbutton', { name: 'Iterations' }) as HTMLInputElement).value).toBe('3')
   expect((screen.getByRole('spinbutton', { name: 'Max concurrency' }) as HTMLInputElement).value).toBe('2')
   expect(JSON.parse((screen.getByRole('textbox', { name: 'Matrix axes (JSON)' }) as HTMLTextAreaElement).value)).toEqual(original.matrix_axes)
@@ -291,4 +291,87 @@ test.each([
   mockApi([trial('present')])
   renderAt(url)
   expect((await screen.findByRole('link', { name: 'Browse models' })).getAttribute('href')).toBe(models)
+})
+
+// Issue #56: a screen of one level names itself once, in its heading.
+test.each([
+  ['/', /^History/],
+  ['/models', /^Models/],
+  ['/settings', /^Settings$/],
+])('[SP-GEVANNI-128] %s, a screen of one level, shows its heading without a breadcrumb that repeats the screen\'s name', async (url, heading) => {
+  mockApi([])
+  renderAt(url)
+  expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeTruthy()
+  expect(screen.queryByRole('navigation', { name: 'Current location' })).toBeNull()
+})
+
+test('[SP-GEVANNI-128] a model page and a result page keep the breadcrumb of their provider, model and job', async () => {
+  mockApi([record('picture', 'fal', imageModel, 'image/png')])
+  renderAt(imageModelPath)
+  await editorFor(imageModel)
+  expect(within(screen.getByRole('navigation', { name: 'Current location' })).getAllByRole('listitem').map(item => item.textContent)).toEqual(['fal', imageModel])
+  cleanup()
+  renderAt('/jobs/picture')
+  await screen.findByRole('article')
+  expect(within(screen.getByRole('navigation', { name: 'Current location' })).getAllByRole('listitem').map(item => item.textContent)).toEqual(['fal', imageModel, 'Job picture'])
+})
+
+// Whether `later` comes after `earlier` in the page, as a reader meets them.
+function follows(earlier: Element, later: Element) {
+  return Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
+}
+// The bar at the top of the screen: the page's first banner, before the inspector's own header.
+const bar = () => screen.getAllByRole('banner')[0]
+// The text a narrow screen's bar shows, without its breadcrumb, which a narrow screen hides, and its view switch.
+function barName() {
+  const name = bar().cloneNode(true) as HTMLElement
+  for (const nav of name.querySelectorAll('nav')) nav.remove()
+  return name.textContent
+}
+
+test('[SP-GEVANNI-128] on a narrow screen the top page opens on its history', async () => {
+  vi.stubGlobal('innerWidth', 390)
+  mockApi([record('picture', 'fal', imageModel, 'image/png')])
+  renderAt('/')
+  await screen.findByRole('region', { name: /^History/ })
+  expect(screen.getAllByRole('button', { pressed: true }).map(button => button.textContent)).toEqual([expect.stringMatching(/^History/)])
+})
+
+test.each([
+  ['/', 'Home'],
+  ['/models', 'Models'],
+  ['/settings', 'Settings'],
+  [imageModelPath, imageModel],
+  ['/jobs/picture', imageModel],
+])('[SP-GEVANNI-135] on a narrow screen the bar names %s as “%s” in place of the brand', async (url, name) => {
+  vi.stubGlobal('innerWidth', 390)
+  mockApi([record('picture', 'fal', imageModel, 'image/png')])
+  renderAt(url)
+  await waitFor(() => expect(barName()).toBe(name))
+  expect(within(bar()).queryByRole('link', { name: 'gevanni Playground home' })).toBeNull()
+})
+
+test('[SP-GEVANNI-128] on a narrow screen the result page shows the job’s prompt before its results while Sent settings is closed, and once when it is open', async () => {
+  vi.stubGlobal('innerWidth', 390)
+  mockApi([record('picture', 'fal', imageModel, 'image/png')])
+  renderAt('/jobs/picture')
+  const entry = await screen.findByRole('article')
+  const settings = within(entry).getByRole('button', { name: /^Sent settings/ })
+  expect(settings.getAttribute('aria-expanded')).toBe('false')
+  const shown = () => within(entry).queryAllByText('A kingfisher').filter(element => !element.closest('[hidden]'))
+  expect(shown()).toHaveLength(1)
+  expect(follows(shown()[0], within(entry).getByRole('region', { name: 'Task 1' }))).toBe(true)
+  await userEvent.click(settings)
+  await waitFor(() => expect(shown()).toHaveLength(1))
+  expect(shown()[0].closest('dl')).toBeTruthy()
+})
+
+test('[SP-GEVANNI-128] the result page shows the job ID cut to the breadcrumb’s eight characters, with the whole ID in its title', async () => {
+  const id = '1c7b1c6be04f416f8cd1c4f3ef66c7f9'
+  mockApi([record(id, 'fal', imageModel, 'image/png')])
+  renderAt(`/jobs/${id}`)
+  const entry = await screen.findByRole('article')
+  expect(within(entry).queryByText(id)).toBeNull()
+  expect(within(entry).getByText('Job 1c7b1c6b').getAttribute('title')).toBe(id)
+  expect(within(screen.getByRole('navigation', { name: 'Current location' })).getByText('Job 1c7b1c6b').getAttribute('title')).toBe(id)
 })

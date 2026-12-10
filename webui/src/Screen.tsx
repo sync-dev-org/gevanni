@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigationType } from 'react-router'
-import { Brand, MenuDrawer, Sidebar } from './Menu'
+import { MenuDrawer, Sidebar } from './Menu'
 import type { ScreenState, ScreenView } from './routes'
 import { isMobile, useMobile } from './ui/mobile'
 
@@ -10,7 +10,11 @@ export type Crumb = { label: ReactNode; to?: string }
 type Switcher = { stage: ReactNode; inspector: ReactNode }
 type Props = {
   title: string
+  // Where a screen below the menu's screens sits: provider / model / job. A screen of one level (Home, Models,
+  // Settings) has none, since its heading already names it.
   crumbs?: Crumb[]
+  // The screen's name, which the bar of a narrow screen shows in place of the brand while the breadcrumb is hidden.
+  name?: ReactNode
   view?: ScreenView
   switcher?: Switcher
   onView?: (view: ScreenView) => void
@@ -19,8 +23,9 @@ type Props = {
 
 // Every screen sits beside filmstrip's sidebar, which holds the brand and the menu (SP-GEVANNI-135), and shares
 // filmstrip's asset-detail arrangement: results on the Stage at the left and an inspector on the Panel at the right.
-// Below 700px the menu opens from the bar, and the two halves share the screen while the switch in the bar chooses one.
-export function Screen({ title, crumbs, view = 'inspector', switcher, onView, children }: Props) {
+// Below 700px the menu, with the brand, opens from the bar, which names the screen; the two halves share the screen
+// while the switch in the bar chooses one.
+export function Screen({ title, crumbs, name, view = 'inspector', switcher, onView, children }: Props) {
   const { t } = useTranslation('playground')
   const mobile = useMobile()
   useEffect(() => { document.title = t('app.documentTitle', { title }) }, [title, t])
@@ -29,7 +34,7 @@ export function Screen({ title, crumbs, view = 'inspector', switcher, onView, ch
     {/* A screen without the two halves has nothing to switch, so a narrow screen shows all of it. */}
     <div className="playground" data-view={switcher ? view : undefined} data-layout={switcher ? 'split' : 'single'}>
       <header className="app-bar">
-        {mobile && <><MenuDrawer /><Brand /></>}
+        {mobile && <><MenuDrawer />{name && <span className="bar-name">{name}</span>}</>}
         {crumbs && crumbs.length > 0 && <nav className="crumbs" aria-label={t('screen.location')}><ol>
           {crumbs.map((crumb, index) => <li key={index}>{crumb.to ? <Link to={crumb.to}>{crumb.label}</Link> : <span aria-current={index === crumbs.length - 1 ? 'page' : undefined}>{crumb.label}</span>}</li>)}
         </ol></nav>}

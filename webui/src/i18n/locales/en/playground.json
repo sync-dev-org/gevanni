@@ -121,7 +121,7 @@
   "job": {
     "documentTitle": "{{model}} result",
     "loading": "Loading job…",
-    "crumb": "Job {{id}}",
+    "shortId": "Job {{id}}",
     "result": "Result",
     "modelHistory": "Model history",
     "source": "The settings this job sent. Generate them as they are or after changes to create a new job."
@@ -158,6 +158,14 @@
     "timeUnknown": "Time unknown",
     "interrupted": "Processing was interrupted. Retry to continue the unfinished tasks.",
     "task": "Task {{number}}",
+    "generating": "Generating",
+    "generatingFor": "Generating for {{elapsed}}",
+    "elapsedSeconds": "{{seconds}} s",
+    "elapsedMinutes": "{{minutes}} min {{seconds}} s",
+    "elapsedHours": "{{hours}} h {{minutes}} min",
+    "waitingForJob_one": "Waits for a free slot: this job runs {{count}} task at a time.",
+    "waitingForJob_other": "Waits for a free slot: this job runs {{count}} tasks at a time.",
+    "waitingForService": "Waits for the service to start it.",
     "destination": "Destination: {{destination}}",
     "cancellation": "Cancellation: {{status}}"
   },
@@ -190,7 +198,11 @@
     "unset": "Not set",
     "iterations": "Iterations",
     "maxConcurrency": "Max concurrency",
-    "matrixAxes": "Matrix axes"
+    "matrixAxes": "Matrix axes",
+    "matrixAxis": "{{fields}} × {{size}}: {{values}}",
+    "matrixGroup": "({{values}})",
+    "fieldSeparator": " + ",
+    "valueSeparator": ", "
   },
   "artifact": {
     "loadingJson": "Loading JSON…",

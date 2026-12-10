@@ -35,7 +35,7 @@ function ModelCheck({ provider, model }: { provider: string; model: string }) {
   if (!model) return <NotFound />
   if (providers && !known) return <NotFound message={t('notFound.provider', { provider })} />
   if (models && !models.includes(model)) return <NotFound message={t('notFound.model', { provider, model })} models={modelsPath({ query: '', providers: [provider] })} />
-  if (!models) return <Screen title={model} crumbs={[{ label: provider }, { label: <ModelName id={model} /> }]}>
+  if (!models) return <Screen title={model} crumbs={[{ label: provider }, { label: <ModelName id={model} /> }]} name={<ModelName id={model} />}>
     <main className="history-panel">{credentials(provider) === 'unknown'
       ? <div role="alert"><EmptyState icon="warning" title={t('credentials.listUnavailable')} description={t('credentials.unknownFor', { provider })} action={<Button onClick={reloadProviders}>{t('actions.reloadProviders')}</Button>} /></div>
       : error ? <p className="ui-error ui-message" role="alert">{error}</p> : <p className="ui-description" role="status">{t('model.checking')}</p>}</main>
@@ -58,7 +58,7 @@ function ModelScreen({ provider, model }: { provider: string; model: string }) {
   function restore(trial: Trial) { navigate(jobPath(trial.id), { state: { view: 'inspector' } satisfies ScreenState }) }
   async function generate() { if (await draft.generate()) show('stage') }
 
-  return <Screen title={model} crumbs={[{ label: provider }, { label: <ModelName id={model} /> }]} view={view} onView={show} switcher={{ stage: <>{t('model.history')}<HistoryCount count={count} loading={history.loading} className="view-count" /></>, inspector: t('actions.newJob') }}>
+  return <Screen title={model} crumbs={[{ label: provider }, { label: <ModelName id={model} /> }]} name={<ModelName id={model} />} view={view} onView={show} switcher={{ stage: <>{t('model.history')}<HistoryCount count={count} loading={history.loading} className="view-count" /></>, inspector: t('actions.newJob') }}>
     <main className="history-panel" aria-labelledby="history-heading">
       <div className="history-heading">
         <h1 id="history-heading">{t('model.history')}<HistoryCount count={count} loading={history.loading} className="history-count" /></h1>
@@ -69,7 +69,7 @@ function ModelScreen({ provider, model }: { provider: string; model: string }) {
       </div>
       {history.error && <p className="ui-error ui-message history-error" role="alert">{history.error}</p>}
       <SelectionRefusals selection={selection} trials={history.trials} />
-      <TrialHistory trials={history.trials} busy={history.busy} loading={history.loading} onRestore={restore} onAction={(id, action) => void history.action(id, action)} selection={selection} />
+      <TrialHistory trials={history.trials} schema={draft.schema} busy={history.busy} loading={history.loading} onRestore={restore} onAction={(id, action) => void history.action(id, action)} selection={selection} />
     </main>
     <JobEditor draft={draft} headingRef={editorHeading} onGenerate={() => void generate()} />
   </Screen>

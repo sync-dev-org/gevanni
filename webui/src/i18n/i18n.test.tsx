@@ -93,6 +93,8 @@ function dataTexts(): Set<string> {
     for (const [key, item] of Object.entries(value)) { if (!Array.isArray(value)) found.add(key); add(item) }
   }
   for (const item of [providers, falImage, falEdit, openaiDecisions, describedText, records(), failing(), settings('default', null), savedStores]) add(item)
+  // A store location shows as its folder names, each with its slash, so that the path breaks only after a slash.
+  for (const path of [settings('default', null).store_dir.active, ...savedStores]) for (const piece of path.split(/(?<=\/)/)) found.add(piece)
   // A validation issue's location, which a failure shows as the job JSON names the field. These locations hold no list
   // position, so joining them by dots gives the same name.
   for (const task of failing().tasks) for (const issue of task.error?.issues ?? []) found.add(issue.location?.join('.') ?? '')

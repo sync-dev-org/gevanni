@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useId, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from './api'
 import { dictionaryLanguages, languageName } from './i18n'
@@ -17,9 +17,9 @@ export function SettingsPage() {
   const { t } = useTranslation('playground')
   const { settings, error, reload } = useSettings()
   useEffect(() => { reload() }, [reload])
-  return <Screen title={t('settingsScreen.title')} crumbs={[{ label: t('settingsScreen.title') }]}>
+  return <Screen title={t('settingsScreen.title')} name={t('settingsScreen.title')}>
     <main className="history-panel settings-page" aria-labelledby="settings-heading">
-      <div className="history-heading"><h1 id="settings-heading">{t('settingsScreen.title')}</h1></div>
+      <div className="history-heading screen-heading"><h1 id="settings-heading">{t('settingsScreen.title')}</h1></div>
       {error
         ? <EmptyState icon="warning" title={t('settingsScreen.unavailable')} description={t('settingsScreen.unavailableDescription', { reason: error })} action={<Button onClick={reload}>{t('actions.retry')}</Button>} />
         : settings
@@ -52,6 +52,12 @@ function LanguageSetting({ language }: { language: string | null }) {
     <p id={`${id}-description`} className="ui-description">{failure ? <span className="ui-error">{failure}</span> : t('settingsScreen.languageDescription')}</p>
     {busy && <p className="ui-description" role="status">{t('settingsScreen.saving')}</p>}
   </section>
+}
+
+// A path that may break only after a slash: each folder name with its slash is one piece that stays whole on its line,
+// unless the piece alone is wider than the line. The text is the path, character for character.
+function PathText({ path }: { path: string }) {
+  return <code className="settings-path">{path.split(/(?<=\/)/).map((piece, index) => <Fragment key={index}>{index > 0 && <wbr />}<span className="path-piece">{piece}</span></Fragment>)}</code>
 }
 
 // What the next start of the service will change: nothing, the saved location, or the default when the saved one was
@@ -91,9 +97,9 @@ function StoreSetting({ store }: { store: Store }) {
       <p className="ui-description">{t('settingsScreen.storeCopy')}</p>
     </div>
     <dl className="settings-facts">
-      <div><dt>{t('settingsScreen.inUse')}</dt><dd><code className="settings-path">{store.active}</code></dd></div>
+      <div><dt>{t('settingsScreen.inUse')}</dt><dd><PathText path={store.active} /></dd></div>
       <div><dt>{t('settingsScreen.chosenBy')}</dt><dd>{t(`settingsScreen.sources.${store.source}`)}</dd></div>
-      <div><dt>{t('settingsScreen.saved')}</dt><dd>{store.saved === null ? <span className="settings-unset">{t('settingsScreen.notSaved')}</span> : <code className="settings-path">{store.saved}</code>}</dd></div>
+      <div><dt>{t('settingsScreen.saved')}</dt><dd>{store.saved === null ? <span className="settings-unset">{t('settingsScreen.notSaved')}</span> : <PathText path={store.saved} />}</dd></div>
     </dl>
     {store.source === 'option' && <p className="ui-message ui-warning">{t('settingsScreen.optionWins')}</p>}
     {waiting && <p className="ui-message ui-notice settings-waiting" role="status">{t(waiting === 'saved' ? 'settingsScreen.waitingSaved' : 'settingsScreen.waitingDefault')}</p>}

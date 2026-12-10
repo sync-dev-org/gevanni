@@ -8,5 +8,6 @@ export default defineConfig({
     host: '127.0.0.1',
     proxy: { '/api': { target: 'http://127.0.0.1:8000', changeOrigin: false } },
   },
-  test: { environment: 'jsdom', setupFiles: ['src/testSetup.ts'] },
+  // Tests read a stylesheet's text through `?raw`; the stylesheets the screens import stay out of the tests.
+  test: { environment: 'jsdom', setupFiles: ['src/testSetup.ts'], css: { include: [/\.css\?raw$/] } },
 })

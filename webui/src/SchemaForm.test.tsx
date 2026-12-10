@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
@@ -369,13 +369,13 @@ test('[SP-GEVANNI-89] scalar and array input descriptors survive other edits and
   await userEvent.type(screen.getByRole('textbox', { name: 'Prompt' }), '!')
   expect(onChange).toHaveBeenLastCalledWith({ image: uploadedInput, prompt: 'Bird!', image_urls: [uploadedInput] })
   const message = screen.getByText('Stored input digest is missing')
-  expect(message.closest('.schema-field')?.querySelector('input')).toBe(screen.getByRole('textbox', { name: 'Image' }))
+  expect(message.closest('.schema-field')?.contains(screen.getByRole('group', { name: 'Image' }))).toBe(true)
 })
 
 test('[SP-GEVANNI-89] clearing a nullable input descriptor returns null', async () => {
   const items = ((falEdit as RJSFSchema).properties!.image_urls as RJSFSchema).items as RJSFSchema
   render(<EditingForm schema={{ type: 'object', properties: { image: { title: 'Image', anyOf: [...items.anyOf!, { type: 'null' }], default: null } } }} initial={{ image: uploadedInput }} />)
-  await userEvent.clear(screen.getByRole('textbox', { name: 'Image' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Clear Image' }))
   expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toEqual({ image: null })
 })
 
@@ -564,7 +564,7 @@ test('[SP-GEVANNI-88] [SP-GEVANNI-98] [SP-GEVANNI-161] folding and opening Addit
   const trigger = additionalSettings()
   await userEvent.click(trigger)
   expect(screen.getByTestId('parameters').textContent).toBe(before)
-  expect((screen.getByRole('textbox', { name: 'Target Audio Url' }) as HTMLInputElement).value).toBe(uploadedInput.digest)
+  expect(within(screen.getByRole('group', { name: 'Target Audio Url' })).getByText(uploadedInput.filename)).toBeTruthy()
   await userEvent.type(screen.getByRole('spinbutton', { name: 'Seed' }), '7')
   await userEvent.click(trigger)
   expect(trigger.getAttribute('aria-expanded')).toBe('false')
@@ -602,4 +602,41 @@ test('[SP-GEVANNI-161] a schema with neither required nor important fields shows
   expect(screen.queryByRole('button', { name: /Additional Settings/ })).toBeNull()
   for (const title of ['Prompt', 'Seed', 'Sync Mode']) expect(folded(fieldName(title)), title).toBe(false)
   expect(follows(fieldName('Prompt'), fieldName('Seed')) && follows(fieldName('Seed'), fieldName('Sync Mode'))).toBe(true)
+})
+
+test('[SP-GEVANNI-89] an uploaded input shows its file name and MIME type, with its digest shortened, and keeps the descriptor as its value', () => {
+  render(<EditingForm schema={{ type: 'object', properties: { image_url: storedInput('Image') } }} initial={{ image_url: uploadedInput }} />)
+  const input = screen.getByRole('group', { name: 'Image' })
+  expect(within(input).getByText('reference.png')).toBeTruthy()
+  expect(within(input).getByText('image/png')).toBeTruthy()
+  expect(screen.queryByDisplayValue(uploadedInput.digest)).toBeNull()
+  expect(screen.queryByText(uploadedInput.digest)).toBeNull()
+  expect(within(input).getByTitle(uploadedInput.digest).textContent).toBe(`${uploadedInput.digest.slice(0, 15)}…`)
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).image_url).toEqual(uploadedInput)
+})
+
+test('[SP-GEVANNI-89] an uploaded input in a list goes by the list’s title and its place, not by an internal name', () => {
+  const second = { digest: `sha256:${'b'.repeat(64)}`, filename: 'second.jpg', mime_type: 'image/jpeg' }
+  render(<EditingForm schema={{ type: 'object', required: ['image_urls'], properties: { image_urls: (falEdit as RJSFSchema).properties!.image_urls } }} initial={{ image_urls: [uploadedInput, second] }} />)
+  expect(within(screen.getByRole('group', { name: 'Image Urls 1' })).getByText('reference.png')).toBeTruthy()
+  expect(within(screen.getByRole('group', { name: 'Image Urls 2' })).getByText('second.jpg')).toBeTruthy()
+  expect(screen.queryByText(/^(image_urls|Image Urls)-\d$/)).toBeNull()
+  expect(screen.queryByLabelText(/(image_urls|Image Urls)-\d/)).toBeNull()
+  expect(screen.getByLabelText('Replace file for Image Urls 2')).toBeTruthy()
+})
+
+test('[SP-GEVANNI-89] an image chosen and uploaded shows as a small picture the browser makes from the file, with no other request to the service', async () => {
+  const api = vi.fn(async (_url: string, _init?: RequestInit) => json({ input: uploadedInput, size_bytes: 5 }, 201))
+  vi.stubGlobal('fetch', api)
+  const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:chosen')
+  try {
+    render(<EditingForm schema={{ type: 'object', properties: { image_url: storedInput('Image') } }} />)
+    const file = new File(['image'], 'reference.png', { type: 'image/png' })
+    await userEvent.upload(screen.getByLabelText('Upload file for Image'), file)
+    const input = await screen.findByRole('group', { name: 'Image' })
+    expect(within(input).getByText('reference.png')).toBeTruthy()
+    await waitFor(() => expect(input.querySelector('img')?.getAttribute('src')).toBe('blob:chosen'))
+    expect(objectUrl).toHaveBeenCalledWith(file)
+    expect(api.mock.calls.map(([url]) => url)).toEqual(['/api/uploads'])
+  } finally { objectUrl.mockRestore(); vi.unstubAllGlobals() }
 })

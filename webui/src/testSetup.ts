@@ -25,4 +25,7 @@ globalThis.ResizeObserver = class {
   observe() {} unobserve() {} disconnect() {}
 }
 HTMLElement.prototype.scrollIntoView = () => {}
+// jsdom makes no object URLs; the form makes one to show an image chosen for upload.
+URL.createObjectURL ??= () => 'blob:jsdom'
+URL.revokeObjectURL ??= () => {}
 window.scrollTo = () => {}

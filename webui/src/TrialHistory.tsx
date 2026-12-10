@@ -1,7 +1,11 @@
+import { useEffect, useState } from 'react'
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
+import type { RJSFSchema } from '@rjsf/utils'
 import { Link } from 'react-router'
 import { ArtifactView } from './ArtifactView'
 import { FailureMessage } from './Failure'
+import { JobId } from './JobId'
 import { TrialSettings, formatValue } from './TrialSettings'
 import { exportJob } from './download'
 import { formatDate, formatTime } from './i18n/format'
@@ -10,12 +14,16 @@ import type { Job, Task, Trial } from './types'
 import { Button } from './ui/Button'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 import { EmptyState, StatusBadge } from './ui/Display'
+import { isMobile } from './ui/mobile'
+import { Progress } from './ui/Progress'
 import { jobPath } from './routes'
 import { Selectable, type Selection } from './HistorySelection'
 import type { Operation } from './useTrials'
 
 type Props = {
   trials: Trial[]
+  // The model's parameter schema, whose titles name the sent settings as the form names its fields.
+  schema?: RJSFSchema
   busy: string[]
   loading: boolean
   onRestore: (trial: Trial) => void
@@ -28,26 +36,49 @@ function previousJob(trials: Trial[], index: number): Job | undefined {
   return trials.slice(index + 1).find(older => older.job && older.provider === trial.provider && older.job.app_id === trial.job?.app_id)?.job
 }
 
-export function TrialHistory({ trials, busy, loading, onRestore, onAction, selection }: Props & { selection?: Selection }) {
+export function TrialHistory({ trials, schema, busy, loading, onRestore, onAction, selection }: Props & { selection?: Selection }) {
   const { t } = useTranslation('playground')
   if (!trials.length) return <div className="trial-history" aria-busy={loading}>
     <EmptyState title={loading ? t('model.loading') : t('model.empty')} description={t('model.emptyDescription')} />
   </div>
   return <div className="trial-history" aria-busy={loading}>
-    {trials.map((trial, index) => <Selectable key={trial.id} selection={selection} trial={trial}><TrialEntry trial={trial} previous={previousJob(trials, index)} busy={busy.includes(trial.id)} linked onRestore={() => onRestore(trial)} onAction={operation => onAction(trial.id, operation)} /></Selectable>)}
+    {trials.map((trial, index) => <Selectable key={trial.id} selection={selection} trial={trial}><TrialEntry trial={trial} schema={schema} previous={previousJob(trials, index)} busy={busy.includes(trial.id)} linked onRestore={() => onRestore(trial)} onAction={operation => onAction(trial.id, operation)} /></Selectable>)}
   </div>
 }
 
 // The job states in which the service may still be working on a task: processing, or interrupted by a restart.
 function cancellable(status: string) { return status === 'running' || status === 'interrupted' }
 
-type EntryProps = { trial: Trial; previous?: Job; busy: boolean; linked?: boolean; onRestore: () => void; onAction: (operation: Operation) => void }
+// The task states in which the service is generating; a task waits for a free slot in `waiting` (SP-GEVANNI-90).
+const GENERATING = ['running', 'in_progress']
+// A job runs at most its `max_concurrency` tasks at a time, 8 when it does not say (SP-GEVANNI-88).
+const DEFAULT_CONCURRENCY = 8
+
+// Why a task of a processing job waits: the job already runs as many tasks as it allows at a time, or the service, whose
+// own limit spans every job, has not started it yet.
+function waitReason(trial: Trial, t: TFunction<'playground'>) {
+  const limit = trial.job?.max_concurrency ?? DEFAULT_CONCURRENCY
+  const generating = trial.tasks.filter(task => GENERATING.includes(task.status)).length
+  return generating >= limit ? t('trial.waitingForJob', { count: limit }) : t('trial.waitingForService')
+}
+
+type EntryProps = { trial: Trial; schema?: RJSFSchema; previous?: Job; busy: boolean; linked?: boolean; onRestore: () => void; onAction: (operation: Operation) => void }
+
+// The prompt the job sent, when it sent one as text.
+function promptOf(job?: Job) {
+  const prompt = job?.parameters.prompt
+  return typeof prompt === 'string' && prompt.trim() ? prompt : ''
+}
 
 // One job: its slate, results, sent settings and operations. `linked` adds the way to its result page (SP-GEVANNI-128).
-export function TrialEntry({ trial, previous, busy, linked, onRestore, onAction }: EntryProps) {
+// The sent settings are open beside the result on wide screens; on phones the result comes first and the settings open
+// on request. While they are closed, the slate shows the first lines of the prompt, so the prompt is always in sight.
+export function TrialEntry({ trial, schema, previous, busy, linked, onRestore, onAction }: EntryProps) {
   const { t } = useTranslation('playground')
   const statusLabel = useStatusLabel()
+  const [settingsOpen, setSettingsOpen] = useState(() => !isMobile())
   const model = trial.job?.app_id ?? trial.model
+  const prompt = promptOf(trial.job)
   return <article className="trial" data-trial-id={trial.id} data-status={trial.status} aria-label={`${model} ${trial.id}`}>
     <header className="trial-slate">
       <div className="trial-when">
@@ -55,13 +86,14 @@ export function TrialEntry({ trial, previous, busy, linked, onRestore, onAction 
         {trial.accepted_at ? <time dateTime={trial.accepted_at}><span className="trial-time">{formatTime(trial.accepted_at)}</span>{' '}<span className="trial-date">{formatDate(trial.accepted_at)}</span></time> : <span className="trial-date">{t('trial.timeUnknown')}</span>}
       </div>
       <h3 className="trial-model">{model}</h3>
-      <p className="trial-meta"><span>{trial.provider}</span><span className="trial-id">{trial.id}</span></p>
+      {!settingsOpen && prompt && <p className="trial-prompt">{prompt}</p>}
+      <p className="trial-meta"><span>{trial.provider}</span><JobId id={trial.id} className="trial-id" /></p>
     </header>
     <div className="trial-output">
       {trial.status === 'interrupted' && <p className="ui-notice ui-message">{t('trial.interrupted')}</p>}
-      <div className="trial-results" data-count={trial.tasks.length}>{trial.tasks.map(task => <TaskResult key={task.number} task={task} pending={trial.status === 'running'} />)}</div>
+      <div className="trial-results" data-count={trial.tasks.length}>{trial.tasks.map(task => <TaskResult key={task.number} task={task} pending={trial.status === 'running'} waitReason={waitReason(trial, t)} />)}</div>
     </div>
-    {trial.job && <TrialSettings job={trial.job} previous={previous} />}
+    {trial.job && <TrialSettings job={trial.job} schema={schema} previous={previous} open={settingsOpen} onOpenChange={setSettingsOpen} />}
     <footer className="trial-actions">
       <div className="trial-actions-group">
         {linked && <Button size="small" render={<Link to={jobPath(trial.id)} />}>{t('actions.openResult')}</Button>}
@@ -81,17 +113,53 @@ export function TrialEntry({ trial, previous, busy, linked, onRestore, onAction 
   </article>
 }
 
-function TaskResult({ task, pending }: { task: Task; pending: boolean }) {
+// The current time, read again each second while `ticking`.
+function useNow(ticking: boolean) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!ticking) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [ticking])
+  return now
+}
+
+function elapsedText(milliseconds: number, t: TFunction<'playground'>) {
+  const total = Math.max(0, Math.floor(milliseconds / 1000))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor(total / 60) % 60
+  const seconds = total % 60
+  if (hours) return t('trial.elapsedHours', { hours, minutes })
+  return minutes ? t('trial.elapsedMinutes', { minutes, seconds }) : t('trial.elapsedSeconds', { seconds })
+}
+
+// A task the service is generating: how long its latest attempt has run, over a progress line that claims no amount,
+// since providers report no share of the work done.
+function TaskProgress({ startedAt }: { startedAt?: string | null }) {
+  const { t } = useTranslation('playground')
+  const start = startedAt ? Date.parse(startedAt) : NaN
+  const now = useNow(Number.isFinite(start))
+  const elapsed = Number.isFinite(start) ? elapsedText(now - start, t) : ''
+  return <div className="task-progress">
+    <p className="task-progress-text"><span>{t('trial.generating')}</span>{elapsed && <span className="task-elapsed">{elapsed}</span>}</p>
+    <Progress label={t('trial.generating')} valueText={elapsed ? t('trial.generatingFor', { elapsed }) : t('trial.generating')} />
+  </div>
+}
+
+// `pending` says the service is working on the task's job; `waitReason` is why a waiting task of it waits.
+function TaskResult({ task, pending, waitReason }: { task: Task; pending: boolean; waitReason: string }) {
   const { t } = useTranslation('playground')
   const statusLabel = useStatusLabel()
-  const waiting = pending && !task.artifacts.length && !task.error
+  const generating = pending && GENERATING.includes(task.status) && !task.artifacts.length && !task.error
+  const waiting = pending && task.status === 'waiting'
   return <section className="task" aria-label={t('trial.task', { number: task.number })}>
     <div className="task-caption">
       <span className="task-name">{t('trial.task', { number: task.number })}</span>
       {task.label && Object.entries(task.label).map(([key, value]) => <span key={key} className="task-label">{key}: {formatValue(value, t('settings.unset'))}</span>)}
       <span className="task-status" data-tone={statusTone(task.status)}>{statusLabel(task.status)}</span>
     </div>
-    {waiting && <div className="task-placeholder" aria-hidden />}
+    {generating && <TaskProgress startedAt={task.attempts?.at(-1)?.started_at} />}
+    {waiting && <p className="task-waiting">{waitReason}</p>}
     {task.artifacts.map(artifact => 'digest' in artifact
       ? <ArtifactView key={artifact.number} artifact={artifact} />
       : <div key={artifact.number} className="task-receipt"><p>{t('trial.destination', { destination: artifact.receipt.destination })}</p><pre>{JSON.stringify(artifact.receipt.metadata, null, 2)}</pre></div>)}

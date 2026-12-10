@@ -9,8 +9,10 @@ const labels = {
   storage_failed: 'status.storage_failed', record_failed: 'status.record_failed',
 } as const
 // Colors follow filmstrip's status roles: green for results, straw for states that need a decision, danger for failures.
+// Processing, waiting and never sent read apart: processing in the progress color, waiting in the quiet
+// pending color, and a task the service never sent as a hollow mark.
 const tones: Record<string, StatusTone> = {
-  running: 'processing', in_progress: 'processing', waiting: 'processing',
+  running: 'processing', in_progress: 'processing', waiting: 'pending', not_submitted: 'unsent',
   completed: 'ready', finished: 'ready',
   partial_failure: 'expired', interrupted: 'expired', incomplete: 'expired',
   failed: 'failed', rejected: 'failed', storage_failed: 'failed', record_failed: 'failed',

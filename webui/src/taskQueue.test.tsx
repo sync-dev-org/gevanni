@@ -49,7 +49,7 @@ test('[SP-GEVANNI-88] matrix edits preserve typed axes and reject invalid JSON b
   const axes = { mode: 'cartesian', axes: [{ field: 'prompt', values: ['One', 'Two', null] }] }
   fireEvent.change(field, { target: { value: JSON.stringify(axes) } })
   await userEvent.click(screen.getByRole('button', { name: 'Generate' }))
-  await screen.findByText('submitted', { exact: true })
+  await screen.findByRole('article', { name: / submitted$/ })
   const sent = api.mock.calls.find(([url]) => url === '/api/providers/fal/jobs')
   expect(JSON.parse(String(sent?.[1]?.body)).matrix_axes).toEqual(axes)
 })

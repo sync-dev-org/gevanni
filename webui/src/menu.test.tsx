@@ -54,10 +54,11 @@ test('[SP-GEVANNI-135] on a phone the menu opens from the bar, and choosing a sc
   renderAt(imageModelPath)
   await screen.findByRole('form', { name: 'Job editor' })
   expect(screen.queryByRole('navigation', { name: 'Menu' })).toBeNull()
-  expect(screen.getByRole('link', { name: 'gevanni Playground home' }).getAttribute('href')).toBe('/')
 
+  // The bar names the screen; the brand, a way home, is in the menu.
   await userEvent.click(screen.getByRole('button', { name: 'Open menu' }))
   const nav = await screen.findByRole('navigation', { name: 'Menu' })
+  expect(screen.getByRole('link', { name: 'gevanni Playground home' }).getAttribute('href')).toBe('/')
   expect(marked(nav)).toEqual(['Models'])
   await userEvent.click(within(nav).getByRole('link', { name: 'Settings' }))
   expect(window.location.pathname).toBe('/settings')

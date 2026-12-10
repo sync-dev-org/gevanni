@@ -1,10 +1,10 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Input } from '@base-ui/react/input'
 import { Checkbox } from '@base-ui/react/checkbox'
 import { Collapsible } from '@base-ui/react/collapsible'
 import { Field } from '@base-ui/react/field'
-import { getInputProps, getSchemaType, findSchemaDefinition, canExpand, replaceStringParameters, ADDITIONAL_PROPERTY_FLAG, TranslatableString, type RJSFSchema, type WidgetProps, type FieldProps, type FieldTemplateProps, type ObjectFieldTemplateProps, type ObjectFieldTemplatePropertyType, type ArrayFieldTemplateProps, type ArrayFieldItemTemplateProps, type ErrorSchema, type WrapIfAdditionalTemplateProps, type Experimental_DefaultFormStateBehavior } from '@rjsf/utils'
+import { getInputProps, getSchemaType, findSchemaDefinition, canExpand, replaceStringParameters, ADDITIONAL_PROPERTY_FLAG, TranslatableString, type FieldPathList, type RJSFSchema, type WidgetProps, type FieldProps, type FieldTemplateProps, type ObjectFieldTemplateProps, type ObjectFieldTemplatePropertyType, type ArrayFieldTemplateProps, type ArrayFieldItemTemplateProps, type ErrorSchema, type WrapIfAdditionalTemplateProps, type Experimental_DefaultFormStateBehavior } from '@rjsf/utils'
 import Form, { getDefaultRegistry } from '@rjsf/core'
 import validator from '@rjsf/validator-ajv8'
 import { request, errorMessage } from './api'
@@ -15,6 +15,7 @@ import { InfoPopover } from './ui/InfoPopover'
 import { rangeOf, RangeWidget } from './RangeField'
 import type { InputDescriptor } from './types'
 import type { UiSchema } from '@rjsf/utils'
+import type { TFunction } from 'i18next'
 
 export type Parameters = Record<string, unknown>
 export type SchemaFormProps = {
@@ -103,16 +104,53 @@ const helpText = (id: string, text: string | undefined) => text ? <span id={`${i
 // The (i) of a field of several types, which its selector draws after the name the selector goes by (SelectWidget).
 const UnionInfo = createContext<ReactNode>(null)
 
+// rjsf names a list's item after the list and the item's place, `Image Urls-1` and `image_urls-0`. A stored input in a
+// list goes by the list's title and the item's number instead, `Image Urls 1`.
+function itemName(label: string, path: FieldPathList, t: TFunction<'schemaForm'>) {
+  const index = path.at(-1)
+  if (typeof index !== 'number') return label
+  const suffix = [`-${index + 1}`, `-${index}`].find(ending => label.endsWith(ending))
+  return suffix ? t('itemOf', { title: label.slice(0, -suffix.length), number: index + 1 }) : label
+}
+
+// The object URL of an image file the browser holds, made while it is shown and revoked after.
+function useImageUrl(file: File | null) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!file?.type.startsWith('image/')) { setUrl(null); return }
+    const made = URL.createObjectURL(file)
+    setUrl(made)
+    return () => URL.revokeObjectURL(made)
+  }, [file])
+  return url
+}
+
+// A stored input (SP-GEVANNI-106) that the field holds, as the person knows it: its file's name and type. The digest that
+// names its bytes in the store is cut short, whole in the title. The image the person chose for it in this form, when
+// the browser still holds it, shows as a small picture; nothing is read from the service to show it.
+function StoredInput({ id, label, descriptor, preview, disabled, onClear }: { id: string; label: string; descriptor: InputDescriptor; preview: string | null; disabled?: boolean; onClear: () => void }) {
+  const { t } = useTranslation('schemaForm')
+  return <div id={id} className="stored-input" role="group" aria-label={label} aria-describedby={`${id}-help ${id}-error`}>
+    {preview && <img className="stored-input-preview" src={preview} alt="" />}
+    <span className="stored-input-text">
+      <span className="stored-input-name">{descriptor.filename}</span>
+      <span className="stored-input-meta"><span>{descriptor.mime_type}</span><span className="stored-input-digest" title={descriptor.digest}>{t('digestShort', { digest: descriptor.digest.slice(0, 15) })}</span></span>
+    </span>
+    <Button size="small" variant="ghost" disabled={disabled} aria-label={t('clearFor', { label })} onClick={onClear}>{t('clear')}</Button>
+  </div>
+}
+
 function DescriptorField(props: FieldProps) {
   const { t } = useTranslation('schemaForm')
   const { schema, formData, fieldPathId, onChange, registry, name } = props
+  const label = itemName(schema.title ?? props.title ?? name, fieldPathId.path, t)
   const array = schema.anyOf?.find(option => typeof option === 'object' && option.type === 'array') as RJSFSchema | undefined
   const many = Array.isArray(formData)
   const nullable = schema.anyOf?.some(option => typeof option === 'object' && option.type === 'null')
   const nestedErrors = Object.entries(props.errorSchema ?? {}).flatMap(([key, value]) => key === '__errors' ? [] : messages(value))
   return <>
     {array && <Select id={`${fieldPathId.$id}_format`} label={t('format', { label: schema.title ?? name })} value={many ? 'many' : 'single'} options={[{ value: 'single', label: t('file') }, { value: 'many', label: t('files') }]} onValueChange={next => onChange(next === 'many' ? [] : undefined, fieldPathId.path)} disabled={props.disabled || props.readonly} descriptionId={`${fieldPathId.$id}-help`} />}
-    {many && array ? <DefaultArrayField {...props} schema={array} uiSchema={inputFields(array, t('unset'), registry.rootSchema)} /> : <TextWidget id={fieldPathId.$id} name={name} label={schema.title ?? name} value={formData} required={props.required} disabled={props.disabled} readonly={props.readonly} autofocus={props.autofocus} schema={{ type: nullable ? ['string', 'null'] : 'string' }} options={{ storedInput: true }} registry={registry} onChange={next => onChange(next, fieldPathId.path)} onBlur={props.onBlur} onFocus={props.onFocus} rawErrors={[...(props.rawErrors ?? []), ...nestedErrors]} />}
+    {many && array ? <DefaultArrayField {...props} schema={array} uiSchema={inputFields(array, t('unset'), registry.rootSchema)} /> : <TextWidget id={fieldPathId.$id} name={name} label={label} value={formData} required={props.required} disabled={props.disabled} readonly={props.readonly} autofocus={props.autofocus} schema={{ type: nullable ? ['string', 'null'] : 'string' }} options={{ storedInput: true }} registry={registry} onChange={next => onChange(next, fieldPathId.path)} onBlur={props.onBlur} onFocus={props.onFocus} rawErrors={[...(props.rawErrors ?? []), ...nestedErrors]} />}
     {!many && nestedErrors.map((message, index) => <p className="ui-error" role="alert" key={index}>{message}</p>)}
   </>
 }
@@ -137,6 +175,8 @@ function TextWidget(props: WidgetProps) {
   const { t } = useTranslation('schemaForm')
   const { id, label, value, onChange, onBlur, onFocus, schema, disabled, readonly, rawErrors } = props
   const [uploadError, setUploadError] = useState('')
+  // The file last uploaded through this field, and the stored input the service made of it.
+  const [chosen, setChosen] = useState<{ digest: string; file: File } | null>(null)
   const { uploadingId, onUploadStateChange } = props.registry.formContext as Pick<SchemaFormProps, 'uploadingId' | 'onUploadStateChange'>
   const uploading = uploadingId === id
   const type = getSchemaType(schema)
@@ -152,14 +192,18 @@ function TextWidget(props: WidgetProps) {
       const body = new FormData()
       body.append('file', file)
       const result = await request<{ input: InputDescriptor; size_bytes: number }>('/api/uploads', { method: 'POST', body })
+      setChosen({ digest: result.input.digest, file })
       onChange(result.input)
     } catch (error) {
       setUploadError(errorMessage(error))
     } finally { onUploadStateChange?.(null) }
   }
+  const preview = useImageUrl(descriptor && chosen?.digest === descriptor.digest ? chosen.file : null)
   return <>
-    <Input {...inputProps} render={!numeric && !storedInput && multiLine(schema) ? <textarea rows={4} /> : undefined} id={id} className="ui-input" value={descriptor?.digest ?? value ?? ''} disabled={disabled || uploading} readOnly={readonly || schema.const !== undefined} aria-label={label} aria-invalid={Boolean(rawErrors?.length) || undefined} aria-describedby={`${id}-help ${id}-error`} onChange={event => onChange(event.target.value === '' ? empty : numeric ? Number(event.target.value) : descriptor && event.target.value.startsWith('sha256:') ? { ...descriptor, digest: event.target.value } : event.target.value)} onBlur={event => onBlur(id, event.target.value)} onFocus={event => onFocus(id, event.target.value)} />
-    {storedInput && <label className="ui-upload"><Icon name="upload" />{uploading ? t('uploading') : t('upload')}<input type="file" disabled={disabled || readonly || uploading} aria-label={t('uploadFor', { label })} aria-describedby={`${id}-help`} onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = '' }} /></label>}
+    {descriptor
+      ? <StoredInput id={id} label={label} descriptor={descriptor} preview={preview} disabled={disabled || readonly || uploading} onClear={() => onChange(empty)} />
+      : <Input {...inputProps} render={!numeric && !storedInput && multiLine(schema) ? <textarea rows={4} /> : undefined} id={id} className="ui-input" value={value ?? ''} disabled={disabled || uploading} readOnly={readonly || schema.const !== undefined} aria-label={label} aria-invalid={Boolean(rawErrors?.length) || undefined} aria-describedby={`${id}-help ${id}-error`} onChange={event => onChange(event.target.value === '' ? empty : numeric ? Number(event.target.value) : event.target.value)} onBlur={event => onBlur(id, event.target.value)} onFocus={event => onFocus(id, event.target.value)} />}
+    {storedInput && <label className="ui-upload"><Icon name="upload" />{uploading ? t('uploading') : descriptor ? t('replace') : t('upload')}<input type="file" disabled={disabled || readonly || uploading} aria-label={t(descriptor ? 'replaceFor' : 'uploadFor', { label })} aria-describedby={`${id}-help`} onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = '' }} /></label>}
     {uploadError && <p className="ui-error" role="alert">{uploadError}</p>}
   </>
 }
@@ -197,7 +241,9 @@ function CheckboxWidget(props: WidgetProps) {
 }
 
 function FieldTemplate(props: FieldTemplateProps) {
-  const { id, hidden, label, children, rawErrors, help, schema, uiSchema } = props
+  const { t } = useTranslation('schemaForm')
+  const { id, hidden, children, rawErrors, help, schema, uiSchema } = props
+  const label = uiSchema?.['ui:field'] === DescriptorField ? itemName(props.label, props.fieldPathId.path, t) : props.label
   if (hidden) return <div hidden>{children}</div>
   const type = getSchemaType(schema)
   const container = type === 'object' || type === 'array'

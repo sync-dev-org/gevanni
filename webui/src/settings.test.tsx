@@ -207,3 +207,20 @@ test('[SP-GEVANNI-140] with a service that has no settings API, Settings says it
   expect(await screen.findByRole('region', { name: /^History/ })).toBeTruthy()
   expect(document.documentElement.lang).toBe('en')
 })
+
+test('[SP-GEVANNI-140] a store location may break only after a slash, so that no folder name is split across lines', async () => {
+  const active = '/Users/alex/Projects/gevanni-store/run-20261209T195145+0900/media/store'
+  const saved = '/Volumes/media/digestore'
+  settingsService(store('settings', active, saved))
+  renderAt('/settings')
+  const section = await storeSection()
+  await waitFor(() => expect(fact(section, 'In use')).toBe(active))
+  for (const [name, path] of [['In use', active], ['Saved', saved]]) {
+    const code = [...section.querySelectorAll('dt')].find(term => term.textContent === name)!.nextElementSibling!.querySelector('code')!
+    // Each folder name with its slash is one piece, and a break may come only between pieces.
+    const pieces = [...code.children].filter(child => child.tagName !== 'WBR')
+    expect(pieces.map(piece => piece.textContent)).toEqual(path.split(/(?<=\/)/))
+    expect([...code.children].map(child => child.tagName === 'WBR')).toEqual(pieces.flatMap((_, index) => index ? [true, false] : [false]))
+    expect(code.textContent).toBe(path)
+  }
+})

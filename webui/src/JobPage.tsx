@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { JobEditor } from './JobEditor'
+import { JobId } from './JobId'
 import { ModelName } from './ModelName'
 import { NotFound } from './NotFound'
 import { jobPath, modelPath, type ScreenState } from './routes'
@@ -23,7 +24,7 @@ function JobScreen({ id }: { id: string }) {
   const history = useTrials({ job: id })
   const trial = history.trials[0]
   if (history.missing) return <NotFound message={t('notFound.job', { id })} />
-  if (!trial) return <Screen title={id} crumbs={[{ label: id }]}>
+  if (!trial) return <Screen title={id} crumbs={[{ label: <JobId id={id} className="crumb-id" /> }]}>
     <main className="history-panel">{history.error ? <p className="ui-error ui-message" role="alert">{history.error}</p> : <p className="ui-description" role="status">{t('job.loading')}</p>}</main>
   </Screen>
   return <JobResult trial={trial} history={history} />
@@ -54,7 +55,7 @@ function JobResult({ trial, history }: { trial: Trial; history: ReturnType<typeo
     if (await history.action(trial.id, operation) && operation === 'delete' && mounted.current) navigate(back, { replace: true })
   }
 
-  return <Screen title={t('job.documentTitle', { model })} crumbs={[{ label: trial.provider }, { label: <ModelName id={model} />, to: back }, { label: <span className="crumb-id" title={trial.id}>{t('job.crumb', { id: trial.id.slice(0, 8) })}</span> }]} view={view} onView={show} switcher={{ stage: t('job.result'), inspector: t('actions.newJob') }}>
+  return <Screen title={t('job.documentTitle', { model })} crumbs={[{ label: trial.provider }, { label: <ModelName id={model} />, to: back }, { label: <JobId id={trial.id} className="crumb-id" /> }]} name={<ModelName id={model} />} view={view} onView={show} switcher={{ stage: t('job.result'), inspector: t('actions.newJob') }}>
     <main className="history-panel job-result" aria-labelledby="result-heading">
       <div className="history-heading">
         <h1 id="result-heading">{t('job.result')}</h1>
@@ -62,7 +63,7 @@ function JobResult({ trial, history }: { trial: Trial; history: ReturnType<typeo
       </div>
       {history.error && <p className="ui-error ui-message history-error" role="alert">{history.error}</p>}
       <div className="trial-history" aria-busy={history.loading}>
-        <TrialEntry trial={trial} busy={history.busy.includes(trial.id)} onRestore={restore} onAction={operation => void act(operation)} />
+        <TrialEntry trial={trial} schema={draft.schema} busy={history.busy.includes(trial.id)} onRestore={restore} onAction={operation => void act(operation)} />
       </div>
     </main>
     <JobEditor draft={draft} headingRef={editorHeading} onGenerate={() => void draft.generate()} source={t('job.source')} />

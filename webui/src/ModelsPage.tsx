@@ -65,9 +65,9 @@ export function ModelsPage() {
     setFilter({ ...filter, providers: (providers ?? []).filter(item => chosen.includes(item)) })
   }
 
-  return <Screen title={t('models.title')} crumbs={[{ label: t('models.title') }]}>
+  return <Screen title={t('models.title')} name={t('models.title')}>
     <main className="history-panel models-page" aria-labelledby="models-heading">
-      <div className="history-heading">
+      <div className="history-heading screen-heading">
         <h1 id="models-heading">{t('models.title')}{' '}{loaded && <span className="history-count">{total}</span>}</h1>
       </div>
       <div className="models-filters">
