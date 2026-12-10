@@ -81,11 +81,15 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .trial-when time { display: inline-flex; align-items: baseline; gap: var(--space-2); }
 .trial-time { font-size: var(--text-sm); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
 .trial-date { color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-.trial-model { margin: 0; font-size: var(--text-lg); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+/* The slate's heading: the first line of the prompt, cut short after two lines, or the model when the job sent no prompt
+   text, with the job menu's "…" beside it, centred on its first line. The small line under it names the model, the
+   provider and the job. */
+.trial-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); }
+.trial-heading > .ui-icon-button { margin: calc((var(--text-lg) * var(--leading-tight) - var(--target-small)) / 2) calc(-1 * var(--space-1)) 0 0; }
+.trial-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 0; font-size: var(--text-lg); font-weight: var(--weight-medium); line-height: var(--leading-tight); overflow-wrap: anywhere; }
 .trial-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; color: var(--text-muted); font-size: var(--text-xs); line-height: var(--leading-ui); }
+.trial-model { overflow-wrap: anywhere; }
 .trial-id { color: var(--text-subtle); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-/* The prompt the job sent, in its first two lines, while the sent settings that hold it in full are closed. */
-.trial-prompt { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 0; color: var(--text); font-size: var(--text-sm); line-height: var(--leading-ui); white-space: pre-line; overflow-wrap: break-word; }
 
 .trial-output { grid-area: output; display: grid; align-content: start; gap: var(--space-3); min-width: 0; }
 .trial-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--artifact-column)), 1fr)); align-items: start; gap: var(--space-6) var(--space-4); }
@@ -150,9 +154,8 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 /* A matrix's axes, one line each. */
 .matrix-lines { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 
-.trial-actions { grid-area: actions; align-self: start; display: grid; gap: var(--space-2); }
-.trial-actions-group { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.trial-actions-group:first-child { gap: var(--space-2); }
+/* The two operations used most; the others are in the job menu beside the heading. */
+.trial-actions { grid-area: actions; align-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 
 /* Job editor: an inspector on the Panel whose generate action stays at its foot. Its heading names the model. */
 .editor-panel { grid-area: editor; position: sticky; top: 0; height: 100dvh; min-width: 0; background: var(--panel); }
@@ -433,4 +436,5 @@ h1, h2, h3 { line-height: var(--leading-tight); }
   .editor-buttons .ui-button { flex: 1; }
 }
 @media (pointer: coarse) { .view-switch button, .provider-chip, .schema-more-trigger, .range-reset { min-height: var(--target-touch); } }
+@media (pointer: coarse) { .trial-heading > .ui-icon-button { margin-top: calc((var(--text-lg) * var(--leading-tight) - var(--target-touch)) / 2); } }
 @media (prefers-reduced-motion: reduce) { .ui-navigation-drawer { transition: none; } }

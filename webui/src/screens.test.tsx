@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { App } from './App'
-import { dottedModel, editModel, imageModel, imageModelPath, isJobList, json, mockApi, renderAt, speechModel, trial, uploadedInput } from './testApi'
+import { dottedModel, editModel, imageModel, imageModelPath, isJobList, json, mockApi, openJobMenu, renderAt, speechModel, trial, uploadedInput } from './testApi'
 import type { Job, Trial } from './types'
 import falEdit from './fixtures/fal-edit.json'
 import falImage from './fixtures/fal-image.json'
@@ -120,7 +120,7 @@ test('[SP-GEVANNI-128] a model URL opened directly, with slashes or dots in the 
   await waitFor(() => expect(screen.getAllByRole('article').map(item => item.getAttribute('data-trial-id'))).toEqual(['speech']))
   expect(listRequests(api)).toContain(`/api/jobs?provider=fal&model=${encodeURIComponent(speechModel)}`)
   expect(listRequests(api)).not.toContain('/api/jobs')
-  expect(within(screen.getByRole('article')).getByRole('link', { name: 'Open result' }).getAttribute('href')).toBe('/jobs/speech')
+  expect(within(await openJobMenu(screen.getByRole('article'))).getByRole('menuitem', { name: 'Open result' }).getAttribute('href')).toBe('/jobs/speech')
   expect(screen.getByRole('link', { name: 'gevanni Playground home' }).getAttribute('href')).toBe('/')
 
   cleanup()
@@ -366,7 +366,7 @@ test('[SP-GEVANNI-135] on a narrow screen the bar names a result page by its sho
   expect(barName()).toBe('Job 1c7b1c6b')
 })
 
-test('[SP-GEVANNI-128] on a narrow screen the result page shows the job’s prompt before its results while Sent settings is closed, and once when it is open', async () => {
+test('[SP-GEVANNI-128] on a narrow screen the result page heads the job with its prompt before its results, and Sent settings adds the prompt when it is opened', async () => {
   vi.stubGlobal('innerWidth', 390)
   mockApi([record('picture', 'fal', imageModel, 'image/png')])
   renderAt('/jobs/picture')
@@ -376,9 +376,10 @@ test('[SP-GEVANNI-128] on a narrow screen the result page shows the job’s prom
   const shown = () => within(entry).queryAllByText('A kingfisher').filter(element => !element.closest('[hidden]'))
   expect(shown()).toHaveLength(1)
   expect(follows(shown()[0], within(entry).getByRole('region', { name: 'Task 1' }))).toBe(true)
+  expect(shown()[0]).toBe(within(entry).getByRole('heading', { level: 3 }))
   await userEvent.click(settings)
-  await waitFor(() => expect(shown()).toHaveLength(1))
-  expect(shown()[0].closest('dl')).toBeTruthy()
+  await waitFor(() => expect(shown()).toHaveLength(2))
+  expect(shown()[1].closest('dl')).toBeTruthy()
 })
 
 test('[SP-GEVANNI-88] a job that does not say how many tasks it runs at a time is shown, edited and waited for with the service’s default of 8, and a new job starts at 8', async () => {

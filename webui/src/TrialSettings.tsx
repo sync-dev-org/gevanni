@@ -71,8 +71,8 @@ function changedKeys(job: Job, t: TFunction<'playground'>, previous?: Job) {
   return new Set([...keys].filter(key => (before.get(key) ?? 'null') !== (now.get(key) ?? 'null')))
 }
 
-// Whether the settings are open is the trial's to keep (TrialEntry), which shows the prompt while they are closed. The
-// model's `schema` names the parameters by their titles, as the form does.
+// Whether the settings are open is the trial's to keep (TrialEntry). The model's `schema` names the parameters by their
+// titles, as the form does.
 type Props = { job: Job; schema?: RJSFSchema; previous?: Job; open: boolean; onOpenChange: (open: boolean) => void }
 
 export function TrialSettings({ job, schema, previous, open, onOpenChange }: Props) {

@@ -1,8 +1,9 @@
 import { Select as BaseSelect } from '@base-ui/react/select'
 import { Input } from '@base-ui/react/input'
-import { useId, type ComponentProps, type ReactNode } from 'react'
+import { Menu as BaseMenu } from '@base-ui/react/menu'
+import { useId, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Icon } from './Icon'
+import { Icon, type IconName } from './Icon'
 
 // An option whose value is null stands for no choice, as Base UI's null item. An option with `lang` is text in that
 // language, such as a language's name in its own language.
@@ -50,4 +51,23 @@ export function TextField({ label, error, ...props }: ComponentProps<typeof Inpu
   const generated = useId()
   const id = props.id ?? generated
   return <div className="ui-field"><label className="ui-label" htmlFor={id}>{label}</label><Input {...props} id={id} className="ui-input" aria-invalid={Boolean(error) || undefined} aria-describedby={error ? `${id}-error` : undefined} />{error && <p id={`${id}-error`} className="ui-error">{error}</p>}</div>
+}
+
+// filmstrip's shared Menu (Base UI's Menu, as SP-GEVANNI-94 has it): the items in groups, a line between the groups, and
+// an item that leads somewhere rendered as its link. `label` names the menu for assistive technology; `trigger` is the
+// button that opens it, which names the menu it opens. The menu opens under the button with their right edges in
+// line, and above it when there is no room below. A disabled menu does not open.
+export type MenuItem = { label: string; onSelect?: () => void; danger?: boolean; disabled?: boolean; icon?: IconName; href?: string; render?: ReactElement }
+export function Menu({ label, groups, trigger, disabled }: { label: string; groups: MenuItem[][]; trigger: ReactElement; disabled?: boolean }) {
+  return <BaseMenu.Root disabled={disabled}>
+    <BaseMenu.Trigger render={trigger} />
+    <BaseMenu.Portal><BaseMenu.Positioner side="bottom" align="end" sideOffset={4} className="ui-positioner"><BaseMenu.Popup aria-label={label} className="ui-menu">
+      {groups.filter(group => group.length > 0).map((group, index) => <BaseMenu.Group key={index}>
+        {index > 0 && <BaseMenu.Separator className="ui-menu-separator" />}
+        {group.map(item => <BaseMenu.Item key={item.label} disabled={item.disabled} nativeButton={!item.href && !item.render}
+          render={item.render ?? (item.href ? <a href={item.href} /> : <button type="button" />)} onClick={item.onSelect}
+          className={'ui-menu-item' + (item.danger ? ' ui-menu-danger' : '')}>{item.icon && <Icon name={item.icon} />}{item.label}</BaseMenu.Item>)}
+      </BaseMenu.Group>)}
+    </BaseMenu.Popup></BaseMenu.Positioner></BaseMenu.Portal>
+  </BaseMenu.Root>
 }

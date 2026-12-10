@@ -109,3 +109,10 @@ test('[SP-GEVANNI-89] a stored input’s short digest is drawn in a text color a
   expect(digest.stage).toBeGreaterThanOrEqual(4.5)
   expect(digest.panel).toBeGreaterThanOrEqual(4.5)
 })
+
+test('[SP-GEVANNI-128] a job’s slate draws its heading, the prompt, larger than the small line that names the model', () => {
+  const properties = rootProperties(tokens)
+  const size = (selector: string) => parseFloat(resolve(/(?:^|;)\s*font-size:\s*([^;]+);/.exec(declarations(playground, selector))![1].trim(), properties))
+  expect(size('.trial-title')).toBeGreaterThan(size('.trial-meta'))
+  expect(size('.trial-meta')).toBeLessThanOrEqual(parseFloat(properties.get('--text-xs')!))
+})

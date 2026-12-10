@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { imageModelPath, isJobList, json, mockApi, renderAt, trial } from './testApi'
+import { chooseJobAction, imageModelPath, isJobList, jobMenuItems, json, mockApi, renderAt, trial } from './testApi'
 import type { Trial } from './types'
 
 function deferred() {
@@ -32,7 +32,7 @@ async function click(name: string, trialId?: string) {
 }
 // Removing a job asks first; the confirmation sends the deletion (SP-GEVANNI-90).
 async function removeJob(trialId: string) {
-  await click('Remove', trialId)
+  await chooseJobAction(row(trialId), 'Remove')
   await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove job' })) })
 }
 async function tick(ms = 1500) { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
@@ -89,7 +89,7 @@ test('[SP-GEVANNI-90] a delayed list with the interrupted trial cannot replace e
   const api = mockApi([record], url => isJobList(url) && ++reads === 2 ? gate.promise : undefined)
   await act(async () => { renderAt(imageModelPath) })
   await click('Refresh')
-  await click('Fetch results', 'recover')
+  await chooseJobAction(row('recover'), 'Fetch results')
   await answer(gate, stale)
   expect(within(row('recover')).getAllByText('Completed', { exact: true })).toHaveLength(2)
   expect(within(row('recover')).getAllByRole('img')).toHaveLength(1)
@@ -123,7 +123,7 @@ test('[SP-GEVANNI-90] a late cancel response cannot overwrite results obtained b
   const gate = deferred()
   const api = mockApi([record], url => url === '/api/jobs/cancel-late/cancel' ? gate.promise : undefined)
   await act(async () => { renderAt(imageModelPath) })
-  await click('Cancel', 'cancel-late')
+  await chooseJobAction(row('cancel-late'), 'Cancel')
   replace(record, 'completed')
   await click('Refresh')
   expect(within(row('cancel-late')).getAllByRole('img')).toHaveLength(1)
@@ -141,7 +141,7 @@ test('[SP-GEVANNI-90] a cancelled trial stays cancelled when an earlier poll fin
   const api = mockApi([record], url => isJobList(url) && ++reads === 2 ? gate.promise : undefined)
   await act(async () => { renderAt(imageModelPath) })
   await tick()
-  await click('Cancel', 'cancelled')
+  await chooseJobAction(row('cancelled'), 'Cancel')
   await answer(gate, stale)
   expect(within(row('cancelled')).getAllByText('Cancelled', { exact: true })).toHaveLength(2)
   const doneReads = getCount(api, '/api/jobs')
@@ -192,7 +192,7 @@ test('[SP-GEVANNI-90] operations on different trials can finish in reverse order
   })
   await act(async () => { renderAt(imageModelPath) })
   await removeJob('delete-a')
-  await click('Fetch results', 'fetch-b')
+  await chooseJobAction(row('fetch-b'), 'Fetch results')
   replace(b, 'completed')
   await answer(fetchResult, json(b))
   records.splice(0, 1)
@@ -205,17 +205,19 @@ test('[SP-GEVANNI-90] operations on different trials can finish in reverse order
 })
 
 test.each(['delete-409', 'cancel-network'] as const)('[SP-GEVANNI-90] %s keeps history and its error while running trials continue updating', async failure => {
-  const record = trial('keep', 'running')
+  // A running job offers no Remove: the refused deletion is of a job the list shows failed, which the service has
+  // started again since, while another job keeps running.
+  const record = trial('keep', failure === 'delete-409' ? 'failed' : 'running')
   const message = failure === 'delete-409' ? 'Job is running; its record cannot be deleted' : 'Cancellation connection lost'
-  const api = mockApi([record], (url, init) => {
+  const api = mockApi(failure === 'delete-409' ? [record, trial('live', 'running')] : [record], (url, init) => {
     if (failure === 'delete-409' && url === '/api/jobs/keep' && init?.method === 'DELETE') return json({ error: { type: 'http_error', message } }, 409)
     if (failure === 'cancel-network' && url === '/api/jobs/keep/cancel') return Promise.reject(new Error(message))
     return undefined
   })
   await act(async () => { renderAt(imageModelPath) })
   if (failure === 'delete-409') await removeJob('keep')
-  else await click('Cancel', 'keep')
-  expect(ids()).toEqual(['keep'])
+  else await chooseJobAction(row('keep'), 'Cancel')
+  expect(ids()).toEqual(failure === 'delete-409' ? ['keep', 'live'] : ['keep'])
   expect(screen.getByRole('alert').textContent).toBe(message)
   replace(record, 'completed')
   await tick()
@@ -260,13 +262,17 @@ test('[SP-GEVANNI-90] busy controls prevent sending the same trial operation twi
   const gate = deferred()
   const api = mockApi([record], url => url === '/api/jobs/once/cancel' ? gate.promise : undefined)
   await act(async () => { renderAt(imageModelPath) })
-  await click('Cancel', 'once')
-  await click('Cancel', 'once')
+  await chooseJobAction(row('once'), 'Cancel')
+  // While the cancellation is under way, the job's menu cannot be opened to send it again.
+  const menu = within(row('once')).getByRole('button', { name: 'Open job menu' }) as HTMLButtonElement
+  expect(menu.disabled).toBe(true)
+  await act(async () => { fireEvent.click(menu) })
+  expect(screen.queryByRole('menu')).toBeNull()
   expect(operationCount(api, '/api/jobs/once/cancel')).toBe(1)
   replace(record, 'cancelled')
   await answer(gate, json(record))
   // The cancelled job has nothing left to cancel; its other operations are no longer busy.
-  expect((within(row('once')).getByRole('button', { name: 'Remove' }) as HTMLButtonElement).disabled).toBe(false)
+  expect(await jobMenuItems(row('once'))).toEqual(['Open result', 'Retry failed (1)', 'Remove'])
 })
 
 test('[SP-GEVANNI-90] unmount stops a delayed list without starting further requests', async () => {
@@ -289,7 +295,7 @@ test('[SP-GEVANNI-90] an operation finishing after unmount does not restart hist
   const api = mockApi([record], url => url === '/api/jobs/unmounted-action/cancel' ? gate.promise : undefined)
   let unmount!: () => void
   await act(async () => { unmount = renderAt(imageModelPath).unmount })
-  await click('Cancel', 'unmounted-action')
+  await chooseJobAction(row('unmounted-action'), 'Cancel')
   unmount()
   const reads = api.mock.calls.length
   await answer(gate, json(trial('unmounted-action', 'cancelled')))

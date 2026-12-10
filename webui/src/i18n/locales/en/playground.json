@@ -24,8 +24,11 @@
     "exportFormJson": "Export form JSON",
     "openResult": "Open result",
     "reuse": "Reuse settings",
+    "openJobMenu": "Open job menu",
     "fetch": "Fetch results",
     "retry": "Retry",
+    "retryFailed_one": "Retry failed ({{count}})",
+    "retryFailed_other": "Retry failed ({{count}})",
     "cancel": "Cancel",
     "remove": "Remove",
     "reloadProviders": "Reload provider list"
@@ -155,6 +158,7 @@
     "accepted": "Job accepted: {{id}}"
   },
   "trial": {
+    "jobActions": "Job actions",
     "timeUnknown": "Time unknown",
     "interrupted": "Processing was interrupted. Retry to continue the unfinished tasks.",
     "task": "Task {{number}}",

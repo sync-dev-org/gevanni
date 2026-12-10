@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { setDisplayLanguage } from '.'
 import playground from './locales/en/playground.json'
-import { editModel, imageModel, json, mockApi, renderAt, speechModel, trial } from '../testApi'
+import { editModel, imageModel, json, mockApi, openJobMenu, renderAt, speechModel, trial } from '../testApi'
 import { missingKeys, PSEUDO, showLanguage, showPseudoLanguage } from '../testI18n'
 import type { Artifact, Failure, Trial } from '../types'
 import falEdit from '../fixtures/fal-edit.json'
@@ -280,6 +280,12 @@ const screens: [string, () => Promise<void>][] = [
     serve(); renderAt('/jobs/stopped')
     await screen.findByText('Quota exceeded')
   }],
+  ['an interrupted job with its menu open, offering every operation its state allows', async () => {
+    serve(); renderAt('/jobs/stopped')
+    await screen.findByText('Quota exceeded')
+    const menu = await openJobMenu(screen.getByRole('article'), { button: '⟦Open job menu⟧', menu: '⟦Job actions⟧' })
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(4)
+  }],
   ['a job whose tasks and cancellations failed', async () => {
     serve([failing()]); renderAt('/jobs/failing')
     await screen.findByRole('group', { name: '⟦Cause⟧' })
@@ -330,9 +336,9 @@ test('[SP-GEVANNI-132] model IDs, provider names, schema field names and job val
   const prompt = await screen.findByLabelText('Prompt')
   expect((prompt as HTMLTextAreaElement).value).toBe('A heron')
   const entry = screen.getByRole('article')
-  expect(within(entry).getByRole('heading', { name: imageModel })).toBeTruthy()
+  expect(within(entry).getByRole('heading', { name: 'A heron' })).toBeTruthy()
+  expect(within(entry).getByText(imageModel)).toBeTruthy()
   expect(within(entry).getByText('fal')).toBeTruthy()
-  expect(within(entry).getByText('A heron')).toBeTruthy()
   // A task's matrix value is named by the parameter's schema title, as Sent settings names it (SP-GEVANNI-90).
   expect(within(entry).getByText('Seed: 7')).toBeTruthy()
   expect(screen.getByRole('heading', { level: 2, name: imageModel })).toBeTruthy()

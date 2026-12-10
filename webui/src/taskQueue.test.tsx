@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ArtifactView } from './ArtifactView'
-import { imageModelPath, mockApi, renderAt, trial } from './testApi'
+import { chooseJobAction, imageModelPath, mockApi, renderAt, trial } from './testApi'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
@@ -32,8 +32,7 @@ test('[SP-GEVANNI-88] the job editor offers execution controls without folder se
 test('[SP-GEVANNI-90] unfinished jobs expose retry for the same job', async () => {
   const api = mockApi([trial('unfinished', 'failed')])
   renderAt(imageModelPath)
-  await screen.findByRole('article')
-  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await chooseJobAction(await screen.findByRole('article'), 'Retry failed (1)')
   expect(api.mock.calls.some(([url, init]) => url === '/api/jobs/unfinished/retry' && init?.method === 'POST')).toBe(true)
 })
 

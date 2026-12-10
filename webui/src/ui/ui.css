@@ -24,6 +24,7 @@ input::placeholder, textarea::placeholder { color: var(--text-subtle); opacity: 
 .ui-button:disabled, .ui-button[data-disabled] { opacity: .5; cursor: not-allowed; }
 .ui-icon-button { width: var(--target); padding: var(--space-2); flex: none; }
 .ui-icon-button svg { width: var(--icon-size); height: var(--icon-size); }
+.ui-icon-button.ui-button-small { width: var(--target-small); padding: var(--space-1); }
 .ui-backdrop { position: fixed; inset: 0; z-index: 60; background: var(--backdrop); transition: opacity var(--duration-panel); }
 .ui-backdrop[data-starting-style], .ui-backdrop[data-ending-style] { opacity: 0; }
 /* Dialog overlay, as filmstrip's shared ui.css draws it. */
@@ -57,6 +58,14 @@ textarea.ui-input { resize: vertical; line-height: var(--leading-copy); }
 .ui-select-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--target); padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); color: var(--text); font-size: var(--text-sm); outline: none; cursor: pointer; overflow-wrap: anywhere; }
 .ui-select-item[data-highlighted] { background: var(--control); }
 .ui-select-indicator { display: inline-flex; flex: none; color: var(--aux); }
+/* A menu (Menu), as filmstrip's shared ui.css draws it: the select's floating list, with items that do something. */
+.ui-menu { overflow-y: auto; max-height: min(calc(10 * var(--target)), var(--available-height)); min-width: max(var(--anchor-width), var(--menu-width)); max-width: calc(100vw - var(--space-6)); padding: var(--space-1); border: 1px solid var(--border-strong); border-radius: var(--radius-overlay); background: var(--floating); box-shadow: var(--shadow-overlay); outline: none; transform-origin: var(--transform-origin); transition: opacity var(--duration-panel), transform var(--duration-panel) var(--ease-out); }
+.ui-menu[data-starting-style], .ui-menu[data-ending-style] { opacity: 0; transform: scale(.98); }
+.ui-menu-item { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3); width: 100%; min-height: var(--target); padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text); font-size: var(--text-sm); text-align: left; cursor: pointer; outline: none; }
+.ui-menu-item[data-highlighted] { background: var(--control); }
+.ui-menu-item[data-disabled] { opacity: .4; cursor: not-allowed; }
+.ui-menu-danger { color: var(--danger); }
+.ui-menu-separator { height: 1px; margin: var(--space-1) 0; background: var(--border); }
 
 .ui-check-field { display: flex; align-items: center; gap: var(--space-3); min-height: var(--target); color: var(--text); font-size: var(--text-sm); cursor: pointer; }
 .ui-checkbox { display: grid; place-items: center; flex: none; width: var(--icon-size); height: var(--icon-size); padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-control); color: var(--on-aux); background: var(--surface-1); font-size: var(--text-xs); font-weight: var(--weight-semibold); line-height: 1; }
@@ -116,8 +125,8 @@ textarea.ui-input { resize: vertical; line-height: var(--leading-copy); }
 
 @media (pointer: coarse) {
   .ui-input, .ui-select { font-size: var(--text-lg); min-height: var(--target-touch); }
-  .ui-button, .ui-button-small, .ui-check-field, .ui-select-item, .ui-upload, .ui-slider-control { min-height: var(--target-touch); }
-  .ui-icon-button { width: var(--target-touch); }
+  .ui-button, .ui-button-small, .ui-check-field, .ui-select-item, .ui-menu-item, .ui-upload, .ui-slider-control { min-height: var(--target-touch); }
+  .ui-icon-button, .ui-icon-button.ui-button-small { width: var(--target-touch); }
   .ui-info::after { content: ''; position: absolute; inset: -10px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }

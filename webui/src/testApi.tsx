@@ -4,7 +4,7 @@ import falEdit from './fixtures/fal-edit.json'
 import openaiText from './fixtures/openai-text.json'
 import openaiDecisions from './fixtures/openai-decisions.json'
 import type { Job, Trial } from './types'
-import { render } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { App } from './App'
 
@@ -24,6 +24,25 @@ export function renderAt(path: string, wrap: (app: ReactElement) => ReactElement
 }
 // The job list request, with or without the provider and model filter.
 export function isJobList(url: string) { return url === '/api/jobs' || url.startsWith('/api/jobs?') }
+
+// Opens a job's menu, the "…" on its slate, as a user presses it, and returns the menu. The names are the English
+// dictionary's unless a test shows another language.
+export async function openJobMenu(job: HTMLElement, names = { button: 'Open job menu', menu: 'Job actions' }) {
+  await act(async () => { fireEvent.click(within(job).getByRole('button', { name: names.button })) })
+  return screen.getByRole('menu', { name: names.menu })
+}
+// The names of the operations a job's menu offers, in their order. The menu closes again.
+export async function jobMenuItems(job: HTMLElement) {
+  const menu = await openJobMenu(job)
+  const items = within(menu).getAllByRole('menuitem').map(item => item.textContent)
+  await act(async () => { fireEvent.keyDown(menu, { key: 'Escape' }) })
+  return items
+}
+// Chooses one of a job's operations from its menu.
+export async function chooseJobAction(job: HTMLElement, name: string) {
+  const menu = await openJobMenu(job)
+  await act(async () => { fireEvent.click(within(menu).getByRole('menuitem', { name })) })
+}
 
 export const savedJob: Job = { app_id: imageModel, parameters: { prompt: 'A kingfisher', image_size: { width: 768, height: 512 } }, iterations: 2, max_concurrency: 2 }
 export function trial(id = 'latest', status = 'completed', accepted_at: string | null = '2026-11-30T01:02:00Z'): Trial {

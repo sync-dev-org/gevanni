@@ -7,7 +7,7 @@ const paths = {
   image: 'M3 3h18v18H3ZM3 17l6-6 4 4 3-3 5 5M8 7h.01',
   play: 'm9 5 11 7-11 7Z', file: 'M6 3h8l5 5v13H6ZM14 3v6h5M9 13h7M9 17h7', search: 'm21 21-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
   arrowLeft: 'm12 5-7 7 7 7M5 12h14', chevronRight: 'm9 6 6 6-6 6', warning: 'm12 3 10 18H2L12 3Zm0 5v6m0 3h.01',
-  menu: 'M4 6h16M4 12h16M4 18h16', close: 'm6 6 12 12M18 6 6 18', list: 'M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1',
+  menu: 'M4 6h16M4 12h16M4 18h16', more: 'M5 12h.01M12 12h.01M19 12h.01', close: 'm6 6 12 12M18 6 6 18', list: 'M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1',
   settings: 'M4 7h16M4 17h16M8 4v6M16 14v6',
   // gevanni's own: filmstrip has no icons for audio, a home screen or a note that opens.
   audio: 'M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2', home: 'M3 11 12 4l9 7M5 9.5V20h5v-6h4v6h5V9.5',

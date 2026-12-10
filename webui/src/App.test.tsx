@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { editModel, editModelPath, imageModel, imageModelPath, isJobList, json, mockApi, renderAt, savedJob, trial, uploadedInput } from './testApi'
+import { chooseJobAction, editModel, editModelPath, imageModel, imageModelPath, isJobList, jobMenuItems, json, mockApi, renderAt, savedJob, trial, uploadedInput } from './testApi'
 import nullableParameters from './fixtures/nullable-parameters.json'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
@@ -156,10 +156,10 @@ test('[SP-GEVANNI-90] cancel and delete update the model\'s history through the 
   renderAt(imageModelPath)
   const rows = await screen.findAllByRole('article')
   expect(rows.map(item => item.getAttribute('data-trial-id'))).toEqual(['newest', 'oldest'])
-  await userEvent.click(within(rows[1]).getByRole('button', { name: 'Cancel' }))
+  await chooseJobAction(rows[1], 'Cancel')
   expect(await within(rows[1]).findAllByText('Cancelled', { exact: true })).toHaveLength(2)
   expect(api.mock.calls.some(([url, init]) => url === '/api/jobs/oldest/cancel' && init?.method === 'POST')).toBe(true)
-  await userEvent.click(within(rows[1]).getByRole('button', { name: 'Remove' }))
+  await chooseJobAction(rows[1], 'Remove')
   await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove job' }))
   await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(1))
   expect(api.mock.calls.some(([url, init]) => url === '/api/jobs/oldest' && init?.method === 'DELETE')).toBe(true)
@@ -183,16 +183,16 @@ test('[SP-GEVANNI-90] status polling stops on interruption and explicit fetch re
   expect(polls).toBe(2)
   await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
   expect(polls).toBe(2)
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Fetch results' })) })
+  await chooseJobAction(screen.getByRole('article'), 'Fetch results')
   expect(screen.getAllByText('Completed', { exact: true })).toHaveLength(2)
   expect(screen.getByRole('img').getAttribute('src')).toBe('/api/jobs/active/tasks/1/artifacts/1')
 })
 
 test('[SP-GEVANNI-90] a refused deletion keeps the trial and shows the API error', async () => {
-  mockApi([trial('busy', 'running')], (url, init) => url === '/api/jobs/busy' && init?.method === 'DELETE' ? json({ error: { type: 'http_error', message: 'Job is running; its record cannot be deleted' } }, 409) : undefined)
+  // The list shows the job failed, but the service has started it again since: it refuses to delete a running job.
+  mockApi([trial('busy', 'failed')], (url, init) => url === '/api/jobs/busy' && init?.method === 'DELETE' ? json({ error: { type: 'http_error', message: 'Job is running; its record cannot be deleted' } }, 409) : undefined)
   renderAt(imageModelPath)
-  await screen.findByRole('article')
-  await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  await chooseJobAction(await screen.findByRole('article'), 'Remove')
   await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove job' }))
   await screen.findByText('Job is running; its record cannot be deleted')
   expect(screen.getAllByRole('article')).toHaveLength(1)
@@ -312,8 +312,11 @@ test('[SP-GEVANNI-90] only a job that is processing or interrupted offers Cancel
   mockApi([trial('done'), trial('broken', 'failed'), trial('part', 'partial_failure'), trial('stopped', 'cancelled'), trial('live', 'running'), trial('cut', 'interrupted')])
   renderAt(imageModelPath)
   await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(6))
-  const offersCancel = (id: string) => Boolean(within(screen.getAllByRole('article').find(row => row.getAttribute('data-trial-id') === id)!).queryByRole('button', { name: 'Cancel' }))
-  expect(['done', 'broken', 'part', 'stopped', 'live', 'cut'].filter(offersCancel)).toEqual(['live', 'cut'])
+  const offered: string[] = []
+  for (const id of ['done', 'broken', 'part', 'stopped', 'live', 'cut']) {
+    if ((await jobMenuItems(screen.getAllByRole('article').find(row => row.getAttribute('data-trial-id') === id)!)).includes('Cancel')) offered.push(id)
+  }
+  expect(offered).toEqual(['live', 'cut'])
 })
 
 test('[SP-GEVANNI-90] Remove asks before deleting a job, and keeping it sends nothing', async () => {
@@ -323,7 +326,7 @@ test('[SP-GEVANNI-90] Remove asks before deleting a job, and keeping it sends no
   const deletes = () => api.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([url]) => String(url))
   const oldest = () => screen.getAllByRole('article').find(row => row.getAttribute('data-trial-id') === 'oldest')!
 
-  await userEvent.click(within(oldest()).getByRole('button', { name: 'Remove' }))
+  await chooseJobAction(oldest(), 'Remove')
   const question = await screen.findByRole('alertdialog', { name: 'Remove this job?' })
   expect(deletes()).toEqual([])
   await userEvent.click(within(question).getByRole('button', { name: 'Keep' }))
@@ -331,7 +334,7 @@ test('[SP-GEVANNI-90] Remove asks before deleting a job, and keeping it sends no
   expect(screen.getAllByRole('article')).toHaveLength(2)
   expect(deletes()).toEqual([])
 
-  await userEvent.click(within(oldest()).getByRole('button', { name: 'Remove' }))
+  await chooseJobAction(oldest(), 'Remove')
   await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Remove this job?' })).getByRole('button', { name: 'Remove job' }))
   await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(1))
   expect(deletes()).toEqual(['/api/jobs/oldest'])

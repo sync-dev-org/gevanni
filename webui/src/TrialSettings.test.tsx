@@ -20,11 +20,12 @@ test('[SP-GEVANNI-90] each trial lists its sent settings and marks the values ch
   render(<MemoryRouter><TrialHistory trials={[newest, other, oldest]} busy={[]} loading={false} onRestore={() => {}} onAction={() => {}} /></MemoryRouter>)
 
   expect(settings('newest').getByText('1 change from this model’s previous job')).toBeTruthy()
-  expect(settings('newest').getByText('A heron').textContent).toBe('A heron (changed)')
+  // The slate is headed by the prompt as well (SP-GEVANNI-128): the value is the one in the settings list.
+  expect(settings('newest').getByText('A heron', { selector: 'dd' }).textContent).toBe('A heron (changed)')
   expect(settings('newest').getByText('{"width":768,"height":512}').textContent).toBe('{"width":768,"height":512}')
   expect(settings('other').getByText('reference.png')).toBeTruthy()
   expect(settings('other').queryByText(/previous job|\(changed\)/)).toBeNull()
-  expect(settings('oldest').getByText('A kingfisher')).toBeTruthy()
+  expect(settings('oldest').getByText('A kingfisher', { selector: 'dd' })).toBeTruthy()
   expect(settings('oldest').queryByText(/previous job|\(changed\)/)).toBeNull()
 })
 
