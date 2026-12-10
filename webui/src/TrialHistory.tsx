@@ -5,9 +5,11 @@ import type { RJSFSchema } from '@rjsf/utils'
 import { Link } from 'react-router'
 import { ArtifactView } from './ArtifactView'
 import { FailureMessage } from './Failure'
+import { multiLine } from './SchemaForm'
 import { JobId } from './JobId'
-import { TrialSettings, formatValue } from './TrialSettings'
+import { TrialSettings, fieldTitle, formatValue } from './TrialSettings'
 import { exportJob } from './download'
+import { DEFAULT_MAX_CONCURRENCY } from './jobDefaults'
 import { formatDate, formatTime } from './i18n/format'
 import { statusTone, useStatusLabel } from './status'
 import type { Job, Task, Trial } from './types'
@@ -51,22 +53,32 @@ function cancellable(status: string) { return status === 'running' || status ===
 
 // The task states in which the service is generating; a task waits for a free slot in `waiting` (SP-GEVANNI-90).
 const GENERATING = ['running', 'in_progress']
-// A job runs at most its `max_concurrency` tasks at a time, 8 when it does not say (SP-GEVANNI-88).
-const DEFAULT_CONCURRENCY = 8
 
-// Why a task of a processing job waits: the job already runs as many tasks as it allows at a time, or the service, whose
-// own limit spans every job, has not started it yet.
+// Why a task of a processing job waits: the job already runs as many tasks as it allows at a time (its `max_concurrency`,
+// SP-GEVANNI-88), or the service, whose own limit spans every job, has not started it yet.
 function waitReason(trial: Trial, t: TFunction<'playground'>) {
-  const limit = trial.job?.max_concurrency ?? DEFAULT_CONCURRENCY
+  const limit = trial.job?.max_concurrency ?? DEFAULT_MAX_CONCURRENCY
   const generating = trial.tasks.filter(task => GENERATING.includes(task.status)).length
   return generating >= limit ? t('trial.waitingForJob', { count: limit }) : t('trial.waitingForService')
 }
 
 type EntryProps = { trial: Trial; schema?: RJSFSchema; previous?: Job; busy: boolean; linked?: boolean; onRestore: () => void; onAction: (operation: Operation) => void }
 
-// The prompt the job sent, when it sent one as text.
-function promptOf(job?: Job) {
-  const prompt = job?.parameters.prompt
+// Whether a parameter's schema is a text field, possibly unset, that the form writes over several lines (SP-GEVANNI-162).
+function multiLineText(field: RJSFSchema | boolean | undefined) {
+  if (!field || typeof field !== 'object') return false
+  const types = Array.isArray(field.type) ? field.type : [field.type]
+  const text = types.includes('string') || Boolean(field.anyOf?.some(option => typeof option === 'object' && option.type === 'string'))
+  return text && multiLine(field)
+}
+
+// The prompt the job sent, when it sent one as text: its `prompt`, or for a model without one, the first text field its
+// schema writes over several lines, such as the words to read aloud or a song's lyrics (SP-GEVANNI-162). Until the
+// schema is read, the job's `prompt`.
+function promptOf(job?: Job, schema?: RJSFSchema) {
+  const fields = schema?.properties
+  const key = !fields || 'prompt' in fields ? 'prompt' : Object.keys(fields).find(name => multiLineText(fields[name]))
+  const prompt = key === undefined ? undefined : job?.parameters[key]
   return typeof prompt === 'string' && prompt.trim() ? prompt : ''
 }
 
@@ -78,7 +90,7 @@ export function TrialEntry({ trial, schema, previous, busy, linked, onRestore, o
   const statusLabel = useStatusLabel()
   const [settingsOpen, setSettingsOpen] = useState(() => !isMobile())
   const model = trial.job?.app_id ?? trial.model
-  const prompt = promptOf(trial.job)
+  const prompt = promptOf(trial.job, schema)
   return <article className="trial" data-trial-id={trial.id} data-status={trial.status} aria-label={`${model} ${trial.id}`}>
     <header className="trial-slate">
       <div className="trial-when">
@@ -91,7 +103,7 @@ export function TrialEntry({ trial, schema, previous, busy, linked, onRestore, o
     </header>
     <div className="trial-output">
       {trial.status === 'interrupted' && <p className="ui-notice ui-message">{t('trial.interrupted')}</p>}
-      <div className="trial-results" data-count={trial.tasks.length}>{trial.tasks.map(task => <TaskResult key={task.number} task={task} pending={trial.status === 'running'} waitReason={waitReason(trial, t)} />)}</div>
+      <div className="trial-results" data-count={trial.tasks.length}>{trial.tasks.map(task => <TaskResult key={task.number} task={task} schema={schema} pending={trial.status === 'running'} waitReason={waitReason(trial, t)} />)}</div>
     </div>
     {trial.job && <TrialSettings job={trial.job} schema={schema} previous={previous} open={settingsOpen} onOpenChange={setSettingsOpen} />}
     <footer className="trial-actions">
@@ -146,8 +158,9 @@ function TaskProgress({ startedAt }: { startedAt?: string | null }) {
   </div>
 }
 
-// `pending` says the service is working on the task's job; `waitReason` is why a waiting task of it waits.
-function TaskResult({ task, pending, waitReason }: { task: Task; pending: boolean; waitReason: string }) {
+// `pending` says the service is working on the task's job; `waitReason` is why a waiting task of it waits. The model's
+// `schema` names the parameters of the task's matrix values by their titles, as Sent settings does.
+function TaskResult({ task, schema, pending, waitReason }: { task: Task; schema?: RJSFSchema; pending: boolean; waitReason: string }) {
   const { t } = useTranslation('playground')
   const statusLabel = useStatusLabel()
   const generating = pending && GENERATING.includes(task.status) && !task.artifacts.length && !task.error
@@ -155,7 +168,7 @@ function TaskResult({ task, pending, waitReason }: { task: Task; pending: boolea
   return <section className="task" aria-label={t('trial.task', { number: task.number })}>
     <div className="task-caption">
       <span className="task-name">{t('trial.task', { number: task.number })}</span>
-      {task.label && Object.entries(task.label).map(([key, value]) => <span key={key} className="task-label">{key}: {formatValue(value, t('settings.unset'))}</span>)}
+      {task.label && Object.entries(task.label).map(([key, value]) => <span key={key} className="task-label">{fieldTitle(schema, key)}: {formatValue(value, t('settings.unset'))}</span>)}
       <span className="task-status" data-tone={statusTone(task.status)}>{statusLabel(task.status)}</span>
     </div>
     {generating && <TaskProgress startedAt={task.attempts?.at(-1)?.started_at} />}

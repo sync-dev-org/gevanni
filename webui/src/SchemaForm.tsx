@@ -83,7 +83,7 @@ function inputFields(schema: RJSFSchema, unset: string, root = schema): UiSchema
 // A text field is multi-line when the model's author marks its schema with `ui.field: "textarea"`, as fal's model
 // definitions write it (SP-GEVANNI-162). Its name and its declared length play no part, and a field with choices keeps
 // its select.
-function multiLine(schema: RJSFSchema) {
+export function multiLine(schema: RJSFSchema) {
   return !schema.enum && (schema as FieldUi).ui?.field === 'textarea'
 }
 

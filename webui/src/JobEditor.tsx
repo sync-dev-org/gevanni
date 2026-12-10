@@ -2,6 +2,7 @@ import { useId, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SchemaForm } from './SchemaForm'
 import { exportJob } from './download'
+import { DEFAULT_MAX_CONCURRENCY } from './jobDefaults'
 import { parameterErrors, type JobDraft } from './useJobDraft'
 import { Button } from './ui/Button'
 import { TextField } from './ui/Controls'
@@ -43,7 +44,7 @@ export function JobEditor({ draft, headingRef, onGenerate, source }: Props) {
           <h3 id="run-heading">{t('editor.run')}</h3>
           <div className="field-pair">
             <TextField label={t('editor.iterations')} type="number" min={1} value={job.iterations ?? 1} onValueChange={value => draft.updateJob({ iterations: Number(value) })} error={draft.jobFieldError('iterations')} disabled={busy} />
-            <TextField label={t('editor.maxConcurrency')} type="number" min={1} value={job.max_concurrency ?? 8} onValueChange={value => draft.updateJob({ max_concurrency: Number(value) })} error={draft.jobFieldError('max_concurrency')} disabled={busy} />
+            <TextField label={t('editor.maxConcurrency')} type="number" min={1} value={job.max_concurrency ?? DEFAULT_MAX_CONCURRENCY} onValueChange={value => draft.updateJob({ max_concurrency: Number(value) })} error={draft.jobFieldError('max_concurrency')} disabled={busy} />
           </div>
           <div className="ui-field">
             <label className="ui-label" htmlFor="matrix-axes">{t('editor.matrixAxes')}</label>

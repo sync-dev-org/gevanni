@@ -24,7 +24,7 @@ function JobScreen({ id }: { id: string }) {
   const history = useTrials({ job: id })
   const trial = history.trials[0]
   if (history.missing) return <NotFound message={t('notFound.job', { id })} />
-  if (!trial) return <Screen title={id} crumbs={[{ label: <JobId id={id} className="crumb-id" /> }]}>
+  if (!trial) return <Screen title={id} crumbs={[{ label: <JobId id={id} className="crumb-id" /> }]} name={<JobId id={id} />}>
     <main className="history-panel">{history.error ? <p className="ui-error ui-message" role="alert">{history.error}</p> : <p className="ui-description" role="status">{t('job.loading')}</p>}</main>
   </Screen>
   return <JobResult trial={trial} history={history} />

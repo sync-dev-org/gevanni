@@ -182,11 +182,14 @@
   --progress-height: 4px;
   --duration-progress: 1400ms;
   --gevanni-mark-size: 22px;
+  /* Text quieter than --text-muted, such as a stored input's short digest: the muted text color set back toward the
+     Stage, keeping a contrast of 4.5:1 or more on the Stage and the Panel. */
+  --text-faint: color-mix(in srgb, var(--text-muted) 80%, var(--stage));
   /* Processing, waiting and never sent read apart: processing takes the progress color, waiting keeps the
-     shared pending color, and a task the service never sent the edge color. */
+     shared pending color, and a task the service never sent the faint text color beside its dashed mark. */
   --status-processing: var(--progress);
   --status-processing-surface: color-mix(in srgb, var(--progress) 12%, var(--panel));
-  --status-unsent: var(--edge);
+  --status-unsent: var(--text-faint);
   /* The Models screen's columns: a provider such as "vertex-ai", a job count such as "12 jobs" and a last use such as
      "Nov 30, 2026, 10:02 PM". */
   --usage-provider-width: 72px;

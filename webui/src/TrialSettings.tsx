@@ -3,6 +3,7 @@ import type { RJSFSchema } from '@rjsf/utils'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { Icon } from './ui/Icon'
+import { DEFAULT_MAX_CONCURRENCY } from './jobDefaults'
 import type { InputDescriptor, Job } from './types'
 
 // `lines` holds a matrix's axes, one line each, in place of its JSON.
@@ -24,7 +25,7 @@ export function formatValue(value: unknown, unset: string): string {
 }
 
 // A parameter's name as the form shows it (SP-GEVANNI-88): its schema title, or its key where the schema gives none.
-function fieldTitle(schema: RJSFSchema | undefined, key: string) {
+export function fieldTitle(schema: RJSFSchema | undefined, key: string) {
   const field = schema?.properties?.[key]
   return field && typeof field === 'object' && typeof field.title === 'string' && field.title ? field.title : key
 }
@@ -55,7 +56,7 @@ function rows(job: Job, t: TFunction<'playground'>, schema?: RJSFSchema): Row[] 
   return [
     ...Object.entries(job.parameters).map(([key, value]) => ({ key: `parameters.${key}`, label: name(key), value })),
     { key: 'iterations', label: t('settings.iterations'), value: job.iterations ?? 1 },
-    { key: 'max_concurrency', label: t('settings.maxConcurrency'), value: job.max_concurrency ?? 8 },
+    { key: 'max_concurrency', label: t('settings.maxConcurrency'), value: job.max_concurrency ?? DEFAULT_MAX_CONCURRENCY },
     ...(job.matrix_axes == null ? [] : [{ key: 'matrix_axes', label: t('settings.matrixAxes'), value: job.matrix_axes, lines: matrixLines(job.matrix_axes, name, t) }]),
   ]
 }

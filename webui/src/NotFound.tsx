@@ -10,7 +10,7 @@ import { EmptyState } from './ui/Display'
 // provider whose model is missing.
 export function NotFound({ message, models = SCREEN_ROUTES.models }: { message?: string; models?: string }) {
   const { t } = useTranslation('playground')
-  return <Screen title={t('notFound.title')}>
+  return <Screen title={t('notFound.title')} name={t('notFound.title')}>
     <main className="history-panel not-found">
       <EmptyState icon="warning" title={t('notFound.title')} description={message ?? t('notFound.page')} action={<div className="not-found-actions"><Button render={<Link to="/" />}>{t('notFound.home')}</Button><Button variant="ghost" render={<Link to={models} />}>{t('notFound.models')}</Button></div>} />
     </main>

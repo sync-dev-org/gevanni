@@ -343,12 +343,25 @@ test.each([
   ['/settings', 'Settings'],
   [imageModelPath, imageModel],
   ['/jobs/picture', imageModel],
+  ['/no-such-screen', 'Not found'],
+  ['/models/gemini/no-such-model', 'Not found'],
+  ['/jobs/no-such-job', 'Not found'],
 ])('[SP-GEVANNI-135] on a narrow screen the bar names %s as “%s” in place of the brand', async (url, name) => {
   vi.stubGlobal('innerWidth', 390)
   mockApi([record('picture', 'fal', imageModel, 'image/png')])
   renderAt(url)
   await waitFor(() => expect(barName()).toBe(name))
   expect(within(bar()).queryByRole('link', { name: 'gevanni Playground home' })).toBeNull()
+})
+
+test('[SP-GEVANNI-135] on a narrow screen the bar names a result page by its short job ID while the job loads', async () => {
+  vi.stubGlobal('innerWidth', 390)
+  const id = '1c7b1c6be04f416f8cd1c4f3ef66c7f9'
+  // The service has not answered the read of the job yet.
+  mockApi([], url => url === `/api/jobs/${id}` ? new Promise<Response>(() => {}) : undefined)
+  renderAt(`/jobs/${id}`)
+  expect(await screen.findByText('Loading job…')).toBeTruthy()
+  expect(barName()).toBe('Job 1c7b1c6b')
 })
 
 test('[SP-GEVANNI-128] on a narrow screen the result page shows the job’s prompt before its results while Sent settings is closed, and once when it is open', async () => {
@@ -364,6 +377,23 @@ test('[SP-GEVANNI-128] on a narrow screen the result page shows the job’s prom
   await userEvent.click(settings)
   await waitFor(() => expect(shown()).toHaveLength(1))
   expect(shown()[0].closest('dl')).toBeTruthy()
+})
+
+test('[SP-GEVANNI-88] a job that does not say how many tasks it runs at a time is shown, edited and waited for with the service’s default of 8, and a new job starts at 8', async () => {
+  // A processing job without `max_concurrency`: eight tasks generating and a ninth waiting for a free slot.
+  const item = trial('defaults', 'running')
+  delete item.job!.max_concurrency
+  item.tasks = Array.from({ length: 9 }, (_, index) => ({ number: index + 1, label: null, status: index < 8 ? 'in_progress' : 'waiting', error: null, artifacts: [], provider_result: null, attempts: index < 8 ? [{ started_at: '2026-11-30T01:02:00Z' }] : [] }))
+  mockApi([item])
+  renderAt('/jobs/defaults')
+  const entry = await screen.findByRole('article')
+  expect(within(within(entry).getByRole('region', { name: 'Task 9' })).getByText('Waits for a free slot: this job runs 8 tasks at a time.')).toBeTruthy()
+  expect(within(entry).getByText('Max concurrency').nextElementSibling?.textContent).toBe('8')
+  await waitFor(() => expect((screen.getByRole('spinbutton', { name: 'Max concurrency' }) as HTMLInputElement).value).toBe('8'))
+  cleanup()
+  renderAt(imageModelPath)
+  await editorFor(imageModel)
+  expect((screen.getByRole('spinbutton', { name: 'Max concurrency' }) as HTMLInputElement).value).toBe('8')
 })
 
 test('[SP-GEVANNI-128] the result page shows the job ID cut to the breadcrumb’s eight characters, with the whole ID in its title', async () => {

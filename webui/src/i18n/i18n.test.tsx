@@ -330,7 +330,8 @@ test('[SP-GEVANNI-132] model IDs, provider names, schema field names and job val
   expect(within(entry).getByRole('heading', { name: imageModel })).toBeTruthy()
   expect(within(entry).getByText('fal')).toBeTruthy()
   expect(within(entry).getByText('A heron')).toBeTruthy()
-  expect(within(entry).getByText('seed: 7')).toBeTruthy()
+  // A task's matrix value is named by the parameter's schema title, as Sent settings names it (SP-GEVANNI-90).
+  expect(within(entry).getByText('Seed: 7')).toBeTruthy()
   expect(screen.getByRole('heading', { level: 2, name: imageModel })).toBeTruthy()
 })
 
