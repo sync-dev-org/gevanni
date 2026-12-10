@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import ClassVar, Literal, Self
+from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.core.errors import FieldRuleError, reject_repeats
 from gevanni.core.providers._fal_models import FalModel
 
 LumaRay32AspectRatio = Literal["3:4", "4:3", "1:1", "9:16", "16:9", "21:9"]
@@ -189,9 +190,25 @@ def validate_hdr_options(
     exr_export: bool,
 ) -> None:
     if exr_export and not hdr:
-        raise ValueError("exr_export requires hdr=true")
+        raise FieldRuleError(
+            "{0} requires {1} to be true. Set {1} to true, or set {0} to false.",
+            "exr_export",
+            "hdr",
+        )
     if hdr and resolution == "540p":
-        raise ValueError("hdr requires resolution 720p or 1080p")
+        raise FieldRuleError(
+            '{0} requires {1} "720p" or "1080p", but {1} is "540p". '
+            'Set {1} to "720p" or "1080p", or set {0} to false.',
+            "hdr",
+            "resolution",
+        )
+
+
+def reject_loop_with_hdr(loop: bool, hdr: bool) -> None:
+    if loop and hdr:
+        raise FieldRuleError(
+            "{0} and {1} cannot both be true. Set {0} or {1} to false.", "loop", "hdr"
+        )
 
 
 def validate_keyframes(
@@ -202,15 +219,19 @@ def validate_keyframes(
     has_keyframes = keyframes is not None
     has_indexes = keyframe_indexes is not None
     if has_keyframes != has_indexes:
-        raise ValueError("keyframes and keyframe_indexes must be provided together")
+        raise FieldRuleError.together("keyframes", "keyframe_indexes")
     if keyframes is None or keyframe_indexes is None:
         return
     if len(keyframes) != len(keyframe_indexes):
-        raise ValueError("keyframes and keyframe_indexes must be the same length")
-    if any(index < 0 for index in keyframe_indexes):
-        raise ValueError("keyframe_indexes must be non-negative")
-    if len(set(keyframe_indexes)) != len(keyframe_indexes):
-        raise ValueError("keyframe_indexes must be unique")
+        raise FieldRuleError(
+            "{0} and {1} must have the same number of entries, but {0} has {count} "
+            "and {1} has {index_count}. Give one entry of {1} for each entry of {0}.",
+            "keyframes",
+            "keyframe_indexes",
+            count=len(keyframes),
+            index_count=len(keyframe_indexes),
+        )
+    reject_repeats("keyframe_indexes", keyframe_indexes)
 
 
 class LumaRay32ImageToVideoConfig(FalModel):
@@ -222,6 +243,7 @@ class LumaRay32ImageToVideoConfig(FalModel):
         min_length=1,
         max_length=6000,
         description="Text prompt describing the motion/scene to generate.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_url: str | None = Field(
         default=None,
@@ -276,7 +298,7 @@ class LumaRay32ImageToVideoConfig(FalModel):
             "the positions given by keyframe_indexes."
         ),
     )
-    keyframe_indexes: list[int] | None = Field(
+    keyframe_indexes: list[Annotated[int, Field(ge=0)]] | None = Field(
         default=None,
         min_length=1,
         max_length=64,
@@ -299,25 +321,45 @@ class LumaRay32ImageToVideoConfig(FalModel):
         has_keyframes = self.keyframes is not None
 
         if has_end_anchor and not has_image_anchor:
-            raise ValueError("end_image_url requires image_url")
+            raise FieldRuleError.requires("end_image_url", "image_url")
         if not has_image_anchor and not has_keyframes:
-            raise ValueError("image_url or keyframes is required")
-        if (has_image_anchor or has_end_anchor) and has_keyframes:
-            raise ValueError("image_url/end_image_url cannot be combined with keyframes")
+            raise FieldRuleError.one_of("image_url", "keyframes")
+        if has_image_anchor and has_keyframes:
+            raise FieldRuleError.conflict("image_url", "keyframes")
         if self.duration == "10s" and not has_keyframes:
-            raise ValueError("10s requires keyframes")
-        if self.loop and has_end_anchor:
-            raise ValueError("loop cannot be combined with end_image_url")
-        if self.loop and has_keyframes:
-            raise ValueError("loop cannot be combined with keyframes")
-        if self.loop and self.hdr:
-            raise ValueError("loop cannot be combined with hdr")
+            raise FieldRuleError(
+                '{0} "10s" requires {1}. Write values in {1}, or choose a shorter {0}.',
+                "duration",
+                "keyframes",
+            )
+        for anchor in ("end_image_url", "keyframes"):
+            if self.loop and getattr(self, anchor) is not None:
+                raise FieldRuleError(
+                    "{0} cannot be true when {1} is set. Set {0} to false, or leave {1} empty.",
+                    "loop",
+                    anchor,
+                )
+        reject_loop_with_hdr(self.loop, self.hdr)
 
         validate_hdr_options(
             hdr=self.hdr,
             resolution=self.resolution,
             exr_export=self.exr_export,
         )
+        # fal's OpenAPI: positions are output frames, "duration x 24fps: 5s -> 0-120,
+        # 10s -> 0-240".
+        last = int(self.duration.removesuffix("s")) * 24
+        for index, position in enumerate(self.keyframe_indexes or []):
+            if position > last:
+                raise FieldRuleError(
+                    '{0} is {position}, but {1} "{duration}" has output frames 0 to {last} '
+                    "at 24 fps. Lower {0} to at most {last}, or choose a longer {1}.",
+                    ("keyframe_indexes", index),
+                    "duration",
+                    position=position,
+                    duration=self.duration,
+                    last=last,
+                )
         return self
 
 
@@ -333,6 +375,7 @@ class LumaRay32ReframeConfig(FalModel):
             "Text prompt describing the content to paint into the newly exposed "
             "canvas area when reframing to the target aspect ratio."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     video_url: str = Field(
         ...,
@@ -376,6 +419,7 @@ class LumaRay32TextToVideoConfig(FalModel):
         min_length=1,
         max_length=6000,
         description="Text prompt describing the video to generate.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: LumaRay32AspectRatio = Field(
         default="16:9",
@@ -414,12 +458,21 @@ class LumaRay32TextToVideoConfig(FalModel):
 
     @model_validator(mode="after")
     def validate_text_to_video_options(self) -> Self:
-        if self.loop and self.hdr:
-            raise ValueError("loop cannot be combined with hdr")
+        reject_loop_with_hdr(self.loop, self.hdr)
         if self.loop and self.duration != "5s":
-            raise ValueError("loop requires 5s duration")
+            raise FieldRuleError(
+                '{0} requires {1} "5s", but {1} is "{duration}". '
+                'Set {1} to "5s", or set {0} to false.',
+                "loop",
+                "duration",
+                duration=self.duration,
+            )
         if self.hdr and self.duration == "10s":
-            raise ValueError("hdr cannot be combined with 10s duration")
+            raise FieldRuleError(
+                '{0} cannot be true when {1} is "10s". Set {0} to false, or choose a shorter {1}.',
+                "hdr",
+                "duration",
+            )
         validate_hdr_options(
             hdr=self.hdr,
             resolution=self.resolution,
@@ -437,6 +490,7 @@ class LumaRay32VideoToVideoConfig(FalModel):
         min_length=1,
         max_length=6000,
         description="Text prompt describing how to edit the source video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     video_url: str = Field(
         ...,
@@ -506,7 +560,7 @@ class LumaRay32VideoToVideoConfig(FalModel):
             "source-frame positions given by keyframe_indexes."
         ),
     )
-    keyframe_indexes: list[int] | None = Field(
+    keyframe_indexes: list[Annotated[int, Field(ge=0)]] | None = Field(
         default=None,
         min_length=1,
         max_length=64,
@@ -523,12 +577,15 @@ class LumaRay32VideoToVideoConfig(FalModel):
     @model_validator(mode="after")
     def validate_video_to_video_options(self) -> Self:
         validate_keyframes(keyframes=self.keyframes, keyframe_indexes=self.keyframe_indexes)
-        if self.edit_strength is not None and self.auto_controls:
-            raise ValueError("edit_strength cannot be combined with auto_controls")
-        if self.controls is not None and self.auto_controls:
-            raise ValueError("controls cannot be combined with auto_controls")
+        for setting in ("edit_strength", "controls"):
+            if getattr(self, setting) is not None and self.auto_controls:
+                raise FieldRuleError(
+                    "{0} cannot be set when {1} is true. Leave {0} empty, or set {1} to false.",
+                    setting,
+                    "auto_controls",
+                )
         if self.start_image_url is not None and self.keyframes is not None:
-            raise ValueError("start_image_url cannot be combined with keyframes")
+            raise FieldRuleError.conflict("start_image_url", "keyframes")
         validate_hdr_options(
             hdr=self.hdr,
             resolution=self.resolution,

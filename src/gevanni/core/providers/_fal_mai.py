@@ -6,7 +6,8 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.errors import FieldRuleError
+from gevanni.core.providers._fal_models import FalModel, limit_image_size
 
 MaiImage27ImageSizePreset = Literal[
     "square_hd",
@@ -20,15 +21,16 @@ MaiImage27ImageSizePreset = Literal[
 
 
 class MaiImage27ImageSize(FalModel):
+    # fal's backend refused a side under 768 with a 422 (called directly on 2026-12-10).
     width: int = Field(
-        default=512,
-        gt=0,
+        default=1024,
+        ge=768,
         le=14142,
         description="The width of the generated image.",
     )
     height: int = Field(
-        default=512,
-        gt=0,
+        default=1024,
+        ge=768,
         le=14142,
         description="The height of the generated image.",
     )
@@ -44,6 +46,7 @@ class MaiImage27Common(FalModel):
         min_length=1,
         max_length=20000,
         description="The text prompt to generate an image from.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     background: Literal["opaque", "transparent"] = Field(
         default="opaque",
@@ -56,6 +59,7 @@ class MaiImage27Common(FalModel):
             "total pixel count at most 4,194,304 (2048x2048). Custom sizes are rounded down "
             "to a multiple of 16."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     output_format: Literal["jpeg", "png", "webp"] = Field(
         default="png",
@@ -79,7 +83,18 @@ class MaiImage27Common(FalModel):
     @model_validator(mode="after")
     def validate_background_output_format(self) -> Self:
         if self.background == "transparent" and self.output_format == "jpeg":
-            raise ValueError("transparent background requires png or webp output")
+            raise FieldRuleError(
+                '{0} "transparent" requires {1} "png" or "webp", but {1} is "jpeg". '
+                'Set {1} to "png" or "webp", or choose another {0}.',
+                "background",
+                "output_format",
+            )
+        return self
+
+    @model_validator(mode="after")
+    def validate_custom_image_size(self) -> Self:
+        # The description states at most 4,194,304 pixels (2048x2048).
+        limit_image_size(self, max_area=4194304)
         return self
 
 
@@ -99,6 +114,7 @@ class MaiImage27EditCommon(MaiImage27Common):
         min_length=1,
         max_length=20000,
         description="The instruction describing how to edit the input images.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_size: MaiImage27ImageSize | MaiImage27ImageSizePreset | None = Field(
         default=None,

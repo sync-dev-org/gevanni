@@ -83,3 +83,29 @@ test('[SP-GEVANNI-90] a job validation failure lists each issue with its locatio
   expect(within(task).getByText('parameters.prompt: Field required')).toBeTruthy()
   expect(within(task).getByText('iterations: Input should be greater than 0')).toBeTruthy()
 })
+
+// The text of each line the failure shows.
+function lines(scope: HTMLElement) {
+  return [...scope.querySelectorAll('p')].map(line => line.textContent)
+}
+
+test('[SP-GEVANNI-165] a job validation issue that names no field shows only its message', async () => {
+  const message = 'The model takes at most 4 reference inputs. Remove inputs from reference_image_urls or reference_video_urls.'
+  mockApi([failed('unplaced', { type: 'job_validation', issues: [{ location: null, message }] })])
+  const task = await taskOf('/jobs/unplaced')
+  expect(lines(task)).toEqual(['The job is not valid', message])
+})
+
+test('[SP-GEVANNI-165] a job validation issue names a list item’s field the way the job JSON writes it', async () => {
+  mockApi([failed('items', { type: 'job_validation', issues: [
+    { location: ['reference_image_urls', 1], message: 'reference_image_urls[1] is not a URL or an existing file.' },
+    { location: ['elements', 0, 'frontal_image_url'], message: 'frontal_image_url or reference_image_urls is required. Write a value in one of them.' },
+    { location: ['cells', 2, 'image_size'], message: "Input should be '1K', '2K' or '4K'" },
+  ] })])
+  const task = await taskOf('/jobs/items')
+  expect(lines(task)).toEqual(expect.arrayContaining([
+    'reference_image_urls[1]: reference_image_urls[1] is not a URL or an existing file.',
+    'elements[0].frontal_image_url: frontal_image_url or reference_image_urls is required. Write a value in one of them.',
+    "cells[2].image_size: Input should be '1K', '2K' or '4K'",
+  ]))
+})

@@ -61,7 +61,7 @@ def test_kling_o3_4k_image_to_video_accepts_end_frame_and_multi_prompt() -> None
                 "multi_prompt": [{"prompt": "Second shot."}],
                 "image_url": "https://example.com/start.png",
             },
-            "not both",
+            "cannot be combined with multi_prompt",
         ),
         (
             {

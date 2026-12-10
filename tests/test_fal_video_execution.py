@@ -105,6 +105,9 @@ def parameters_for(app_id):
             parameters["prompt_expansion_mode"] = "balanced"
             if app_id.endswith("camera-controls"):
                 parameters["image_url"] = "https://input.test/start.png"
+            elif app_id == "minimax/h3-max/reference-to-video":
+                # fal's backend refused a job without a reference with a 422 (2026-12-10).
+                parameters["reference_image_urls"] = ["https://input.test/ref.png"]
         elif app_id.endswith(
             ("extend-video", "insert-video", "recast", "reframe-video", "relight", "3d-to-video")
         ):

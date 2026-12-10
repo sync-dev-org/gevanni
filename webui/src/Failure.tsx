@@ -1,5 +1,6 @@
 import { Fragment, useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { IssueLine } from './IssueLine'
 import { formatValue } from './TrialSettings'
 import { useStatusLabel } from './status'
 import type { Failure } from './types'
@@ -39,7 +40,7 @@ function FailureDetails({ error }: { error: Failure }) {
   }
   return <>
     <p className="failure-summary">{summary}</p>
-    {error.issues?.map((issue, index) => <p key={index}>{issue.location?.join('.')}: {issue.message}</p>)}
+    {error.issues?.map((issue, index) => <IssueLine key={index} issue={issue} />)}
     {fields.length > 0 && <dl className="failure-fields">
       {fields.map(([key, value]) => <Fragment key={key}><dt>{label(key)}</dt><dd>{show(key, value)}</dd></Fragment>)}
     </dl>}

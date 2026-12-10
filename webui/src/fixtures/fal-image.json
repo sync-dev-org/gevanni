@@ -28,7 +28,10 @@
       "maxLength": 5000,
       "minLength": 1,
       "title": "Prompt",
-      "type": "string"
+      "type": "string",
+      "ui": {
+        "field": "textarea"
+      }
     },
     "negative_prompt": {
       "anyOf": [
@@ -41,7 +44,10 @@
         }
       ],
       "default": "",
-      "title": "Negative Prompt"
+      "title": "Negative Prompt",
+      "ui": {
+        "field": "textarea"
+      }
     },
     "image_size": {
       "anyOf": [

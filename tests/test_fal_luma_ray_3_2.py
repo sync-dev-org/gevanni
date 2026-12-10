@@ -220,7 +220,7 @@ def test_luma_ray_3_2_requires_nonempty_source_url(payload: dict[str, str]) -> N
         luma_config(payload, **{field: "https://example.com/x"}).model_dump()[field]
         == "https://example.com/x"
     )
-    with pytest.raises(ValidationError, match="public URL or local file path"):
+    with pytest.raises(ValidationError, match="public http or https URL"):
         luma_config(payload, **{field: ""})
 
 
@@ -296,7 +296,7 @@ def test_luma_ray_3_2_video_edit_omits_unspecified_user_and_rejects_nonstring_us
                 "duration": "10s",
                 "loop": True,
             },
-            "loop requires 5s",
+            "loop requires duration",
         ),
         (
             {
@@ -305,7 +305,7 @@ def test_luma_ray_3_2_video_edit_omits_unspecified_user_and_rejects_nonstring_us
                 "loop": True,
                 "hdr": True,
             },
-            "loop cannot be combined with hdr",
+            "loop and hdr cannot both be true",
         ),
         (
             {
@@ -363,7 +363,7 @@ def test_luma_ray_3_2_text_to_video_rejects_invalid_payloads(
                 "keyframes": ["https://example.com/frame.png"],
                 "keyframe_indexes": [0],
             },
-            "image_url/end_image_url cannot be combined with keyframes",
+            "image_url cannot be combined with keyframes",
         ),
         (
             {
@@ -372,7 +372,7 @@ def test_luma_ray_3_2_text_to_video_rejects_invalid_payloads(
                 "image_url": "https://example.com/start.png",
                 "duration": "10s",
             },
-            "10s requires keyframes",
+            '"10s" requires keyframes',
         ),
         (
             {
@@ -389,7 +389,7 @@ def test_luma_ray_3_2_text_to_video_rejects_invalid_payloads(
                 "keyframes": ["https://example.com/frame-0.png", "https://example.com/frame-1.png"],
                 "keyframe_indexes": [0],
             },
-            "same length",
+            "must have the same number of entries",
         ),
         (
             {
@@ -398,7 +398,7 @@ def test_luma_ray_3_2_text_to_video_rejects_invalid_payloads(
                 "keyframes": ["https://example.com/frame-0.png", "https://example.com/frame-1.png"],
                 "keyframe_indexes": [0, 0],
             },
-            "unique",
+            "each value may appear only once",
         ),
         (
             {
@@ -407,7 +407,7 @@ def test_luma_ray_3_2_text_to_video_rejects_invalid_payloads(
                 "keyframes": ["https://example.com/frame.png"],
                 "keyframe_indexes": [-1],
             },
-            "non-negative",
+            "greater than or equal to 0",
         ),
         (
             {
@@ -417,7 +417,7 @@ def test_luma_ray_3_2_text_to_video_rejects_invalid_payloads(
                 "loop": True,
                 "end_image_url": "https://example.com/end.png",
             },
-            "loop cannot be combined with end_image_url",
+            "loop cannot be true when end_image_url is set",
         ),
     ],
 )
@@ -464,7 +464,7 @@ def test_luma_ray_3_2_image_to_video_rejects_invalid_payloads(
                 "edit_strength": "flex_2",
                 "auto_controls": True,
             },
-            "edit_strength cannot be combined with auto_controls",
+            "edit_strength cannot be set when auto_controls is true",
         ),
         (
             {
@@ -474,7 +474,7 @@ def test_luma_ray_3_2_image_to_video_rejects_invalid_payloads(
                 "auto_controls": True,
                 "controls": {"pose": {"strength": "coarse"}},
             },
-            "controls cannot be combined with auto_controls",
+            "controls cannot be set when auto_controls is true",
         ),
         (
             {

@@ -51,9 +51,15 @@ class OmniFlash(GeminiModel):
     output_type = "video"
     background = True
 
-    aspect_ratio: Literal["16:9", "9:16"] | None = None
-    resolution: Literal["360p", "720p", "1080p", "4k"] | None = None
-    duration: str | None = Field(default=None, pattern=r"^(?:[3-9]|1[0-5])s$")
+    aspect_ratio: Literal["16:9", "9:16"] | None = Field(
+        default=None, json_schema_extra={"ui": {"important": True}}
+    )
+    resolution: Literal["360p", "720p", "1080p", "4k"] | None = Field(
+        default=None, json_schema_extra={"ui": {"important": True}}
+    )
+    duration: str | None = Field(
+        default=None, pattern=r"^(?:[3-9]|1[0-5])s$", json_schema_extra={"ui": {"important": True}}
+    )
 
 
 class GoogleInteractionsProvider(Provider):

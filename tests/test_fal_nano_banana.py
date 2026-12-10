@@ -343,8 +343,16 @@ def test_nano_banana_classic_edit_requires_image_urls() -> None:
     ],
 )
 def test_nano_banana_edit_accepts_optional_image_inputs(endpoint: str) -> None:
-    """Nano banana edit accepts optional image inputs."""
-    for parameters in [{"prompt": "edit this"}, {"prompt": "edit this", "image_urls": []}]:
+    """Nano banana edit accepts image_urls left empty when another stated input is given."""
+    other = (
+        {"video_url": "https://example.com/v.mp4"}
+        if endpoint.endswith("/nano-banana-2/edit") or "gemini-3.1-flash-image-preview" in endpoint
+        else {}
+    )
+    for parameters in [
+        {"prompt": "edit this"} | other,
+        {"prompt": "edit this", "image_urls": []} | other,
+    ]:
         config = validate_parameters(endpoint, parameters)
         assert config is not None
         assert config.image_urls == []

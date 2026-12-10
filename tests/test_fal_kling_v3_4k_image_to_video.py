@@ -46,7 +46,7 @@ def test_kling_v3_4k_image_to_video_accepts_4k_app_id_and_end_frame() -> None:
                 "multi_prompt": [{"prompt": "Second shot."}],
                 "start_image_url": "https://example.com/start.png",
             },
-            "not both",
+            "cannot be combined with multi_prompt",
         ),
         (
             {

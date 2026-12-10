@@ -109,7 +109,7 @@ def test_kling_o3_4k_video_to_video_reference_accepts_duration_enum(duration: st
                     f"https://example.com/ref-{index}https://input.test/.png" for index in range(4)
                 ],
             },
-            "Maximum 4 total",
+            "at most 4 references",
         ),
         (
             {

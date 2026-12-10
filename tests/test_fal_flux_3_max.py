@@ -137,8 +137,14 @@ def test_flux_3_max_keyframes_accepts_ten_unique_frames_at_duration_boundary() -
             [{"image_url": "https://example.com/a.png", "frame_index": i} for i in range(11)],
             "keyframes",
         ),
-        ([{"image_url": "https://example.com/a.png", "frame_index": 0}] * 2, "unique"),
-        ([{"image_url": "https://example.com/a.png", "frame_index": 121}], "duration \\* 24"),
+        (
+            [{"image_url": "https://example.com/a.png", "frame_index": 0}] * 2,
+            "each value may appear only once",
+        ),
+        (
+            [{"image_url": "https://example.com/a.png", "frame_index": 121}],
+            "the last frame of a duration",
+        ),
         ([{"image_url": "https://example.com/a.png", "frame_index": -1}], "frame_index"),
         ([{"image_url": "https://example.com/a.png"}], "frame_index"),
         ([{"frame_index": 0}], "image_url"),

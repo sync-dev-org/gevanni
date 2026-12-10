@@ -41,7 +41,9 @@ class RecraftV41FlashV2RGBColor(FalModel):
 
 class RecraftV41FlashV2TextToImageConfig(FalModel):
     app_id: ClassVar[str] = "recraft/v4.1/flash/v2/text-to-image"
-    prompt: str = Field(..., min_length=1, max_length=10000)
+    prompt: str = Field(
+        ..., min_length=1, max_length=10000, json_schema_extra={"ui": {"field": "textarea"}}
+    )
     image_size: RecraftV41FlashV2ImageSizePreset | RecraftV41FlashV2ImageSize = Field(
         default="square_hd",
     )

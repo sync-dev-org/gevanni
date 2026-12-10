@@ -101,12 +101,12 @@ def test_minimax_h3_max_image_to_video_accepts_duration_boundaries(duration: flo
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-def test_minimax_h3_max_image_to_video_does_not_invent_prompt_expansion_enum() -> None:
-    """Minimax h3 max image to video does not invent prompt expansion enum."""
+def test_minimax_h3_max_image_to_video_accepts_backend_mode_perl() -> None:
+    """Accepts "perl", a mode fal's backend listed in a 422 (actual API, 2026-12-10)."""
     config = MinimaxH3MaxImageToVideoConfig(
-        prompt="Clouds drift over a quiet valley.", prompt_expansion_mode="provider-defined-mode"
+        prompt="Clouds drift over a quiet valley.", prompt_expansion_mode="perl"
     )
-    assert config.prompt_expansion_mode == "provider-defined-mode"
+    assert config.prompt_expansion_mode == "perl"
 
 
 @pytest.mark.req("SP-GEVANNI-59")

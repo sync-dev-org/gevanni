@@ -96,6 +96,7 @@ class Sam31ImageConfig(FalModel):
     prompt: str = Field(
         default="wheel",
         description="Text prompt for segmentation.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     point_prompts: list[Sam31PointPrompt] = Field(
         default_factory=list,
@@ -154,6 +155,7 @@ class Sam31VideoConfig(FalModel):
             "Text prompt for segmentation. "
             "Use commas to track multiple objects (e.g., 'person, cloth')."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     point_prompts: list[Sam31PointPromptBase] = Field(
         default_factory=list,
@@ -201,6 +203,7 @@ class Sam31VideoRleConfig(FalModel):
             "Text prompt for segmentation. "
             "Use commas to track multiple objects (e.g., 'person, cloth')."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     point_prompts: list[Sam31PointPrompt] = Field(
         default_factory=list,

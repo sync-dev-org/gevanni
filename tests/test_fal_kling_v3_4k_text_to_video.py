@@ -38,7 +38,10 @@ def test_kling_v3_4k_text_to_video_accepts_4k_tier_values() -> None:
     ("payload", "needle"),
     [
         ({}, "prompt or multi_prompt"),
-        ({"prompt": "Wide shot.", "multi_prompt": [{"prompt": "Close-up."}]}, "not both"),
+        (
+            {"prompt": "Wide shot.", "multi_prompt": [{"prompt": "Close-up."}]},
+            "cannot be combined with multi_prompt",
+        ),
         ({"prompt": "Wide shot.", "shot_type": "manual"}, "shot_type"),
         ({"prompt": "Wide shot.", "negative_prompt": "x" * 2501}, "negative_prompt"),
     ],

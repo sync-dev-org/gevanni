@@ -153,11 +153,11 @@ def test_minimax_h3_lora_accepts_duration_boundaries(
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize("mode", [None, "disabled", "fast", "provider-defined-mode"])
-def test_minimax_h3_lora_accepts_nullable_prompt_expansion_without_an_enum(
+@pytest.mark.parametrize("mode", [None, "disabled", "fast", "balanced", "quality"])
+def test_minimax_h3_lora_accepts_null_and_the_backend_prompt_expansion_modes(
     app_id: str, config_class: type[BaseFalConfig], mode: str | None
 ) -> None:
-    """Minimax h3 lora accepts nullable prompt expansion without an enum."""
+    """Accepts null and the modes fal's backend listed in a 422 (actual API, 2026-12-10)."""
     config = config_class.model_validate(
         parameter_values({"app_id": app_id, **PARAMETERS, "prompt_expansion_mode": mode})
     )
@@ -207,7 +207,7 @@ def test_minimax_h3_lora_rejects_invalid_parameters(
     app_id: str, config_class: type[BaseFalConfig], parameters: dict[str, object], needle: str
 ) -> None:
     """Minimax h3 lora rejects invalid parameters."""
-    with pytest.raises(ValidationError, match=needle + "|public URL or local file path"):
+    with pytest.raises(ValidationError, match=needle + "|public http or https URL"):
         config_class.model_validate(parameter_values({"app_id": app_id, **parameters}))
 
 

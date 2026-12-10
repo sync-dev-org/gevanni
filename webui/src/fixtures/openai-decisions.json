@@ -10,7 +10,10 @@
         },
         "instructions": {
           "title": "Instructions",
-          "type": "string"
+          "type": "string",
+          "ui": {
+            "field": "textarea"
+          }
         },
         "name": {
           "anyOf": [
@@ -85,7 +88,10 @@
         },
         "instructions": {
           "title": "Instructions",
-          "type": "string"
+          "type": "string",
+          "ui": {
+            "field": "textarea"
+          }
         },
         "name": {
           "anyOf": [
@@ -143,7 +149,10 @@
         },
         "instructions": {
           "title": "Instructions",
-          "type": "string"
+          "type": "string",
+          "ui": {
+            "field": "textarea"
+          }
         },
         "name": {
           "anyOf": [
@@ -180,7 +189,10 @@
   "properties": {
     "input": {
       "title": "Input",
-      "type": "string"
+      "type": "string",
+      "ui": {
+        "field": "textarea"
+      }
     },
     "questions": {
       "anyOf": [

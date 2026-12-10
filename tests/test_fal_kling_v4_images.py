@@ -177,7 +177,10 @@ def test_kling_v4_images_accept_all_aspect_ratios(aspect_ratio: str) -> None:
             {"elements": [{**element(), "reference_image_urls": ["https://input.test/image"] * 4}]},
             "reference_image_urls",
         ),
-        ({"image_urls": ["https://input.test/image"] * 4, "elements": [element()] * 7}, "combined"),
+        (
+            {"image_urls": ["https://input.test/image"] * 4, "elements": [element()] * 7},
+            "together allow at most 10 references",
+        ),
     ],
 )
 def test_kling_v4_image_edit_rejects_invalid_references(

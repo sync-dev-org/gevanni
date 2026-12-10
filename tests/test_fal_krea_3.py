@@ -78,8 +78,8 @@ def test_krea_3_uses_endpoint_defaults(route: str) -> None:
                 "auto",
             ]
         ],
-        ("image_size", {"width": 1, "height": 14142}),
-        ("image_size", {"width": 14142, "height": 1}),
+        ("image_size", {"width": 256, "height": 3200}),
+        ("image_size", {"width": 1680, "height": 2512}),
     ],
 )
 def test_krea_3_preserves_valid_generation_parameters(

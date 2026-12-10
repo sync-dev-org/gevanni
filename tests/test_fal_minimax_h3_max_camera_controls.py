@@ -137,12 +137,12 @@ def test_minimax_h3_max_camera_controls_accepts_trajectory_boundaries(keyframe_c
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-def test_minimax_h3_max_camera_controls_does_not_invent_prompt_expansion_enum() -> None:
-    """Minimax h3 max camera controls does not invent prompt expansion enum."""
+def test_minimax_h3_max_camera_controls_accepts_backend_mode_perl() -> None:
+    """Accepts "perl", a mode fal's backend listed in a 422 (actual API, 2026-12-10)."""
     config = MinimaxH3MaxCameraControlsConfig(
-        image_url="https://example.com/first.png", prompt_expansion_mode="provider-defined-mode"
+        image_url="https://example.com/first.png", prompt_expansion_mode="perl"
     )
-    assert config.prompt_expansion_mode == "provider-defined-mode"
+    assert config.prompt_expansion_mode == "perl"
 
 
 @pytest.mark.req("SP-GEVANNI-59")

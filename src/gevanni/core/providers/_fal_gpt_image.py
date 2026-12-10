@@ -6,7 +6,8 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.errors import FieldRuleError
+from gevanni.core.providers._fal_models import FalModel, limit_image_size
 
 ImageSizePreset = Literal[
     "square_hd",
@@ -22,27 +23,64 @@ ImageSizePreset = Literal[
 class ImageSize(BaseModel):
     model_config = ConfigDict(extra="forbid")
     width: int = Field(
-        default=512,
+        default=1024,
+        gt=0,
+        le=3840,
+        multiple_of=16,
+        description="The width of the generated image.",
+    )
+    height: int = Field(
+        default=1024,
+        gt=0,
+        le=3840,
+        multiple_of=16,
+        description="The height of the generated image.",
+    )
+
+
+# An edit's custom size: fal's backend took sides past 3840 px, sides that are not multiples
+# of 16, and areas outside 655,360-8,294,400 pixels when called directly on 2026-12-10.
+class EditImageSize(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    width: int = Field(
+        default=1024,
         gt=0,
         le=14142,
         description="The width of the generated image.",
     )
     height: int = Field(
-        default=512,
+        default=1024,
         gt=0,
         le=14142,
         description="The height of the generated image.",
     )
 
 
+def validate_compression_format(model: FalModel) -> None:
+    """Compression applies only to JPEG and WebP output."""
+    if model.output_compression is not None and model.output_format not in ("jpeg", "webp"):
+        raise FieldRuleError(
+            '{0} works only when {1} is "jpeg" or "webp", but it is "{format}". '
+            'Set {1} to "jpeg" or "webp", or leave {0} empty.',
+            "output_compression",
+            "output_format",
+            format=model.output_format,
+        )
+
+
 class GptImage2Common(FalModel):
     """Shared parameters for GPT-Image-2 text and edit endpoints."""
+
+    # The text-to-image descriptions state the pixel total; edits keep only the aspect ratio.
+    min_image_area: ClassVar[int | None] = 655360
+    max_image_area: ClassVar[int | None] = 8294400
 
     prompt: str = Field(
         ...,
         min_length=1,
         max_length=32000,
         description="Prompt for image generation.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_size: ImageSizePreset | ImageSize = Field(
         default="landscape_4_3",
@@ -59,6 +97,7 @@ class GptImage2Common(FalModel):
             "Quality setting for generated images. Use auto to let the model choose "
             "the best quality for the prompt."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     num_images: int = Field(
         default=1,
@@ -95,6 +134,18 @@ class GptImage2Common(FalModel):
         ),
     )
 
+    @model_validator(mode="after")
+    def validate_output_compression(self) -> GptImage2Common:
+        validate_compression_format(self)
+        return self
+
+    @model_validator(mode="after")
+    def validate_custom_image_size(self) -> GptImage2Common:
+        limit_image_size(
+            self, min_area=self.min_image_area, max_area=self.max_image_area, max_ratio=3
+        )
+        return self
+
 
 class GptImage2Config(GptImage2Common):
     seed_field: ClassVar[str | None] = None
@@ -105,6 +156,10 @@ class GptImage2Config(GptImage2Common):
 class GptImage25Common(FalModel):
     """Shared parameters for GPT Image 2.5 text-to-image and edit endpoints."""
 
+    # The text-to-image descriptions state the pixel total; edits keep only the aspect ratio.
+    min_image_area: ClassVar[int | None] = 655360
+    max_image_area: ClassVar[int | None] = 8294400
+
     seed_field: ClassVar[str | None] = None
 
     prompt: str = Field(
@@ -112,6 +167,7 @@ class GptImage25Common(FalModel):
         min_length=1,
         max_length=32_000,
         description="The prompt for image generation.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_size: ImageSizePreset | ImageSize = Field(
         default="landscape_4_3",
@@ -128,6 +184,7 @@ class GptImage25Common(FalModel):
             "Quality for the generated image. Higher settings increase detail, "
             "latency, and token usage. Use auto to let the model choose."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     num_images: int = Field(
         default=1,
@@ -163,6 +220,18 @@ class GptImage25Common(FalModel):
         ),
     )
 
+    @model_validator(mode="after")
+    def validate_custom_image_size(self) -> GptImage25Common:
+        limit_image_size(
+            self, min_area=self.min_image_area, max_area=self.max_image_area, max_ratio=3
+        )
+        return self
+
+    @model_validator(mode="after")
+    def validate_output_compression(self) -> GptImage25Common:
+        validate_compression_format(self)
+        return self
+
 
 class GptImage25FlareTextToImageConfig(GptImage25Common):
     app_id: ClassVar[str] = "openai/gpt-image-2.5/flare/text-to-image"
@@ -175,7 +244,11 @@ class GptImage25SunburstTextToImageConfig(GptImage25Common):
 class GptImage25EditCommon(GptImage25Common):
     """Shared parameters for GPT Image 2.5 edit endpoints."""
 
-    image_size: ImageSizePreset | ImageSize = Field(
+    # fal's backend refused only a ratio past 3:1 among edit sizes (2026-12-10).
+    min_image_area: ClassVar[int | None] = None
+    max_image_area: ClassVar[int | None] = None
+
+    image_size: ImageSizePreset | EditImageSize = Field(
         default="auto",
         description="The size of the generated image. Use auto to infer from input images.",
     )
@@ -208,12 +281,16 @@ class GptImage26Common(FalModel):
     """Shared parameters for GPT Image 2.6 generation and edit endpoints."""
 
     seed_field: ClassVar[str | None] = None
+    # The text-to-image descriptions state the pixel total; edits keep only the aspect ratio.
+    min_image_area: ClassVar[int | None] = 655360
+    max_image_area: ClassVar[int | None] = 8294400
 
     prompt: str = Field(
         ...,
         min_length=1,
         max_length=32_000,
         description="The prompt for image generation",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_size: ImageSizePreset | ImageSize = Field(
         default="landscape_4_3",
@@ -230,6 +307,7 @@ class GptImage26Common(FalModel):
             "Rendering quality for the generated image. For SVG output it controls the "
             "reference image used to create the vector."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     reasoning_effort: Literal["low", "medium", "high"] = Field(
         default="high",
@@ -238,6 +316,7 @@ class GptImage26Common(FalModel):
             "(OpenAI `complexity`). Higher levels can help with dense text and complex "
             "layouts but add latency."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     num_images: int = Field(
         default=1,
@@ -289,6 +368,19 @@ class GptImage26Common(FalModel):
         ),
     )
 
+    @model_validator(mode="after")
+    def validate_output_compression(self) -> GptImage26Common:
+        # fal's backend refused a compressed PNG with a 422 (called directly on 2026-12-10).
+        validate_compression_format(self)
+        return self
+
+    @model_validator(mode="after")
+    def validate_custom_image_size(self) -> GptImage26Common:
+        limit_image_size(
+            self, min_area=self.min_image_area, max_area=self.max_image_area, max_ratio=3
+        )
+        return self
+
 
 class GptImage26TextToImageCommon(GptImage26Common):
     """Shared text-to-image parameters, including SVG output options."""
@@ -312,7 +404,13 @@ class GptImage26TextToImageCommon(GptImage26Common):
     @model_validator(mode="after")
     def validate_svg_image_count(self) -> GptImage26TextToImageCommon:
         if self.output_format == "svg" and self.num_images != 1:
-            raise ValueError("num_images must be 1 for SVG output")
+            raise FieldRuleError(
+                '{0} must be 1 when {1} is "svg", but it is {count}. '
+                "Set {0} to 1, or choose another {1}.",
+                "num_images",
+                "output_format",
+                count=self.num_images,
+            )
         return self
 
 
@@ -327,7 +425,11 @@ class GptImage26SunburstTextToImageConfig(GptImage26TextToImageCommon):
 class GptImage26EditCommon(GptImage26Common):
     """Shared parameters for GPT Image 2.6 edit endpoints."""
 
-    image_size: ImageSizePreset | ImageSize = Field(
+    # fal's backend refused only a ratio past 3:1 among edit sizes (2026-12-10).
+    min_image_area: ClassVar[int | None] = None
+    max_image_area: ClassVar[int | None] = None
+
+    image_size: ImageSizePreset | EditImageSize = Field(
         default="auto",
         description="The size of the generated image. Use 'auto' to infer from input images.",
     )
@@ -364,7 +466,7 @@ class GptImage26EditCommon(GptImage26Common):
     @model_validator(mode="after")
     def validate_edit_guidance(self) -> GptImage26EditCommon:
         if self.markup_image_url is not None and self.mask_url is not None:
-            raise ValueError("markup_image_url cannot be combined with mask_url")
+            raise FieldRuleError.conflict("markup_image_url", "mask_url")
         return self
 
 
@@ -380,7 +482,11 @@ class GptImage2EditConfig(GptImage2Common):
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "openai/gpt-image-2/edit"
-    image_size: ImageSizePreset | ImageSize = Field(
+    # fal's backend refused only a ratio past 3:1 among edit sizes (2026-12-10).
+    min_image_area: ClassVar[int | None] = None
+    max_image_area: ClassVar[int | None] = None
+
+    image_size: ImageSizePreset | EditImageSize = Field(
         default="auto",
         description=(
             "Size of the generated image. Use auto to infer the size from the input "

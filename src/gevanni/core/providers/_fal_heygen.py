@@ -12,7 +12,9 @@ from gevanni.core.providers._fal_models import FalModel
 class HeygenVideoBaseConfig(FalModel):
     seed_field: ClassVar[str | None] = "seed"
 
-    prompt: str = Field(..., min_length=1, max_length=32_000)
+    prompt: str = Field(
+        ..., min_length=1, max_length=32_000, json_schema_extra={"ui": {"field": "textarea"}}
+    )
     duration: int = Field(default=5, ge=5, le=30)
     resolution: Literal["480p", "768p", "1080p", "2k"] = Field(default="768p")
     prompt_enhancement: Literal["turbo", "quality", "ultraquality", "disabled"] = Field(
@@ -54,6 +56,7 @@ class HeygenVoiceConfig(FalModel):
         min_length=1,
         max_length=5000,
         description="The text to speak.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     voice: Literal[
         "Jonah",
@@ -83,6 +86,7 @@ class HeygenVoiceConfig(FalModel):
     ] = Field(
         default="Jonah",
         description="HeyGen public voice. Ignored when reference_audio_url is set.",
+        json_schema_extra={"ui": {"important": True}},
     )
     reference_audio_url: str | None = Field(
         default=None,

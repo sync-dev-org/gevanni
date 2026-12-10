@@ -273,7 +273,7 @@ def test_iris_z_schema_preserves_required_fields_and_defaults(
 
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize("app_id", TEXT_APP_IDS)
-@pytest.mark.parametrize("image_size", [{}, {"width": 1, "height": 14142}])
+@pytest.mark.parametrize("image_size", [{}, {"width": 1024, "height": 1024}])
 def test_iris_z_text_accepts_custom_dimensions_with_openapi_defaults_and_bounds(
     app_id: str, image_size: dict[str, int]
 ) -> None:

@@ -15,8 +15,9 @@ import httpx
 from google.auth import _cloud_sdk
 from google.auth.credentials import Credentials
 from google.auth.transport.requests import Request
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.http import RestClient
 from gevanni.core.inputs import input_mime
 from gevanni.core.jobs import Job
@@ -74,12 +75,15 @@ class VertexImage(ImageParameters):
 
     seed: int | None = Field(default=None, strict=True)
 
-    @field_validator("seed")
-    @classmethod
-    def unsupported_seed(cls, value: int | None) -> None:
-        if value is not None:
-            raise ValueError(f"seed is not supported for {cls.app_id} on vertex-ai")
-        return None
+    @model_validator(mode="after")
+    def unsupported_seed(self) -> Self:
+        if self.seed is not None:
+            raise FieldRuleError(
+                "{0} is not supported by {model} on vertex-ai. Leave {0} empty.",
+                "seed",
+                model=self.app_id,
+            )
+        return self
 
 
 class VertexNanoBanana(VertexImage):
@@ -115,15 +119,17 @@ class VertexLyria(Model):
     app_id = "lyria-002"
     generation_api: ClassVar[str] = "predict"
 
-    prompt: str = Field(min_length=1)
-    negative_prompt: str | None = None
+    prompt: str = Field(min_length=1, json_schema_extra={"ui": {"field": "textarea"}})
+    negative_prompt: str | None = Field(
+        default=None, json_schema_extra={"ui": {"field": "textarea"}}
+    )
     seed: int | None = Field(default=None, strict=True)
     sample_count: int | None = Field(default=None, ge=1, le=4, strict=True)
 
     @model_validator(mode="after")
     def exclusive_sample_controls(self) -> Self:
         if self.seed is not None and self.sample_count is not None:
-            raise ValueError("seed and sample_count are mutually exclusive")
+            raise FieldRuleError.conflict("seed", "sample_count")
         return self
 
 

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated, ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.core.errors import FieldRuleError, reject_repeats
 from gevanni.core.providers._fal_models import FalModel
 
 
@@ -82,6 +83,7 @@ class Hyper3dLowpolyImageTo3dConfig(_LowpolyGenerationConfig):
         max_length=5,
         min_length=1,
         description="One to five images of the object, used for both the mesh and the textures.",
+        json_schema_extra={"ui": {"important": True}},
     )
     prompt: str = Field(
         default="",
@@ -90,6 +92,7 @@ class Hyper3dLowpolyImageTo3dConfig(_LowpolyGenerationConfig):
             "Optional description of details the images do not show clearly, such as surface "
             "materials."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_labels: (
         list[Literal["F", "FL", "FR", "B", "BL", "BR", "L", "R", "U", "D", "?"]] | None
@@ -103,6 +106,20 @@ class Hyper3dLowpolyImageTo3dConfig(_LowpolyGenerationConfig):
         ),
     )
 
+    @model_validator(mode="after")
+    def validate_one_label_per_image(self) -> Self:
+        # fal's backend refused a label count that differs with a 422 (2026-12-10).
+        if self.image_labels is not None and len(self.image_labels) != len(self.image_urls):
+            raise FieldRuleError(
+                "{0} has {labels} labels, but {1} has {images} images, and each image needs one "
+                "label. Give one label per image in {0}, or leave {0} empty.",
+                "image_labels",
+                "image_urls",
+                labels=len(self.image_labels),
+                images=len(self.image_urls),
+            )
+        return self
+
 
 class Hyper3dLowpolyMeshTo3dConfig(_LowpolyConfig):
     app_id: ClassVar[str] = "hyper3d/lowpoly/mesh-to-3d"
@@ -110,6 +127,7 @@ class Hyper3dLowpolyMeshTo3dConfig(_LowpolyConfig):
         ...,
         min_length=1,
         description="URL of the mesh to simplify: OBJ, GLB, STL, FBX, USD, USDA, USDZ, or USDC.",
+        json_schema_extra={"ui": {"important": True}},
     )
     transfer_texture: bool = Field(
         default=True,
@@ -127,6 +145,7 @@ class Hyper3dLowpolyTextTo3dConfig(_LowpolyGenerationConfig):
         max_length=1024,
         pattern="\\S",
         description="Text description of the object to generate.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
 
 
@@ -156,12 +175,15 @@ class Hyper3dRigHierarchyNode(BaseModel):
         description="Optional flat bone transform in input model coordinates.",
     )
 
-    @field_validator("length")
-    @classmethod
-    def reject_explicit_null_length(cls, value: float | None) -> float:
-        if value is None:
-            raise ValueError("length cannot be explicitly null; omit it for automatic calculation")
-        return value
+    @model_validator(mode="after")
+    def reject_explicit_null_length(self) -> Self:
+        if "length" in self.model_fields_set and self.length is None:
+            raise FieldRuleError(
+                "{0} is null, but it must be a number when it is given. Leave {0} out of "
+                "the bone for automatic calculation, or write a length greater than 0.",
+                "length",
+            )
+        return self
 
 
 class Hyper3dRiggingConfig(FalModel):
@@ -178,6 +200,7 @@ class Hyper3dRiggingConfig(FalModel):
             "centers and uniformly scales the model, but does not automatically rotate it to "
             "face forward. Correct the orientation before exporting and uploading."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     skeleton_description: str | None = Field(
         default=None,
@@ -186,6 +209,7 @@ class Hyper3dRiggingConfig(FalModel):
             "Nonblank text describing anatomy and limbs. Requires bone_template=custom and "
             "replaces hierarchy. Uses image_url when provided, otherwise text only."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     bone_template: Literal["auto", "human", "quadruped", "bird", "dragon", "kaiju", "custom"] = (
         Field(
@@ -195,6 +219,7 @@ class Hyper3dRiggingConfig(FalModel):
                 "image_url or a rendered model preview when no image is supplied. Presets forbid "
                 "hierarchy and skeleton_description; custom requires exactly one."
             ),
+            json_schema_extra={"ui": {"important": True}},
         )
     )
     geometry_file_format: Literal["glb", "fbx", "usdz"] = Field(
@@ -259,22 +284,44 @@ class Hyper3dRiggingConfig(FalModel):
         has_description = self.skeleton_description is not None
         if self.bone_template == "custom":
             if has_hierarchy == has_description:
-                raise ValueError("custom requires exactly one of hierarchy or skeleton_description")
+                raise FieldRuleError(
+                    '{0} "custom" needs exactly one of {1} and {2}. '
+                    "Write a value in one of them and leave the other empty.",
+                    "bone_template",
+                    "hierarchy",
+                    "skeleton_description",
+                )
         elif has_hierarchy or has_description:
-            raise ValueError("hierarchy and skeleton_description require bone_template=custom")
+            raise FieldRuleError(
+                '{0} requires {1} to be "custom". Set {1} to "custom", or leave {0} empty.',
+                "hierarchy" if has_hierarchy else "skeleton_description",
+                "bone_template",
+            )
+        for index, bone in enumerate(self.hierarchy or []):
+            if bone.parent >= len(self.hierarchy):
+                raise FieldRuleError(
+                    "{0} is {parent}, but hierarchy holds {count} {bones}, counted from 0. "
+                    "Use -1 for the root or an index below {count} in {0}.",
+                    ("hierarchy", index, "parent"),
+                    parent=bone.parent,
+                    count=len(self.hierarchy),
+                    bones="bone" if len(self.hierarchy) == 1 else "bones",
+                )
         if self.animation_presets and self.animation_urls:
-            raise ValueError("animation_presets and animation_urls are mutually exclusive")
-        if self.animation_presets and len(set(self.animation_presets)) != len(
-            self.animation_presets
-        ):
-            raise ValueError("animation_presets must contain distinct animation IDs")
+            raise FieldRuleError.conflict("animation_presets", "animation_urls")
+        reject_repeats("animation_presets", self.animation_presets or [])
         if self.in_place and self.animation_urls:
-            raise ValueError("in_place cannot be enabled with animation_urls")
+            raise FieldRuleError(
+                "{0} cannot be true when {1} has values. Set {0} to false, or leave {1} empty.",
+                "in_place",
+                "animation_urls",
+            )
         return self
 
 
 class Hyper3dRiggingAnimationsConfig(FalModel):
     app_id: ClassVar[str] = "hyper3d/rigging/animations"
+    # SP-GEVANNI-161: category is the author-selected primary control for this lookup.
     category: (
         Literal[
             "human",
@@ -291,4 +338,5 @@ class Hyper3dRiggingAnimationsConfig(FalModel):
     ) = Field(
         default=None,
         description="Filter stock animations by category. Omit to list all categories.",
+        json_schema_extra={"ui": {"important": True}},
     )

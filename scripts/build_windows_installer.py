@@ -21,62 +21,46 @@ def version(value: str) -> str:
     return value
 
 
-def export_constraints(root: Path, release: str, output: Path) -> None:
-    """Export runtime pins from the release tag, independent of the working tree."""
-    with TemporaryDirectory(prefix="gevanni-installer-") as directory:
-        for name in ("pyproject.toml", "uv.lock"):
-            result = subprocess.run(
-                ["git", "-C", str(root), "show", f"refs/tags/v{release}:{name}"],
-                check=True,
-                capture_output=True,
-            )
-            (Path(directory) / name).write_bytes(result.stdout)
-        # Preserve platform markers, including Windows-only dependencies on macOS.
-        # The root package comes from the wheel embedded in the installer itself.
-        subprocess.run(
-            [
-                "uv",
-                "export",
-                "--project",
-                directory,
-                "--frozen",
-                "--no-default-groups",
-                "--extra",
-                "server",
-                "--extra",
-                "media",
-                "--no-emit-project",
-                "--no-hashes",
-                # The header records the command line, including paths of the build machine.
-                "--no-header",
-                "--format",
-                "requirements.txt",
-                "--output-file",
-                str(output),
-            ],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-        )
-
-
-def build_wheel(root: Path, release: str, output: Path) -> None:
-    """Build only the tagged source; hatch-vcs gets the version of that tag explicitly."""
-    source = subprocess.run(
-        ["git", "-C", str(root), "archive", "--format=tar", f"refs/tags/v{release}"],
+def export_constraints(source: Path, output: Path) -> None:
+    """Export runtime pins from the extracted release source."""
+    # Preserve platform markers, including Windows-only dependencies on macOS.
+    # The root package comes from the wheel embedded in the installer itself.
+    subprocess.run(
+        [
+            "uv",
+            "export",
+            "--project",
+            str(source),
+            "--frozen",
+            "--no-default-groups",
+            "--extra",
+            "server",
+            "--extra",
+            "media",
+            "--no-emit-project",
+            "--no-hashes",
+            # The header records the command line, including paths of the build machine.
+            "--no-header",
+            "--format",
+            "requirements.txt",
+            "--output-file",
+            str(output),
+        ],
         check=True,
-        capture_output=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
     )
-    with TemporaryDirectory(prefix="gevanni-installer-") as directory:
-        with tarfile.open(fileobj=BytesIO(source.stdout)) as archive:
-            archive.extractall(directory, filter="data")
-        subprocess.run(
-            ["uv", "build", "--wheel", "--out-dir", str(output.parent), directory],
-            env={**os.environ, "SETUPTOOLS_SCM_PRETEND_VERSION": release},
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-        )
+
+
+def build_wheel(source: Path, release: str, output: Path) -> None:
+    """Build the extracted release source with its explicit hatch-vcs version."""
+    subprocess.run(
+        ["uv", "build", "--wheel", "--out-dir", str(output.parent), str(source)],
+        env={**os.environ, "SETUPTOOLS_SCM_PRETEND_VERSION": release},
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
     with zipfile.ZipFile(output) as wheel:
         if "gevanni/skills/gevanni/SKILL.md" not in wheel.namelist():
             raise ValueError("The release wheel does not contain the Claude Code Skill SKILL.md.")
@@ -100,8 +84,37 @@ def main() -> int:
     constraints = output.with_name(f"gevanni-{args.version}-constraints.txt")
     wheel = output.with_name(f"gevanni-{args.version}-py3-none-any.whl")
     try:
-        export_constraints(root, args.version, constraints)
-        build_wheel(root, args.version, wheel)
+        snapshot = subprocess.run(
+            ["git", "-C", str(root), "archive", "--format=tar", f"refs/tags/v{args.version}"],
+            check=True,
+            capture_output=True,
+        )
+        # Keep one release tree for every build input, including NSIS's relative File paths.
+        with TemporaryDirectory(prefix="gevanni-installer-") as directory:
+            source = Path(directory)
+            with tarfile.open(fileobj=BytesIO(snapshot.stdout)) as archive:
+                archive.extractall(source, filter="data")
+            export_constraints(source, constraints)
+            build_wheel(source, args.version, wheel)
+            # NSIS compresses what it embeds, so check the files before compiling them.
+            sources = source / "installer" / "windows"
+            embedded = [wheel, constraints, *sorted(p for p in sources.rglob("*") if p.is_file())]
+            if report(embedded, source / "noren-words.txt") != 0:
+                print("Did not build the installer.", file=sys.stderr)
+                return 1
+            # The POSIX compiler uses '-' for the documented Windows '/' switches.
+            switch = "/" if os.name == "nt" else "-"
+            command = [
+                compiler,
+                f"{switch}WX",
+                f"{switch}V4",
+                f"{switch}DVERSION={args.version}",
+                f"{switch}DOUTPUT_FILE={output}",
+                f"{switch}DCONSTRAINTS_FILE={constraints}",
+                f"{switch}DWHEEL_FILE={wheel}",
+                str(sources / "gevanni.nsi"),
+            ]
+            result = subprocess.run(command, check=False)
     except (OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as exc:
         detail = (
             exc.stderr.decode(errors="replace")
@@ -110,25 +123,6 @@ def main() -> int:
         )
         print(f"Could not prepare release files for v{args.version}: {detail}", file=sys.stderr)
         return 1
-    # NSIS compresses what it embeds, so check the embedded files before compiling them.
-    sources = root / "installer" / "windows"
-    embedded = [wheel, constraints, *sorted(p for p in sources.rglob("*") if p.is_file())]
-    if report(embedded, root / "noren-words.txt") != 0:
-        print("Did not build the installer.", file=sys.stderr)
-        return 1
-    # The POSIX compiler uses '-' for the documented Windows '/' switches.
-    switch = "/" if os.name == "nt" else "-"
-    command = [
-        compiler,
-        f"{switch}WX",
-        f"{switch}V4",
-        f"{switch}DVERSION={args.version}",
-        f"{switch}DOUTPUT_FILE={output}",
-        f"{switch}DCONSTRAINTS_FILE={constraints}",
-        f"{switch}DWHEEL_FILE={wheel}",
-        str(root / "installer" / "windows" / "gevanni.nsi"),
-    ]
-    result = subprocess.run(command, check=False)
     if result.returncode == 0:
         print(f"Built {output}")
     return result.returncode

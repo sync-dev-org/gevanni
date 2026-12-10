@@ -184,10 +184,10 @@ def test_edit_passes_reference_images_without_a_local_count_limit(image_urls: li
 @pytest.mark.parametrize(
     "image_size",
     [
-        {"width": 1, "height": 1},
-        {"width": 14142, "height": 14142},
-        {"width": 5000, "height": 200},
-        {"width": 200, "height": 5000},
+        {"width": 960, "height": 960},
+        {"width": 2048, "height": 2048},
+        {"width": 4000, "height": 250},
+        {"width": 250, "height": 4000},
     ],
 )
 def test_generation_accepts_custom_sizes_with_structured_dimension_bounds(
@@ -202,10 +202,10 @@ def test_generation_accepts_custom_sizes_with_structured_dimension_bounds(
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize("app_id", GENERATORS)
 def test_custom_size_uses_documented_dimension_defaults(app_id: str) -> None:
-    """An omitted custom dimension defaults to 512 when the resulting size is supported."""
+    """An omitted custom dimension defaults to 1024, inside the stated pixel range."""
     config = validate_parameters(app_id, {**_parameters(app_id), "image_size": {"width": 2048}})
     assert config is not None
-    assert config.model_dump()["image_size"] == {"width": 2048, "height": 512}
+    assert config.model_dump()["image_size"] == {"width": 2048, "height": 1024}
 
 
 @pytest.mark.req("SP-GEVANNI-59")

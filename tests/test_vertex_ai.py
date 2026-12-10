@@ -914,7 +914,7 @@ def test_vertex_tts_preserves_dialogue_turns_styles_and_each_speakers_voice(
             {"speakers": [*TTS_SPEAKERS, {"name": "Sam", "voice": "Puck"}], "turns": TTS_TURNS},
             "speakers",
         ),
-        ({"speakers": [TTS_SPEAKERS[0], TTS_SPEAKERS[0]], "turns": TTS_TURNS}, "names"),
+        ({"speakers": [TTS_SPEAKERS[0], TTS_SPEAKERS[0]], "turns": TTS_TURNS}, "speakers[1].name"),
         ({"speakers": [{"name": "Joe"}, TTS_SPEAKERS[1]], "turns": TTS_TURNS}, "voice"),
         ({"speakers": TTS_SPEAKERS, "turns": [{"speaker": "Sam", "text": "hello"}]}, "speaker"),
         ({"speakers": TTS_SPEAKERS, "turns": []}, "turns"),

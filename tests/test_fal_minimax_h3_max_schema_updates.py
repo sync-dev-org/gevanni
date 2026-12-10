@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from _fal_video_support import (
-    validate_parameters,
-)
+from _fal_video_support import validate_parameters as validate_service_parameters
 from pydantic import ValidationError
 
 "Validate MiniMax H3 Max, H3 Max Turbo, and Music 3 inputs against the current API."
@@ -17,6 +15,27 @@ VIDEO_IDS = [
 CAMERA_ID = "minimax/h3-max/camera-controls"
 REFERENCE_ID = "minimax/h3-max/reference-to-video"
 PARAMETERS = {"prompt": "A quiet garden.", "prompt_expansion_mode": "balanced"}
+
+
+def validate_parameters(app_id, parameters):
+    """Validate as the service does, giving reference-to-video the reference it needs.
+
+    fal's backend refused a reference-to-video job without a reference image, video or
+    audio with a 422 (called directly on 2026-12-10), so gevanni refuses it too.
+    """
+    if app_id == REFERENCE_ID and not any(
+        parameters.get(field)
+        for field in (
+            "reference_image_urls",
+            "reference_video_urls",
+            "reference_audio_urls",
+            "reference_conditions",
+        )
+    ):
+        parameters = {**parameters, "reference_image_urls": ["https://example.com/reference.png"]}
+    return validate_service_parameters(app_id, parameters)
+
+
 CAMERA_PARAMETERS = {
     "image_url": "https://example.com/start.png",
     "prompt_expansion_mode": "balanced",
@@ -39,7 +58,7 @@ def test_video_preserves_optional_target_audio(app_id: str, url: str | None) -> 
 @pytest.mark.parametrize("url", ["", " \t\n"])
 def test_video_rejects_empty_target_audio(app_id: str, url: str) -> None:
     """Video rejects empty target audio."""
-    with pytest.raises(ValidationError, match="target_audio_url|public URL or local file path"):
+    with pytest.raises(ValidationError, match="target_audio_url|public http or https URL"):
         validate_parameters(app_id, {**PARAMETERS, "target_audio_url": url})
 
 
@@ -203,7 +222,7 @@ def test_reference_video_rejects_reference_audio_with_target_audio(ordered: bool
         if ordered
         else {"reference_audio_urls": ["https://example.com/ref.wav"]}
     )
-    with pytest.raises(ValidationError, match="target_audio_url|public URL or local file path"):
+    with pytest.raises(ValidationError, match="target_audio_url|public http or https URL"):
         validate_parameters(
             REFERENCE_ID,
             {**PARAMETERS, **references, "target_audio_url": "https://example.com/target.wav"},
@@ -212,9 +231,9 @@ def test_reference_video_rejects_reference_audio_with_target_audio(ordered: bool
 
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize("resolution", ["480P", "768P"])
-@pytest.mark.parametrize("time", [None, 0.001, 2.5, 14.999])
+@pytest.mark.parametrize("time", [None, 0.05, 2.5, 4.9])
 def test_reference_video_preserves_middle_keyframe(resolution: str, time: float | None) -> None:
-    """Reference video preserves middle keyframe."""
+    """Reference video keeps a middle keyframe inside the default 5 s (fal's 422, 2026-12-10)."""
     parameters = {
         **PARAMETERS,
         "image_url": "https://example.com/start.png",

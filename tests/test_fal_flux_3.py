@@ -277,9 +277,13 @@ def test_flux_3_text_to_video_rejects_invalid_payloads(
                 {"image_url": "https://example.com/b.png", "frame_index": 12},
             ],
             5,
-            "unique",
+            "each value may appear only once",
         ),
-        ([{"image_url": "https://example.com/a.png", "frame_index": 121}], 5, "duration \\* 24"),
+        (
+            [{"image_url": "https://example.com/a.png", "frame_index": 121}],
+            5,
+            "the last frame of a duration",
+        ),
         ([{"image_url": "https://example.com/a.png", "frame_index": -1}], 5, "frame_index"),
     ],
 )

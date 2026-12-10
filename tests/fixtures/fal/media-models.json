@@ -672,48 +672,6 @@
     "seed_field": null,
     "canonical_app_id": "bria/video/increase-resolution"
   },
-  "fal-ai/kandinsky6-pro/image-to-video": {
-    "parameters": {
-      "prompt": "A scene",
-      "image_url": "https://input.test/source.png"
-    },
-    "expected": {
-      "prompt": "A scene",
-      "negative_prompt": null,
-      "generate_audio": true,
-      "enable_prompt_expansion": false,
-      "upscale_factor": null,
-      "seed": null,
-      "sync_mode": false,
-      "num_inference_steps": 50,
-      "guidance_scale": 5,
-      "enable_safety_checker": true,
-      "image_url": "https://input.test/source.png",
-      "aspect_ratio": "auto"
-    },
-    "seed_field": "seed",
-    "canonical_app_id": "fal-ai/kandinsky6-pro/image-to-video"
-  },
-  "fal-ai/kandinsky6-pro/text-to-video": {
-    "parameters": {
-      "prompt": "A scene"
-    },
-    "expected": {
-      "prompt": "A scene",
-      "negative_prompt": null,
-      "generate_audio": true,
-      "enable_prompt_expansion": false,
-      "upscale_factor": null,
-      "seed": null,
-      "sync_mode": false,
-      "num_inference_steps": 50,
-      "guidance_scale": 5,
-      "enable_safety_checker": true,
-      "aspect_ratio": "16:9"
-    },
-    "seed_field": "seed",
-    "canonical_app_id": "fal-ai/kandinsky6-pro/text-to-video"
-  },
   "ideogram/v4": {
     "parameters": {
       "prompt": "A scene"
@@ -1143,7 +1101,8 @@
       "num_inference_steps": 50,
       "guidance_scale": 3,
       "seed": null,
-      "enable_safety_checker": true
+      "enable_safety_checker": true,
+      "enable_splat_glb": false
     },
     "seed_field": "seed",
     "canonical_app_id": "speridlabs/idol"

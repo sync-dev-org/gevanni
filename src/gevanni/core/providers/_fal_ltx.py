@@ -6,6 +6,7 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.providers._fal_models import FalModel
 
 
@@ -108,12 +109,41 @@ class Ltx25ReframeConfig(FalModel):
     )
 
     @model_validator(mode="after")
+    def validate_rectangle_fits_the_frame(self) -> Ltx25ReframeConfig:
+        # The description: rectangles "must fit in the frame". A size left out follows the
+        # source's aspect ratio, which is not known before sending.
+        if not isinstance(self.placement, Ltx25ReframeRectangle):
+            return self
+        for edge, size in (("x", "width"), ("y", "height")):
+            extent = getattr(self.placement, size)
+            if extent is None:
+                continue
+            reach = getattr(self.placement, edge) + extent
+            if reach > 1 + 1e-9:
+                raise FieldRuleError(
+                    "{0} and {1} reach {reach:g} of the frame {size}, but the rectangle must "
+                    "fit in the frame. Lower {0} or {1} so that they add up to at most 1.",
+                    ("placement", edge),
+                    ("placement", size),
+                    reach=reach,
+                    size=size,
+                )
+        return self
+
+    @model_validator(mode="after")
     def validate_explicit_resolution_aspect_ratio(self) -> Ltx25ReframeConfig:
         if {"resolution", "aspect_ratio"} <= self.model_fields_set and "x" in self.resolution:
             width, height = (int(value) for value in self.resolution.split("x"))
             ratio_width, ratio_height = (int(value) for value in self.aspect_ratio.split(":"))
             if width * ratio_height != height * ratio_width:
-                raise ValueError("resolution dimensions must agree with aspect_ratio")
+                raise FieldRuleError(
+                    '{0} "{resolution}" does not have the shape of {1} "{ratio}". '
+                    "Choose a {0} with that shape, or change {1}.",
+                    "resolution",
+                    "aspect_ratio",
+                    resolution=self.resolution,
+                    ratio=self.aspect_ratio,
+                )
         return self
 
 

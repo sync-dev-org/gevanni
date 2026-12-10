@@ -3,13 +3,57 @@ from __future__ import annotations
 import pytest
 from _fal_video_support import (
     SUPPORTED_APP_IDS,
-    parameter_values,
-    validate_parameters,
     validate_payload,
 )
+from _fal_video_support import parameter_values as service_parameter_values
+from _fal_video_support import validate_parameters as validate_service_parameters
 from pydantic import ValidationError
 
-from gevanni.core.providers._fal_minimax import MinimaxH3MaxReferenceToVideoConfig
+from gevanni.core.providers._fal_minimax import (
+    MinimaxH3MaxReferenceToVideoConfig as ReferenceToVideoModel,
+)
+
+REFERENCES = (
+    "reference_image_urls",
+    "reference_video_urls",
+    "reference_audio_urls",
+    "reference_conditions",
+)
+
+
+def _with_reference(parameters):
+    """Give a job without any reference field the one reference it needs.
+
+    fal's backend refused a reference-to-video job without a reference image, video or
+    audio with a 422 (called directly on 2026-12-10), so gevanni refuses it too.
+    """
+    if any(field in parameters for field in REFERENCES):
+        return parameters
+    return {**parameters, "reference_image_urls": ["https://example.com/reference.png"]}
+
+
+def parameter_values(parameters):
+    return service_parameter_values(_with_reference(parameters))
+
+
+def validate_parameters(app_id, parameters):
+    return validate_service_parameters(app_id, _with_reference(parameters))
+
+
+class MinimaxH3MaxReferenceToVideoConfig:
+    """The model, given the one reference a job needs when the test supplies none."""
+
+    def __new__(cls, **parameters):
+        return ReferenceToVideoModel(**_with_reference(parameters))
+
+    @staticmethod
+    def model_validate(parameters, **options):
+        return ReferenceToVideoModel.model_validate(_with_reference(parameters), **options)
+
+    @staticmethod
+    def model_json_schema(**options):
+        return ReferenceToVideoModel.model_json_schema(**options)
+
 
 APP_ID = "minimax/h3-max/reference-to-video"
 
@@ -38,7 +82,7 @@ def test_minimax_h3_max_reference_to_video_accepts_schema_defaults() -> None:
             "sync_mode": False,
             "prompt_expansion_mode": "balanced",
             "aspect_ratio": "adaptive",
-            "reference_image_urls": [],
+            "reference_image_urls": ["https://example.com/reference.png"],
             "reference_video_urls": [],
             "reference_audio_urls": [],
         }
@@ -148,12 +192,12 @@ def test_minimax_h3_max_reference_to_video_accepts_duration_boundaries(duration:
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-def test_minimax_h3_max_reference_to_video_does_not_invent_prompt_expansion_enum() -> None:
-    """Minimax h3 max reference to video does not invent prompt expansion enum."""
+def test_minimax_h3_max_reference_to_video_accepts_backend_mode_perl() -> None:
+    """Accepts "perl", a mode fal's backend listed in a 422 (actual API, 2026-12-10)."""
     config = MinimaxH3MaxReferenceToVideoConfig(
-        prompt="Use Image 1 as the visual reference.", prompt_expansion_mode="provider-defined-mode"
+        prompt="Use Image 1 as the visual reference.", prompt_expansion_mode="perl"
     )
-    assert config.prompt_expansion_mode == "provider-defined-mode"
+    assert config.prompt_expansion_mode == "perl"
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -212,7 +256,7 @@ def test_minimax_h3_max_reference_to_video_accepts_full_twelve_file_budget() -> 
 @pytest.mark.req("SP-GEVANNI-59")
 def test_minimax_h3_max_reference_to_video_rejects_more_than_twelve_files() -> None:
     """Minimax h3 max reference to video rejects more than twelve files."""
-    with pytest.raises(ValidationError, match="must be <= 12"):
+    with pytest.raises(ValidationError, match="together allow at most 12 files"):
         MinimaxH3MaxReferenceToVideoConfig(
             prompt="Use the supplied references.",
             prompt_expansion_mode="balanced",
@@ -303,12 +347,13 @@ def test_minimax_h3_max_reference_to_video_routes_through_registry() -> None:
         "app_id": APP_ID,
         "prompt": "Use Image 1 as the visual reference.",
         "prompt_expansion_mode": "balanced",
+        "reference_image_urls": ["https://example.com/reference.png"],
     }
     parsed = validate_payload(payload)
     validated = validate_parameters(
         APP_ID, {key: value for (key, value) in payload.items() if key != "app_id"}
     )
     assert APP_ID in SUPPORTED_APP_IDS
-    assert isinstance(parsed, MinimaxH3MaxReferenceToVideoConfig)
-    assert isinstance(validated, MinimaxH3MaxReferenceToVideoConfig)
-    assert MinimaxH3MaxReferenceToVideoConfig.seed_field == "seed"
+    assert isinstance(parsed, ReferenceToVideoModel)
+    assert isinstance(validated, ReferenceToVideoModel)
+    assert ReferenceToVideoModel.seed_field == "seed"

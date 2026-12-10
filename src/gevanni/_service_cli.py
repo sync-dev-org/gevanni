@@ -20,12 +20,20 @@ class _ServiceError(ValueError):
         self.status_code = status_code
 
 
+def _field_name(location: list[str | int]) -> str:
+    """Write an issue's location as the job JSON names the field: `elements[0].video_url`."""
+    name = ""
+    for part in location:
+        name += f"[{part}]" if isinstance(part, int) else f".{part}" if name else part
+    return name
+
+
 def _error_message(error: dict[str, Any]) -> str:
     if error.get("type") == "accepted_interaction" and error.get("cause"):
         return _error_message(error["cause"])
     if "issues" in error:
         return "\n".join(
-            f"{'.'.join(map(str, issue['location']))}: {issue['message']}"
+            f"{_field_name(issue['location'])}: {issue['message']}"
             if issue.get("location") is not None
             else issue["message"]
             for issue in error["issues"]

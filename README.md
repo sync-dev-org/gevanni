@@ -136,6 +136,23 @@ To remove background mode, rerun setup with the option unchecked, or uninstall
 gevanni. Setup and uninstall stop and remove only the task recorded by setup before
 removing or replacing the tool environment.
 
+Before changing an existing installation, setup tests background task registration
+if you selected that option. A failed check stops setup without changing gevanni.
+If a later installation step fails, setup restores the previous tool environment,
+executables, selected environment variables, skill, shortcuts, installer files and
+registration, and background task. Rollback also applies to silent setup. Updated uv,
+downloaded Python installations, and uv's cache are kept. A skill installation error
+also stops setup and restores the previous installation. Resolve the reported error
+and retry, or clear **Install the gevanni skill for Claude Code** and run setup again.
+
+Failure and recovery details are saved to `%USERPROFILE%\.gevanni\logs\installer.log`;
+the preliminary task check uses `autostart-install.log` in the same directory.
+If recovery cannot finish, setup keeps the backups beside their original paths and a
+private recovery record under `%LOCALAPPDATA%\gevanni\installer-rollback`. The dialog
+and log show the affected paths and a command to retry recovery. If setup succeeds
+but cannot delete its backups, the installation stays successful and setup shows a
+command to retry that cleanup.
+
 Uninstalling removes gevanni's tool environment, its Start menu shortcut, its
 installer registration, and only the environment variables that setup recorded as
 having written. Generated artifacts and job records are kept by default.

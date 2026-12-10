@@ -298,7 +298,7 @@ def test_seedance2_us_enforces_twelve_file_combined_budget() -> None:
         == 12
     )
     parameters["audio_urls"] = ["https://example.com/audio.wav"] * 2
-    with pytest.raises(ValidationError, match="total files"):
+    with pytest.raises(ValidationError, match="together allow at most 12 files"):
         validate_parameters(app_id, parameters)
 
 
@@ -306,7 +306,7 @@ def test_seedance2_us_enforces_twelve_file_combined_budget() -> None:
 def test_seedance2_us_audio_requires_visual_reference() -> None:
     """Seedance2 us audio requires visual reference."""
     app_id = SEEDANCE2_APP_IDS[2]
-    with pytest.raises(ValidationError, match="audio_urls require image_urls or video_urls"):
+    with pytest.raises(ValidationError, match="audio_urls requires image_urls or video_urls"):
         validate_parameters(
             app_id, {**minimal_parameters(app_id), "audio_urls": ["https://example.com/audio.wav"]}
         )

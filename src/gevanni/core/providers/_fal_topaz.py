@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.providers._fal_models import FalModel
 
 
@@ -37,6 +38,7 @@ class TopazAdjustImageConfig(TopazProcessImageCommon):
             "Color & lighting correction. Adjust V2 fixes exposure/lighting; White Balance "
             "corrects color; Colorize adds color to B&W images."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -64,6 +66,7 @@ class TopazDenoiseImageConfig(TopazProcessImageCommon):
             "progressively more noise; Denoise Max is Topaz's highest-quality generative "
             "denoiser."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -84,6 +87,7 @@ class TopazDenoiseVideoConfig(FalModel):
             "Nyx HF is precision denoising for pipeline-ready outputs (denoise only, no "
             "upscaling)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     upscale_factor: float = Field(
         default=1,
@@ -92,6 +96,7 @@ class TopazDenoiseVideoConfig(FalModel):
         description=(
             "Optional upscale applied on top of denoising. 1.0 keeps the source resolution."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     noise: float | None = Field(
         default=None,
@@ -131,12 +136,14 @@ class TopazInterpolateVideoConfig(FalModel):
             "Frame interpolation model. Apollo is general-purpose; Chronos targets "
             "real-world motion; Aion handles extreme/complex motion."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     target_fps: int = Field(
         default=60,
         ge=16,
         le=120,
         description="Target frames per second for the interpolated output.",
+        json_schema_extra={"ui": {"important": True}},
     )
     slowdown_factor: int = Field(
         default=1,
@@ -147,6 +154,7 @@ class TopazInterpolateVideoConfig(FalModel):
             "(2x slow motion), up to 8x. 1 keeps the original speed. The extra "
             "generated frames are billed like interpolated frames."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     H264_output: bool = Field(
         default=False,
@@ -163,6 +171,7 @@ class TopazRestoreImageConfig(TopazProcessImageCommon):
             "Restoration. Recover 3 rebuilds natural detail; Dust-Scratch V2 cleans up film "
             "dust and scratches."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -182,6 +191,7 @@ class TopazSdrToHdrVideoConfig(FalModel):
             "ProRes 422 HQ in a .mov, Topaz's recommended format for grading and mastering "
             "workflows (much larger files)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -205,6 +215,7 @@ class TopazSharpenImageConfig(TopazProcessImageCommon):
             "Sharpen model tuned per blur type (defocus, motion, portrait, wildlife, …). "
             "Super Focus is Topaz's generative deblur for severely blurred images."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -222,12 +233,14 @@ class TopazUpscaleImageCreativeConfig(FalModel):
             "Bloom creatively upscales and transforms AI-generated images; Bloom Realism "
             "biases the added detail toward photorealism."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     upscale_factor: float = Field(
         default=2,
         ge=1,
         le=4,
         description="Factor to upscale the image by (e.g. 2.0 doubles width and height)",
+        json_schema_extra={"ui": {"important": True}},
     )
     autoprompt: bool | None = Field(
         default=None,
@@ -292,12 +305,14 @@ class TopazUpscaleImageGenerativeConfig(FalModel):
             "Redefine adds prompt-guided creative detail; Recovery and Recovery V2 rebuild "
             "extreme low-resolution images."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     upscale_factor: float = Field(
         default=2,
         ge=1,
         le=4,
         description="Factor to upscale the image by (e.g. 2.0 doubles width and height)",
+        json_schema_extra={"ui": {"important": True}},
     )
     crop_to_fill: bool = Field(default=False)
     output_format: Literal["jpeg", "png"] = Field(
@@ -367,6 +382,7 @@ class TopazUpscaleImageGenerativeConfig(FalModel):
             "Text prompt to guide generative upscaling (max 1024 chars). Applies to Redefine "
             "model only."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     autoprompt: bool | None = Field(
         default=None,
@@ -422,12 +438,14 @@ class TopazUpscaleImagePrecisionConfig(FalModel):
             "sources; CGI targets art and rendered graphics; Text Refine keeps text and "
             "shapes crisp; Faces restores facial detail with Face Recovery 3."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     upscale_factor: float = Field(
         default=2,
         ge=1,
         le=4,
         description="Factor to upscale the image by (e.g. 2.0 doubles width and height)",
+        json_schema_extra={"ui": {"important": True}},
     )
     crop_to_fill: bool = Field(default=False)
     output_format: Literal["jpeg", "png"] = Field(
@@ -526,6 +544,7 @@ class TopazUpscaleVideoCreativeConfig(FalModel):
             "Optional text prompt guiding the detail Astra 2 generates. When set, the input "
             "video is limited to 450 frames."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     creativity: float = Field(
         default=0.5,
@@ -535,6 +554,7 @@ class TopazUpscaleVideoCreativeConfig(FalModel):
             "How much new detail and texture Astra 2 invents. 0.0 stays faithful to the "
             "source, 1.0 is maximally creative."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     realism: float | None = Field(
         default=None,
@@ -560,6 +580,7 @@ class TopazUpscaleVideoCreativeConfig(FalModel):
             "snaps to its own supported output resolutions (typically 4K when upscaling) and "
             "may override the requested target. Billing is based on the delivered resolution."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     target_fps: int | None = Field(
         default=None,
@@ -600,12 +621,14 @@ class TopazUpscaleVideoGenerativeConfig(FalModel):
             "with sharper detail; Starlight Fast 2 is the fastest, cheapest diffusion "
             "upscaler."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     upscale_factor: float = Field(
         default=2,
         ge=1,
         le=4,
         description="Factor to upscale the video by (e.g. 2.0 doubles width and height)",
+        json_schema_extra={"ui": {"important": True}},
     )
     target_fps: int | None = Field(
         default=None,
@@ -629,6 +652,18 @@ class TopazUpscaleVideoGenerativeConfig(FalModel):
         default=False,
         description="Whether to use H264 codec for output video. Default is H265.",
     )
+
+    @model_validator(mode="after")
+    def validate_softness_model(self) -> Self:
+        # fal's backend refused softness with Starlight Fast 2 (HTTP 422, 2026-12-10).
+        if self.softness is not None and self.model != "Starlight Precise 2.6":
+            raise FieldRuleError(
+                '{0} works only when {1} is "Starlight Precise 2.6". '
+                'Leave {0} empty, or set {1} to "Starlight Precise 2.6".',
+                "softness",
+                "model",
+            )
+        return self
 
 
 class TopazUpscaleVideoPrecisionConfig(FalModel):
@@ -672,12 +707,14 @@ class TopazUpscaleVideoPrecisionConfig(FalModel):
             "2x); Rhea maximizes fine detail via an internal 4x pass; Theia gives manual "
             "detail/fidelity control."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     upscale_factor: float = Field(
         default=2,
         ge=1,
         le=4,
         description="Factor to upscale the video by (e.g. 2.0 doubles width and height)",
+        json_schema_extra={"ui": {"important": True}},
     )
     target_fps: int | None = Field(
         default=None,

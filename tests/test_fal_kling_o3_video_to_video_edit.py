@@ -96,7 +96,7 @@ def test_kling_o3_pro_video_to_video_edit_accepts_elements_and_image_refs() -> N
                     "https://example.com/ref-4.png",
                 ],
             },
-            "Maximum 4 total",
+            "at most 4 references",
         ),
     ],
 )

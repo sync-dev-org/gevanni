@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import ClassVar, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.providers._fal_models import FalModel
 
 
@@ -18,10 +19,12 @@ class Lyria2Config(FalModel):
         min_length=1,
         max_length=2000,
         description="The text prompt describing the music you want to generate",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     negative_prompt: str = Field(
         default="low quality",
         description="A description of what to exclude from the generated audio",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     seed: int | None = Field(
         default=None,
@@ -49,11 +52,13 @@ class Lyria3Config(FalModel):
             "instrumentation, tempo, and vocal style for best results. Lyria 3 supports vocals,"
             " lyrics, and multi-language generation."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     negative_prompt: str = Field(
         default="",
         deprecated=True,
         description="Negative prompting is not supported by Lyria 3.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_url: str | None = Field(
         default=None,
@@ -66,6 +71,14 @@ class Lyria3Config(FalModel):
         default=True,
         description="Authorized callers may set false to request relaxed screening.",
     )
+
+    @model_validator(mode="after")
+    def reject_negative_prompt(self) -> Self:
+        if self.negative_prompt:
+            raise FieldRuleError(
+                "{0} is not supported by this model. Leave {0} empty.", "negative_prompt"
+            )
+        return self
 
 
 class Lyria3ProConfig(Lyria3Config):
@@ -86,11 +99,13 @@ class Lyria35Config(Lyria3Config):
             "'[0:00-0:30] Intro: ...' / '[0:30-1:00] Verse: ...'. Supports English, German, "
             "Spanish, French, Hindi, Japanese, Korean, and Portuguese."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     negative_prompt: str = Field(
         default="",
         deprecated=True,
         description="Negative prompting is not supported by Lyria 3.5.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_url: str | None = Field(
         default=None,

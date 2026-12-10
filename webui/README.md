@@ -66,6 +66,7 @@ Each trial shows status, acceptance time, model, submitted settings, and actions
 - `NotFound.tsx`: missing URL display. `ModelName.tsx` de-emphasizes the owner prefix (`kotoba-technologies/`) in model IDs.
 - `useJobDraft.ts`: job form state for one provider and model, REST validation before submission, and submission. The browser has no independent job validation rules. Jobs for providers without credentials are not submitted.
 - `JobEditor.tsx`: editor. `SchemaForm.tsx` delegates JSON Schema interpretation to rjsf and supplies Base UI widgets and templates.
+- `RangeField.tsx`: the slider beside the number field for a number with a range (`rangeOf` decides which fields take it, `slideTo` places a slider movement on the step grid, `RangeWidget` draws the field). `SchemaForm.tsx` uses it for every numeric field that `rangeOf` accepts.
 - `useTrials.ts`: loads all jobs, jobs for one provider and model, or one job. It reloads history from API lists and details on initial load, manual refresh, accepted submissions, completed actions, and polling. New loads cancel older ones. If the latest display contains a `running` job, the same load repeats 1.5 seconds after completion. `interrupted` trials wait for the user to fetch or cancel.
 - `types.ts`: types for form jobs, trials, generation results and artifacts, and service settings.
 - `TrialHistory.tsx`: newest-first trial history and individual trial entries (`TrialEntry`). To add another presentation, pass the same data returned by `useTrials` to a new component.
@@ -79,6 +80,15 @@ Each trial shows status, acceptance time, model, submitted settings, and actions
 `SchemaForm.tsx` converts `anyOf` combining null and one value type to `type: [<type>, "null"]` in a copy of the schema passed to the form. The same schema is used for rjsf default computation so field defaults match job values. Enums gain a null option (“Not set” in English); a const combined with null becomes an enum offering that value and null. Clearing a number or text field returns null. The original REST API schema and job format are preserved. Multi-type `anyOf` and `oneOf`, and const without null, use rjsf's existing rendering.
 
 For nullable arrays, automatic insertion of items to satisfy `minItems` is disabled. Removing the last item returns null, so an empty field can remain unspecified even for arrays with `minItems: 1`.
+
+A number or integer field whose schema has both bounds (`minimum` or `exclusiveMinimum`, and `maximum` or `exclusiveMaximum`) with at most 1000 steps between them takes a slider at the left of its number field (issue #56). An integer field with 8 or fewer values, a field with numeric choices (`enum`), and a field with one bound or none keep the number field alone. The schema decides this; field names play no part.
+
+- The step is `multipleOf`, 1 for integers, or one hundredth of the width rounded down to a power of ten (0.1 for 0.92 to 15). A slider movement lands on the multiples of the step and stops at the bounds. An exclusive bound stops the slider one step inside it, and the scale under the track shows it as `> 0` or `< 15`.
+- The number field keeps what was typed, a value outside the range included, and the REST API's validation message appears under the scale. It has no stepper buttons.
+- The schema default is a mark across the track. A drag that comes within 2% of the slider's width of the default stops on it; keys and track presses do not. While the value differs from the default, the heading row shows Reset, marked with the selection line, which returns the field to the default.
+- A nullable field has a switch in its heading row. While it is unset the track is dashed without a thumb and the number field shows Not set. Turning the switch on sets the last value, the default, or the middle of the range; turning it off, or clearing the number field, sets null. Pressing the track also sets a value.
+- An integer field of at most 20 values marks each value under the track.
+- The slider and the switch use filmstrip's shared `.ui-slider` and `.ui-switch` (Base UI Slider and Switch). Each is a Base UI Field of its own, so that it does not take the number field's id.
 
 ## Text and display language
 

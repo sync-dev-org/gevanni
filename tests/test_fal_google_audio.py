@@ -209,12 +209,12 @@ def test_gemini_38_requires_speech_or_complete_dialogue(
 
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize("app_id", GEMINI_38)
-def test_gemini_38_accepts_prompt_alongside_complete_dialogue(app_id: str) -> None:
-    """Gemini 38 accepts prompt alongside complete dialogue."""
+def test_gemini_38_refuses_prompt_alongside_complete_dialogue(app_id: str) -> None:
+    """Gemini 38 refuses prompt with dialogue, as its description says to omit prompt."""
     turns = [{"speaker_id": "Alice", "text": "Hello"}]
-    config = validate(app_id, prompt="Hello", speakers=SPEAKERS, turns=turns)
-    assert config.prompt == "Hello"
-    assert config.turns[0].speaker_id == "Alice"
+    with pytest.raises(ValidationError, match="prompt cannot be combined"):
+        validate(app_id, prompt="Hello", speakers=SPEAKERS, turns=turns)
+    assert validate(app_id, speakers=SPEAKERS, turns=turns).turns[0].speaker_id == "Alice"
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -250,13 +250,13 @@ def test_lyria_accepts_prompt_boundaries_and_optional_fields(
     maximum = 2000 if app_id == "fal-ai/lyria2" else 5000
     parameters = {
         "prompt": "x" * (maximum if use_maximum_length else 1),
-        "negative_prompt": "vocals",
         "enable_safety_checker": False,
     }
     if app_id == "fal-ai/lyria2":
-        parameters["seed"] = 42
+        parameters.update(seed=42, negative_prompt="vocals")
     else:
-        parameters["image_url"] = "https://example.com/inspiration.png"
+        # Lyria 3 and 3.5 refuse a negative prompt, as their description says.
+        parameters.update(image_url="https://example.com/inspiration.png", negative_prompt="")
     config = validate(app_id, **parameters)
     assert config.model_dump() == {**parameters}
 

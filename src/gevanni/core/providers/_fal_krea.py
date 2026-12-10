@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
 from typing import Any, ClassVar, Literal, Self
+from urllib.parse import urlparse
 
 from pydantic import Field, model_validator
 
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.errors import FieldRuleError
+from gevanni.core.providers._fal_models import FalModel, limit_image_size
 
 Krea3ImageSizePreset = Literal[
     "square_hd",
@@ -32,14 +35,14 @@ KREA3_IMAGE_SIZE_LIMITS = {
 class Krea3ImageSize(FalModel):
     width: int = Field(
         default=512,
-        gt=0,
-        le=14142,
+        ge=256,
+        le=3200,
         description="The width of the generated image.",
     )
     height: int = Field(
         default=512,
-        gt=0,
-        le=14142,
+        ge=256,
+        le=3200,
         description="The height of the generated image.",
     )
 
@@ -66,7 +69,23 @@ class Krea3LoraConfig(FalModel):
             "A file without alpha tensors is applied with alpha equal to its rank, "
             "as diffusers does."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
+
+    @model_validator(mode="after")
+    def validate_safetensors_paths(self) -> Self:
+        # The description: "Only .safetensors files are accepted." Only a URL that names
+        # another file type is refused; a URL without an extension may still serve one.
+        for index, lora in enumerate(self.loras):
+            suffix = PurePosixPath(urlparse(lora.path).path).suffix.lower()
+            if suffix and suffix != ".safetensors":
+                raise FieldRuleError(
+                    '{0} names a "{suffix}" file, but only .safetensors files are accepted. '
+                    "Write the URL of a .safetensors file in {0}.",
+                    ("loras", index, "path"),
+                    suffix=suffix,
+                )
+        return self
 
 
 class Krea3Common(FalModel):
@@ -76,6 +95,7 @@ class Krea3Common(FalModel):
         default="",
         max_length=1024,
         description="What to keep out of the image.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     output_format: Literal["png", "jpeg"] = Field(
         default="png",
@@ -101,8 +121,14 @@ class Krea3Common(FalModel):
             "Output size, rounded up to multiples of 16, at most 4,220,160 total pixels "
             "(1680×2512). auto lets the prompt expander pick the aspect ratio at about 2048×2048."
         ),
-        json_schema_extra={"x-fal": KREA3_IMAGE_SIZE_LIMITS},
+        json_schema_extra={"x-fal": KREA3_IMAGE_SIZE_LIMITS, "ui": {"important": True}},
     )
+
+    @model_validator(mode="after")
+    def validate_custom_image_size(self) -> Self:
+        # The description and fal's page state at most 4,220,160 pixels (1680x2512).
+        limit_image_size(self, max_area=4220160)
+        return self
 
 
 class Krea3EditRegion(FalModel):
@@ -146,6 +172,7 @@ class Krea3EditRegion(FalModel):
         default="",
         max_length=5000,
         description="Edit instruction for this region; may reference other @labels.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
 
 
@@ -160,6 +187,7 @@ class Krea3EditConfig(Krea3Common):
             "Edit instruction. Refer to images as <image-1>, <image-2>, ... and regions as @label. "
             "May be omitted when a region has a note."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     reasoning_level: Literal["medium", "high", "ultra"] = Field(
         default="medium",
@@ -168,6 +196,7 @@ class Krea3EditConfig(Krea3Common):
             "Higher reasoning effort means slower generation time. `medium` is Krea's fast mode, "
             "`high` is Krea's high mode and `ultra` is Krea's ultra mode."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_urls: list[str] = Field(
         ...,
@@ -196,10 +225,32 @@ class Krea3EditConfig(Krea3Common):
 
     @model_validator(mode="after")
     def validate_edit_instructions(self) -> Self:
+        count = len(self.image_urls)
+        for index, region in enumerate(self.regions or []):
+            if region.image_idx >= count:
+                raise FieldRuleError(
+                    "{0} is {image}, but {1} holds {count} {images}, counted from 0. "
+                    "Use an index below {count} in {0}, or add images to {1}.",
+                    ("regions", index, "image_idx"),
+                    "image_urls",
+                    image=region.image_idx,
+                    count=count,
+                    images="image" if count == 1 else "images",
+                )
         if self.regions and self.reasoning_level == "medium":
-            raise ValueError("regions require reasoning_level high or ultra")
+            raise FieldRuleError(
+                '{0} require {1} "high" or "ultra", but {1} is "medium". '
+                'Set {1} to "high" or "ultra", or leave {0} empty.',
+                "regions",
+                "reasoning_level",
+            )
         if not self.prompt and not any(region.note for region in self.regions or []):
-            raise ValueError("prompt or a region note is required")
+            raise FieldRuleError(
+                "{0} or a note in {1} is required. "
+                "Write a value in {0}, or write a note in an entry of {1}.",
+                "prompt",
+                "regions",
+            )
         return self
 
 
@@ -214,6 +265,7 @@ class Krea3TextToImageConfig(Krea3Common):
         min_length=1,
         max_length=5000,
         description="Description of the image to generate.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     reasoning_level: Literal["medium", "high"] = Field(
         default="medium",
@@ -222,6 +274,7 @@ class Krea3TextToImageConfig(Krea3Common):
             "Higher reasoning effort means slower generation time. `medium` is Krea's fast mode "
             "and `high` is Krea's high mode."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 

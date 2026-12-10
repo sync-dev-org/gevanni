@@ -231,7 +231,10 @@ def test_unit_expansion_keeps_rejecting_explicit_topaz_conflicts(tmp_path):
                 base_dir=tmp_path,
             )
         )
-    assert any("mutually exclusive" in issue.message for issue in raised.value.issues)
+    assert any(
+        "video_bitrate cannot be combined with dynamic_compression_level" in issue.message
+        for issue in raised.value.issues
+    )
 
 
 @pytest.mark.req("SP-GEVANNI-43")
@@ -239,12 +242,13 @@ def test_unit_expansion_keeps_rejecting_explicit_topaz_conflicts(tmp_path):
 @pytest.mark.req("SP-GEVANNI-102")
 @pytest.mark.req("SP-GEVANNI-106")
 @pytest.mark.req("SP-GEVANNI-109")
+@pytest.mark.req("SP-GEVANNI-116")
 @pytest.mark.parametrize("matrix", [False, True], ids=["iterations", "matrix"])
 @pytest.mark.parametrize("descriptor", [False, True], ids=["relative-path", "descriptor"])
-def test_topaz_upload_failure_and_service_replay_match_public_unit_execution(
+def test_topaz_upload_failure_survives_restart_until_retry_matches_public_unit_execution(
     tmp_path, monkeypatch, matrix, descriptor
 ):
-    """Upload failure retains acceptance; service recovery and run_unit reuse the same inputs."""
+    """Restart preserves upload failures; explicit retry and run_unit reuse the fixed inputs."""
     from test_task_queue import service, settled
 
     from gevanni.server.store import JobStore
@@ -340,14 +344,26 @@ def test_topaz_upload_failure_and_service_replay_match_public_unit_execution(
             assert [t["parameters"] for t in first["tasks"]] == fixed
             assert all(t["attempts"][0]["submitted_at"] is None for t in first["tasks"])
             assert all(t["error"]["type"] == "accepted_interaction" for t in first["tasks"])
+        before_restart = list(calls)
         fail_upload = False
         async with service(tmp_path, respond, provider=FastTopaz) as (client, app):
+            restarted = await settled(client, app, url)
+            assert restarted["status"] == "failed", restarted
+            assert restarted["tasks"] == first["tasks"]
+            assert calls == before_restart
+
+            reply = await client.post(url + "/retry")
+            assert reply.status_code == 202, reply.text
+            assert reply.json()["tasks"] == [
+                {"number": number, "next_operation": "send", "attempt": 2} for number in (1, 2)
+            ]
             recovered = await settled(client, app, url)
             assert recovered["status"] == "completed", recovered
             assert [t["parameters"] for t in recovered["tasks"]] == fixed
             assert [len(t["attempts"]) for t in recovered["tasks"]] == [2, 2]
             assert all(t["attempts"][0]["submitted_at"] is None for t in recovered["tasks"])
-            for task in recovered["tasks"]:
+            for task, before in zip(recovered["tasks"], first["tasks"], strict=True):
+                assert task["attempts"][0] == before["attempts"][0]
                 assert (await client.get(task["artifacts"][0]["url"])).content == b"output-video"
         async with Session(
             FastTopaz, store=store, transport=httpx.MockTransport(respond)
@@ -358,7 +374,7 @@ def test_topaz_upload_failure_and_service_replay_match_public_unit_execution(
                 assert "lend-" not in restored.to_json()
         assert payloads[:2] == payloads[2:4] == payloads[4:]
         assert uploads == [b"video-input"] * 6
-        assert deleted == {"1", "2"}
+        assert deleted == set()
         assert not list((tmp_path / "store/tmp").glob("lend-*"))
 
     asyncio.run(exercise())

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from fal_ui_support import fal_multi_line
 from input_schema import STORED_INPUT_SCHEMA
 from task_support import run_task
 from typer.testing import CliRunner
@@ -19,6 +20,9 @@ from gevanni.server import Job
 CASES = json.loads(
     (Path(__file__).parent / "fixtures/fal/value-models.json").read_text(encoding="utf-8")
 )["models"]
+FIELD_GROUPS = json.loads(
+    (Path(__file__).parent / "fixtures/fal_ui_important.json").read_text(encoding="utf-8")
+)
 BY_APP = {case["app_id"]: case for case in CASES}
 KOTOBA = "kotoba-technologies/kotoba-stt/v1/speech-to-text"
 IMAGE_RLE = "fal-ai/sam-3-1/image-rle"
@@ -60,9 +64,11 @@ def value_transport(value, sent):
 
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.req("SP-GEVANNI-106")
+@pytest.mark.req("SP-GEVANNI-161")
+@pytest.mark.req("SP-GEVANNI-162")
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["app_id"])
-def test_value_model_schemas_and_defaults_match_falx(case, monkeypatch):
-    """Falx fields and defaults remain; local inputs also accept stored input descriptions."""
+def test_value_model_schemas_preserve_falx_fields_with_playground_metadata(case, monkeypatch):
+    """Falx constraints and defaults remain alongside stored inputs and author UI metadata."""
     monkeypatch.delenv("FAL_KEY", raising=False)
     session = Session("fal")
     for parameters, expected in [
@@ -75,6 +81,16 @@ def test_value_model_schemas_and_defaults_match_falx(case, monkeypatch):
         assert model.model_dump(mode="json") == expected
         assert model.seed_field is None
     expected_schema = copy.deepcopy(case["schema"])
+    important = set(FIELD_GROUPS["models"][case["app_id"]]) | set(
+        FIELD_GROUPS["author_selected"].get(case["app_id"], [])
+    )
+    for name in important:
+        expected_schema["properties"][name]["ui"] = {"important": True}
+    for name in fal_multi_line(case["schema"], case["app_id"]):
+        definition, _, field_name = name.rpartition(".")
+        owner = expected_schema["$defs"][definition] if definition else expected_schema
+        field = owner["properties"][field_name]
+        field["ui"] = {**field.get("ui", {}), "field": "textarea"}
     for name in LOCAL_INPUT_FIELDS.get(case["app_id"], ()):
         field = expected_schema["properties"][name]
         if "type" in field:

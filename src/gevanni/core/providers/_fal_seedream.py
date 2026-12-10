@@ -6,7 +6,8 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.errors import FieldRuleError
+from gevanni.core.providers._fal_models import FalModel, limit_image_size
 
 SeedreamV45ImageSizePreset = Literal[
     "square_hd",
@@ -18,6 +19,18 @@ SeedreamV45ImageSizePreset = Literal[
     "auto_2K",
     "auto_4K",
 ]
+
+
+def require_png_for_transparency(model: BaseModel) -> None:
+    """A transparent background keeps its alpha channel only in PNG output."""
+    if model.background == "transparent" and model.output_format != "png":
+        raise FieldRuleError(
+            '{0} "transparent" requires {1} "png", but {1} is "{format}". '
+            'Set {1} to "png", or choose another {0}.',
+            "background",
+            "output_format",
+            format=model.output_format,
+        )
 
 
 class SeedreamV45ImageSize(BaseModel):
@@ -45,6 +58,7 @@ class SeedreamV45Common(FalModel):
     prompt: str = Field(
         ...,
         description="Text prompt used to generate or edit the image.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_size: SeedreamV45ImageSizePreset | SeedreamV45ImageSize = Field(
         default_factory=lambda: {"width": 2048, "height": 2048},
@@ -81,6 +95,25 @@ class SeedreamV45Common(FalModel):
         description="Enables the safety checker for the request.",
     )
 
+    @model_validator(mode="after")
+    def validate_custom_image_size(self) -> SeedreamV45Common:
+        # fal's OpenAPI: "Width and height must be between 1920 and 4096, or total number of
+        # pixels must be between 2560*1440 and 4096*4096."
+        size = self.image_size
+        if not isinstance(size, SeedreamV45ImageSize):
+            return self
+        sides = all(1920 <= side <= 4096 for side in (size.width, size.height))
+        if not sides and not 2560 * 1440 <= size.width * size.height <= 4096 * 4096:
+            raise FieldRuleError(
+                "{0} and {1} are {width}x{height} pixels, but both must be between 1920 and "
+                "4096, or they must give between 3686400 and 16777216 pixels. Change {0} or {1}.",
+                ("image_size", "width"),
+                ("image_size", "height"),
+                width=size.width,
+                height=size.height,
+            )
+        return self
+
 
 class SeedreamV45TextToImageConfig(SeedreamV45Common):
     app_id: ClassVar[str] = "fal-ai/bytedance/seedream/v4.5/text-to-image"
@@ -91,6 +124,7 @@ class SeedreamV45EditConfig(SeedreamV45Common):
     prompt: str = Field(
         ...,
         description="Text prompt used to edit the input images.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_urls: list[str] = Field(
         ...,
@@ -104,7 +138,14 @@ class SeedreamV45EditConfig(SeedreamV45Common):
     def validate_total_input_and_output_images(self) -> SeedreamV45EditConfig:
         total_images = len(self.image_urls) + self.num_images * self.max_images
         if total_images > 15:
-            raise ValueError("total number of images must not exceed 15")
+            raise FieldRuleError(
+                "The images in {0} and the output images ({1} times {2}) must total at most 15, "
+                "but they total {total}. Remove images from {0}, or lower {1} or {2}.",
+                "image_urls",
+                "num_images",
+                "max_images",
+                total=total_images,
+            )
         return self
 
 
@@ -125,13 +166,13 @@ class SeedreamV5ProImageSize(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     width: int = Field(
-        default=512,
+        default=1024,
         gt=0,
         le=14142,
         description="The width of the generated image.",
     )
     height: int = Field(
-        default=512,
+        default=1024,
         gt=0,
         le=14142,
         description="The height of the generated image.",
@@ -140,6 +181,9 @@ class SeedreamV5ProImageSize(BaseModel):
 
 class SeedreamV5ProCommon(FalModel):
     """Shared parameters for Seedream 5.0 Pro text and edit endpoints."""
+
+    # The stated total pixels; Seedream 5.5 allows more.
+    max_image_area: ClassVar[int] = 4624220
 
     prompt: str = Field(
         ...,
@@ -176,6 +220,11 @@ class SeedreamV5ProCommon(FalModel):
             "unauthorized requests are always checked."
         ),
     )
+
+    @model_validator(mode="after")
+    def validate_custom_image_size(self) -> SeedreamV5ProCommon:
+        limit_image_size(self, min_area=921600, max_area=self.max_image_area, max_ratio=16)
+        return self
 
 
 class SeedreamV5ProGenerationCommon(SeedreamV5ProCommon):
@@ -226,6 +275,16 @@ class SeedreamV5FlashCommon(SeedreamV5ProCommon):
 class SeedreamV55Common(SeedreamV5FlashCommon):
     """Shared generation parameters for Seedream 5.5 text and edit endpoints."""
 
+    max_image_area: ClassVar[int] = 8294400
+
+    image_size: SeedreamV5ProImageSize | SeedreamV5FlashImageSizePreset = Field(
+        default="auto_2K",
+        description=(
+            "The size of the generated image. Total pixels must be between "
+            "921600 and 8294400, with aspect ratio between 1/16 and 16."
+        ),
+    )
+
     output_format: Literal["jpeg", "png"] = Field(
         default="png",
         description="The file format of the generated image.",
@@ -254,8 +313,7 @@ class SeedreamV55Common(SeedreamV5FlashCommon):
 
     @model_validator(mode="after")
     def validate_transparent_output(self) -> SeedreamV55Common:
-        if self.background == "transparent" and self.output_format != "png":
-            raise ValueError("background='transparent' requires output_format='png'")
+        require_png_for_transparency(self)
         return self
 
 
@@ -264,6 +322,7 @@ class SeedreamV55EditConfig(SeedreamV55Common):
     prompt: str = Field(
         ...,
         description="The text prompt used to edit the image.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_urls: list[str] = Field(
         ...,
@@ -284,6 +343,7 @@ class SeedreamV5FlashLayerizeConfig(FalModel):
             "<bbox>left top right bottom</bbox> tags may be used for precise coordinate "
             "targeting."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -292,6 +352,7 @@ class SeedreamV5FlashLayerizeConfig(FalModel):
             "layers. The image must contain between 512x512 and 6000x6000 total pixels, "
             "have an aspect ratio between 1/16 and 16, and be no larger than 30 MB."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_size: Literal["auto", "auto_1K", "auto_1.5K", "auto_2K"] = Field(
         default="auto",
@@ -334,6 +395,7 @@ class SeedreamV55LayerizeConfig(SeedreamV5FlashLayerizeConfig):
             "`<bbox>left top right bottom</bbox>` tags may be used for precise "
             "coordinate targeting."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_size: Literal["auto", "auto_1K", "auto_1.5K", "auto_2K"] = Field(
         default="auto",
@@ -379,6 +441,7 @@ class SeedreamV55TextToImageConfig(SeedreamV55Common):
     prompt: str = Field(
         ...,
         description="The text prompt used to generate the image.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
 
 
@@ -387,6 +450,7 @@ class SeedreamV5FlashEditConfig(SeedreamV5FlashCommon):
     prompt: str = Field(
         ...,
         description="The text prompt used to edit the image.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     background: Literal["opaque", "transparent"] = Field(
         default="opaque",
@@ -403,12 +467,18 @@ class SeedreamV5FlashEditConfig(SeedreamV5FlashCommon):
         ),
     )
 
+    @model_validator(mode="after")
+    def validate_transparent_output(self) -> SeedreamV5FlashEditConfig:
+        require_png_for_transparency(self)
+        return self
+
 
 class SeedreamV5FlashTextToImageConfig(SeedreamV5FlashCommon):
     app_id: ClassVar[str] = "bytedance/seedream/v5/flash/text-to-image"
     prompt: str = Field(
         ...,
         description="The text prompt used to generate the image.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
 
 
@@ -510,6 +580,7 @@ class SeedreamV5LiteTextToImageConfig(SeedreamV5LiteCommon):
     prompt: str = Field(
         ...,
         description="Text prompt used to generate the image.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     return_byteplus_urls: bool = Field(
         default=False,
@@ -525,6 +596,7 @@ class SeedreamV5LiteEditConfig(SeedreamV5LiteCommon):
     prompt: str = Field(
         ...,
         description="Text prompt used to edit the input images.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_urls: list[str] = Field(
         ...,
@@ -534,12 +606,30 @@ class SeedreamV5LiteEditConfig(SeedreamV5LiteCommon):
         ),
     )
 
+    @model_validator(mode="after")
+    def validate_references_and_outputs(self) -> SeedreamV5LiteEditConfig:
+        references = min(len(self.image_urls), 10)
+        outputs = 1 if self.sequential_image_generation == "disabled" else self.max_images
+        if references + outputs > 15:
+            raise FieldRuleError(
+                "The {references} references in {0} and the {outputs} outputs in {1} total "
+                "{total}, but one generation may have at most 15. "
+                "Remove images from {0}, or lower {1}.",
+                "image_urls",
+                "max_images",
+                references=references,
+                outputs=outputs,
+                total=references + outputs,
+            )
+        return self
+
 
 class SeedreamV5ProEditConfig(SeedreamV5ProGenerationCommon):
     app_id: ClassVar[str] = "bytedance/seedream/v5/pro/edit"
     prompt: str = Field(
         ...,
         description="The text prompt used to edit the image.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     background: Literal["opaque", "transparent"] = Field(
         default="opaque",
@@ -556,6 +646,11 @@ class SeedreamV5ProEditConfig(SeedreamV5ProGenerationCommon):
         ),
     )
 
+    @model_validator(mode="after")
+    def validate_transparent_output(self) -> SeedreamV5ProEditConfig:
+        require_png_for_transparency(self)
+        return self
+
 
 class SeedreamV5ProLayerizeConfig(FalModel):
     app_id: ClassVar[str] = "bytedance/seedream/v5/pro/layerize"
@@ -567,6 +662,7 @@ class SeedreamV5ProLayerizeConfig(FalModel):
             "<bbox>left top right bottom</bbox> tags may be used for precise coordinate "
             "targeting."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -575,6 +671,7 @@ class SeedreamV5ProLayerizeConfig(FalModel):
             "layers. The image must contain between 512x512 and 6000x6000 total pixels, "
             "have an aspect ratio between 1/16 and 16, and be no larger than 30 MB."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_size: Literal["auto", "auto_1K", "auto_1.5K", "auto_2K"] = Field(
         default="auto",
@@ -619,6 +716,7 @@ class SeedreamV5ProTextToImageConfig(SeedreamV5ProGenerationCommon):
     prompt: str = Field(
         ...,
         description="The text prompt used to generate the image.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
 
 

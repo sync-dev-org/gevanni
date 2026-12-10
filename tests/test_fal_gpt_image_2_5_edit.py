@@ -8,7 +8,6 @@ from pydantic import ValidationError
 from gevanni.core.providers._fal_gpt_image import (
     GptImage25FlareEditConfig,
     GptImage25SunburstEditConfig,
-    ImageSize,
 )
 
 EDIT_CONFIGS = [
@@ -99,14 +98,14 @@ def test_gpt_image_2_5_edit_accepts_image_size_presets(
 
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize(("config_class", "app_id"), EDIT_CONFIGS)
-def test_gpt_image_2_5_edit_reuses_image_size_object(
+def test_gpt_image_2_5_edit_takes_a_custom_size_object(
     config_class: type[GptImage25FlareEditConfig], app_id: str
 ) -> None:
-    """Gpt image 2 5 edit reuses image size object."""
+    """Gpt image 2 5 edit reads a custom size object as its width and height."""
     config = config_class(
         prompt="make it warm", image_urls=[], image_size={"width": 1280, "height": 720}
     )
-    assert config.image_size == ImageSize(width=1280, height=720)
+    assert (config.image_size.width, config.image_size.height) == (1280, 720)
 
 
 @pytest.mark.req("SP-GEVANNI-59")

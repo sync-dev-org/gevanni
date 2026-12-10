@@ -6,6 +6,7 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import ConfigDict, Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import FileURLFields
 from gevanni.core.providers._fal_models import FalModel
 
@@ -36,6 +37,7 @@ class GrokImagineImageV20BaseConfig(FalModel):
         ...,
         max_length=8000,
         description="Text description of the desired image.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: GrokImagineImageV20AspectRatio = Field(
         default="1:1",
@@ -44,6 +46,7 @@ class GrokImagineImageV20BaseConfig(FalModel):
     resolution: Literal["1k", "1.5k", "2k"] = Field(
         default="1k",
         description="Resolution of the generated image: 1k, 1.5k, or 2k.",
+        json_schema_extra={"ui": {"important": True}},
     )
     quality: Literal["low", "medium", "auto"] = Field(
         default="medium",
@@ -51,6 +54,7 @@ class GrokImagineImageV20BaseConfig(FalModel):
             "Quality level of the generated image. `auto` lets xAI choose; "
             "it currently uses `low` for generation."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     num_images: int = Field(
         default=1,
@@ -90,6 +94,7 @@ class GrokImagineImageV20EditConfig(GrokImagineImageV20BaseConfig):
             "Quality level of the edited image. `auto` lets xAI choose; "
             "it currently uses `medium` for editing."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: GrokImagineImageV20EditAspectRatio = Field(
         default="auto",
@@ -102,6 +107,7 @@ class GrokImagineImageV20EditConfig(GrokImagineImageV20BaseConfig):
         default=None,
         max_length=5,
         description="List of URLs of the images to edit. A maximum of 5 images are supported.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -121,20 +127,24 @@ class GrokImagineVideoV15TextToVideoConfig(FalModel):
         ...,
         max_length=4096,
         description="Text description of the desired video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     duration: int = Field(
         default=6,
         ge=1,
         le=15,
         description="Video duration in seconds.",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: GrokImagineVideoV15Resolution = Field(
         default="720p",
         description="Resolution of the output video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: GrokImagineVideoV15AspectRatio = Field(
         default="16:9",
         description="Aspect ratio of the generated video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     generate_audio: bool | None = Field(
         default=None,
@@ -155,16 +165,19 @@ class GrokImagineVideoV15LiteBaseConfig(FalModel):
         ...,
         max_length=4096,
         description="Text description of the desired video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     duration: int = Field(
         default=6,
         ge=1,
         le=15,
         description="Video duration in seconds.",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: GrokImagineVideoV15Resolution = Field(
         default="720p",
         description="Resolution of the output video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     generate_audio: bool | None = Field(
         default=None,
@@ -202,11 +215,15 @@ class GrokImagineVideoV15LiteImageToVideoConfig(GrokImagineVideoV15LiteBaseConfi
     (the standard model remains 480p/720p only).
     """
 
+    # fal's backend refused these on Lite with a 422 (called directly on 2026-12-10).
+    takes_anchors: ClassVar[bool] = False
+
     app_id: ClassVar[str] = "xai/grok-imagine-video/v1.5/lite/image-to-video"
     prompt: str = Field(
         ...,
         max_length=4096,
         description="Text description of desired changes or motion in the video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -230,14 +247,29 @@ class GrokImagineVideoV15LiteImageToVideoConfig(GrokImagineVideoV15LiteBaseConfi
 
     @model_validator(mode="after")
     def validate_keyframe_timestamps(self) -> Self:
-        if self.keyframes is not None and any(
-            keyframe.timestamp >= self.duration for keyframe in self.keyframes
-        ):
-            raise ValueError("keyframe timestamp must be strictly less than duration")
+        if not self.takes_anchors:
+            for field in ("end_image_url", "keyframes"):
+                if getattr(self, field) is not None:
+                    raise FieldRuleError(
+                        "{0} is not supported by Grok Imagine Video 1.5 Lite. Leave {0} empty, "
+                        "or use xai/grok-imagine-video/v1.5/image-to-video.",
+                        field,
+                    )
+        for index, keyframe in enumerate(self.keyframes or []):
+            if keyframe.timestamp >= self.duration:
+                raise FieldRuleError(
+                    "{0} is {timestamp}, but a keyframe must come before the end of the video "
+                    "({1} is {duration}). Lower {0} below {duration}, or raise {1}.",
+                    ("keyframes", index, "timestamp"),
+                    "duration",
+                    timestamp=keyframe.timestamp,
+                    duration=self.duration,
+                )
         return self
 
 
 class GrokImagineVideoV15ImageToVideoConfig(GrokImagineVideoV15LiteImageToVideoConfig):
+    takes_anchors: ClassVar[bool] = True
     app_id: ClassVar[str] = "xai/grok-imagine-video/v1.5/image-to-video"
 
 
@@ -246,6 +278,7 @@ class GrokImagineVideoV15LiteTextToVideoConfig(GrokImagineVideoV15LiteBaseConfig
     aspect_ratio: Literal["16:9", "4:3", "3:2", "1:1", "2:3", "3:4", "9:16", "21:9", "5:2"] = Field(
         default="16:9",
         description="Aspect ratio of the generated video.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -260,6 +293,7 @@ class GrokImagineVideoV15ReferenceToVideoConfig(GrokImagineVideoV15TextToVideoCo
         description=(
             "Text prompt describing the video. Tag references as <IMAGE_0>, <IMAGE_1>, etc."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     reference_image_urls: list[str] = Field(
         ...,
@@ -276,8 +310,10 @@ class GrokImagineVideoV15ReferenceToVideoConfig(GrokImagineVideoV15TextToVideoCo
         ge=1,
         le=15,
         description="Video duration in seconds.",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: GrokImagineVideoV15ReferenceResolution = Field(
         default="480p",
         description="Resolution of the output video.",
+        json_schema_extra={"ui": {"important": True}},
     )

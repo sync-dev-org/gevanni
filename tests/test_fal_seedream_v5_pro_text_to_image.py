@@ -99,7 +99,7 @@ def test_seedream_v5_pro_text_to_image_schema_matches_required_and_defaults() ->
     assert schema["properties"]["enable_safety_checker"]["default"] is True
     image_size_schema = schema["$defs"]["SeedreamV5ProImageSize"]
     for dimension in ("width", "height"):
-        assert image_size_schema["properties"][dimension]["default"] == 512
+        assert image_size_schema["properties"][dimension]["default"] == 1024
         assert image_size_schema["properties"][dimension]["exclusiveMinimum"] == 0
         assert image_size_schema["properties"][dimension]["maximum"] == 14142
 

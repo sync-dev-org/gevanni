@@ -179,6 +179,7 @@ def test_ltx_reframe_accepts_source_anchors(anchor: str) -> None:
 
 
 @pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-165")
 @pytest.mark.parametrize(
     "placement",
     [
@@ -187,8 +188,8 @@ def test_ltx_reframe_accepts_source_anchors(anchor: str) -> None:
         {"x": 0.99, "y": 0.99},
         {"x": 0, "y": 0, "width": 0.01},
         {"x": 0, "y": 0, "height": 0.01},
-        {"x": 0.5, "y": 0, "width": 0.51},
-        {"x": 0, "y": 0.5, "height": 0.51},
+        {"x": 0.49, "y": 0, "width": 0.51},
+        {"x": 0, "y": 0.49, "height": 0.51},
     ],
 )
 def test_ltx_reframe_accepts_rectangles_and_optional_dimensions(

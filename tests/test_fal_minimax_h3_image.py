@@ -115,11 +115,11 @@ def test_minimax_h3_image_accepts_all_options_and_upper_boundaries(
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize("image_size", PRESETS)
+@pytest.mark.parametrize("image_size", ["square_hd", "portrait_4_3", "landscape_4_3"])
 def test_minimax_h3_image_accepts_size_presets(
     app_id: str, config_class: type[BaseFalConfig], image_size: str
 ) -> None:
-    """Minimax h3 image accepts size presets."""
+    """Accepts the presets at or above the area; fal's 422 refused the other three (2026-12-10)."""
     config = config_class.model_validate(
         parameter_values(
             {"app_id": app_id, **required_parameters(app_id), "image_size": image_size}
@@ -149,16 +149,14 @@ def test_minimax_h3_image_accepts_output_formats(
         {"width": 1024, "height": 640},
         {"width": 3000, "height": 1000},
         {"width": 1000, "height": 3000},
-        {"width": 1024, "height": 639},
-        {"width": 5000, "height": 4001},
-        {"width": 3001, "height": 1000},
-        {"width": 1000, "height": 3001},
+        {"width": 5000, "height": 4000},
+        {"width": 468, "height": 1404},
     ],
 )
-def test_minimax_h3_image_accepts_custom_dimensions_within_schema_limits(
+def test_minimax_h3_image_accepts_custom_dimensions_within_the_stated_limits(
     app_id: str, config_class: type[BaseFalConfig], image_size: dict[str, int]
 ) -> None:
-    """Minimax h3 image accepts custom dimensions within schema limits."""
+    """Accepts sizes of 468 to 7745 px per side, 655360 to 20000000 px, ratio within 3:1."""
     config = config_class.model_validate(
         parameter_values(
             {"app_id": app_id, **required_parameters(app_id), "image_size": image_size}
@@ -289,9 +287,9 @@ def test_minimax_h3_image_schema_describes_required_fields_and_limits(
     assert properties["num_images"]["maximum"] == 10
     size = schema["$defs"]["MinimaxH3ImageSize"]
     for dimension in ("width", "height"):
-        assert size["properties"][dimension]["default"] == 512
-        assert size["properties"][dimension]["exclusiveMinimum"] == 0
-        assert size["properties"][dimension]["maximum"] == 14142
+        assert size["properties"][dimension]["default"] == 1024
+        assert size["properties"][dimension]["minimum"] == 468
+        assert size["properties"][dimension]["maximum"] == 7745
     if app_id.endswith("/edit"):
         assert properties["image_urls"]["minItems"] == 1
         assert properties["image_urls"]["maxItems"] == 16

@@ -1,15 +1,18 @@
-import { useCallback, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Input } from '@base-ui/react/input'
 import { Checkbox } from '@base-ui/react/checkbox'
+import { Collapsible } from '@base-ui/react/collapsible'
 import { Field } from '@base-ui/react/field'
-import { getInputProps, getSchemaType, findSchemaDefinition, canExpand, replaceStringParameters, ADDITIONAL_PROPERTY_FLAG, TranslatableString, type RJSFSchema, type WidgetProps, type FieldProps, type FieldTemplateProps, type ObjectFieldTemplateProps, type ArrayFieldTemplateProps, type ArrayFieldItemTemplateProps, type ErrorSchema, type WrapIfAdditionalTemplateProps, type Experimental_DefaultFormStateBehavior } from '@rjsf/utils'
+import { getInputProps, getSchemaType, findSchemaDefinition, canExpand, replaceStringParameters, ADDITIONAL_PROPERTY_FLAG, TranslatableString, type RJSFSchema, type WidgetProps, type FieldProps, type FieldTemplateProps, type ObjectFieldTemplateProps, type ObjectFieldTemplatePropertyType, type ArrayFieldTemplateProps, type ArrayFieldItemTemplateProps, type ErrorSchema, type WrapIfAdditionalTemplateProps, type Experimental_DefaultFormStateBehavior } from '@rjsf/utils'
 import Form, { getDefaultRegistry } from '@rjsf/core'
 import validator from '@rjsf/validator-ajv8'
 import { request, errorMessage } from './api'
 import { Button } from './ui/Button'
 import { Select } from './ui/Controls'
 import { Icon } from './ui/Icon'
+import { InfoPopover } from './ui/InfoPopover'
+import { rangeOf, RangeWidget } from './RangeField'
 import type { InputDescriptor } from './types'
 import type { UiSchema } from '@rjsf/utils'
 
@@ -76,15 +79,29 @@ function inputFields(schema: RJSFSchema, unset: string, root = schema): UiSchema
   }
 }
 
-// The REST API's schemas do not say which free text fields hold long text: a declared maximum length says it for some,
-// and many prompts declare none. A free text field is multi-line when it allows at least LONG_TEXT_LENGTH characters,
-// or, without a maximum, when its name is one of LONG_TEXT_FIELDS exactly. Every other text field is one line.
-const LONG_TEXT_LENGTH = 200
-const LONG_TEXT_FIELDS = new Set(['prompt', 'negative_prompt', 'system_prompt', 'system_instruction', 'input', 'text', 'lyrics', 'style_instructions'])
-function longText(schema: RJSFSchema, name: string) {
-  if (schema.enum || schema.const !== undefined || schema.format || schema.pattern) return false
-  return typeof schema.maxLength === 'number' ? schema.maxLength >= LONG_TEXT_LENGTH : LONG_TEXT_FIELDS.has(name)
+// A text field is multi-line when the model's author marks its schema with `ui.field: "textarea"`, as fal's model
+// definitions write it (SP-GEVANNI-162). Its name and its declared length play no part, and a field with choices keeps
+// its select.
+function multiLine(schema: RJSFSchema) {
+  return !schema.enum && (schema as FieldUi).ui?.field === 'textarea'
 }
+
+// Every message an error schema holds for a field and the fields within it.
+function messages(errors: unknown): string[] {
+  if (!errors || typeof errors !== 'object') return []
+  return Object.entries(errors).flatMap(([key, value]) => key === '__errors' && Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : messages(value))
+}
+
+// The (i) after a field's name that opens the field's description (SP-GEVANNI-163), named after the field it describes.
+// The description is also kept, out of sight, under the id `<field id>-help` that the field's controls name in
+// aria-describedby, so a screen reader reads it on entering a control without the popover.
+function FieldInfo({ label, text }: { label: string; text: string }) {
+  const { t } = useTranslation('schemaForm')
+  return <InfoPopover label={t('descriptionFor', { label })}>{text}</InfoPopover>
+}
+const helpText = (id: string, text: string | undefined) => text ? <span id={`${id}-help`} hidden>{text}</span> : null
+// The (i) of a field of several types, which its selector draws after the name the selector goes by (SelectWidget).
+const UnionInfo = createContext<ReactNode>(null)
 
 function DescriptorField(props: FieldProps) {
   const { t } = useTranslation('schemaForm')
@@ -92,13 +109,9 @@ function DescriptorField(props: FieldProps) {
   const array = schema.anyOf?.find(option => typeof option === 'object' && option.type === 'array') as RJSFSchema | undefined
   const many = Array.isArray(formData)
   const nullable = schema.anyOf?.some(option => typeof option === 'object' && option.type === 'null')
-  function messages(errors: unknown): string[] {
-    if (!errors || typeof errors !== 'object') return []
-    return Object.entries(errors).flatMap(([key, value]) => key === '__errors' && Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : messages(value))
-  }
   const nestedErrors = Object.entries(props.errorSchema ?? {}).flatMap(([key, value]) => key === '__errors' ? [] : messages(value))
   return <>
-    {array && <Select id={`${fieldPathId.$id}_format`} label={t('format', { label: schema.title ?? name })} value={many ? 'many' : 'single'} options={[{ value: 'single', label: t('file') }, { value: 'many', label: t('files') }]} onValueChange={next => onChange(next === 'many' ? [] : undefined, fieldPathId.path)} disabled={props.disabled || props.readonly} />}
+    {array && <Select id={`${fieldPathId.$id}_format`} label={t('format', { label: schema.title ?? name })} value={many ? 'many' : 'single'} options={[{ value: 'single', label: t('file') }, { value: 'many', label: t('files') }]} onValueChange={next => onChange(next === 'many' ? [] : undefined, fieldPathId.path)} disabled={props.disabled || props.readonly} descriptionId={`${fieldPathId.$id}-help`} />}
     {many && array ? <DefaultArrayField {...props} schema={array} uiSchema={inputFields(array, t('unset'), registry.rootSchema)} /> : <TextWidget id={fieldPathId.$id} name={name} label={schema.title ?? name} value={formData} required={props.required} disabled={props.disabled} readonly={props.readonly} autofocus={props.autofocus} schema={{ type: nullable ? ['string', 'null'] : 'string' }} options={{ storedInput: true }} registry={registry} onChange={next => onChange(next, fieldPathId.path)} onBlur={props.onBlur} onFocus={props.onFocus} rawErrors={[...(props.rawErrors ?? []), ...nestedErrors]} />}
     {!many && nestedErrors.map((message, index) => <p className="ui-error" role="alert" key={index}>{message}</p>)}
   </>
@@ -145,53 +158,152 @@ function TextWidget(props: WidgetProps) {
     } finally { onUploadStateChange?.(null) }
   }
   return <>
-    <Input {...inputProps} render={!numeric && !storedInput && longText(schema, props.name) ? <textarea rows={4} /> : undefined} id={id} className="ui-input" value={descriptor?.digest ?? value ?? ''} disabled={disabled || uploading} readOnly={readonly || schema.const !== undefined} aria-label={label} aria-invalid={Boolean(rawErrors?.length) || undefined} aria-describedby={`${id}-help ${id}-error`} onChange={event => onChange(event.target.value === '' ? empty : numeric ? Number(event.target.value) : descriptor && event.target.value.startsWith('sha256:') ? { ...descriptor, digest: event.target.value } : event.target.value)} onBlur={event => onBlur(id, event.target.value)} onFocus={event => onFocus(id, event.target.value)} />
-    {storedInput && <label className="ui-upload"><Icon name="upload" />{uploading ? t('uploading') : t('upload')}<input type="file" disabled={disabled || readonly || uploading} aria-label={t('uploadFor', { label })} onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = '' }} /></label>}
+    <Input {...inputProps} render={!numeric && !storedInput && multiLine(schema) ? <textarea rows={4} /> : undefined} id={id} className="ui-input" value={descriptor?.digest ?? value ?? ''} disabled={disabled || uploading} readOnly={readonly || schema.const !== undefined} aria-label={label} aria-invalid={Boolean(rawErrors?.length) || undefined} aria-describedby={`${id}-help ${id}-error`} onChange={event => onChange(event.target.value === '' ? empty : numeric ? Number(event.target.value) : descriptor && event.target.value.startsWith('sha256:') ? { ...descriptor, digest: event.target.value } : event.target.value)} onBlur={event => onBlur(id, event.target.value)} onFocus={event => onFocus(id, event.target.value)} />
+    {storedInput && <label className="ui-upload"><Icon name="upload" />{uploading ? t('uploading') : t('upload')}<input type="file" disabled={disabled || readonly || uploading} aria-label={t('uploadFor', { label })} aria-describedby={`${id}-help`} onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = '' }} /></label>}
     {uploadError && <p className="ui-error" role="alert">{uploadError}</p>}
   </>
 }
 
+// A number with a range takes a slider beside its number field; every other value keeps its text or number field.
+function ValueWidget(props: WidgetProps) {
+  const range = rangeOf(props.schema)
+  const { description } = props.schema
+  return range ? <RangeWidget {...props} range={range} info={description ? <FieldInfo label={props.label} text={description} /> : null} /> : <TextWidget {...props} />
+}
+
+// The select of a field of several types, which rjsf names after the field. It is described by the field's description
+// and by the validation failure shown at the field (FieldTemplate's `<field id>-help` and `<field id>-error`).
+const unionSelector = /__(anyof|oneof)_select$/
+
 function SelectWidget({ id, label, options, value, onChange, disabled, readonly, rawErrors, schema }: WidgetProps) {
   const { t } = useTranslation('schemaForm')
+  const unionInfo = useContext(UnionInfo)
   const choices = options.enumOptions ?? []
   const nullable = allowsNull(schema)
   const selected = choices.findIndex(option => option.value === (nullable && value === undefined ? null : value))
-  const union = /__(anyof|oneof)_select$/.test(id)
-  return <Select id={id} label={union && !options.optionalChoice ? t('format', { label }) : label} labelledElsewhere={!union} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? t('unset') : option.label }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${id}-error`} />
+  const union = unionSelector.test(id)
+  const field = id.replace(unionSelector, '')
+  return <Select id={id} label={union && !options.optionalChoice ? t('format', { label }) : label} labelledElsewhere={!union} info={union ? unionInfo : undefined} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? t('unset') : option.label }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${field}-help ${field}-error`} />
 }
 
 function CheckboxWidget(props: WidgetProps) {
   const { id, label, value, onChange, disabled, readonly, schema } = props
   if (schema.enum && allowsNull(schema)) return <SelectWidget {...props} />
-  return <label className="ui-check-field" htmlFor={id}><Checkbox.Root id={id} className="ui-checkbox" checked={Boolean(value)} onCheckedChange={checked => onChange(checked)} disabled={disabled || readonly}><Checkbox.Indicator><Icon name="check" width="14" height="14" strokeWidth="2.4" /></Checkbox.Indicator></Checkbox.Root><span>{label}</span></label>
+  // The (i) follows the words right of the checkbox, outside the label that toggles it (SP-GEVANNI-163).
+  return <div className="field-check-row">
+    <label className="ui-check-field" htmlFor={id}><Checkbox.Root id={id} className="ui-checkbox" checked={Boolean(value)} onCheckedChange={checked => onChange(checked)} disabled={disabled || readonly} aria-describedby={`${id}-help ${id}-error`}><Checkbox.Indicator><Icon name="check" width="14" height="14" strokeWidth="2.4" /></Checkbox.Indicator></Checkbox.Root><span>{label}</span></label>
+    {schema.description && <FieldInfo label={label} text={schema.description} />}
+  </div>
 }
 
 function FieldTemplate(props: FieldTemplateProps) {
-  const { id, hidden, label, children, description, rawErrors, help, schema, uiSchema } = props
+  const { id, hidden, label, children, rawErrors, help, schema, uiSchema } = props
   if (hidden) return <div hidden>{children}</div>
   const type = getSchemaType(schema)
   const container = type === 'object' || type === 'array'
   const union = Boolean((schema.oneOf || schema.anyOf) && !uiSchema?.['ui:field'])
   const checkbox = type === 'boolean' && !schema.enum
-  // rjsf's displayLabel is false for booleans and custom fields, which still need their names here.
-  const named = !container && !union && !checkbox && schema.const === undefined
-  const descriptionBlock = !container && description ? <div id={`${id}-help`} className="ui-description">{description}</div> : null
+  // rjsf's displayLabel is false for booleans and custom fields, which still need their names here. A field that const
+  // fixes to one value is named like any other: only its control, the read-only value, differs.
+  const named = !container && !union && !checkbox
+  // The (i) of the field's description follows the field's name. A slider field draws its own name, in a row with its
+  // Reset and switch (RangeWidget); a checkbox field names itself with the words right of the checkbox (CheckboxWidget);
+  // a field of several types goes by its selector's name (SelectWidget); a list or a group of fields by its legend
+  // (ArrayTemplate, ObjectTemplate).
+  const ranged = named && rangeOf(schema) !== null
+  const text = container ? undefined : schema.description
+  const info = text ? <FieldInfo label={label} text={text} /> : null
   return <AdditionalTemplate {...props}><Field.Root name={id} className="schema-field" invalid={Boolean(rawErrors?.length)}>
-    {named && <Field.Label className="ui-label" htmlFor={id}>{label}</Field.Label>}
-    {!(union || checkbox) && descriptionBlock}{children}{(union || checkbox) && descriptionBlock}
+    {named && !ranged && <div className="field-head"><Field.Label className="ui-label" htmlFor={id}>{label}</Field.Label>{info}</div>}
+    {helpText(id, text)}<UnionInfo.Provider value={union ? info : null}>{children}</UnionInfo.Provider>
     {rawErrors?.map((error, index) => <p className="ui-error" role="alert" id={index === 0 ? `${id}-error` : undefined} key={index}>{error}</p>)}{help}
   </Field.Root></AdditionalTemplate>
+}
+
+// The legend of a list or a group of fields: its title, then the (i) of its description. With an (i), the title alone
+// names the fieldset (`<id>-title`, fieldsetProps), so that the (i)'s own name stays out of the group's name.
+function Legend({ id, title, text }: { id: string; title?: string; text?: string }) {
+  if (!text) return <legend>{title}</legend>
+  return <legend className="field-head"><span id={`${id}-title`}>{title}</span><FieldInfo label={title ?? ''} text={text} /></legend>
+}
+const fieldsetProps = (id: string, text: string | undefined) => text ? { 'aria-labelledby': `${id}-title`, 'aria-describedby': `${id}-help` } : {}
+
+const propertyRow = (property: ObjectFieldTemplatePropertyType) => <div key={property.name} hidden={property.hidden}>{property.content}</div>
+
+// The UI metadata a field's schema may carry, written as fal's model definitions write it.
+type FieldUi = { ui?: { important?: unknown; field?: unknown } }
+
+// A parameter the form shows first (SP-GEVANNI-160, 161): a required one, or one whose schema the model's author marked
+// with `ui.important`. Its name plays no part.
+function shownFirst(schema: RJSFSchema, name: string) {
+  const field = schema.properties?.[name]
+  return Boolean(schema.required?.includes(name) || (field && typeof field === 'object' && (field as FieldUi).ui?.important === true))
+}
+
+// Whether two form values are equal as JSON: objects and arrays by their items, ignoring keys left undefined.
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false
+  const entries = (value: object) => Object.entries(value).filter(([, item]) => item !== undefined)
+  const left = entries(a)
+  const right = new Map(entries(b))
+  return left.length === right.size && left.every(([key, item]) => right.has(key) && sameValue(item, right.get(key)))
+}
+
+// A value left out takes the field's default, and a field without a default is at it while not set (null).
+const changedFromDefault = (value: unknown, initial: unknown) => value !== undefined && !sameValue(value, initial ?? null)
+
+// The model's parameters, as fal.ai's model pages lay them out: the fields shown first in schema order, then the other
+// fields folded into one Additional Settings whose heading counts them and those changed from the form's defaults. With
+// no other field there is nothing to fold, and a schema that marks no field shows every field. Folded fields stay
+// mounted, so folding never changes the values the form sends, and a validation failure among them opens the fold.
+function ParameterFields({ schema, properties, formData, errorSchema, registry }: ObjectFieldTemplateProps) {
+  const { t } = useTranslation('schemaForm')
+  const first = properties.filter(property => shownFirst(schema, property.name))
+  const rest = properties.filter(property => !shownFirst(schema, property.name))
+  const folded = first.length > 0 ? rest.filter(property => !property.hidden) : []
+  const defaults = useMemo(() => registry.schemaUtils.getDefaultFormState(registry.rootSchema, undefined) as Record<string, unknown> | undefined, [registry.schemaUtils, registry.rootSchema])
+  const values = (formData ?? {}) as Record<string, unknown>
+  const changed = folded.filter(property => changedFromDefault(values[property.name], defaults?.[property.name])).length
+  const failing = folded.filter(property => messages(errorSchema?.[property.name]).length > 0).map(property => property.name).join(' ')
+  const [open, setOpen] = useState(false)
+  const [shownFailures, setShownFailures] = useState('')
+  if (failing !== shownFailures) {
+    setShownFailures(failing)
+    if (failing) setOpen(true)
+  }
+  if (folded.length === 0) return properties.map(propertyRow)
+  return <>
+    {first.map(propertyRow)}
+    <Collapsible.Root className="schema-more" open={open} onOpenChange={setOpen}>
+      <Collapsible.Trigger className="schema-more-trigger">
+        <span className="schema-more-title">{t('additionalSettings')}</span>{' '}
+        <span className="schema-more-count">{t('fieldCount', { count: folded.length })}</span>
+        {changed > 0 && <>{' '}<span className="schema-more-changes">{t('changedCount', { count: changed })}</span></>}
+        <Icon name="chevronDown" />
+      </Collapsible.Trigger>
+      <Collapsible.Panel className="schema-more-panel" hiddenUntilFound>
+        <div className="schema-more-fields">{rest.map(propertyRow)}</div>
+      </Collapsible.Panel>
+    </Collapsible.Root>
+  </>
 }
 
 function ObjectTemplate(props: ObjectFieldTemplateProps) {
   const { t } = useTranslation('schemaForm')
   const { title, properties, description, fieldPathId, onAddProperty, disabled, readonly, optionalDataControl } = props
-  return <fieldset className="schema-object"><legend>{title}</legend>{description && <div className="ui-description">{description}</div>}{optionalDataControl}{properties.map(property => <div key={property.name} hidden={property.hidden}>{property.content}</div>)}{canExpand(props.schema, props.uiSchema, props.formData) && <Button className="ui-add-item" size="small" disabled={disabled || readonly} onClick={onAddProperty}><Icon name="plus" />{t('addProperty')}</Button>}<span id={fieldPathId.$id} /></fieldset>
+  // The parameters themselves are the root object, which is not a field: the model's description of them stays in sight
+  // at the top of the form. Objects within them list their fields as they come, with their (i) in their legend.
+  const root = fieldPathId.path.length === 0
+  const fields = root ? <ParameterFields {...props} /> : properties.map(propertyRow)
+  const text = root ? undefined : props.schema.description
+  return <fieldset className="schema-object" {...fieldsetProps(fieldPathId.$id, text)}><Legend id={fieldPathId.$id} title={title} text={text} />{helpText(fieldPathId.$id, text)}{root && description && <div className="ui-description">{description}</div>}{optionalDataControl}{fields}{canExpand(props.schema, props.uiSchema, props.formData) && <Button className="ui-add-item" size="small" disabled={disabled || readonly} onClick={onAddProperty}><Icon name="plus" />{t('addProperty')}</Button>}<span id={fieldPathId.$id} /></fieldset>
 }
 
-function ArrayTemplate({ title, items, canAdd, onAddClick, disabled, readonly, optionalDataControl, schema }: ArrayFieldTemplateProps) {
+function ArrayTemplate({ title, items, canAdd, onAddClick, disabled, readonly, optionalDataControl, schema, fieldPathId }: ArrayFieldTemplateProps) {
   const { t } = useTranslation('schemaForm')
-  return <fieldset className="schema-array"><legend>{title}</legend>{schema.description && <div className="ui-description">{schema.description}</div>}{optionalDataControl}{items}{canAdd && <Button className="ui-add-item" size="small" onClick={onAddClick} disabled={disabled || readonly}><Icon name="plus" />{title ? t('addNamed', { title }) : t('addItem')}</Button>}</fieldset>
+  const id = fieldPathId.$id
+  return <fieldset className="schema-array" {...fieldsetProps(id, schema.description)}><Legend id={id} title={title} text={schema.description} />{helpText(id, schema.description)}{optionalDataControl}{items}{canAdd && <Button className="ui-add-item" size="small" onClick={onAddClick} disabled={disabled || readonly}><Icon name="plus" />{title ? t('addNamed', { title }) : t('addItem')}</Button>}</fieldset>
 }
 
 function ArrayItemTemplate({ children, hasToolbar, buttonsProps, index }: ArrayFieldItemTemplateProps) {
@@ -209,7 +321,7 @@ function AdditionalTemplate({ children, schema, label, onKeyRename, onRemoveProp
   return <div>{ADDITIONAL_PROPERTY_FLAG in schema && <div className="schema-property-actions"><Input className="ui-input" aria-label={t('propertyName')} defaultValue={label} onBlur={event => onKeyRename(event.target.value)} disabled={disabled || readonly} /><Button size="small" variant="ghost" onClick={onRemoveProperty} disabled={disabled || readonly}>{t('removeProperty')}</Button></div>}{children}</div>
 }
 
-const widgets = { TextWidget, URLWidget: TextWidget, EmailWidget: TextWidget, UpDownWidget: TextWidget, TextareaWidget: TextWidget, SelectWidget, CheckboxWidget }
+const widgets = { TextWidget: ValueWidget, URLWidget: TextWidget, EmailWidget: TextWidget, UpDownWidget: ValueWidget, TextareaWidget: TextWidget, SelectWidget, CheckboxWidget }
 const fields = { ArrayField: NullableArrayField }
 const templates = { FieldTemplate, ObjectFieldTemplate: ObjectTemplate, ArrayFieldTemplate: ArrayTemplate, ArrayFieldItemTemplate: ArrayItemTemplate, WrapIfAdditionalTemplate: AdditionalTemplate }
 

@@ -133,6 +133,7 @@ def test_image_batches_preserve_each_result_and_iteration_seed(tmp_path, seed, s
         (
             "fal-ai/nano-banana-2/edit",
             {
+                "image_urls": ["data:image/png;base64,AAAA"],
                 "context": [{"type": "image", "image_url": "data:image/png;base64,AAAA"}],
                 "history": [
                     {

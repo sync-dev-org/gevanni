@@ -77,6 +77,7 @@ def input_examples(provider, app_id, schema, audio_file):
         "image_urls",
         "video_url",
         "pdf_url",
+        "reference_image_urls",
         "text_style_prompt",
         "image_style_url",
         "multiview_image_urls",

@@ -245,11 +245,41 @@ test('[SP-GEVANNI-128] while the history is still loading, the top page shows no
   renderAt('/')
   const heading = await screen.findByRole('heading', { level: 1, name: /^History/ })
   expect(heading.textContent).toBe('History')
+  expect(within(screen.getByRole('button', { name: /^History/ })).queryByText(/^\d+$/)).toBeNull()
   expect(screen.queryByText('Choose a model, set its parameters and generate. Results appear here.')).toBeNull()
   expect(screen.getAllByRole('status').some(status => status.textContent === 'Loading history…')).toBe(true)
   await act(async () => { release(json({ jobs: [] })) })
   expect(await screen.findByText('Choose a model, set its parameters and generate. Results appear here.')).toBeTruthy()
   expect(screen.getByRole('heading', { level: 1, name: /^History/ }).textContent).toBe('History 0')
+  expect(within(screen.getByRole('button', { name: /^History/ })).getByText('0')).toBeTruthy()
+})
+
+test.each([
+  { description: 'empty', jobs: [] as Trial[] },
+  { description: 'populated', jobs: [trial('first'), trial('second')] },
+])('[SP-GEVANNI-128] the model page waits for its $description history before showing counts in the heading and view switch', async ({ jobs }) => {
+  let release!: (response: Response) => void
+  const api = mockApi([], url => isJobList(url) ? new Promise<Response>(resolve => { release = resolve }) : undefined)
+  renderAt(imageModelPath)
+  const heading = await screen.findByRole('heading', { level: 1, name: /^History/ })
+  const historySwitch = screen.getByRole('button', { name: /^History/ })
+  expect(within(heading).queryByText(/^\d+$/)).toBeNull()
+  expect(within(historySwitch).queryByText(/^\d+$/)).toBeNull()
+
+  await act(async () => { release(json({ jobs })) })
+  expect(within(heading).getByText(String(jobs.length))).toBeTruthy()
+  expect(within(historySwitch).getByText(String(jobs.length))).toBeTruthy()
+
+  // A known nonzero count stays visible while refreshing the list, then follows the new list.
+  if (jobs.length > 0) {
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(listRequests(api)).toHaveLength(2)
+    expect(within(heading).getByText(String(jobs.length))).toBeTruthy()
+    expect(within(historySwitch).getByText(String(jobs.length))).toBeTruthy()
+    await act(async () => { release(json({ jobs: jobs.slice(0, 1) })) })
+    expect(within(heading).getByText('1')).toBeTruthy()
+    expect(within(historySwitch).getByText('1')).toBeTruthy()
+  }
 })
 
 test.each([

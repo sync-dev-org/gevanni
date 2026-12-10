@@ -3,13 +3,13 @@
 import base64
 import os
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Self
 from urllib.parse import quote
 
 import httpx
-from pydantic import Field, ValidationInfo, field_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 
-from gevanni.core.inputs import LocalFile, input_mime
+from gevanni.core.inputs import LocalFile
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
@@ -23,6 +23,7 @@ from gevanni.core.providers._openai import (
     GPTImage25Sunburst,
     GPTImage25SunburstEdit,
     GPTImageModel,
+    check_edit_images,
     create_image,
     local_file,
     send_request,
@@ -34,10 +35,18 @@ from gevanni.core.results import InteractionReference
 class GeminiImage(Model):
     """A Gemini image model that litellm lists as image_generation behind the Images API."""
 
-    prompt: str = Field(min_length=1, max_length=32000)
-    n: int = Field(default=1, ge=1, le=10, strict=True)
-    aspect_ratio: ImageAspectRatio | None = None
-    image_size: ImageSize | None = None
+    prompt: str = Field(
+        min_length=1, max_length=32000, json_schema_extra={"ui": {"field": "textarea"}}
+    )
+    n: int = Field(
+        default=1, ge=1, le=10, strict=True, json_schema_extra={"ui": {"important": True}}
+    )
+    aspect_ratio: ImageAspectRatio | None = Field(
+        default=None, json_schema_extra={"ui": {"important": True}}
+    )
+    image_size: ImageSize | None = Field(
+        default=None, json_schema_extra={"ui": {"important": True}}
+    )
 
 
 class GeminiImageEdit(GeminiImage):
@@ -51,13 +60,13 @@ class GeminiImageEdit(GeminiImage):
         cls, value: LocalFile | list[LocalFile], info: ValidationInfo
     ) -> LocalFile | list[LocalFile]:
         paths = value if isinstance(value, list) else [value]
-        if not 1 <= len(paths) <= 16:
-            raise ValueError("Reference images require 1 to 16 local files")
-        for path in paths:
-            if input_mime(path) not in {"image/png", "image/jpeg", "image/webp"}:
-                raise ValueError("Reference images must be PNG, JPEG or WebP files")
         resolved = [local_file(path, info) for path in paths]
         return resolved if isinstance(value, list) else resolved[0]
+
+    @model_validator(mode="after")
+    def edit_images(self) -> Self:
+        check_edit_images(self)
+        return self
 
     def references(self) -> list[LocalFile]:
         return self.image if isinstance(self.image, list) else [self.image]

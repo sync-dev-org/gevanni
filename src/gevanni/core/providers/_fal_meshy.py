@@ -6,7 +6,74 @@ from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.providers._fal_models import FalModel
+
+
+def validate_animation_action(model: FalModel) -> None:
+    if model.enable_animation and not 0 <= model.animation_action_id <= 696:
+        raise FieldRuleError(
+            "{0} must be between 0 and 696 when {1} is true, but it is {action}. "
+            "Choose an {0} from 0 to 696, or set {1} to false.",
+            "animation_action_id",
+            "enable_animation",
+            action=model.animation_action_id,
+        )
+
+
+def validate_rigged_animation(model: FalModel) -> None:
+    """An animation preset needs the rig, and an ID from Meshy's library."""
+    if model.enable_animation and not model.enable_rigging:
+        raise FieldRuleError(
+            "{0} requires {1} to be true. Set {1} to true, or set {0} to false.",
+            "enable_animation",
+            "enable_rigging",
+        )
+    validate_animation_action(model)
+
+
+def validate_n1_text_texture(model: FalModel) -> None:
+    """Text-to-3D full mode textures from one source; meshy-n1 needs the reference image."""
+    if model.mode != "full":
+        return
+    if model.texture_model == "meshy-n1":
+        reject_n1_texture_options(model)
+        if model.texture_image_url is None:
+            raise FieldRuleError(
+                '{0} "meshy-n1" requires {1}. Write a value in {1}, or choose another {0}.',
+                "texture_model",
+                "texture_image_url",
+            )
+    if model.texture_prompt is not None and model.texture_image_url is not None:
+        raise FieldRuleError.conflict("texture_prompt", "texture_image_url")
+
+
+def reject_n1_quad_remesh(model: FalModel) -> None:
+    """Meshy 7's meshy-n1 texture model cannot texture a remeshed quad mesh."""
+    if model.topology == "quad" and model.should_remesh:
+        raise FieldRuleError(
+            '{0} "meshy-n1" cannot use {1} "quad" with {2}. '
+            'Set {1} to "triangle", set {2} to false, or choose another {0}.',
+            "texture_model",
+            "topology",
+            "should_remesh",
+        )
+
+
+def reject_n1_texture_options(model: FalModel) -> None:
+    """The meshy-n1 texture model takes neither a texture prompt nor PBR maps."""
+    if model.texture_prompt is not None:
+        raise FieldRuleError(
+            '{0} "meshy-n1" cannot use {1}. Leave {1} empty, or choose another {0}.',
+            "texture_model",
+            "texture_prompt",
+        )
+    if model.enable_pbr:
+        raise FieldRuleError(
+            '{0} "meshy-n1" cannot use {1}. Set {1} to false, or choose another {0}.',
+            "texture_model",
+            "enable_pbr",
+        )
 
 
 class MeshyReliefConfig(FalModel):
@@ -108,7 +175,11 @@ class MeshyReliefConfig(FalModel):
     @model_validator(mode="after")
     def validate_base_thickness(self) -> Self:
         if self.remove_base and self.base_thickness_mm is not None:
-            raise ValueError("base_thickness_mm is not allowed with remove_base")
+            raise FieldRuleError(
+                "{0} cannot be set when {1} is true. Leave {0} empty, or set {1} to false.",
+                "base_thickness_mm",
+                "remove_base",
+            )
         return self
 
 
@@ -129,6 +200,7 @@ class MeshyV7RetextureConfig(FalModel):
             "Describe your desired texture style using text. Maximum 800 characters. Required "
             "if image_style_url is not provided."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_style_url: str | None = Field(
         default=None,
@@ -137,6 +209,7 @@ class MeshyV7RetextureConfig(FalModel):
             "formats. Required if text_style_prompt is not provided. If both are provided, "
             "image_style_url takes precedence."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     texture_resolution: Literal["2k", "4k", "8k"] = Field(
         default="2k",
@@ -164,7 +237,7 @@ class MeshyV7RetextureConfig(FalModel):
     @model_validator(mode="after")
     def validate_style_source(self) -> Self:
         if self.text_style_prompt is None and self.image_style_url is None:
-            raise ValueError("text_style_prompt or image_style_url is required")
+            raise FieldRuleError.one_of("text_style_prompt", "image_style_url")
         return self
 
 
@@ -174,6 +247,12 @@ class MeshyV6RetextureConfig(MeshyV7RetextureConfig):
 
 class MeshyV6LiteRetextureConfig(MeshyV7RetextureConfig):
     app_id: ClassVar[str] = "meshy/v6-lite/retexture"
+    # fal's backend refused 4k with a 422: "4k and 8k textures require meshy-6, meshy-7, or
+    # latest" (called directly on 2026-12-10).
+    texture_resolution: Literal["2k"] = Field(
+        default="2k",
+        description="Texture resolution. Meshy 6 Lite makes 2k textures only.",
+    )
 
 
 class MeshyN1RetextureConfig(FalModel):
@@ -193,6 +272,7 @@ class MeshyN1RetextureConfig(FalModel):
             "multiview_image_urls is not provided. Supports .jpg, .jpeg, .png, and .webp "
             "formats."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     multiview_image_urls: list[str] | None = Field(
         default=None,
@@ -202,6 +282,7 @@ class MeshyN1RetextureConfig(FalModel):
             "1 to 4 reference views of the target texture (first is the front view, order "
             "of the rest is irrelevant). Cannot be combined with image_style_url."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     enable_original_uv: bool = Field(
         default=True,
@@ -218,7 +299,7 @@ class MeshyN1RetextureConfig(FalModel):
     @model_validator(mode="after")
     def validate_reference_source(self) -> Self:
         if (self.image_style_url is None) == (self.multiview_image_urls is None):
-            raise ValueError("provide exactly one of image_style_url and multiview_image_urls")
+            raise FieldRuleError.exactly_one_of("image_style_url", "multiview_image_urls")
         return self
 
 
@@ -288,8 +369,7 @@ class MeshyRiggingConfig(_MeshyRiggingConfig):
 
     @model_validator(mode="after")
     def validate_animation_action(self) -> Self:
-        if self.enable_animation and not 0 <= self.animation_action_id <= 696:
-            raise ValueError("animation_action_id must be between 0 and 696")
+        validate_animation_action(self)
         return self
 
 
@@ -319,8 +399,14 @@ class MeshyRiggingMultiAnimationConfig(_MeshyRiggingConfig):
 
     @model_validator(mode="after")
     def validate_distinct_clip_count(self) -> Self:
-        if len(set(self.animation_action_ids)) > 10:
-            raise ValueError("animation_action_ids may request at most 10 distinct clips")
+        count = len(set(self.animation_action_ids))
+        if count > 10:
+            raise FieldRuleError(
+                "{0} requests {count} distinct clips, but at most 10 are allowed. "
+                "Remove IDs from {0} until at most 10 distinct IDs remain.",
+                "animation_action_ids",
+                count=count,
+            )
         return self
 
 
@@ -406,11 +492,7 @@ class _MeshySmartTopologyConfig(FalModel):
 
     @model_validator(mode="after")
     def validate_animation(self) -> Self:
-        if self.enable_animation:
-            if not self.enable_rigging:
-                raise ValueError("enable_animation requires enable_rigging to be true")
-            if not 0 <= self.animation_action_id <= 696:
-                raise ValueError("animation_action_id must be between 0 and 696")
+        validate_rigged_animation(self)
         return self
 
 
@@ -447,6 +529,7 @@ class MeshyT25ImageTo3dConfig(_MeshySmartTopologyConfig):
         default=None,
         max_length=800,
         description="Text prompt to guide the texturing process. Maximum 800 characters.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     texture_image_url: str | None = Field(
         default=None,
@@ -455,12 +538,8 @@ class MeshyT25ImageTo3dConfig(_MeshySmartTopologyConfig):
 
     @model_validator(mode="after")
     def validate_texture_model(self) -> Self:
-        if (
-            self.should_texture
-            and self.texture_model == "meshy-n1"
-            and (self.texture_prompt is not None or self.enable_pbr)
-        ):
-            raise ValueError("meshy-n1 rejects texture_prompt and enable_pbr")
+        if self.should_texture and self.texture_model == "meshy-n1":
+            reject_n1_texture_options(self)
         return self
 
 
@@ -485,6 +564,7 @@ class MeshyT25TextTo3dConfig(_MeshySmartTopologyConfig):
         default=...,
         max_length=600,
         description="Describe what kind of object the 3D model is. Maximum 600 characters.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     mode: Literal["preview", "full"] = Field(
         default="full",
@@ -518,6 +598,7 @@ class MeshyT25TextTo3dConfig(_MeshySmartTopologyConfig):
             "Additional text prompt to guide the texturing process (only used in 'full' "
             "mode). Maximum 800 characters. Cannot be combined with texture_image_url."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     texture_image_url: str | None = Field(
         default=None,
@@ -537,14 +618,7 @@ class MeshyT25TextTo3dConfig(_MeshySmartTopologyConfig):
 
     @model_validator(mode="after")
     def validate_texture_sources(self) -> Self:
-        if self.mode == "full":
-            if self.texture_model == "meshy-n1":
-                if self.texture_prompt is not None or self.enable_pbr:
-                    raise ValueError("meshy-n1 rejects texture_prompt and enable_pbr")
-                if self.texture_image_url is None:
-                    raise ValueError("meshy-n1 requires texture_image_url")
-            if self.texture_prompt is not None and self.texture_image_url is not None:
-                raise ValueError("texture_prompt cannot be combined with texture_image_url")
+        validate_n1_text_texture(self)
         return self
 
 
@@ -636,6 +710,7 @@ class MeshyV7ImageTo3dConfig(FalModel):
         default=None,
         max_length=800,
         description="Text prompt to guide the texturing process. Maximum 800 characters.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     texture_image_url: str | None = Field(
         default=None,
@@ -717,6 +792,14 @@ class MeshyV7ImageTo3dConfig(FalModel):
         ),
     )
 
+    @model_validator(mode="after")
+    def validate_rigging_and_texture(self) -> Self:
+        validate_rigged_animation(self)
+        if self.should_texture and self.texture_model == "meshy-n1":
+            reject_n1_texture_options(self)
+            reject_n1_quad_remesh(self)
+        return self
+
 
 class MeshyV7TextTo3dConfig(FalModel):
     seed_field: ClassVar[str | None] = "seed"
@@ -726,6 +809,7 @@ class MeshyV7TextTo3dConfig(FalModel):
         ...,
         max_length=600,
         description="Describe what kind of object the 3D model is. Maximum 600 characters.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     mode: Literal["preview", "full"] = Field(
         default="full",
@@ -801,6 +885,7 @@ class MeshyV7TextTo3dConfig(FalModel):
             "Additional text prompt to guide the texturing process (only used in "
             "'full' mode). Maximum 800 characters. Cannot be combined with texture_image_url."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     texture_image_url: str | None = Field(
         default=None,
@@ -894,3 +979,11 @@ class MeshyV7TextTo3dConfig(FalModel):
             "geometry_resolution takes precedence."
         ),
     )
+
+    @model_validator(mode="after")
+    def validate_rigging_and_texture(self) -> Self:
+        validate_rigged_animation(self)
+        validate_n1_text_texture(self)
+        if self.mode == "full" and self.texture_model == "meshy-n1":
+            reject_n1_quad_remesh(self)
+        return self

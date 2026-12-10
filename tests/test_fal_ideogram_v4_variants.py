@@ -132,6 +132,7 @@ def test_ideogram_variants_accept_image_count_limits_and_nullable_seed(
 
 
 @pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-165")
 @pytest.mark.parametrize("app_id", APP_IDS)
 @pytest.mark.parametrize(
     "image_size",
@@ -142,15 +143,28 @@ def test_ideogram_variants_accept_image_count_limits_and_nullable_seed(
         "portrait_16_9",
         "landscape_4_3",
         "landscape_16_9",
-        {"width": 1, "height": 14142},
+        "custom limits",
     ],
 )
 def test_ideogram_variants_accept_presets_and_custom_image_size_limits(
     app_id: str, image_size: object
 ) -> None:
-    """Ideogram variants accept presets and custom image size limits."""
+    """Ideogram variants accept presets and custom image size limits.
+
+    fal's page states 512-3840 px sides for LoRA and 512-2048 px for Fast and Instant, in
+    16 px steps; the other variants keep the shared 1-14142 px range.
+    """
+    if image_size == "custom limits":
+        image_size = CUSTOM_SIZE_LIMITS.get(app_id, {"width": 1, "height": 14142})
     config = registered_config(app_id, image_size=image_size)
     assert config.model_dump()["image_size"] == image_size
+
+
+CUSTOM_SIZE_LIMITS = {
+    "ideogram/v4/fast": {"width": 512, "height": 2048},
+    "ideogram/v4/instant": {"width": 512, "height": 2048},
+    "ideogram/v4/lora": {"width": 512, "height": 3840},
+}
 
 
 @pytest.mark.req("SP-GEVANNI-59")

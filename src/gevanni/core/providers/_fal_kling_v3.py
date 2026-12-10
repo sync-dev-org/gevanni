@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
-import re
 from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import FileURLFields
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import (
+    FalModel,
+    limit_video_elements,
+    validate_kling_combo_element,
+    validate_kling_image_element,
+    validate_prompt_choice,
+    validate_prompt_references,
+)
 
 KlingV3Duration = Literal[
     "3",
@@ -45,13 +52,15 @@ KlingV3ShotDuration = Literal[
 KlingV3ShotType = Literal["customize", "intelligent"]
 KlingV3AspectRatio = Literal["16:9", "9:16", "1:1"]
 
-_ELEMENT_REFERENCE_PATTERN = re.compile(r"@Element(\d+)")
-
 
 class KlingV3MultiPromptElement(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    prompt: str = Field(..., description="The prompt for this shot.")
+    prompt: str = Field(
+        ...,
+        description="The prompt for this shot.",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )
     duration: KlingV3ShotDuration = Field(
         default="5",
         description=(
@@ -94,56 +103,8 @@ class KlingV3ComboElementInput(FileURLFields):
 
     @model_validator(mode="after")
     def validate_element_kind(self) -> Self:
-        has_image_fields = (
-            self.frontal_image_url is not None or self.reference_image_urls is not None
-        )
-        has_video = self.video_url is not None
-
-        if not has_image_fields and not has_video:
-            raise ValueError("frontal_image_url or reference_image_urls or video_url is required")
-        if has_image_fields and has_video:
-            raise ValueError("elements must use either image fields or video_url")
-        if self.voice_id is not None and not has_video:
-            raise ValueError("voice_id requires video_url")
+        validate_kling_combo_element(self)
         return self
-
-
-def validate_prompt_choice(
-    prompt: str | None,
-    multi_prompt: list[KlingV3MultiPromptElement] | None,
-) -> None:
-    if prompt is None and multi_prompt is None:
-        raise ValueError("prompt or multi_prompt is required")
-    if prompt is not None and multi_prompt is not None:
-        raise ValueError("provide prompt or multi_prompt, not both")
-
-
-def validate_combo_elements(
-    prompt: str | None,
-    multi_prompt: list[KlingV3MultiPromptElement] | None,
-    elements: list[KlingV3ComboElementInput] | None,
-) -> None:
-    if elements is None:
-        element_count = 0
-        video_element_count = 0
-    else:
-        element_count = len(elements)
-        video_element_count = sum(1 for element in elements if element.video_url is not None)
-
-    if video_element_count > 1:
-        raise ValueError("a request can only have one element with a video")
-
-    prompts = []
-    if prompt is not None:
-        prompts.append(prompt)
-    if multi_prompt is not None:
-        prompts.extend(element.prompt for element in multi_prompt)
-
-    for prompt_text in prompts:
-        for match in _ELEMENT_REFERENCE_PATTERN.finditer(prompt_text):
-            element_index = int(match.group(1))
-            if element_index < 1 or element_index > element_count:
-                raise ValueError(f"@Element{element_index} is outside the elements range")
 
 
 class KlingVideoV3ProImageToVideoConfig(FalModel):
@@ -164,10 +125,12 @@ class KlingVideoV3ProImageToVideoConfig(FalModel):
             "Text prompt for video generation. Either prompt or multi_prompt must "
             "be provided, but not both."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     multi_prompt: list[KlingV3MultiPromptElement] | None = Field(
         default=None,
         description="List of prompts for multi-shot video generation.",
+        json_schema_extra={"ui": {"important": True}},
     )
     start_image_url: str = Field(
         ...,
@@ -180,6 +143,7 @@ class KlingVideoV3ProImageToVideoConfig(FalModel):
             "Allowed values: '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', "
             "'13', '14', '15' (string)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     generate_audio: bool = Field(
         default=True,
@@ -187,10 +151,12 @@ class KlingVideoV3ProImageToVideoConfig(FalModel):
             "Whether to generate native audio for the video. Supports Chinese and "
             "English voice output."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     end_image_url: str | None = Field(
         default=None,
         description="URL of the image to be used for the end of the video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     elements: list[KlingV3ComboElementInput] | None = Field(
         default=None,
@@ -198,6 +164,7 @@ class KlingVideoV3ProImageToVideoConfig(FalModel):
             "Elements to include in the video. Each element is either an image set "
             "or a video and may be referenced as @Element1, @Element2, etc."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     shot_type: KlingV3ShotType = Field(
         default="customize",
@@ -210,6 +177,7 @@ class KlingVideoV3ProImageToVideoConfig(FalModel):
         default="blur, distort, and low quality",
         max_length=2500,
         description="Negative prompt for video generation.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     cfg_scale: float = Field(
         default=0.5,
@@ -220,8 +188,12 @@ class KlingVideoV3ProImageToVideoConfig(FalModel):
 
     @model_validator(mode="after")
     def validate_kling_v3_i2v_constraints(self) -> Self:
-        validate_prompt_choice(self.prompt, self.multi_prompt)
-        validate_combo_elements(self.prompt, self.multi_prompt, self.elements)
+        validate_prompt_choice(self)
+        limit_video_elements(self.elements, 1)
+        # fal's backend refused @Element2 with one element, but took @Element1 with no
+        # elements (2026-12-10), so the tags are checked only against given elements.
+        if self.elements:
+            validate_prompt_references(self, "elements")
         return self
 
 
@@ -249,6 +221,7 @@ class KlingVideoV3ProTextToVideoConfig(FalModel):
             "Text prompt for video generation. Either prompt or multi_prompt must "
             "be provided, but not both."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     duration: KlingV3Duration = Field(
         default="5",
@@ -257,6 +230,7 @@ class KlingVideoV3ProTextToVideoConfig(FalModel):
             "Allowed values: '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', "
             "'13', '14', '15' (string)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     multi_prompt: list[KlingV3MultiPromptElement] | None = Field(
         default=None,
@@ -264,6 +238,7 @@ class KlingVideoV3ProTextToVideoConfig(FalModel):
             "List of prompts for multi-shot video generation. If provided, it divides "
             "the video into multiple shots with specified prompts and durations."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     generate_audio: bool = Field(
         default=True,
@@ -271,6 +246,7 @@ class KlingVideoV3ProTextToVideoConfig(FalModel):
             "Whether to generate native audio for the video. Supports Chinese and "
             "English voice output."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     shot_type: KlingV3ShotType = Field(
         default="customize",
@@ -278,6 +254,7 @@ class KlingVideoV3ProTextToVideoConfig(FalModel):
             "The type of multi-shot video generation. intelligent lets the model "
             "automatically determine shot structure."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: KlingV3AspectRatio = Field(
         default="16:9",
@@ -287,6 +264,7 @@ class KlingVideoV3ProTextToVideoConfig(FalModel):
         default="blur, distort, and low quality",
         max_length=2500,
         description="Negative prompt for video generation.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     cfg_scale: float = Field(
         default=0.5,
@@ -297,7 +275,7 @@ class KlingVideoV3ProTextToVideoConfig(FalModel):
 
     @model_validator(mode="after")
     def validate_kling_v3_t2v_constraints(self) -> Self:
-        validate_prompt_choice(self.prompt, self.multi_prompt)
+        validate_prompt_choice(self)
         return self
 
 
@@ -325,8 +303,7 @@ class KlingV3ImageElementInput(FileURLFields):
 
     @model_validator(mode="after")
     def validate_at_least_one_image(self) -> Self:
-        if self.frontal_image_url is None and self.reference_image_urls is None:
-            raise ValueError("frontal_image_url or reference_image_urls is required")
+        validate_kling_image_element(self)
         return self
 
 
@@ -345,6 +322,7 @@ class KlingVideoV3ProMotionControlConfig(FalModel):
         default=None,
         max_length=2500,
         description="Optional text prompt for video generation.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -387,7 +365,13 @@ class KlingVideoV3ProMotionControlConfig(FalModel):
     @model_validator(mode="after")
     def validate_elements_require_video_orientation(self) -> Self:
         if self.elements is not None and self.character_orientation != "video":
-            raise ValueError("elements require character_orientation='video'")
+            raise FieldRuleError(
+                '{0} requires {1} to be "video", but {1} is "{orientation}". '
+                'Set {1} to "video", or leave {0} empty.',
+                "elements",
+                "character_orientation",
+                orientation=self.character_orientation,
+            )
         return self
 
 
@@ -440,6 +424,7 @@ class KlingV3TurboConfig(FalModel):
             "Text prompt to generate the video with. For best results keep the prompt "
             "under 2500 characters. Mutually exclusive with `multi_prompt`."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     multi_prompt: list[KlingV3MultiPromptElement] | None = Field(
         default=None,
@@ -449,10 +434,12 @@ class KlingV3TurboConfig(FalModel):
             "Multi-shot storyboard (1-6 shots). Each shot has its own prompt and duration; "
             "the total duration must not exceed 15s. Mutually exclusive with `prompt`."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: KlingV3Duration = Field(
         default="5",
         description="Video length in seconds.",
+        json_schema_extra={"ui": {"important": True}},
     )
     enable_safety_checker: bool = Field(
         default=True,
@@ -464,13 +451,15 @@ class KlingV3TurboConfig(FalModel):
 
     @model_validator(mode="after")
     def validate_kling_v3_turbo_storyboard(self) -> Self:
-        if self.prompt is not None and self.multi_prompt is not None:
-            raise ValueError("prompt and multi_prompt are mutually exclusive")
-        if (
-            self.multi_prompt is not None
-            and sum(int(shot.duration) for shot in self.multi_prompt) > 15
-        ):
-            raise ValueError("multi_prompt total duration must not exceed 15 seconds")
+        validate_prompt_choice(self, required=False)
+        total = sum(int(shot.duration) for shot in self.multi_prompt or [])
+        if total > 15:
+            raise FieldRuleError(
+                "The shot durations in {0} add up to {total} seconds, but they may add up "
+                "to at most 15 seconds. Shorten or remove shots in {0}.",
+                "multi_prompt",
+                total=total,
+            )
         return self
 
 
@@ -483,6 +472,7 @@ class KlingVideoV3TurboImageToVideoConfig(KlingV3TurboConfig):
             "Optional text prompt. For best results keep the prompt under 2500 characters. "
             "Mutually exclusive with `multi_prompt`."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -490,6 +480,7 @@ class KlingVideoV3TurboImageToVideoConfig(KlingV3TurboConfig):
             "First-frame reference image. Formats: .jpg/.jpeg/.png; max 50MB; "
             "min 300px per side; aspect ratio within 1:2.5 to 2.5:1."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 

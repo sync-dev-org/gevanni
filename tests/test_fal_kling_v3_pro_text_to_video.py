@@ -52,7 +52,10 @@ def test_kling_v3_pro_text_to_video_accepts_multi_prompt_request() -> None:
     ("payload", "needle"),
     [
         ({}, "prompt or multi_prompt"),
-        ({"prompt": "Wide shot.", "multi_prompt": [{"prompt": "Close-up."}]}, "not both"),
+        (
+            {"prompt": "Wide shot.", "multi_prompt": [{"prompt": "Close-up."}]},
+            "cannot be combined with multi_prompt",
+        ),
         ({"prompt": "Wide shot.", "duration": "2"}, "duration"),
         ({"prompt": "Wide shot.", "aspect_ratio": "4:3"}, "aspect_ratio"),
         ({"prompt": "Wide shot.", "cfg_scale": -0.1}, "cfg_scale"),

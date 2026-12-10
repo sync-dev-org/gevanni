@@ -82,8 +82,10 @@ async def submit(client, payload=None):
 
 
 async def settled(client, app, url):
-    # Completion ends the wait; the timeout only bounds a stuck task under shared CPU load.
-    await asyncio.wait_for(app.state.jobs.tasks[url.rsplit("/", 1)[1]], 30)
+    scheduled = app.state.jobs.tasks.get(url.rsplit("/", 1)[1])
+    if scheduled is not None:
+        # Completion ends the wait; the timeout only bounds a stuck task under shared CPU load.
+        await asyncio.wait_for(scheduled, 30)
     result = await client.get(url)
     assert result.status_code == 200, result.text
     return result.json()

@@ -1,0 +1,287 @@
+{
+  "$defs": {
+    "GeminiTtsSpeaker": {
+      "additionalProperties": false,
+      "description": "Voice configuration for a single speaker in multi-speaker synthesis.",
+      "properties": {
+        "voice": {
+          "description": "Voice preset for this speaker.",
+          "enum": [
+            "Achernar",
+            "Achird",
+            "Algenib",
+            "Algieba",
+            "Alnilam",
+            "Aoede",
+            "Autonoe",
+            "Callirrhoe",
+            "Charon",
+            "Despina",
+            "Enceladus",
+            "Erinome",
+            "Fenrir",
+            "Gacrux",
+            "Iapetus",
+            "Kore",
+            "Laomedeia",
+            "Leda",
+            "Orus",
+            "Pulcherrima",
+            "Puck",
+            "Rasalgethi",
+            "Sadachbia",
+            "Sadaltager",
+            "Schedar",
+            "Sulafat",
+            "Umbriel",
+            "Vindemiatrix",
+            "Zephyr",
+            "Zubenelgenubi"
+          ],
+          "title": "Voice",
+          "type": "string"
+        },
+        "speaker_id": {
+          "description": "Alias used to identify this speaker in the prompt. Use this alias as a prefix in the prompt field, e.g. 'Alice: Hello! Bob: Hi there!'. Must be alphanumeric with no whitespace.",
+          "pattern": "^\\w+$",
+          "title": "Speaker Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "voice",
+        "speaker_id"
+      ],
+      "title": "GeminiTtsSpeaker",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "style_instructions": {
+      "anyOf": [
+        {
+          "maxLength": 4000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional style and delivery instructions prepended to the prompt. Controls expressiveness, accent, pace, tone, and emotional expression using natural language. Use this to separate style control from the text content. Examples: 'Speak warmly and slowly', 'Read this as a dramatic newscast', 'Use a British accent with a cheerful tone', 'Whisper mysteriously'.",
+      "title": "Style Instructions"
+    },
+    "voice": {
+      "default": "Kore",
+      "description": "Voice preset for single-speaker synthesis. 30 distinct voices are available. Ignored when speakers is set. Popular choices: Kore (strong, firm female), Puck (upbeat, lively male), Charon (calm, professional male), Zephyr (bright, clear female), Aoede (warm, melodic female).",
+      "enum": [
+        "Achernar",
+        "Achird",
+        "Algenib",
+        "Algieba",
+        "Alnilam",
+        "Aoede",
+        "Autonoe",
+        "Callirrhoe",
+        "Charon",
+        "Despina",
+        "Enceladus",
+        "Erinome",
+        "Fenrir",
+        "Gacrux",
+        "Iapetus",
+        "Kore",
+        "Laomedeia",
+        "Leda",
+        "Orus",
+        "Pulcherrima",
+        "Puck",
+        "Rasalgethi",
+        "Sadachbia",
+        "Sadaltager",
+        "Schedar",
+        "Sulafat",
+        "Umbriel",
+        "Vindemiatrix",
+        "Zephyr",
+        "Zubenelgenubi"
+      ],
+      "title": "Voice",
+      "type": "string",
+      "ui": {
+        "important": true
+      }
+    },
+    "language_code": {
+      "anyOf": [
+        {
+          "enum": [
+            "Arabic (Egypt)",
+            "Bangla (Bangladesh)",
+            "Dutch (Netherlands)",
+            "English (India)",
+            "English (US)",
+            "French (France)",
+            "German (Germany)",
+            "Hindi (India)",
+            "Indonesian (Indonesia)",
+            "Italian (Italy)",
+            "Japanese (Japan)",
+            "Korean (South Korea)",
+            "Marathi (India)",
+            "Polish (Poland)",
+            "Portuguese (Brazil)",
+            "Romanian (Romania)",
+            "Russian (Russia)",
+            "Spanish (Spain)",
+            "Tamil (India)",
+            "Telugu (India)",
+            "Thai (Thailand)",
+            "Turkish (Turkey)",
+            "Ukrainian (Ukraine)",
+            "Vietnamese (Vietnam)",
+            "Afrikaans (South Africa)",
+            "Albanian (Albania)",
+            "Amharic (Ethiopia)",
+            "Arabic (World)",
+            "Armenian (Armenia)",
+            "Azerbaijani (Azerbaijan)",
+            "Basque (Spain)",
+            "Belarusian (Belarus)",
+            "Bulgarian (Bulgaria)",
+            "Burmese (Myanmar)",
+            "Catalan (Spain)",
+            "Cebuano (Philippines)",
+            "Chinese Mandarin (China)",
+            "Chinese Mandarin (Taiwan)",
+            "Croatian (Croatia)",
+            "Czech (Czech Republic)",
+            "Danish (Denmark)",
+            "English (Australia)",
+            "English (UK)",
+            "Estonian (Estonia)",
+            "Filipino (Philippines)",
+            "Finnish (Finland)",
+            "French (Canada)",
+            "Galician (Spain)",
+            "Georgian (Georgia)",
+            "Greek (Greece)",
+            "Gujarati (India)",
+            "Haitian Creole (Haiti)",
+            "Hebrew (Israel)",
+            "Hungarian (Hungary)",
+            "Icelandic (Iceland)",
+            "Javanese (Java)",
+            "Kannada (India)",
+            "Konkani (India)",
+            "Lao (Laos)",
+            "Latin (Vatican City)",
+            "Latvian (Latvia)",
+            "Lithuanian (Lithuania)",
+            "Luxembourgish (Luxembourg)",
+            "Macedonian (North Macedonia)",
+            "Maithili (India)",
+            "Malagasy (Madagascar)",
+            "Malay (Malaysia)",
+            "Malayalam (India)",
+            "Mongolian (Mongolia)",
+            "Nepali (Nepal)",
+            "Norwegian Bokmal (Norway)",
+            "Norwegian Nynorsk (Norway)",
+            "Odia (India)",
+            "Pashto (Afghanistan)",
+            "Persian (Iran)",
+            "Portuguese (Portugal)",
+            "Punjabi (India)",
+            "Serbian (Serbia)",
+            "Sindhi (India)",
+            "Sinhala (Sri Lanka)",
+            "Slovak (Slovakia)",
+            "Slovenian (Slovenia)",
+            "Spanish (Latin America)",
+            "Spanish (Mexico)",
+            "Swahili (Kenya)",
+            "Swedish (Sweden)",
+            "Urdu (Pakistan)"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Language for multilingual synthesis. When set, steers the model to speak in the specified language. Supports 24 GA languages and 60+ Preview languages. If not set, the model auto-detects the language from the text.",
+      "title": "Language Code"
+    },
+    "temperature": {
+      "default": 1,
+      "description": "Controls the randomness of the speech output. Higher values produce more creative and varied delivery, while lower values make the output more predictable and focused.",
+      "maximum": 2,
+      "minimum": 0,
+      "title": "Temperature",
+      "type": "number"
+    },
+    "output_format": {
+      "default": "mp3",
+      "description": "Audio output format. mp3: compressed, small file size (recommended). wav: uncompressed PCM wrapped in WAV (24 kHz, 16-bit mono). ogg_opus: Ogg container with Opus codec, good quality-to-size ratio.",
+      "enum": [
+        "wav",
+        "mp3",
+        "ogg_opus"
+      ],
+      "title": "Output Format",
+      "type": "string"
+    },
+    "enable_safety_checker": {
+      "default": true,
+      "description": "Check input content for safety. Disabling requires account authorization.",
+      "title": "Enable Safety Checker",
+      "type": "boolean"
+    },
+    "prompt": {
+      "description": "The text to convert to speech. Gemini TTS supports natural-language prompting for style, pace, accent, and emotional expression — include delivery instructions inline with the text (e.g. 'Say cheerfully: Have a wonderful day!'). For multi-speaker synthesis, prefix lines with speaker aliases defined in the speakers field (e.g. 'Alice: Hello!\\nBob: Hi!'). Supports inline pace/style markers like [slowly], [whispering], [excited], [extremely fast].",
+      "maxLength": 50000,
+      "minLength": 1,
+      "title": "Prompt",
+      "type": "string",
+      "ui": {
+        "field": "textarea"
+      }
+    },
+    "model": {
+      "default": "gemini-2.5-flash-tts",
+      "description": "Which Gemini TTS model to use. gemini-2.5-flash-tts: low latency, cost-efficient for everyday applications (recommended). gemini-2.5-pro-tts: highest quality, best for structured workflows like podcasts, audiobooks, and customer support.",
+      "enum": [
+        "gemini-2.5-flash-tts",
+        "gemini-2.5-pro-tts"
+      ],
+      "title": "Model",
+      "type": "string"
+    },
+    "speakers": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/GeminiTtsSpeaker"
+          },
+          "maxItems": 10,
+          "minItems": 2,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Multi-speaker voice configuration. When set, enables multi-speaker synthesis where different parts of the text are spoken by different voices. Each speaker needs a voice and a speaker_id (alias) that matches prefixes in the prompt. Requires gemini-2.5-pro-tts or gemini-2.5-flash-tts model. Not supported with gemini-2.5-flash-lite-preview-tts.",
+      "title": "Speakers"
+    }
+  },
+  "required": [
+    "prompt"
+  ],
+  "title": "GeminiTtsConfig",
+  "type": "object"
+}

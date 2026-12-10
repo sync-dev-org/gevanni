@@ -17,6 +17,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.http import RestClient
 from gevanni.core.inputs import LocalFile, input_mime, resolve_local
 from gevanni.core.media import Media
@@ -29,12 +30,41 @@ class RequestFields(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+def _important_without_default(schema: dict[str, Any]) -> None:
+    schema.pop("default", None)
+    schema["ui"] = {"important": True}
+
+
 def local_file(path: LocalFile, info: ValidationInfo) -> LocalFile:
     base_dir = (info.context or {}).get("base_dir", Path.cwd())
     path = resolve_local(path, base_dir)
     if not path.is_file():
         raise ValueError(f"Local input file does not exist: {path}")
     return path
+
+
+_EDIT_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
+
+
+def check_edit_images(model: BaseModel, field: str = "image") -> None:
+    """Local edit images are 1 to 16 PNG, JPEG or WebP files."""
+    value = getattr(model, field)
+    if value is None:
+        return
+    paths = value if isinstance(value, list) else [value]
+    if not 1 <= len(paths) <= 16:
+        raise FieldRuleError(
+            "{0} holds {count} files, but it takes 1 to 16. Give {0} between 1 and 16 images.",
+            field,
+            count=len(paths),
+        )
+    for index, path in enumerate(paths):
+        if input_mime(path) not in _EDIT_IMAGE_TYPES:
+            raise FieldRuleError(
+                "{0} is not a PNG, JPEG or WebP file. "
+                "Use a .png, .jpg, .jpeg or .webp file in {0}.",
+                (field, index) if isinstance(value, list) else field,
+            )
 
 
 class ImageURL(RequestFields):
@@ -44,11 +74,19 @@ class ImageURL(RequestFields):
 class GPTImageModel(Model):
     """Generate static PNG, JPEG or WebP images without source images."""
 
-    prompt: str = Field(min_length=1, max_length=32000)
-    n: int = Field(default=1, ge=1, le=10, strict=True)
+    prompt: str = Field(
+        min_length=1, max_length=32000, json_schema_extra={"ui": {"field": "textarea"}}
+    )
+    n: int = Field(
+        default=1, ge=1, le=10, strict=True, json_schema_extra={"ui": {"important": True}}
+    )
     output_format: Literal["png", "jpeg", "webp"] = "png"
-    size: Literal["auto", "1024x1024", "1536x1024", "1024x1536"] | None = None
-    quality: Literal["auto", "low", "medium", "high"] | None = None
+    size: Literal["auto", "1024x1024", "1536x1024", "1024x1536"] | None = Field(
+        default=None, json_schema_extra={"ui": {"important": True}}
+    )
+    quality: Literal["auto", "low", "medium", "high"] | None = Field(
+        default=None, json_schema_extra={"ui": {"important": True}}
+    )
     background: Literal["auto", "transparent", "opaque"] | None = None
     output_compression: int | None = Field(default=None, ge=0, le=100, strict=True)
     moderation: Literal["auto", "low"] | None = None
@@ -56,9 +94,20 @@ class GPTImageModel(Model):
     @model_validator(mode="after")
     def valid_output_options(self) -> Self:
         if self.background == "transparent" and self.output_format == "jpeg":
-            raise ValueError("Transparent backgrounds require PNG or WebP output")
+            raise FieldRuleError(
+                '{0} "transparent" requires {1} "png" or "webp", but {1} is "jpeg". '
+                'Set {1} to "png" or "webp", or choose another {0}.',
+                "background",
+                "output_format",
+            )
         if self.output_compression is not None and self.output_format not in {"jpeg", "webp"}:
-            raise ValueError("Output compression requires JPEG or WebP output")
+            raise FieldRuleError(
+                '{0} requires {1} "jpeg" or "webp", but {1} is "{format}". '
+                'Set {1} to "jpeg" or "webp", or leave {0} empty.',
+                "output_compression",
+                "output_format",
+                format=self.output_format,
+            )
         return self
 
     def _request(self) -> tuple[str, dict[str, Any]]:
@@ -72,12 +121,12 @@ class GPTImageEditModel(GPTImageModel):
     """Edit images using either multipart local files or JSON URL references."""
 
     image: LocalFile | list[LocalFile] | SkipJsonSchema[None] = Field(
-        default=None, json_schema_extra=lambda schema: schema.pop("default", None)
+        default=None, json_schema_extra=_important_without_default
     )
     images: Annotated[list[ImageURL], Field(min_length=1, max_length=16)] | SkipJsonSchema[None] = (
         Field(
             default=None,
-            json_schema_extra=lambda schema: schema.pop("default", None),
+            json_schema_extra=_important_without_default,
         )
     )
 
@@ -89,24 +138,23 @@ class GPTImageEditModel(GPTImageModel):
         if value is None:
             return None
         paths = value if isinstance(value, list) else [value]
-        if not 1 <= len(paths) <= 16:
-            raise ValueError("Image editing requires 1 to 16 local files")
-        for path in paths:
-            mime = input_mime(path)
-            if mime not in {"image/png", "image/jpeg", "image/webp"}:
-                raise ValueError("Image inputs must be PNG, JPEG or WebP files")
         resolved = [local_file(path, info) for path in paths]
         return resolved if isinstance(value, list) else resolved[0]
 
     @model_validator(mode="after")
     def valid_edit_inputs(self) -> Self:
         if self.image is None and self.images is None:
-            raise ValueError("Image editing needs input images in image or images")
+            raise FieldRuleError.one_of("image", "images")
         if self.image is not None and self.images is not None:
-            raise ValueError("Use either multipart image files or JSON images references")
+            raise FieldRuleError.conflict("image", "images")
         for name in ("image", "images"):
             if name in self.model_fields_set and getattr(self, name) is None:
-                raise ValueError(f"{name} must contain edit inputs when supplied")
+                raise FieldRuleError(
+                    "{0} is null, but it must hold edit inputs when it is given. "
+                    "Write edit inputs in {0}, or leave {0} out of the job.",
+                    name,
+                )
+        check_edit_images(self)
         return self
 
     def _request(self) -> tuple[str, dict[str, Any]]:

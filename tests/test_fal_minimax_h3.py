@@ -109,11 +109,11 @@ def test_minimax_h3_schema_requires_only_the_prompt(
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize("mode", [None, "disabled", "fast", "provider-defined-mode"])
-def test_minimax_h3_accepts_nullable_and_unrestricted_prompt_expansion(
+@pytest.mark.parametrize("mode", [None, "disabled", "fast", "balanced", "quality"])
+def test_minimax_h3_accepts_null_and_the_backend_prompt_expansion_modes(
     app_id: str, config_class: type[BaseFalConfig], mode: str | None
 ) -> None:
-    """Minimax h3 accepts nullable and unrestricted prompt expansion."""
+    """Accepts null and the modes fal's backend listed in a 422 (actual API, 2026-12-10)."""
     config = config_class.model_validate(
         parameter_values({"app_id": app_id, "prompt": PROMPT, "prompt_expansion_mode": mode})
     )
@@ -178,7 +178,7 @@ def test_minimax_h3_rejects_invalid_parameters(
     payload = {"app_id": app_id, "prompt": PROMPT, **parameters}
     if not parameters:
         payload.pop("prompt")
-    with pytest.raises(ValidationError, match=needle + "|public URL or local file path"):
+    with pytest.raises(ValidationError, match=needle + "|public http or https URL"):
         config_class.model_validate(parameter_values(payload))
 
 

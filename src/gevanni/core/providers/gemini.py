@@ -70,7 +70,9 @@ class Lyria3Clip(Lyria3Pro):
 class Lyria35(Lyria3Pro):
     app_id = "lyria-3.5"
 
-    images: list[LocalFile] = Field(default_factory=list, max_length=10)
+    images: list[LocalFile] = Field(
+        default_factory=list, max_length=10, json_schema_extra={"ui": {"important": True}}
+    )
 
 
 class GeminiProvider(GoogleInteractionsProvider):

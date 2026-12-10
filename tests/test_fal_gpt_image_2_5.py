@@ -132,7 +132,7 @@ def test_gpt_image_2_5_text_to_image_accepts_output_compression_boundaries(
 ) -> None:
     """Gpt image 2 5 text to image accepts output compression boundaries."""
     config = config_class(
-        prompt="a cat", output_format="png", output_compression=output_compression
+        prompt="a cat", output_format="jpeg", output_compression=output_compression
     )
     assert config.output_compression == output_compression
 

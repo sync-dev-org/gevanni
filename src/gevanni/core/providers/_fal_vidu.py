@@ -6,6 +6,7 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.providers._fal_models import FalModel
 
 ViduQ3AspectRatio = Literal["16:9", "9:16", "4:3", "3:4", "1:1"]
@@ -38,6 +39,7 @@ class ViduQ3ImageToVideoConfig(FalModel):
         default="",
         max_length=2000,
         description="Text prompt for video generation, max 2000 characters.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -49,6 +51,7 @@ class ViduQ3ImageToVideoConfig(FalModel):
             "URL of the image to use as the ending frame. When provided, generates "
             "a transition video between start and end frames."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: int = Field(
         default=5,
@@ -82,7 +85,12 @@ class ViduQ3ImageToVideoConfig(FalModel):
     @model_validator(mode="after")
     def validate_transition_resolution(self) -> Self:
         if self.end_image_url is not None and self.resolution == "360p":
-            raise ValueError("360p is not available when end_image_url is provided")
+            raise FieldRuleError(
+                '{0} "360p" is not available when {1} is set. '
+                "Choose a higher {0}, or leave {1} empty.",
+                "resolution",
+                "end_image_url",
+            )
         return self
 
 
@@ -101,6 +109,7 @@ class ViduQ3ReferenceToVideoBase(FalModel):
         ...,
         max_length=2000,
         description="Text prompt for video generation, max 2000 characters.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     reference_image_urls: list[str] = Field(
         ...,
@@ -154,6 +163,7 @@ class ViduQ3TextToVideoConfig(FalModel):
         ...,
         max_length=2000,
         description="Text prompt for video generation, max 2000 characters.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     duration: int = Field(
         default=5,
@@ -222,6 +232,7 @@ class ViduQ4ImageToVideoConfig(ViduQ4BaseConfig):
         default="",
         max_length=5000,
         description="Text prompt for video generation, max 5000 characters",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -243,6 +254,7 @@ class ViduQ4ReferenceToVideoConfig(ViduQ4BaseConfig):
             "by their position in the lists: [@reference_image_1], [@reference_image_2], "
             "... for images and [reference_audio_1], [reference_audio_2], ... for audio clips."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     reference_image_urls: list[str] = Field(
         default_factory=list,
@@ -251,6 +263,7 @@ class ViduQ4ReferenceToVideoConfig(ViduQ4BaseConfig):
             "URLs or base64 data URIs of up to 12 reference images (png, jpeg, jpg, webp) "
             "used to keep subjects consistent."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     reference_audio_urls: list[str] = Field(
         default_factory=list,
@@ -259,6 +272,7 @@ class ViduQ4ReferenceToVideoConfig(ViduQ4BaseConfig):
             "URLs or base64 data URIs of up to 3 mp3 reference audio clips "
             "(3-12 seconds each, max 50 MB) used to keep voices consistent."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: Literal["16:9", "9:16", "4:3", "3:4", "1:1"] = Field(
         default="16:9",

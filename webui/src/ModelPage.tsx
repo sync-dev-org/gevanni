@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 import { useCatalog, useModels } from './catalog'
+import { HistoryCount } from './HistoryCount'
 import { JobEditor } from './JobEditor'
 import { ModelName } from './ModelName'
 import { NotFound } from './NotFound'
@@ -9,6 +10,7 @@ import { jobPath, modelsPath, readModelPath, type ScreenState } from './routes'
 import { Screen, useScreenView } from './Screen'
 import { TrialHistory } from './TrialHistory'
 import { useJobDraft } from './useJobDraft'
+import { SelectionBar, SelectionRefusals, useSelection } from './HistorySelection'
 import { useTrials } from './useTrials'
 import { Button } from './ui/Button'
 import { EmptyState } from './ui/Display'
@@ -46,6 +48,7 @@ function ModelScreen({ provider, model }: { provider: string; model: string }) {
   const { t } = useTranslation('playground')
   const navigate = useNavigate()
   const history = useTrials({ provider, model })
+  const selection = useSelection(history.trials, history.removeMany)
   const draft = useJobDraft({ provider, model, onSubmitted: () => history.reload(false) })
   const [view, show] = useScreenView('inspector')
   const editorHeading = useRef<HTMLHeadingElement>(null)
@@ -55,14 +58,18 @@ function ModelScreen({ provider, model }: { provider: string; model: string }) {
   function restore(trial: Trial) { navigate(jobPath(trial.id), { state: { view: 'inspector' } satisfies ScreenState }) }
   async function generate() { if (await draft.generate()) show('stage') }
 
-  return <Screen title={model} crumbs={[{ label: provider }, { label: <ModelName id={model} /> }]} view={view} onView={show} switcher={{ stage: <>{t('model.history')}{' '}<span className="view-count">{count}</span></>, inspector: t('actions.newJob') }}>
+  return <Screen title={model} crumbs={[{ label: provider }, { label: <ModelName id={model} /> }]} view={view} onView={show} switcher={{ stage: <>{t('model.history')}<HistoryCount count={count} loading={history.loading} className="view-count" /></>, inspector: t('actions.newJob') }}>
     <main className="history-panel" aria-labelledby="history-heading">
       <div className="history-heading">
-        <h1 id="history-heading">{t('model.history')}{' '}<span className="history-count">{count}</span></h1>
-        <Button size="small" variant="ghost" disabled={history.loading} onClick={() => void history.reload()}>{t('actions.refresh')}</Button>
+        <h1 id="history-heading">{t('model.history')}<HistoryCount count={count} loading={history.loading} className="history-count" /></h1>
+        <div className="history-actions">
+          {count > 0 && <SelectionBar selection={selection} />}
+          <Button size="small" variant="ghost" disabled={history.loading} onClick={() => void history.reload()}>{t('actions.refresh')}</Button>
+        </div>
       </div>
       {history.error && <p className="ui-error ui-message history-error" role="alert">{history.error}</p>}
-      <TrialHistory trials={history.trials} busy={history.busy} loading={history.loading} onRestore={restore} onAction={(id, action) => void history.action(id, action)} />
+      <SelectionRefusals selection={selection} trials={history.trials} />
+      <TrialHistory trials={history.trials} busy={history.busy} loading={history.loading} onRestore={restore} onAction={(id, action) => void history.action(id, action)} selection={selection} />
     </main>
     <JobEditor draft={draft} headingRef={editorHeading} onGenerate={() => void generate()} />
   </Screen>

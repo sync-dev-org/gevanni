@@ -1,5 +1,8 @@
 """Optional HTTP service, imported only by server callers and gev serve."""
 
+import asyncio
+from asyncio.proactor_events import _ProactorBasePipeTransport
+from contextlib import asynccontextmanager
 from importlib import import_module
 from pathlib import Path
 
@@ -31,6 +34,26 @@ __all__ = [
 ]
 
 
+def _serve_exception_handler(loop, context):
+    callback = getattr(context.get("handle"), "_callback", None)
+    if (
+        isinstance(context.get("exception"), ConnectionResetError)
+        and getattr(callback, "__func__", None) is _ProactorBasePipeTransport._call_connection_lost
+    ):
+        # CPython 3.12 can fail in shutdown() before closing the socket and
+        # releasing the server. Do not call connection_lost() a second time.
+        transport = callback.__self__
+        if transport._sock is not None:
+            transport._sock.close()
+            transport._sock = None
+        if transport._server is not None:
+            transport._server._detach()
+            transport._server = None
+        transport._called_connection_lost = True
+        return
+    loop.default_exception_handler(context)
+
+
 def serve(
     root: Path,
     *,
@@ -44,11 +67,24 @@ def serve(
 
     import_module("python_multipart")
     app = create_app(root, max_concurrency=max_concurrency, store_dir=store_dir)
+    lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def serve_lifespan(app):
+        loop = asyncio.get_running_loop()
+        previous_handler = loop.get_exception_handler()
+        loop.set_exception_handler(_serve_exception_handler)
+        try:
+            async with lifespan(app) as state:
+                yield state
+        finally:
+            loop.set_exception_handler(previous_handler)
+
+    app.router.lifespan_context = serve_lifespan
     if not open_browser:
         uvicorn.run(app, host=host, port=port, workers=1)
         return
 
-    import asyncio
     import logging
     import webbrowser
     from contextlib import suppress

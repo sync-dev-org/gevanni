@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from gevanni.core.providers._fal_grok import (
+    GrokImagineVideoV15ImageToVideoConfig,
     GrokImagineVideoV15LiteImageToVideoConfig,
     GrokImagineVideoV15LiteTextToVideoConfig,
 )
@@ -122,15 +123,18 @@ def test_grok_lite_rejects_aspect_ratio_outside_route_schema(
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-def test_grok_lite_image_to_video_accepts_openapi_optional_anchors() -> None:
-    """Grok lite image to video accepts openapi optional anchors."""
+def test_grok_lite_image_to_video_refuses_anchors_that_only_grok_15_takes() -> None:
+    """Lite refuses end_image_url and keyframes, and 1.5 takes them.
+
+    fal's 422 on 2026-12-10 refused each on Lite: end_image_url alone (probe 3) and keyframes
+    alone, "`keyframes` is only supported by Grok Imagine Video 1.5." (probe 27).
+    """
     frames = [{"image_url": "https://example.com/a.png", "timestamp": i + 0.5} for i in range(4)]
-    config = GrokImagineVideoV15LiteImageToVideoConfig(
-        prompt="Move between anchors.",
-        image_url="https://example.com/start.png",
-        end_image_url="https://example.com/end.png",
-        keyframes=frames,
-    )
+    anchors = {"end_image_url": "https://example.com/end.png", "keyframes": frames}
+    inputs = {"prompt": "Move between anchors.", "image_url": "https://example.com/start.png"}
+    with pytest.raises(ValidationError, match="Grok Imagine Video 1.5 Lite"):
+        GrokImagineVideoV15LiteImageToVideoConfig(**inputs, **anchors)
+    config = GrokImagineVideoV15ImageToVideoConfig(**inputs, **anchors)
     assert config.end_image_url == "https://example.com/end.png"
     assert config.model_dump()["keyframes"] == frames
 
@@ -149,10 +153,10 @@ def test_grok_lite_image_to_video_accepts_openapi_optional_anchors() -> None:
         [{"image_url": "https://example.com/a.png", "timestamp": 1, "extra": 1}],
     ],
 )
-def test_grok_lite_image_to_video_rejects_invalid_anchors(frames: list[dict[str, Any]]) -> None:
-    """Grok lite image to video rejects invalid anchors."""
+def test_grok_15_image_to_video_rejects_invalid_anchors(frames: list[dict[str, Any]]) -> None:
+    """Grok 1.5 image to video rejects invalid anchors (Lite takes none, 2026-12-10)."""
     with pytest.raises(ValidationError):
-        GrokImagineVideoV15LiteImageToVideoConfig(
+        GrokImagineVideoV15ImageToVideoConfig(
             prompt="Move between anchors.",
             image_url="https://example.com/start.png",
             keyframes=frames,
@@ -160,10 +164,10 @@ def test_grok_lite_image_to_video_rejects_invalid_anchors(frames: list[dict[str,
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-def test_grok_lite_keyframe_timestamp_uses_requested_duration() -> None:
-    """Grok lite keyframe timestamp uses requested duration."""
+def test_grok_15_keyframe_timestamp_uses_requested_duration() -> None:
+    """Grok 1.5 keyframe timestamp uses requested duration (Lite takes none, 2026-12-10)."""
     with pytest.raises(ValidationError, match="duration"):
-        GrokImagineVideoV15LiteImageToVideoConfig(
+        GrokImagineVideoV15ImageToVideoConfig(
             prompt="Move between anchors.",
             image_url="https://example.com/start.png",
             duration=1,

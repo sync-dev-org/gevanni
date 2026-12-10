@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
-import re
 from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from gevanni.core.inputs import FileURLFields
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import (
+    FalModel,
+    limit_total,
+    limit_video_elements,
+    validate_kling_combo_element,
+    validate_kling_image_element,
+    validate_prompt_choice,
+    validate_prompt_references,
+)
 
 KlingO3Duration = Literal[
     "3",
@@ -45,14 +52,15 @@ KlingO3ShotDuration = Literal[
 KlingO3AspectRatio = Literal["16:9", "9:16", "1:1"]
 KlingO3ShotType = Literal["customize", "intelligent"]
 
-_ELEMENT_REFERENCE_PATTERN = re.compile(r"@Element(\d+)")
-_IMAGE_REFERENCE_PATTERN = re.compile(r"@Image(\d+)")
-
 
 class KlingO3MultiPromptElement(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    prompt: str = Field(..., description="The prompt for this shot.")
+    prompt: str = Field(
+        ...,
+        description="The prompt for this shot.",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )
     duration: KlingO3ShotDuration = Field(
         default="5",
         description=(
@@ -95,17 +103,7 @@ class KlingO3ComboElementInput(FileURLFields):
 
     @model_validator(mode="after")
     def validate_element_kind(self) -> Self:
-        has_image_fields = (
-            self.frontal_image_url is not None or self.reference_image_urls is not None
-        )
-        has_video = self.video_url is not None
-
-        if not has_image_fields and not has_video:
-            raise ValueError("frontal_image_url or reference_image_urls or video_url is required")
-        if has_image_fields and has_video:
-            raise ValueError("elements must use either image fields or video_url")
-        if self.voice_id is not None and not has_video:
-            raise ValueError("voice_id requires video_url")
+        validate_kling_combo_element(self)
         return self
 
 
@@ -128,53 +126,8 @@ class KlingO3ImageElementInput(FileURLFields):
 
     @model_validator(mode="after")
     def validate_at_least_one_image(self) -> Self:
-        if self.frontal_image_url is None and self.reference_image_urls is None:
-            raise ValueError("frontal_image_url or reference_image_urls is required")
+        validate_kling_image_element(self)
         return self
-
-
-def validate_prompt_choice(
-    prompt: str | None,
-    multi_prompt: list[KlingO3MultiPromptElement] | None,
-) -> None:
-    if prompt is None and multi_prompt is None:
-        raise ValueError("prompt or multi_prompt is required")
-    if prompt is not None and multi_prompt is not None:
-        raise ValueError("provide prompt or multi_prompt, not both")
-
-
-def validate_reference_indices(
-    prompt: str | None,
-    multi_prompt: list[KlingO3MultiPromptElement] | None,
-    element_count: int,
-    image_count: int,
-) -> None:
-    prompts = []
-    if prompt is not None:
-        prompts.append(prompt)
-    if multi_prompt is not None:
-        prompts.extend(element.prompt for element in multi_prompt)
-
-    for prompt_text in prompts:
-        for match in _ELEMENT_REFERENCE_PATTERN.finditer(prompt_text):
-            element_index = int(match.group(1))
-            if element_index < 1 or element_index > element_count:
-                raise ValueError(f"@Element{element_index} is outside the elements range")
-
-        for match in _IMAGE_REFERENCE_PATTERN.finditer(prompt_text):
-            image_index = int(match.group(1))
-            if image_index < 1 or image_index > image_count:
-                raise ValueError(f"@Image{image_index} is outside the image_urls range")
-
-
-def validate_combo_video_count(elements: list[KlingO3ComboElementInput] | None) -> int:
-    if elements is None:
-        return 0
-
-    video_element_count = sum(1 for element in elements if element.video_url is not None)
-    if video_element_count > 1:
-        raise ValueError("a request can only have one element with a video")
-    return video_element_count
 
 
 class KlingVideoO3ProImageToVideoConfig(FalModel):
@@ -195,6 +148,7 @@ class KlingVideoO3ProImageToVideoConfig(FalModel):
             "Text prompt for video generation. Either prompt or multi_prompt must "
             "be provided, but not both."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -210,10 +164,12 @@ class KlingVideoO3ProImageToVideoConfig(FalModel):
     end_image_url: str | None = Field(
         default=None,
         description="URL of the end frame image (optional).",
+        json_schema_extra={"ui": {"important": True}},
     )
     multi_prompt: list[KlingO3MultiPromptElement] | None = Field(
         default=None,
         description="List of prompts for multi-shot video generation.",
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: KlingO3Duration = Field(
         default="5",
@@ -222,15 +178,17 @@ class KlingVideoO3ProImageToVideoConfig(FalModel):
             "Allowed values: '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', "
             "'13', '14', '15' (string)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     generate_audio: bool = Field(
         default=False,
         description="Whether to generate native audio for the video.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_kling_o3_i2v_constraints(self) -> Self:
-        validate_prompt_choice(self.prompt, self.multi_prompt)
+        validate_prompt_choice(self)
         return self
 
 
@@ -259,10 +217,12 @@ class KlingVideoO3ProReferenceToVideoConfig(FalModel):
             "Text prompt for video generation. Either prompt or multi_prompt must "
             "be provided, but not both."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     start_image_url: str | None = Field(
         default=None,
         description="Image to use as the first frame of the video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: KlingO3Duration = Field(
         default="5",
@@ -271,14 +231,17 @@ class KlingVideoO3ProReferenceToVideoConfig(FalModel):
             "Allowed values: '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', "
             "'13', '14', '15' (string)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     end_image_url: str | None = Field(
         default=None,
         description="Image to use as the last frame of the video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     generate_audio: bool = Field(
         default=False,
         description="Whether to generate native audio for the video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: KlingO3AspectRatio = Field(
         default="16:9",
@@ -296,6 +259,7 @@ class KlingVideoO3ProReferenceToVideoConfig(FalModel):
         description=(
             "Elements (characters/objects) to include. Reference in prompt as @Element1, @Element2."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_urls: list[str] | None = Field(
         default=None,
@@ -303,34 +267,27 @@ class KlingVideoO3ProReferenceToVideoConfig(FalModel):
             "Reference images for style/appearance. Reference in prompt as @Image1, "
             "@Image2, etc. Maximum 4 total (elements + reference images) when using video."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     multi_prompt: list[KlingO3MultiPromptElement] | None = Field(
         default=None,
         description="List of prompts for multi-shot video generation.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_kling_o3_r2v_constraints(self) -> Self:
-        validate_prompt_choice(self.prompt, self.multi_prompt)
-
-        element_count = len(self.elements or [])
-        image_count = len(self.image_urls or [])
-        video_element_count = validate_combo_video_count(self.elements)
-
-        if video_element_count and (
-            element_count + image_count > self.max_total_references_when_using_video
-        ):
-            raise ValueError(
-                f"Maximum {self.max_total_references_when_using_video} total "
-                "elements + image_urls is allowed when using video"
+        validate_prompt_choice(self)
+        if limit_video_elements(self.elements, 1):
+            limit_total(
+                self,
+                self.max_total_references_when_using_video,
+                "elements",
+                "image_urls",
+                unit="references",
+                when=" when an element has a video",
             )
-
-        validate_reference_indices(
-            self.prompt,
-            self.multi_prompt,
-            element_count=element_count,
-            image_count=image_count,
-        )
+        validate_prompt_references(self, "elements", "image_urls")
         return self
 
 
@@ -344,6 +301,7 @@ class KlingVideoO34kReferenceToVideoConfig(KlingVideoO3ProReferenceToVideoConfig
         description=(
             "Elements (characters/objects) to include. Reference in prompt as @Element1, @Element2."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_urls: list[str] | None = Field(
         default=None,
@@ -351,23 +309,13 @@ class KlingVideoO34kReferenceToVideoConfig(KlingVideoO3ProReferenceToVideoConfig
             "Reference images for style/appearance. Reference in prompt as @Image1, "
             "@Image2, etc. Maximum 7 total (elements + reference images) is allowed."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_kling_o3_4k_r2v_constraints(self) -> Self:
-        element_count = len(self.elements or [])
-        image_count = len(self.image_urls or [])
-        total_references = element_count + image_count
-
-        if total_references > 7:
-            raise ValueError("Maximum 7 total elements + image_urls is allowed")
-
-        validate_reference_indices(
-            self.prompt,
-            self.multi_prompt,
-            element_count=element_count,
-            image_count=image_count,
-        )
+        # The prompt tags are checked by validate_kling_o3_r2v_constraints, which 4K inherits.
+        limit_total(self, 7, "elements", "image_urls", unit="references")
         return self
 
 
@@ -386,6 +334,7 @@ class KlingVideoO3ProTextToVideoConfig(FalModel):
         default=None,
         max_length=2500,
         description="Text prompt for video generation. Required unless multi_prompt is provided.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     aspect_ratio: KlingO3AspectRatio = Field(
         default="16:9",
@@ -405,19 +354,22 @@ class KlingVideoO3ProTextToVideoConfig(FalModel):
             "Allowed values: '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', "
             "'13', '14', '15' (string)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     generate_audio: bool = Field(
         default=False,
         description="Whether to generate native audio for the video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     multi_prompt: list[KlingO3MultiPromptElement] | None = Field(
         default=None,
         description="List of prompts for multi-shot video generation.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_kling_o3_t2v_constraints(self) -> Self:
-        validate_prompt_choice(self.prompt, self.multi_prompt)
+        validate_prompt_choice(self)
         return self
 
 
@@ -442,6 +394,7 @@ class KlingVideoO3ProVideoToVideoEditConfig(FalModel):
         ...,
         max_length=2500,
         description="Text prompt for video generation. Reference video as @Video1.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     video_url: str = Field(
         ...,
@@ -459,6 +412,7 @@ class KlingVideoO3ProVideoToVideoEditConfig(FalModel):
         description=(
             "Elements (characters/objects) to include. Reference in prompt as @Element1, @Element2."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     keep_audio: bool = Field(
         default=True,
@@ -470,21 +424,13 @@ class KlingVideoO3ProVideoToVideoEditConfig(FalModel):
             "Reference images for style/appearance. Reference in prompt as @Image1, "
             "@Image2, etc. Maximum 4 total (elements + reference images) when using video."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_kling_o3_edit_constraints(self) -> Self:
-        element_count = len(self.elements or [])
-        image_count = len(self.image_urls or [])
-        if element_count + image_count > 4:
-            raise ValueError("Maximum 4 total elements + image_urls is allowed")
-
-        validate_reference_indices(
-            self.prompt,
-            None,
-            element_count=element_count,
-            image_count=image_count,
-        )
+        limit_total(self, 4, "elements", "image_urls", unit="references")
+        validate_prompt_references(self, "elements", "image_urls")
         return self
 
 

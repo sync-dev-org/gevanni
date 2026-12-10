@@ -15,8 +15,8 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from gevanni.core.errors import HTTPErrorDetails
-from gevanni.core.inputs import InputFile, LocalFile, materialize
+from gevanni.core.errors import FieldRuleError, HTTPErrorDetails, reject_repeats
+from gevanni.core.inputs import InputFile, LocalFile
 from gevanni.core.jobs import Job
 from gevanni.core.media import extension_for_mime
 from gevanni.core.models import Model
@@ -30,6 +30,7 @@ from gevanni.core.providers._openai import (
     GPTImageEditModel,
     GPTImageModel,
     RequestFields,
+    _important_without_default,
     completed_interaction,
     create_image,
     local_file,
@@ -57,7 +58,7 @@ class OpenAIConfig:
 
 
 class ResponsesModel(Model):
-    input: str
+    input: str = Field(json_schema_extra={"ui": {"field": "textarea"}})
 
     def _request(self) -> tuple[str, dict[str, Any]]:
         """Select an endpoint and body from one validated model instance.
@@ -82,7 +83,7 @@ class GPT61Terra(ResponsesModel):
 
 class PredicateQuestion(RequestFields):
     type: Literal["predicate"]
-    instructions: str
+    instructions: str = Field(json_schema_extra={"ui": {"field": "textarea"}})
     name: str | None = None
 
 
@@ -94,13 +95,6 @@ class DecisionChoice(RequestFields):
 class ChoiceQuestion(PredicateQuestion):
     type: Literal["choice"]
     choices: list[DecisionChoice] = Field(min_length=2, max_length=255)
-
-    @model_validator(mode="after")
-    def unique_choices(self) -> Self:
-        values = [(type(choice.value), choice.value) for choice in self.choices]
-        if len(set(values)) != len(values):
-            raise ValueError("Decision choice values must be unique")
-        return self
 
 
 class ScoreLevel(RequestFields):
@@ -126,13 +120,21 @@ class GPT6Luna(ResponsesModel):
         | SkipJsonSchema[None]
     ) = Field(
         default=None,
-        json_schema_extra=lambda schema: schema.pop("default", None),
+        json_schema_extra=_important_without_default,
     )
 
     @model_validator(mode="after")
     def require_questions_when_supplied(self) -> Self:
         if "questions" in self.model_fields_set and self.questions is None:
-            raise ValueError("Decisions requires a nonempty questions list")
+            raise FieldRuleError(
+                "{0} is null, but it must hold at least one question when it is given. "
+                "Write questions in {0}, or leave {0} out of the job.",
+                "questions",
+            )
+        for number, question in enumerate(self.questions or []):
+            if isinstance(question, ChoiceQuestion):
+                values = [choice.value for choice in question.choices]
+                reject_repeats(("questions", number, "choices"), values, "value")
         return self
 
     def _request(self) -> tuple[str, dict[str, Any]]:
@@ -197,6 +199,19 @@ class GPTImage2SnapshotEdit(GPTImageEditModel):
     app_id = GPTImage2Snapshot.app_id + "/edit"
 
 
+_TRANSCRIPTION_EXTENSIONS = {
+    ".flac",
+    ".mp3",
+    ".mp4",
+    ".mpeg",
+    ".mpga",
+    ".m4a",
+    ".ogg",
+    ".wav",
+    ".webm",
+}
+
+
 class GPTTranscribe(Model):
     app_id = "gpt-transcribe"
 
@@ -206,23 +221,20 @@ class GPTTranscribe(Model):
     @field_validator("file")
     @classmethod
     def local_audio(cls, path: LocalFile, info: ValidationInfo) -> LocalFile:
-        supported = {
-            ".flac",
-            ".mp3",
-            ".mp4",
-            ".mpeg",
-            ".mpga",
-            ".m4a",
-            ".ogg",
-            ".wav",
-            ".webm",
-        }
-        if isinstance(path, InputFile) and extension_for_mime(path.mime_type) not in supported:
-            raise ValueError("Transcription input must be a supported local audio file")
-        with materialize(path) as source:
-            if source.suffix.lower() not in supported:
-                raise ValueError("Transcription input must be a supported local audio file")
         return local_file(path, info)
+
+    @model_validator(mode="after")
+    def supported_audio(self) -> Self:
+        extensions = [self.file.suffix.lower()]
+        if isinstance(self.file, InputFile):
+            extensions.append(extension_for_mime(self.file.mime_type))
+        if any(extension not in _TRANSCRIPTION_EXTENSIONS for extension in extensions):
+            raise FieldRuleError(
+                "{0} is not a supported audio file. Use a file ending in {extensions} in {0}.",
+                "file",
+                extensions=", ".join(sorted(_TRANSCRIPTION_EXTENSIONS)),
+            )
+        return self
 
     def _request(self) -> tuple[str, dict[str, Any]]:
         return "audio/transcriptions", {

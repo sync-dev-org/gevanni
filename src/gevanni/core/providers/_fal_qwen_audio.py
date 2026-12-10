@@ -18,6 +18,7 @@ class QwenAudio3TtsConfig(FalModel):
         min_length=1,
         max_length=2000,
         description="The text to convert to speech.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     voice: Literal[
         "Cherry",
@@ -72,6 +73,7 @@ class QwenAudio3TtsConfig(FalModel):
             "(https://www.alibabacloud.com/help/en/model-studio/qwen-tts-voice-list) "
             "for each voice's language and dialect coverage."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     language: Literal[
         "Auto",
@@ -91,6 +93,7 @@ class QwenAudio3TtsConfig(FalModel):
             "Language of the input text. `Auto` lets the model detect it; setting it "
             "explicitly improves pronunciation and intonation."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     enable_safety_checker: bool = Field(
         default=True,

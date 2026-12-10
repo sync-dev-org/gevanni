@@ -301,7 +301,7 @@ def test_fibo_expand_requires_integer_pairs(field: str, value: list[Any]) -> Non
 @pytest.mark.req("SP-GEVANNI-59")
 def test_fibo_expand_checks_canvas_pairing_and_accepts_negative_placement() -> None:
     """Fibo expand checks canvas pairing and accepts negative placement."""
-    config = validate(EXPAND, canvas_size=[5000, 5000], original_image_location=[-10, -20])
+    config = validate(EXPAND, canvas_size=[5000, 4999], original_image_location=[-10, -20])
     assert config.original_image_location == [-10, -20]
     for parameters in [{"canvas_size": [1000, 1000]}, {"original_image_location": [0, 0]}]:
         with pytest.raises(ValidationError, match="canvas_size|original_image_location"):

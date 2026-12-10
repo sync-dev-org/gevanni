@@ -148,7 +148,7 @@ def test_kling_variants_accept_storyboards_and_reject_conflicting_prompts(app_id
     """Kling variants accept storyboards and reject conflicting prompts."""
     config = parse(app_id, prompt=None, multi_prompt=[{"prompt": "A close-up.", "duration": "1"}])
     assert config.multi_prompt[0].duration == "1"
-    with pytest.raises(ValidationError, match="not both|mutually exclusive"):
+    with pytest.raises(ValidationError, match="prompt cannot be combined with multi_prompt"):
         parse(app_id, multi_prompt=[{"prompt": "A close-up."}])
     with pytest.raises(ValidationError, match="prompt"):
         parse(app_id, prompt=None, multi_prompt=[{"duration": "3"}])
@@ -249,7 +249,7 @@ def test_kling_standard_reference_inputs_validate_combo_elements() -> None:
         ):
             with pytest.raises(ValidationError):
                 parse(app_id, elements=elements)
-    with pytest.raises(ValidationError, match="Maximum 4"):
+    with pytest.raises(ValidationError, match="at most 4 references when an element has a video"):
         parse(
             "fal-ai/kling-video/o3/standard/reference-to-video",
             elements=[{"video_url": VIDEO_URL}],

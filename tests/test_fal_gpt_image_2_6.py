@@ -82,8 +82,6 @@ def test_registered_endpoints_apply_their_schema_defaults(
         ("num_images", 1),
         ("num_images", 10),
         ("output_compression", None),
-        ("output_compression", 0),
-        ("output_compression", 100),
         ("frame_count", 2),
         ("frame_count", 16),
         ("frame_duration_ms", 20),
@@ -178,7 +176,7 @@ def test_accepts_explicit_image_dimensions(
     endpoint: tuple[str, dict[str, object]], dimensions: dict[str, int]
 ) -> None:
     """Accepts explicit image dimensions."""
-    expected = {"width": 512, "height": 512} | dimensions
+    expected = {"width": 1024, "height": 1024} | dimensions
     assert parse(endpoint, image_size=dimensions).model_dump()["image_size"] == expected
 
 
@@ -255,3 +253,14 @@ def test_edit_rejects_invalid_references_and_unsupported_svg_options(
     """Edit rejects invalid references and unsupported svg options."""
     with pytest.raises(ValidationError, match=field):
         parse((app_id, {"prompt": "Make it warm", "image_urls": []}), **parameters)
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("value", [0, 100])
+def test_accepts_output_compression_boundaries_with_jpeg(
+    endpoint: tuple[str, dict[str, object]], value: int
+) -> None:
+    """Accepts compression 0 and 100 for JPEG; fal refused it for PNG with a 422 (2026-12-10)."""
+    config = parse(endpoint, output_compression=value, output_format="jpeg")
+    assert config.model_dump()["output_compression"] == value

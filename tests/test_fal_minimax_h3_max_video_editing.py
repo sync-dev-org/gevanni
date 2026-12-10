@@ -188,7 +188,7 @@ def test_video_editing_accepts_each_provider_enum_value(
 def test_video_editing_rejects_values_outside_each_enum(app_id: str, field: str) -> None:
     """Video editing rejects values outside each enum."""
     assert config_class_for_app_id(app_id) is not None
-    with pytest.raises(ValidationError, match=field + "|public URL or local file path"):
+    with pytest.raises(ValidationError, match=field + "|public http or https URL"):
         validate_parameters(app_id, {**REQUIRED_PARAMETERS[app_id], field: "unsupported"})
 
 
@@ -303,7 +303,7 @@ def test_video_editing_rejects_out_of_range_or_unsupported_parameters(
 ) -> None:
     """Video editing rejects out of range or unsupported parameters."""
     assert config_class_for_app_id(app_id) is not None
-    with pytest.raises(ValidationError, match=field + "|public URL or local file path"):
+    with pytest.raises(ValidationError, match=field + "|public http or https URL"):
         validate_parameters(app_id, {**REQUIRED_PARAMETERS[app_id], field: value})
 
 

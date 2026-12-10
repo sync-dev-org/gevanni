@@ -18,7 +18,7 @@ from gevanni.server.store import JobStore
 def test_fal_no_media_failure_is_resubmitted_only_by_explicit_retry(
     tmp_path, monkeypatch, operation
 ):
-    """Retry starts a new attempt after fal's 422; recovery and fetch keep the old reference."""
+    """Retry resubmits fal's 422; restart preserves its failure and fetch reuses its reference."""
     monkeypatch.setenv("FAL_KEY", "synthetic-key")
     monkeypatch.setenv("FAL_QUEUE_RUN_HOST", "queue.test")
     provider = next(p for p in default_registry().all() if p.name == "fal")
@@ -68,7 +68,9 @@ def test_fal_no_media_failure_is_resubmitted_only_by_explicit_retry(
             assert task["status"] == "failed"
             assert len(task["attempts"]) == len(sent) == 1
             assert task["artifacts"] == []
-            assert calls.count(("GET", "/requests/attempt-1")) == 2
+            assert calls.count(("GET", "/requests/attempt-1")) == (
+                1 if operation == "restart" else 2
+            )
 
     async def exercise():
         async with service(tmp_path, respond, provider=provider) as (client, app):
@@ -102,8 +104,10 @@ def test_fal_no_media_failure_is_resubmitted_only_by_explicit_retry(
                 assert (await client.post(url + "/fetch")).status_code == 200
                 await check(client, app, url, before)
         if operation == "restart":
+            before_restart = list(calls)
             async with service(tmp_path, respond, provider=provider) as (client, app):
                 await check(client, app, url, before)
+                assert calls == before_restart
 
     asyncio.run(exercise())
 

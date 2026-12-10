@@ -6,13 +6,27 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.errors import FieldRuleError
+from gevanni.core.providers._fal_models import FalModel, limit_total
+
+
+def validate_reference_files(model: FalModel) -> None:
+    """Reference files total at most 12, and audio references need an image or a video."""
+    limit_total(model, 12, "image_urls", "video_urls", "audio_urls")
+    if model.audio_urls and not model.image_urls and not model.video_urls:
+        raise FieldRuleError(
+            "{0} requires {1} or {2}. Write values in {1} or {2}, or leave {0} empty.",
+            "audio_urls",
+            "image_urls",
+            "video_urls",
+        )
 
 
 class Seedance25FlashCommon(FalModel):
     resolution: Literal["480p", "720p"] = Field(
         default="720p",
         description="Video resolution - 480p for faster generation, 720p for quality.",
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal[
         "auto",
@@ -49,6 +63,7 @@ class Seedance25FlashCommon(FalModel):
             "Duration of the video in seconds. Supports 4 to 30 seconds, or auto to let "
             "the model decide based on the prompt."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
         default="auto",
@@ -65,6 +80,7 @@ class Seedance25FlashCommon(FalModel):
             "ambient sounds, and lip-synced speech. The cost of video generation is the same "
             "regardless of whether audio is generated or not."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     bitrate_mode: Literal["standard", "high"] = Field(
         default="standard",
@@ -95,6 +111,7 @@ class Seedance25FlashCommon(FalModel):
     end_user_id: str | None = Field(
         default=None,
         description="The unique user ID of the end user.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -103,6 +120,7 @@ class Seedance25FlashImageToVideoConfig(Seedance25FlashCommon):
     prompt: str | None = Field(
         default=None,
         description="The text prompt describing the desired motion and action for the video.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -118,6 +136,7 @@ class Seedance25FlashImageToVideoConfig(Seedance25FlashCommon):
             "the generated video will transition from the starting image to this ending "
             "image. Supported formats: JPEG, PNG, WebP, BMP, TIFF, GIF, HEIC, HEIF. Max 30 MB."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: Literal["auto"] = Field(
         default="auto",
@@ -132,6 +151,7 @@ class Seedance25FlashReferenceToVideoConfig(Seedance25FlashCommon):
     prompt: str | None = Field(
         default=None,
         description="The text prompt used to generate the video.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     task: Literal["auto", "reference", "editing", "extension"] = Field(
         default="reference",
@@ -151,6 +171,7 @@ class Seedance25FlashReferenceToVideoConfig(Seedance25FlashCommon):
             "@Image1, @Image2, etc. Supported formats: JPG, PNG, WebP, BMP, TIFF, GIF, "
             "HEIC, HEIF. Max 30 MB per image. Up to 10 images."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     video_urls: list[str] = Field(
         default_factory=list,
@@ -163,6 +184,7 @@ class Seedance25FlashReferenceToVideoConfig(Seedance25FlashCommon):
             "120 seconds; only its last 30.2 seconds are sent to the model. Dimensions must "
             "be 300 to 6,000 pixels per side, aspect ratio 0.4 to 2.5, and frame rate 24 to 60 FPS."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     audio_urls: list[str] = Field(
         default_factory=list,
@@ -173,6 +195,7 @@ class Seedance25FlashReferenceToVideoConfig(Seedance25FlashCommon):
             "must be 1.8 to 30.2 seconds and no larger than 15 MB; combined duration must "
             "not exceed 30.2 seconds."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     seed: int | None = Field(
         default=None,
@@ -188,6 +211,7 @@ class Seedance25FlashTextToVideoConfig(Seedance25FlashCommon):
     prompt: str = Field(
         ...,
         description="The text prompt used to generate the video",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
 
 
@@ -196,6 +220,7 @@ class Seedance25ImageToVideoConfig(FalModel):
     prompt: str | None = Field(
         default=None,
         description="The text prompt describing the desired motion and action for the video.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -211,6 +236,7 @@ class Seedance25ImageToVideoConfig(FalModel):
             "the generated video will transition from the starting image to this ending "
             "image. Supported formats: JPEG, PNG, WebP. Max 30 MB."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480p", "720p", "1080p", "4k"] = Field(
         default="720p",
@@ -218,6 +244,7 @@ class Seedance25ImageToVideoConfig(FalModel):
             "Video resolution - 480p for faster generation, 720p for balance, "
             "1080p for high quality, 4k for highest quality."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal[
         "auto",
@@ -254,6 +281,7 @@ class Seedance25ImageToVideoConfig(FalModel):
             "Duration of the video in seconds. Supports 4 to 30 seconds, or auto to let "
             "the model decide based on the prompt. All duration values are strings."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: Literal["auto"] = Field(
         default="auto",
@@ -266,6 +294,7 @@ class Seedance25ImageToVideoConfig(FalModel):
             "ambient sounds, and lip-synced speech. The cost of video generation is the same "
             "regardless of whether audio is generated or not."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     bitrate_mode: Literal["standard", "high"] = Field(
         default="standard",
@@ -291,6 +320,7 @@ class Seedance25ImageToVideoConfig(FalModel):
             "Generate a draft preview at 480p, overriding resolution. Returns a draft_id "
             "for completing the draft at 1080p or 4k within 14 days."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     output_format: Literal["mp4", "mov"] = Field(
         default="mp4",
@@ -303,6 +333,7 @@ class Seedance25ImageToVideoConfig(FalModel):
     end_user_id: str | None = Field(
         default=None,
         description="The unique user ID of the end user.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -313,6 +344,7 @@ class Seedance25ReferenceToVideoConfig(FalModel):
     prompt: str | None = Field(
         default=None,
         description="The text prompt used to generate the video.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     task: Literal["auto", "reference", "editing", "extension"] = Field(
         default="reference",
@@ -333,6 +365,7 @@ class Seedance25ReferenceToVideoConfig(FalModel):
             "HEIC, HEIF. Max 30 MB per image. Up to 30 images. Total files across all "
             "modalities must not exceed 50."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     video_urls: list[str] = Field(
         default_factory=list,
@@ -345,6 +378,7 @@ class Seedance25ReferenceToVideoConfig(FalModel):
             "120 seconds; only its last 30.2 seconds are sent to the model. Dimensions must "
             "be 300 to 6,000 pixels per side, aspect ratio 0.4 to 2.5, and frame rate 24 to 60 FPS."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     audio_urls: list[str] = Field(
         default_factory=list,
@@ -355,6 +389,7 @@ class Seedance25ReferenceToVideoConfig(FalModel):
             "must be 1.8 to 30.2 seconds and no larger than 15 MB; combined duration must "
             "not exceed 30.2 seconds."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480p", "720p", "1080p", "4k"] = Field(
         default="720p",
@@ -362,6 +397,7 @@ class Seedance25ReferenceToVideoConfig(FalModel):
             "Video resolution - 480p for faster generation, 720p for balance, "
             "1080p for high quality, 4k for highest quality."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal[
         "auto",
@@ -398,6 +434,7 @@ class Seedance25ReferenceToVideoConfig(FalModel):
             "Duration of the video in seconds. Supports 4 to 30 seconds, or auto to let "
             "the model decide based on the prompt. All duration values are strings."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
         default="auto",
@@ -414,6 +451,7 @@ class Seedance25ReferenceToVideoConfig(FalModel):
             "ambient sounds, and lip-synced speech. The cost of video generation is the same "
             "regardless of whether audio is generated or not."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     bitrate_mode: Literal["standard", "high"] = Field(
         default="standard",
@@ -439,6 +477,7 @@ class Seedance25ReferenceToVideoConfig(FalModel):
             "Generate a draft preview at 480p, overriding resolution. Returns a draft_id "
             "for completing the draft at 1080p or 4k within 14 days."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     output_format: Literal["mp4", "mov"] = Field(
         default="mp4",
@@ -458,6 +497,7 @@ class Seedance25ReferenceToVideoConfig(FalModel):
     end_user_id: str | None = Field(
         default=None,
         description="The unique user ID of the end user.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -466,6 +506,7 @@ class Seedance25TextToVideoConfig(FalModel):
     prompt: str = Field(
         ...,
         description="The text prompt used to generate the video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     resolution: Literal["480p", "720p", "1080p", "4k"] = Field(
         default="720p",
@@ -473,6 +514,7 @@ class Seedance25TextToVideoConfig(FalModel):
             "Video resolution - 480p for faster generation, 720p for balance, "
             "1080p for high quality, 4k for highest quality."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal[
         "auto",
@@ -509,6 +551,7 @@ class Seedance25TextToVideoConfig(FalModel):
             "Duration of the video in seconds. Supports 4 to 30 seconds, or auto to let "
             "the model decide based on the prompt. All duration values are strings."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
         default="auto",
@@ -525,6 +568,7 @@ class Seedance25TextToVideoConfig(FalModel):
             "ambient sounds, and lip-synced speech. The cost of video generation is the same "
             "regardless of whether audio is generated or not."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     bitrate_mode: Literal["standard", "high"] = Field(
         default="standard",
@@ -550,6 +594,7 @@ class Seedance25TextToVideoConfig(FalModel):
             "Generate a draft preview at 480p, overriding resolution. Returns a draft_id "
             "for completing the draft at 1080p or 4k within 14 days."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     output_format: Literal["mp4", "mov"] = Field(
         default="mp4",
@@ -562,6 +607,7 @@ class Seedance25TextToVideoConfig(FalModel):
     end_user_id: str | None = Field(
         default=None,
         description="The unique user ID of the end user.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -606,6 +652,7 @@ class SeedanceUsVideoConfig(FalModel):
             "Video resolution - 480p for faster generation, 720p for balance, "
             "1080p for high quality, 4k for highest quality."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal["auto", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"] = (
         Field(
@@ -614,6 +661,7 @@ class SeedanceUsVideoConfig(FalModel):
                 "Duration of the video in seconds. Supports 4 to 15 seconds, or auto to let "
                 "the model decide based on the prompt."
             ),
+            json_schema_extra={"ui": {"important": True}},
         )
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
@@ -631,6 +679,7 @@ class SeedanceUsVideoConfig(FalModel):
             "ambient sounds, and lip-synced speech. The cost of video generation is the same "
             "regardless of whether audio is generated or not."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     bitrate_mode: Literal["standard", "high"] = Field(
         default="standard",
@@ -653,6 +702,7 @@ class SeedanceUsVideoConfig(FalModel):
     end_user_id: str | None = Field(
         default=None,
         description="The unique user ID of the end user.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -692,6 +742,7 @@ class Seedance25UsVideoConfig(SeedanceUsVideoConfig):
             "Duration of the video in seconds. Supports 4 to 30 seconds, or auto to let "
             "the model decide based on the prompt."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     draft: bool = Field(
         default=False,
@@ -699,6 +750,7 @@ class Seedance25UsVideoConfig(SeedanceUsVideoConfig):
             "Generate a draft preview at 480p, overriding resolution. Returns a draft_id "
             "for completing the draft at 1080p or 4k within 14 days."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     output_format: Literal["mp4", "mov"] = Field(
         default="mp4",
@@ -715,6 +767,7 @@ class Seedance25UsImageToVideoConfig(Seedance25UsVideoConfig):
     prompt: str | None = Field(
         default=None,
         description="The text prompt describing the desired motion and action for the video.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -730,6 +783,7 @@ class Seedance25UsImageToVideoConfig(Seedance25UsVideoConfig):
             "the generated video will transition from the starting image to this ending "
             "image. Supported formats: JPEG, PNG, WebP, BMP, TIFF, GIF, HEIC, HEIF. Max 30 MB."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: Literal["auto"] = Field(
         default="auto",
@@ -744,6 +798,7 @@ class Seedance25UsReferenceToVideoConfig(Seedance25UsVideoConfig):
     prompt: str | None = Field(
         default=None,
         description="The text prompt used to generate the video.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     task: Literal["auto", "reference", "editing", "extension"] = Field(
         default="reference",
@@ -764,6 +819,7 @@ class Seedance25UsReferenceToVideoConfig(Seedance25UsVideoConfig):
             "HEIC, HEIF. Max 30 MB per image. Up to 30 images. Total files across all "
             "modalities must not exceed 50."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     video_urls: list[str] = Field(
         default_factory=list,
@@ -776,6 +832,7 @@ class Seedance25UsReferenceToVideoConfig(Seedance25UsVideoConfig):
             "120 seconds; only its last 30.2 seconds are sent to the model. Dimensions must "
             "be 300 to 6,000 pixels per side, aspect ratio 0.4 to 2.5, and frame rate 24 to 60 FPS."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     audio_urls: list[str] = Field(
         default_factory=list,
@@ -786,6 +843,7 @@ class Seedance25UsReferenceToVideoConfig(Seedance25UsVideoConfig):
             "must be 1.8 to 30.2 seconds and no larger than 15 MB; combined duration must "
             "not exceed 30.2 seconds."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     seed: int | None = Field(
         default=None,
@@ -798,7 +856,11 @@ class Seedance25UsReferenceToVideoConfig(Seedance25UsVideoConfig):
 
 class Seedance25UsTextToVideoConfig(Seedance25UsVideoConfig):
     app_id: ClassVar[str] = "bytedance/seedance-2.5/us/text-to-video"
-    prompt: str = Field(..., description="The text prompt used to generate the video")
+    prompt: str = Field(
+        ...,
+        description="The text prompt used to generate the video",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )
 
 
 class Seedance2FastImageToVideoConfig(FalModel):
@@ -808,6 +870,7 @@ class Seedance2FastImageToVideoConfig(FalModel):
     prompt: str = Field(
         ...,
         description="Text prompt describing the desired motion and action for the video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -821,6 +884,7 @@ class Seedance2FastImageToVideoConfig(FalModel):
             "URL of the image to use as the final frame. When provided, the video "
             "transitions from the starting image to this ending image."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480p", "720p"] = Field(
         default="720p",
@@ -828,6 +892,7 @@ class Seedance2FastImageToVideoConfig(FalModel):
             "Video resolution. 480p is faster and 720p balances speed and quality. "
             "Fast tier does not offer 1080p or 4k."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal["auto", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"] = (
         Field(
@@ -838,6 +903,7 @@ class Seedance2FastImageToVideoConfig(FalModel):
                 "'13', '14', '15' (string) or 'auto' (string) to let the model decide "
                 "based on the prompt."
             ),
+            json_schema_extra={"ui": {"important": True}},
         )
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
@@ -852,6 +918,7 @@ class Seedance2FastImageToVideoConfig(FalModel):
             "Whether to generate synchronized audio, including sound effects, ambient "
             "sounds, and lip-synced speech."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     bitrate_mode: Literal["standard", "high"] = Field(
         default="standard",
@@ -874,6 +941,7 @@ class Seedance2FastImageToVideoConfig(FalModel):
     end_user_id: str | None = Field(
         default=None,
         description="Unique user ID of the end user.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -881,7 +949,11 @@ class Seedance2FastReferenceToVideoConfig(FalModel):
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/fast/reference-to-video"
-    prompt: str = Field(..., description="Text prompt used to generate the video.")
+    prompt: str = Field(
+        ...,
+        description="Text prompt used to generate the video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )
     image_urls: list[str] = Field(
         default_factory=list,
         max_length=9,
@@ -889,6 +961,7 @@ class Seedance2FastReferenceToVideoConfig(FalModel):
             "Reference images that guide video generation. Refer to them in the "
             "prompt as @Image1, @Image2, and so on."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     video_urls: list[str] = Field(
         default_factory=list,
@@ -897,6 +970,7 @@ class Seedance2FastReferenceToVideoConfig(FalModel):
             "Reference videos that guide video generation. Refer to them in the "
             "prompt as @Video1, @Video2, and so on."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     audio_urls: list[str] = Field(
         default_factory=list,
@@ -906,6 +980,7 @@ class Seedance2FastReferenceToVideoConfig(FalModel):
             "prompt as @Audio1, @Audio2, and so on; audio requires at least one image "
             "or video reference."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480p", "720p"] = Field(
         default="720p",
@@ -913,6 +988,7 @@ class Seedance2FastReferenceToVideoConfig(FalModel):
             "Video resolution. 480p is faster and 720p balances speed and quality. "
             "Fast tier does not offer 1080p or 4k."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal["auto", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"] = (
         Field(
@@ -923,6 +999,7 @@ class Seedance2FastReferenceToVideoConfig(FalModel):
                 "'13', '14', '15' (string) or 'auto' (string) to let the model decide "
                 "based on the prompt."
             ),
+            json_schema_extra={"ui": {"important": True}},
         )
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
@@ -937,6 +1014,7 @@ class Seedance2FastReferenceToVideoConfig(FalModel):
             "Whether to generate synchronized audio, including sound effects, ambient "
             "sounds, and lip-synced speech."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     bitrate_mode: Literal["standard", "high"] = Field(
         default="standard",
@@ -959,20 +1037,12 @@ class Seedance2FastReferenceToVideoConfig(FalModel):
     end_user_id: str | None = Field(
         default=None,
         description="Unique user ID of the end user.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_reference_file_constraints(self) -> Self:
-        image_count = len(self.image_urls or [])
-        video_count = len(self.video_urls or [])
-        audio_count = len(self.audio_urls or [])
-
-        if image_count + video_count + audio_count > 12:
-            raise ValueError(
-                "total files across image_urls, video_urls, and audio_urls must be <= 12"
-            )
-        if audio_count > 0 and image_count == 0 and video_count == 0:
-            raise ValueError("audio_urls require image_urls or video_urls")
+        validate_reference_files(self)
         return self
 
 
@@ -980,13 +1050,18 @@ class Seedance2FastTextToVideoConfig(FalModel):
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/fast/text-to-video"
-    prompt: str = Field(..., description="Text prompt used to generate the video.")
+    prompt: str = Field(
+        ...,
+        description="Text prompt used to generate the video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )
     resolution: Literal["480p", "720p"] = Field(
         default="720p",
         description=(
             "Video resolution. 480p is faster and 720p balances speed and quality. "
             "Fast tier does not offer 1080p or 4k."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal["auto", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"] = (
         Field(
@@ -997,6 +1072,7 @@ class Seedance2FastTextToVideoConfig(FalModel):
                 "'13', '14', '15' (string) or 'auto' (string) to let the model decide "
                 "based on the prompt."
             ),
+            json_schema_extra={"ui": {"important": True}},
         )
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
@@ -1011,6 +1087,7 @@ class Seedance2FastTextToVideoConfig(FalModel):
             "Whether to generate synchronized audio, including sound effects, ambient "
             "sounds, and lip-synced speech."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     bitrate_mode: Literal["standard", "high"] = Field(
         default="standard",
@@ -1033,6 +1110,7 @@ class Seedance2FastTextToVideoConfig(FalModel):
     end_user_id: str | None = Field(
         default=None,
         description="Unique user ID of the end user.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -1043,6 +1121,7 @@ class Seedance2ImageToVideoConfig(FalModel):
     prompt: str = Field(
         ...,
         description="Text prompt describing the desired motion and action for the video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -1056,6 +1135,7 @@ class Seedance2ImageToVideoConfig(FalModel):
             "URL of the image to use as the final frame. When provided, the video "
             "transitions from the starting image to this ending image."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480p", "720p", "1080p", "4k"] = Field(
         default="720p",
@@ -1063,6 +1143,7 @@ class Seedance2ImageToVideoConfig(FalModel):
             "Video resolution. 480p is faster, 720p balances speed and quality, and "
             "1080p gives the highest quality."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal["auto", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"] = (
         Field(
@@ -1073,6 +1154,7 @@ class Seedance2ImageToVideoConfig(FalModel):
                 "'13', '14', '15' (string) or 'auto' (string) to let the model decide "
                 "based on the prompt."
             ),
+            json_schema_extra={"ui": {"important": True}},
         )
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
@@ -1087,6 +1169,7 @@ class Seedance2ImageToVideoConfig(FalModel):
             "Whether to generate synchronized audio, including sound effects, ambient "
             "sounds, and lip-synced speech."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     bitrate_mode: Literal["standard", "high"] = Field(
         default="standard",
@@ -1109,6 +1192,7 @@ class Seedance2ImageToVideoConfig(FalModel):
     end_user_id: str | None = Field(
         default=None,
         description="Unique user ID of the end user.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -1119,6 +1203,7 @@ class Seedance2MiniImageToVideoConfig(FalModel):
     prompt: str = Field(
         ...,
         description="Text prompt describing the desired motion and action for the video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -1132,6 +1217,7 @@ class Seedance2MiniImageToVideoConfig(FalModel):
             "URL of the image to use as the final frame. When provided, the video "
             "transitions from the starting image to this ending image."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480p", "720p"] = Field(
         default="720p",
@@ -1139,6 +1225,7 @@ class Seedance2MiniImageToVideoConfig(FalModel):
             "Video resolution. 480p is faster and 720p balances speed and quality. "
             "Mini tier does not offer 1080p or 4k."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal["auto", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"] = (
         Field(
@@ -1149,6 +1236,7 @@ class Seedance2MiniImageToVideoConfig(FalModel):
                 "'13', '14', '15' (string) or 'auto' (string) to let the model decide "
                 "based on the prompt."
             ),
+            json_schema_extra={"ui": {"important": True}},
         )
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
@@ -1163,6 +1251,7 @@ class Seedance2MiniImageToVideoConfig(FalModel):
             "Whether to generate synchronized audio, including sound effects, ambient "
             "sounds, and lip-synced speech."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     codec: Literal["auto", "H264", "H265"] = Field(
         default="auto",
@@ -1178,6 +1267,7 @@ class Seedance2MiniImageToVideoConfig(FalModel):
     end_user_id: str | None = Field(
         default=None,
         description="Unique user ID of the end user.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -1185,7 +1275,11 @@ class Seedance2MiniReferenceToVideoConfig(FalModel):
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/mini/reference-to-video"
-    prompt: str = Field(..., description="Text prompt used to generate the video.")
+    prompt: str = Field(
+        ...,
+        description="Text prompt used to generate the video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )
     image_urls: list[str] = Field(
         default_factory=list,
         max_length=9,
@@ -1193,6 +1287,7 @@ class Seedance2MiniReferenceToVideoConfig(FalModel):
             "Reference images that guide video generation. Refer to them in the "
             "prompt as @Image1, @Image2, and so on."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     video_urls: list[str] = Field(
         default_factory=list,
@@ -1201,6 +1296,7 @@ class Seedance2MiniReferenceToVideoConfig(FalModel):
             "Reference videos that guide video generation. Refer to them in the "
             "prompt as @Video1, @Video2, and so on."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     audio_urls: list[str] = Field(
         default_factory=list,
@@ -1210,6 +1306,7 @@ class Seedance2MiniReferenceToVideoConfig(FalModel):
             "prompt as @Audio1, @Audio2, and so on; audio requires at least one image "
             "or video reference."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480p", "720p"] = Field(
         default="720p",
@@ -1217,6 +1314,7 @@ class Seedance2MiniReferenceToVideoConfig(FalModel):
             "Video resolution. 480p is faster and 720p balances speed and quality. "
             "Mini tier does not offer 1080p or 4k."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal["auto", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"] = (
         Field(
@@ -1227,6 +1325,7 @@ class Seedance2MiniReferenceToVideoConfig(FalModel):
                 "'13', '14', '15' (string) or 'auto' (string) to let the model decide "
                 "based on the prompt."
             ),
+            json_schema_extra={"ui": {"important": True}},
         )
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
@@ -1241,6 +1340,7 @@ class Seedance2MiniReferenceToVideoConfig(FalModel):
             "Whether to generate synchronized audio, including sound effects, ambient "
             "sounds, and lip-synced speech."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     codec: Literal["auto", "H264", "H265"] = Field(
         default="auto",
@@ -1256,20 +1356,12 @@ class Seedance2MiniReferenceToVideoConfig(FalModel):
     end_user_id: str | None = Field(
         default=None,
         description="Unique user ID of the end user.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_reference_file_constraints(self) -> Self:
-        image_count = len(self.image_urls or [])
-        video_count = len(self.video_urls or [])
-        audio_count = len(self.audio_urls or [])
-
-        if image_count + video_count + audio_count > 12:
-            raise ValueError(
-                "total files across image_urls, video_urls, and audio_urls must be <= 12"
-            )
-        if audio_count > 0 and image_count == 0 and video_count == 0:
-            raise ValueError("audio_urls require image_urls or video_urls")
+        validate_reference_files(self)
         return self
 
 
@@ -1277,13 +1369,18 @@ class Seedance2MiniTextToVideoConfig(FalModel):
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/mini/text-to-video"
-    prompt: str = Field(..., description="Text prompt used to generate the video.")
+    prompt: str = Field(
+        ...,
+        description="Text prompt used to generate the video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )
     resolution: Literal["480p", "720p"] = Field(
         default="720p",
         description=(
             "Video resolution. 480p is faster and 720p balances speed and quality. "
             "Mini tier does not offer 1080p or 4k."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal["auto", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"] = (
         Field(
@@ -1294,6 +1391,7 @@ class Seedance2MiniTextToVideoConfig(FalModel):
                 "'13', '14', '15' (string) or 'auto' (string) to let the model decide "
                 "based on the prompt."
             ),
+            json_schema_extra={"ui": {"important": True}},
         )
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
@@ -1308,6 +1406,7 @@ class Seedance2MiniTextToVideoConfig(FalModel):
             "Whether to generate synchronized audio, including sound effects, ambient "
             "sounds, and lip-synced speech."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     codec: Literal["auto", "H264", "H265"] = Field(
         default="auto",
@@ -1323,6 +1422,7 @@ class Seedance2MiniTextToVideoConfig(FalModel):
     end_user_id: str | None = Field(
         default=None,
         description="Unique user ID of the end user.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -1330,7 +1430,11 @@ class Seedance2ReferenceToVideoConfig(FalModel):
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/reference-to-video"
-    prompt: str = Field(..., description="Text prompt used to generate the video.")
+    prompt: str = Field(
+        ...,
+        description="Text prompt used to generate the video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )
     image_urls: list[str] = Field(
         default_factory=list,
         max_length=9,
@@ -1338,6 +1442,7 @@ class Seedance2ReferenceToVideoConfig(FalModel):
             "Reference images that guide video generation. Refer to them in the "
             "prompt as @Image1, @Image2, and so on."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     video_urls: list[str] = Field(
         default_factory=list,
@@ -1346,6 +1451,7 @@ class Seedance2ReferenceToVideoConfig(FalModel):
             "Reference videos that guide video generation. Refer to them in the "
             "prompt as @Video1, @Video2, and so on."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     audio_urls: list[str] = Field(
         default_factory=list,
@@ -1355,6 +1461,7 @@ class Seedance2ReferenceToVideoConfig(FalModel):
             "prompt as @Audio1, @Audio2, and so on; audio requires at least one image "
             "or video reference."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480p", "720p", "1080p", "4k"] = Field(
         default="720p",
@@ -1362,6 +1469,7 @@ class Seedance2ReferenceToVideoConfig(FalModel):
             "Video resolution. 480p is faster, 720p balances speed and quality, and "
             "1080p gives the highest quality."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal["auto", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"] = (
         Field(
@@ -1372,6 +1480,7 @@ class Seedance2ReferenceToVideoConfig(FalModel):
                 "'13', '14', '15' (string) or 'auto' (string) to let the model decide "
                 "based on the prompt."
             ),
+            json_schema_extra={"ui": {"important": True}},
         )
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
@@ -1386,6 +1495,7 @@ class Seedance2ReferenceToVideoConfig(FalModel):
             "Whether to generate synchronized audio, including sound effects, ambient "
             "sounds, and lip-synced speech."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     bitrate_mode: Literal["standard", "high"] = Field(
         default="standard",
@@ -1408,20 +1518,12 @@ class Seedance2ReferenceToVideoConfig(FalModel):
     end_user_id: str | None = Field(
         default=None,
         description="Unique user ID of the end user.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_reference_file_constraints(self) -> Self:
-        image_count = len(self.image_urls or [])
-        video_count = len(self.video_urls or [])
-        audio_count = len(self.audio_urls or [])
-
-        if image_count + video_count + audio_count > 12:
-            raise ValueError(
-                "total files across image_urls, video_urls, and audio_urls must be <= 12"
-            )
-        if audio_count > 0 and image_count == 0 and video_count == 0:
-            raise ValueError("audio_urls require image_urls or video_urls")
+        validate_reference_files(self)
         return self
 
 
@@ -1429,13 +1531,18 @@ class Seedance2TextToVideoConfig(FalModel):
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/text-to-video"
-    prompt: str = Field(..., description="Text prompt used to generate the video.")
+    prompt: str = Field(
+        ...,
+        description="Text prompt used to generate the video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )
     resolution: Literal["480p", "720p", "1080p", "4k"] = Field(
         default="720p",
         description=(
             "Video resolution. 480p is faster, 720p balances speed and quality, and "
             "1080p gives the highest quality."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal["auto", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"] = (
         Field(
@@ -1446,6 +1553,7 @@ class Seedance2TextToVideoConfig(FalModel):
                 "'13', '14', '15' (string) or 'auto' (string) to let the model decide "
                 "based on the prompt."
             ),
+            json_schema_extra={"ui": {"important": True}},
         )
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
@@ -1460,6 +1568,7 @@ class Seedance2TextToVideoConfig(FalModel):
             "Whether to generate synchronized audio, including sound effects, ambient "
             "sounds, and lip-synced speech."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     bitrate_mode: Literal["standard", "high"] = Field(
         default="standard",
@@ -1482,6 +1591,7 @@ class Seedance2TextToVideoConfig(FalModel):
     end_user_id: str | None = Field(
         default=None,
         description="Unique user ID of the end user.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -1490,6 +1600,7 @@ class Seedance2UsImageToVideoConfig(SeedanceUsVideoConfig):
     prompt: str = Field(
         ...,
         description="The text prompt describing the desired motion and action for the video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -1505,6 +1616,7 @@ class Seedance2UsImageToVideoConfig(SeedanceUsVideoConfig):
             "the generated video will transition from the starting image to this ending "
             "image. Supported formats: JPEG, PNG, WebP, BMP, TIFF, GIF, HEIC, HEIF. Max 30 MB."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
         default="auto",
@@ -1518,7 +1630,11 @@ class Seedance2UsImageToVideoConfig(SeedanceUsVideoConfig):
 
 class Seedance2UsReferenceToVideoConfig(SeedanceUsVideoConfig):
     app_id: ClassVar[str] = "bytedance/seedance-2.0/us/reference-to-video"
-    prompt: str = Field(..., description="The text prompt used to generate the video.")
+    prompt: str = Field(
+        ...,
+        description="The text prompt used to generate the video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )
     image_urls: list[str] = Field(
         default_factory=list,
         max_length=9,
@@ -1528,6 +1644,7 @@ class Seedance2UsReferenceToVideoConfig(SeedanceUsVideoConfig):
             "HEIC, HEIF. Max 30 MB per image. Up to 9 images. Total files across all "
             "modalities must not exceed 12."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     video_urls: list[str] = Field(
         default_factory=list,
@@ -1538,6 +1655,7 @@ class Seedance2UsReferenceToVideoConfig(SeedanceUsVideoConfig):
             "duration must be between 2 and 15 seconds, total size under 50 MB. Each video "
             "must be between ~480p (640x640) and ~720p (834x1112) in resolution."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     audio_urls: list[str] = Field(
         default_factory=list,
@@ -1548,23 +1666,19 @@ class Seedance2UsReferenceToVideoConfig(SeedanceUsVideoConfig):
             "duration must not exceed 15 seconds. Max 15 MB per file. At least one "
             "reference image or video is required."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_reference_file_constraints(self) -> Self:
-        image_count = len(self.image_urls)
-        video_count = len(self.video_urls)
-        audio_count = len(self.audio_urls)
-
-        if image_count + video_count + audio_count > 12:
-            raise ValueError(
-                "total files across image_urls, video_urls, and audio_urls must be <= 12"
-            )
-        if audio_count > 0 and image_count == 0 and video_count == 0:
-            raise ValueError("audio_urls require image_urls or video_urls")
+        validate_reference_files(self)
         return self
 
 
 class Seedance2UsTextToVideoConfig(SeedanceUsVideoConfig):
     app_id: ClassVar[str] = "bytedance/seedance-2.0/us/text-to-video"
-    prompt: str = Field(..., description="The text prompt used to generate the video")
+    prompt: str = Field(
+        ...,
+        description="The text prompt used to generate the video",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )

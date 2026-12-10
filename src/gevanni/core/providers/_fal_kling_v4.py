@@ -6,8 +6,15 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import FileURLFields
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import (
+    FalModel,
+    limit_total,
+    limit_video_elements,
+    reject_element_images_with_video,
+    validate_prompt_choice,
+)
 
 KlingV4AspectRatio = Literal["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
 KlingV4ReferenceAspectRatio = Literal["auto", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
@@ -22,6 +29,7 @@ class KlingV4Shot(BaseModel):
         min_length=1,
         max_length=512,
         description="The prompt for this shot.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     duration: int = Field(
         default=5,
@@ -49,6 +57,11 @@ class KlingV4FlashElement(FileURLFields):
         description="A video of the element, used instead of images (3-8s).",
     )
 
+    @model_validator(mode="after")
+    def validate_element_kind(self) -> Self:
+        reject_element_images_with_video(self)
+        return self
+
 
 class KlingV4Element(KlingV4FlashElement):
     voice_id: str | None = Field(
@@ -60,51 +73,60 @@ class KlingV4Element(KlingV4FlashElement):
     )
 
 
-def validate_hdr(resolution: str, hdr: bool) -> None:
-    if hdr and resolution == "720p":
-        raise ValueError("hdr requires 1080p or 4k resolution")
-
-
-def validate_prompt_input(prompt: str | None, multi_prompt: list[KlingV4Shot] | None) -> None:
-    if prompt is None and multi_prompt is None:
-        raise ValueError("prompt or multi_prompt is required")
+def validate_hdr(model: BaseModel) -> None:
+    if model.hdr and model.resolution == "720p":
+        raise FieldRuleError(
+            '{0} requires {1} to be "1080p" or "4k", but {1} is "720p". '
+            'Set {1} to "1080p" or "4k", or set {0} to false.',
+            "hdr",
+            "resolution",
+        )
 
 
 def validate_multi_prompt_duration(multi_prompt: list[KlingV4Shot] | None) -> None:
-    if multi_prompt is not None and not 3 <= sum(shot.duration for shot in multi_prompt) <= 30:
-        raise ValueError("multi_prompt total duration must be between 3 and 30 seconds")
+    if multi_prompt is None:
+        return
+    total = sum(shot.duration for shot in multi_prompt)
+    if not 3 <= total <= 30:
+        raise FieldRuleError(
+            "The shot durations in {0} add up to {total} seconds, but they must add up "
+            "to 3 to 30 seconds. Change the shot durations in {0}.",
+            "multi_prompt",
+            total=total,
+        )
 
 
-def validate_reference_limits(
-    elements: list[KlingV4FlashElement] | None,
-    image_urls: list[str] | None,
-    *,
-    start_image_url: str | None = None,
-    middle_image_urls: list[str] | None = None,
-    end_image_url: str | None = None,
-    voice_ids: list[str] | None = None,
-    keep_audio: bool = False,
-) -> None:
-    if sum(element.video_url is not None for element in elements or []) > 3:
-        raise ValueError("at most 3 video elements are allowed")
-
-    image_count = (
-        len(image_urls or [])
-        + (start_image_url is not None)
-        + len(middle_image_urls or [])
-        + (end_image_url is not None)
+def validate_reference_limits(model: BaseModel) -> None:
+    """Video elements, image references with keyframes, and voices stay within Kling's limits."""
+    limit_video_elements(model.elements)
+    limit_total(
+        model,
+        10,
+        "image_urls",
+        "start_image_url",
+        "middle_image_urls",
+        "end_image_url",
+        unit="images",
     )
-    if image_count > 10:
-        raise ValueError("at most 10 image references, including keyframes, are allowed")
-
-    voice_count = len(voice_ids or []) + sum(
-        isinstance(element, KlingV4Element) and element.voice_id is not None
-        for element in elements or []
+    voice_count = len(model.voice_ids or []) + sum(
+        element.voice_id is not None for element in model.elements or []
     )
     if voice_count > 3:
-        raise ValueError("at most 3 voices, including voices bound to elements, are allowed")
-    if keep_audio and voice_count:
-        raise ValueError("keep_audio cannot be combined with voices")
+        raise FieldRuleError(
+            "{0} and the voice_id of the entries in {1} together allow at most 3 voices, "
+            "but they have {count}. Remove voices from {0} or {1}.",
+            "voice_ids",
+            "elements",
+            count=voice_count,
+        )
+    if model.keep_audio and voice_count:
+        raise FieldRuleError(
+            "{0} cannot be true when {1} or {2} give voices. "
+            "Set {0} to false, or remove the voices from {1} and {2}.",
+            "keep_audio",
+            "voice_ids",
+            "elements",
+        )
 
 
 class KlingV4FlashImageToVideoConfig(FalModel):
@@ -115,6 +137,7 @@ class KlingV4FlashImageToVideoConfig(FalModel):
         default=None,
         max_length=26000,
         description="Optional text prompt describing the shot.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     start_image_url: str = Field(
         ...,
@@ -123,16 +146,19 @@ class KlingV4FlashImageToVideoConfig(FalModel):
             "frame.\n\nMax file size: 30.0MB, Min width: 300px, Min height: 300px, Min "
             "aspect ratio: 0.40, Max aspect ratio: 2.50, Timeout: 20.0s"
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: int = Field(
         default=5,
         ge=3,
         le=20,
         description="Video duration in seconds (3-20).",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["720p"] = Field(
         default="720p",
         description="Output resolution. Flash is 720p only.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -144,20 +170,24 @@ class KlingV4FlashTextToVideoConfig(FalModel):
         ...,
         max_length=26000,
         description="Text prompt for video generation.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     duration: int = Field(
         default=5,
         ge=3,
         le=20,
         description="Video duration in seconds (3-20).",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["720p"] = Field(
         default="720p",
         description="Output resolution. Flash is 720p only.",
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: KlingV4AspectRatio = Field(
         default="16:9",
         description="Aspect ratio of the generated video.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -169,6 +199,7 @@ class KlingV4FlashVideoToVideoConfig(FalModel):
         ...,
         max_length=26000,
         description="Edit instruction. Reference the source video as @Video1.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     video_url: str = Field(
         ...,
@@ -178,11 +209,13 @@ class KlingV4FlashVideoToVideoConfig(FalModel):
             "Min aspect ratio: 0.40, Max aspect ratio: 2.50, Min duration: 3.0s, Max "
             "duration: 20.05s, Min FPS: 23.9, Max FPS: 60.05, Timeout: 30.0s"
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_urls: list[str] | None = Field(
         default=None,
         max_length=10,
         description="Reference images, referenced as @Image1, @Image2, ... (max 10).",
+        json_schema_extra={"ui": {"important": True}},
     )
     video_urls: list[str] | None = Field(
         default=None,
@@ -191,6 +224,7 @@ class KlingV4FlashVideoToVideoConfig(FalModel):
             "Reference videos, referenced as @Video2, @Video3, ... (max 4). The source, "
             "reference and element videos must total at most 20s."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     elements: list[KlingV4FlashElement] | None = Field(
         default=None,
@@ -199,6 +233,7 @@ class KlingV4FlashVideoToVideoConfig(FalModel):
             "Characters/objects, referenced as @Element1, @Element2, ... (max 7). Up to 3"
             " may be video elements. Flash does not accept voices."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     keep_audio: bool = Field(
         default=False,
@@ -206,25 +241,24 @@ class KlingV4FlashVideoToVideoConfig(FalModel):
             "Keep the original audio of the source video instead of generating new audio."
             " Cannot be combined with voices."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: int | None = Field(
         default=None,
         ge=3,
         le=20,
         description="Output duration in seconds (3-20). Defaults to the source video's length.",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["720p"] = Field(
         default="720p",
         description="Output resolution. Flash is 720p only.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_kling_v4_flash_constraints(self) -> Self:
-        validate_reference_limits(
-            self.elements,
-            self.image_urls,
-            keep_audio=self.keep_audio,
-        )
+        limit_video_elements(self.elements)
         return self
 
 
@@ -239,6 +273,7 @@ class KlingV4ImageToVideoConfig(FalModel):
             "Optional text prompt. Leave empty (and omit multi_prompt) to animate the "
             "frames without one."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     start_image_url: str = Field(
         ...,
@@ -247,15 +282,18 @@ class KlingV4ImageToVideoConfig(FalModel):
             "width: 300px, Min height: 300px, Min aspect ratio: 0.40, Max aspect ratio: "
             "2.50, Timeout: 20.0s"
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     middle_image_urls: list[str] | None = Field(
         default=None,
         max_length=8,
         description="Ordered keyframes between the first and last frames (max 8).",
+        json_schema_extra={"ui": {"important": True}},
     )
     end_image_url: str | None = Field(
         default=None,
         description="Image to use as the last frame of the video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     multi_prompt: list[KlingV4Shot] | None = Field(
         default=None,
@@ -264,16 +302,19 @@ class KlingV4ImageToVideoConfig(FalModel):
             "Per-shot prompts for multi-shot generation. The video duration is the sum of"
             " the shot durations."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: int = Field(
         default=5,
         ge=3,
         le=30,
         description="Video duration in seconds (3-30).",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: KlingV4Resolution = Field(
         default="1080p",
         description="Output resolution.",
+        json_schema_extra={"ui": {"important": True}},
     )
     hdr: bool = Field(
         default=False,
@@ -281,11 +322,12 @@ class KlingV4ImageToVideoConfig(FalModel):
             "Whether to output 10-bit HDR instead of SDR. Supported at 1080p and 4k only,"
             " and billed on top of the base rate."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_kling_v4_constraints(self) -> Self:
-        validate_hdr(self.resolution, self.hdr)
+        validate_hdr(self)
         validate_multi_prompt_duration(self.multi_prompt)
         return self
 
@@ -301,6 +343,7 @@ class KlingV4ReferenceToVideoConfig(FalModel):
             "Text prompt. Reference inputs as @Image1, @Video1, @Element1, etc. Either "
             "prompt or multi_prompt must be provided."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     multi_prompt: list[KlingV4Shot] | None = Field(
         default=None,
@@ -309,18 +352,21 @@ class KlingV4ReferenceToVideoConfig(FalModel):
             "Per-shot prompts for multi-shot generation. The video duration is the sum of"
             " the shot durations."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: int = Field(
         default=5,
         ge=3,
         le=30,
         description="Video duration in seconds (3-30).",
+        json_schema_extra={"ui": {"important": True}},
     )
     start_image_url: str | None = Field(
         default=None,
         description=(
             "Optional image to use as the first frame. Counts toward the image reference limit."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     middle_image_urls: list[str] | None = Field(
         default=None,
@@ -329,17 +375,20 @@ class KlingV4ReferenceToVideoConfig(FalModel):
             "Optional ordered keyframes between the first and last frames (max 8). Count "
             "toward the image reference limit."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     end_image_url: str | None = Field(
         default=None,
         description=(
             "Optional image to use as the last frame. Counts toward the image reference limit."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_urls: list[str] | None = Field(
         default=None,
         max_length=10,
         description="Reference images, referenced as @Image1, @Image2, ... (max 10).",
+        json_schema_extra={"ui": {"important": True}},
     )
     video_urls: list[str] | None = Field(
         default=None,
@@ -348,6 +397,7 @@ class KlingV4ReferenceToVideoConfig(FalModel):
             "Reference videos (3-30s each, 30s combined with element videos), referenced "
             "as @Video1, @Video2, ... (max 5)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     elements: list[KlingV4Element] | None = Field(
         default=None,
@@ -356,6 +406,7 @@ class KlingV4ReferenceToVideoConfig(FalModel):
             "Characters/objects, referenced as @Element1, @Element2, ... (max 7). Up to 3"
             " elements may carry a voice_id and up to 3 may be video elements."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     voice_ids: list[str] | None = Field(
         default=None,
@@ -365,6 +416,7 @@ class KlingV4ReferenceToVideoConfig(FalModel):
             "voices bound to elements). Create one with "
             "https://fal.ai/models/fal-ai/kling-video/create-voice"
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     keep_audio: bool = Field(
         default=False,
@@ -372,10 +424,12 @@ class KlingV4ReferenceToVideoConfig(FalModel):
             "Keep the original audio of the first reference video (@Video1) instead of "
             "generating new audio. Cannot be combined with voices."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: KlingV4Resolution = Field(
         default="1080p",
         description="Output resolution.",
+        json_schema_extra={"ui": {"important": True}},
     )
     hdr: bool = Field(
         default=False,
@@ -383,26 +437,20 @@ class KlingV4ReferenceToVideoConfig(FalModel):
             "Whether to output 10-bit HDR instead of SDR. Supported at 1080p and 4k only,"
             " and billed on top of the base rate."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: KlingV4ReferenceAspectRatio = Field(
         default="16:9",
         description="Aspect ratio of the generated video. 'auto' adapts it to the references.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_kling_v4_constraints(self) -> Self:
-        validate_hdr(self.resolution, self.hdr)
+        validate_hdr(self)
         validate_multi_prompt_duration(self.multi_prompt)
-        validate_prompt_input(self.prompt, self.multi_prompt)
-        validate_reference_limits(
-            self.elements,
-            self.image_urls,
-            start_image_url=self.start_image_url,
-            middle_image_urls=self.middle_image_urls,
-            end_image_url=self.end_image_url,
-            voice_ids=self.voice_ids,
-            keep_audio=self.keep_audio,
-        )
+        validate_prompt_choice(self, exclusive=False)
+        validate_reference_limits(self)
         return self
 
 
@@ -414,6 +462,7 @@ class KlingV4TextToVideoConfig(FalModel):
         default=None,
         max_length=26000,
         description="Text prompt. Either prompt or multi_prompt must be provided.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     multi_prompt: list[KlingV4Shot] | None = Field(
         default=None,
@@ -422,16 +471,19 @@ class KlingV4TextToVideoConfig(FalModel):
             "Per-shot prompts for multi-shot generation. The video duration is the sum of"
             " the shot durations."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: int = Field(
         default=5,
         ge=3,
         le=30,
         description="Video duration in seconds (3-30).",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: KlingV4Resolution = Field(
         default="1080p",
         description="Output resolution.",
+        json_schema_extra={"ui": {"important": True}},
     )
     hdr: bool = Field(
         default=False,
@@ -439,17 +491,19 @@ class KlingV4TextToVideoConfig(FalModel):
             "Whether to output 10-bit HDR instead of SDR. Supported at 1080p and 4k only,"
             " and billed on top of the base rate."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: KlingV4AspectRatio = Field(
         default="16:9",
         description="Aspect ratio of the generated video.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_kling_v4_constraints(self) -> Self:
-        validate_hdr(self.resolution, self.hdr)
+        validate_hdr(self)
         validate_multi_prompt_duration(self.multi_prompt)
-        validate_prompt_input(self.prompt, self.multi_prompt)
+        validate_prompt_choice(self, exclusive=False)
         return self
 
 
@@ -461,6 +515,7 @@ class KlingV4VideoToVideoEditConfig(FalModel):
         ...,
         max_length=26000,
         description="Edit instruction. Reference the source video as @Video1.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     video_url: str = Field(
         ...,
@@ -470,11 +525,13 @@ class KlingV4VideoToVideoEditConfig(FalModel):
             "Min aspect ratio: 0.40, Max aspect ratio: 2.50, Min duration: 3.0s, Max "
             "duration: 30.05s, Min FPS: 23.9, Max FPS: 60.05, Timeout: 30.0s"
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_urls: list[str] | None = Field(
         default=None,
         max_length=10,
         description="Reference images, referenced as @Image1, @Image2, ...",
+        json_schema_extra={"ui": {"important": True}},
     )
     video_urls: list[str] | None = Field(
         default=None,
@@ -483,6 +540,7 @@ class KlingV4VideoToVideoEditConfig(FalModel):
             "Reference videos, referenced as @Video2, @Video3, ... (max 4). The source, "
             "reference and element videos must total at most 30s."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     elements: list[KlingV4Element] | None = Field(
         default=None,
@@ -491,6 +549,7 @@ class KlingV4VideoToVideoEditConfig(FalModel):
             "Characters/objects, referenced as @Element1, @Element2, ... (max 7). Up to 3"
             " elements may carry a voice_id and up to 3 may be video elements."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     voice_ids: list[str] | None = Field(
         default=None,
@@ -500,12 +559,14 @@ class KlingV4VideoToVideoEditConfig(FalModel):
             "voices bound to elements). Create one with "
             "https://fal.ai/models/fal-ai/kling-video/create-voice"
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     start_image_url: str | None = Field(
         default=None,
         description=(
             "Optional image to use as the first frame. Counts toward the image reference limit."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     middle_image_urls: list[str] | None = Field(
         default=None,
@@ -514,12 +575,14 @@ class KlingV4VideoToVideoEditConfig(FalModel):
             "Optional ordered keyframes between the first and last frames (max 8). Count "
             "toward the image reference limit."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     end_image_url: str | None = Field(
         default=None,
         description=(
             "Optional image to use as the last frame. Counts toward the image reference limit."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     keep_audio: bool = Field(
         default=False,
@@ -527,16 +590,19 @@ class KlingV4VideoToVideoEditConfig(FalModel):
             "Keep the original audio of the source video instead of generating new audio."
             " Cannot be combined with voices."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: int | None = Field(
         default=None,
         ge=3,
         le=30,
         description="Output duration in seconds (3-30). Defaults to the source video's length.",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: KlingV4Resolution = Field(
         default="1080p",
         description="Output resolution.",
+        json_schema_extra={"ui": {"important": True}},
     )
     hdr: bool = Field(
         default=False,
@@ -544,6 +610,7 @@ class KlingV4VideoToVideoEditConfig(FalModel):
             "Whether to output 10-bit HDR instead of SDR. Supported at 1080p and 4k only,"
             " and billed on top of the base rate."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: KlingV4ReferenceAspectRatio | None = Field(
         default=None,
@@ -551,18 +618,11 @@ class KlingV4VideoToVideoEditConfig(FalModel):
             "Aspect ratio of the edited video. 'auto' adapts it to the inputs. Omit to "
             "follow the source video."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_kling_v4_constraints(self) -> Self:
-        validate_hdr(self.resolution, self.hdr)
-        validate_reference_limits(
-            self.elements,
-            self.image_urls,
-            start_image_url=self.start_image_url,
-            middle_image_urls=self.middle_image_urls,
-            end_image_url=self.end_image_url,
-            voice_ids=self.voice_ids,
-            keep_audio=self.keep_audio,
-        )
+        validate_hdr(self)
+        validate_reference_limits(self)
         return self

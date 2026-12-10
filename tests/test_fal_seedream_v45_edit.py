@@ -171,7 +171,7 @@ def test_seedream_v45_edit_accepts_total_input_and_output_image_limit(
                 "num_images": 1,
                 "max_images": 6,
             },
-            "total number of images",
+            "must total at most 15",
         ),
         (
             {

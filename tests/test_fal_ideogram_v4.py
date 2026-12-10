@@ -29,12 +29,13 @@ def test_ideogram_v4_accepts_minimal_required_fields() -> None:
 
 
 @pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-165")
 def test_ideogram_v4_accepts_all_fields() -> None:
     """Ideogram v4 accepts all fields."""
     config = IdeogramV4Config(
         prompt="Editorial packaging with crisp geometric typography.",
         expansion_model="Large",
-        image_size={"width": 1920, "height": 1080},
+        image_size={"width": 1920, "height": 1088},
         rendering_speed="QUALITY",
         acceleration="high",
         num_images=4,
@@ -46,7 +47,7 @@ def test_ideogram_v4_accepts_all_fields() -> None:
     assert config.model_dump() == {
         "prompt": "Editorial packaging with crisp geometric typography.",
         "expansion_model": "Large",
-        "image_size": {"width": 1920, "height": 1080},
+        "image_size": {"width": 1920, "height": 1088},
         "rendering_speed": "QUALITY",
         "acceleration": "high",
         "num_images": 4,

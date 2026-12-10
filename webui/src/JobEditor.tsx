@@ -6,6 +6,7 @@ import { parameterErrors, type JobDraft } from './useJobDraft'
 import { Button } from './ui/Button'
 import { TextField } from './ui/Controls'
 import { ModelName } from './ModelName'
+import { IssueLine } from './IssueLine'
 
 type Props = { draft: JobDraft; headingRef?: Ref<HTMLHeadingElement>; onGenerate: () => void; source?: string }
 
@@ -54,7 +55,7 @@ export function JobEditor({ draft, headingRef, onGenerate, source }: Props) {
       </div>
       <footer className="editor-actions">
         {messages && <div className="editor-messages">
-          {unplaced.length > 0 && <div className="ui-error ui-message" role="alert">{unplaced.map((issue, index) => <p key={index}>{issue.location?.join('.')}{issue.location?.length ? ': ' : ''}{issue.message}</p>)}</div>}
+          {unplaced.length > 0 && <div className="ui-error ui-message" role="alert">{unplaced.map((issue, index) => <IssueLine key={index} issue={issue} />)}</div>}
           {error && <p className="ui-error ui-message" role="alert">{error}</p>}
           {notice && <p className="ui-notice ui-message" role="status">{notice}</p>}
         </div>}

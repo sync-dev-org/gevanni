@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from gevanni.core.providers._fal_gpt_image import GptImage2EditConfig, ImageSize
+from gevanni.core.providers._fal_gpt_image import GptImage2EditConfig
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -89,7 +89,6 @@ def test_gpt_image_2_edit_config_accepts_image_size_object() -> None:
         image_urls=["https://example.com/input.png"],
         image_size={"width": 1280, "height": 720},
     )
-    assert config.image_size == ImageSize(width=1280, height=720)
     assert config.model_dump()["image_size"] == {"width": 1280, "height": 720}
 
 

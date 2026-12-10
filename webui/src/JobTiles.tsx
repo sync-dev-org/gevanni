@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { thumbnailUrl } from './api'
 import { formatDateTime } from './i18n/format'
+import { Selectable, type Selection } from './HistorySelection'
 import { ModelName } from './ModelName'
 import { jobPath } from './routes'
 import { statusTone, useStatusLabel } from './status'
@@ -46,18 +47,18 @@ function Thumbnail({ trial }: { trial: Trial }) {
 }
 
 // Every job across providers and models, newest first, each opening its result page (SP-GEVANNI-128).
-export function JobTiles({ trials }: { trials: Trial[] }) {
+export function JobTiles({ trials, selection }: { trials: Trial[]; selection?: Selection }) {
   return <ul className="job-grid">
     {trials.map(trial => {
       const model = trial.job?.app_id ?? trial.model ?? ''
       return <li key={trial.id}>
-        <Link className="job-tile" to={jobPath(trial.id)} data-trial-id={trial.id}>
+        <Selectable selection={selection} trial={trial}><Link className="job-tile" to={jobPath(trial.id)} data-trial-id={trial.id}>
           <Thumbnail trial={trial} />
           <span className="job-meta">
             <strong><ModelName id={model} /></strong>
             <span className="job-facts"><span>{trial.provider}</span>{trial.accepted_at && <time dateTime={trial.accepted_at}>{formatDateTime(trial.accepted_at)}</time>}</span>
           </span>
-        </Link>
+        </Link></Selectable>
       </li>
     })}
   </ul>

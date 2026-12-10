@@ -57,6 +57,7 @@ def range_violations():
 
 @pytest.mark.req("SP-GEVANNI-61")
 @pytest.mark.req("SP-GEVANNI-106")
+@pytest.mark.req("SP-GEVANNI-161")
 @pytest.mark.parametrize("app_id", MODELS)
 def test_migrated_model_schema_preserves_settings_and_endpoint_source_requirements(app_id):
     """Topazx settings remain; regular video requires a local or stored source."""
@@ -71,6 +72,8 @@ def test_migrated_model_schema_preserves_settings_and_endpoint_source_requiremen
     if contract["family"] == "video":
         expected["source_path"].pop("default")
         expected["source_path"]["anyOf"] = [path_options[0], STORED_INPUT_SCHEMA]
+        # SP-GEVANNI-165 declares the bitrate form the migrated rule checked.
+        expected["video_bitrate"]["anyOf"][0]["pattern"] = "^[0-9]+[km]$"
     else:
         expected["source_path"]["anyOf"] = [path_options[0], STORED_INPUT_SCHEMA, *path_options[1:]]
     parameters = parameters_for(app_id)
@@ -80,8 +83,9 @@ def test_migrated_model_schema_preserves_settings_and_endpoint_source_requiremen
             assert getattr(model, name) == field["default"], name
         if "default" in schema["properties"][name]:
             assert schema["properties"][name]["default"] == field["default"], name
+    # Main-control annotations preserve the migrated parameter validation contract.
     assert {
-        name: {key: value for key, value in field.items() if key != "default"}
+        name: {key: value for key, value in field.items() if key not in {"default", "ui"}}
         for name, field in schema["properties"].items()
     } == {
         name: {key: value for key, value in field.items() if key != "default"}
@@ -153,7 +157,7 @@ def test_bloom_creative_requires_every_grain_setting(missing):
         grain_size=1,
     )
     parameters.pop(missing)
-    with pytest.raises(ValidationError, match="when grain=true"):
+    with pytest.raises(ValidationError, match="required when grain is true"):
         TopazProvider.validate(Job(app_id="topaz/bloom-creative", parameters=parameters))
 
 

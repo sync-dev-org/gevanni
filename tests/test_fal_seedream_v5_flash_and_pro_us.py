@@ -89,7 +89,7 @@ def test_seedream_flash_and_pro_us_accept_generation_boundaries_and_options(app_
     """Seedream flash and pro us accept generation boundaries and options."""
     parameters = {
         **_parameters(app_id),
-        "image_size": {"width": 1, "height": 14142},
+        "image_size": {"width": 1024, "height": 1024},
         "num_images": 6,
         "output_format": "png",
         "watermark": True,

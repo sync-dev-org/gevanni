@@ -315,7 +315,7 @@ def test_kling_v4_rejects_more_than_eight_middle_frames(app_id: str) -> None:
 @pytest.mark.parametrize("app_id", REFERENCED_IDS)
 def test_kling_v4_rejects_more_than_three_video_elements(app_id: str) -> None:
     """Kling v4 rejects more than three video elements."""
-    with pytest.raises(ValidationError, match="video elements"):
+    with pytest.raises(ValidationError, match="At most 3 elements may have a video"):
         validate_parameters(
             app_id,
             {
@@ -347,7 +347,7 @@ def test_kling_v4_counts_keyframes_toward_ten_reference_images(app_id: str) -> N
     config = validate_parameters(app_id, parameters)
     assert config is not None
     assert len(config.image_urls) == 9
-    with pytest.raises(ValidationError, match="image reference"):
+    with pytest.raises(ValidationError, match="together allow at most 10 images"):
         validate_parameters(app_id, {**parameters, "image_urls": ["https://input.test/image"] * 10})
 
 
@@ -357,7 +357,7 @@ def test_kling_v4_counts_keyframes_toward_ten_reference_images(app_id: str) -> N
 )
 def test_kling_v4_counts_middle_and_end_frames_toward_reference_images(app_id: str) -> None:
     """Kling v4 counts middle and end frames toward reference images."""
-    with pytest.raises(ValidationError, match="image reference"):
+    with pytest.raises(ValidationError, match="together allow at most 10 images"):
         validate_parameters(
             app_id,
             {

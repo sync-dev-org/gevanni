@@ -82,7 +82,7 @@ depends_on = []
 
 [[modules]]
 path = "gevanni.core.parameters"
-depends_on = ["gevanni.core.inputs", "gevanni.core.models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.models"]
 
 [[modules]]
 path = "gevanni.core.providers"
@@ -90,31 +90,31 @@ depends_on = []
 
 [[modules]]
 path = "gevanni.core.providers._fal_bria"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_flux"
-depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_gemini_omni"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_gemini_tts"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_gpt_image"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_grok"
-depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_happy_horse"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_heygen"
@@ -122,22 +122,18 @@ depends_on = ["gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_hyper3d"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_ideogram"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_idol"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_iris"
-depends_on = ["gevanni.core.providers._fal_models"]
-
-[[modules]]
-path = "gevanni.core.providers._fal_kandinsky6"
 depends_on = ["gevanni.core.providers._fal_models"]
 
 [[modules]]
@@ -146,15 +142,15 @@ depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_kling_v3"
-depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_kling_v4"
-depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_kling_v4_image"
-depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_kotoba"
@@ -162,51 +158,51 @@ depends_on = ["gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_krea"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_ltx"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_luma"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_lyria"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_mai"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_meshy"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_minimax"
-depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_models"
-depends_on = ["gevanni.core.inputs", "gevanni.core.models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_mureka"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_nano_banana"
-depends_on = ["gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_other"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_pixverse"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_qwen_audio"
@@ -226,19 +222,19 @@ depends_on = ["gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_seedance"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_seedream"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_sonilo"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_topaz"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_veo3"
@@ -246,11 +242,11 @@ depends_on = ["gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_vidu"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_wan"
-depends_on = ["gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._google"
@@ -268,6 +264,7 @@ depends_on = [
 [[modules]]
 path = "gevanni.core.providers._openai"
 depends_on = [
+    "gevanni.core.errors",
     "gevanni.core.http",
     "gevanni.core.inputs",
     "gevanni.core.media",
@@ -309,7 +306,6 @@ depends_on = [
     "gevanni.core.providers._fal_ideogram",
     "gevanni.core.providers._fal_idol",
     "gevanni.core.providers._fal_iris",
-    "gevanni.core.providers._fal_kandinsky6",
     "gevanni.core.providers._fal_kling_o3",
     "gevanni.core.providers._fal_kling_v3",
     "gevanni.core.providers._fal_kling_v4",
@@ -388,11 +384,12 @@ depends_on = [
 
 [[modules]]
 path = "gevanni.core.providers.topaz.models"
-depends_on = ["gevanni.core.inputs", "gevanni.core.models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.models"]
 
 [[modules]]
 path = "gevanni.core.providers.vertex_ai"
 depends_on = [
+    "gevanni.core.errors",
     "gevanni.core.http",
     "gevanni.core.inputs",
     "gevanni.core.jobs",

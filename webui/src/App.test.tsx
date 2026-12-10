@@ -83,8 +83,29 @@ test('[SP-GEVANNI-88] choosing a provider\'s model from the Models screen loads 
   await screen.findByRole('textbox', { name: /^Input/ })
   expect(screen.queryByRole('textbox', { name: /^Prompt/ })).toBeNull()
   await openModel('gpt-6-luna')
+  await userEvent.click(await screen.findByRole('button', { name: /^Additional Settings/ }))
   await screen.findByRole('button', { name: 'Add Questions' })
   expect(screen.queryByRole('combobox', { name: 'Questions format' })).toBeNull()
+})
+
+test('[SP-GEVANNI-165] a validation failure the form cannot place beside a field names a matrix cell’s field the way the job JSON writes it', async () => {
+  const unnamed = 'The job could not be checked against the model.'
+  const api = mockApi([], url => url.endsWith('/jobs/validate') ? json({ error: { type: 'job_validation', issues: [
+    { location: ['cells', 1, 'num_images'], message: 'Input should be less than or equal to 6' },
+    { location: null, message: unnamed },
+  ] } }, 422) : undefined)
+  const user = userEvent.setup()
+  renderAt(imageModelPath)
+  await user.type(await screen.findByRole('textbox', { name: /^Prompt/ }), 'A bird')
+  await user.click(screen.getByRole('textbox', { name: 'Matrix axes (JSON)' }))
+  await user.paste('{"mode": "cartesian", "axes": [{"field": "num_images", "values": [1, 8]}]}')
+  await user.click(screen.getByRole('button', { name: 'Generate' }))
+  const unplaced = (await screen.findByText(unnamed)).closest<HTMLElement>('[role="alert"]')!
+  expect([...unplaced.querySelectorAll('p')].map(line => line.textContent)).toEqual([
+    'cells[1].num_images: Input should be less than or equal to 6',
+    unnamed,
+  ])
+  expect(JSON.parse(String(api.mock.calls.find(([url]) => String(url).endsWith('/jobs/validate'))?.[1]?.body)).matrix_axes.axes[0].values).toEqual([1, 8])
 })
 
 test('[SP-GEVANNI-90] a validated generation is submitted once and appears at the top with its settings', async () => {
@@ -266,6 +287,7 @@ test('[SP-GEVANNI-88] clearing an optional image list omits it from both validat
   renderAt(imageModelPath)
   const prompt = await screen.findByRole('textbox', { name: /^Prompt/ })
   await userEvent.type(prompt, 'A bird')
+  await userEvent.click(screen.getByRole('button', { name: /^Additional Settings/ }))
   await userEvent.click(screen.getByRole('button', { name: 'Add Images' }))
   const images = screen.getByText('Images', { selector: 'legend' }).closest('fieldset')!
   await userEvent.click(within(images).getByRole('button', { name: 'Remove item 1' }))

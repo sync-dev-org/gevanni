@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import math
 from typing import Annotated, ClassVar, Literal, Self
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.providers._fal_models import FalModel
+
+_MP3_BITRATES = (32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
 
 
 class ElevenLabsSoundEffectsV3Config(FalModel):
@@ -15,6 +19,7 @@ class ElevenLabsSoundEffectsV3Config(FalModel):
         ...,
         max_length=450,
         description="The text describing the sound effect to generate",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     enable_safety_checker: bool = Field(
         default=True,
@@ -77,6 +82,7 @@ class FlashvsrPlusConfig(FalModel):
         examples=[
             "https://storage.googleapis.com/falserverless/example_inputs/birefnet-video-input.mp4"
         ],
+        json_schema_extra={"ui": {"important": True}},
     )
     upscale_factor: float = Field(
         default=2,
@@ -145,13 +151,15 @@ class MarigoldV2ImageSize(FalModel):
     width: int = Field(
         default=512,
         gt=0,
-        le=14142,
+        le=2048,
+        multiple_of=16,
         description="The width of the generated image.",
     )
     height: int = Field(
         default=512,
         gt=0,
-        le=14142,
+        le=2048,
+        multiple_of=16,
         description="The height of the generated image.",
     )
 
@@ -191,6 +199,20 @@ class MarigoldV2Config(FalModel):
         description="Authorized callers may set false to request relaxed screening.",
     )
 
+    @model_validator(mode="after")
+    def validate_custom_aspect_ratio(self) -> Self:
+        size = self.image_size
+        if isinstance(size, MarigoldV2ImageSize) and not 1 / 16 <= size.width / size.height <= 16:
+            raise FieldRuleError(
+                "{0} and {1} give an aspect ratio of {width}:{height}, but it must be between "
+                "1:16 and 16:1. Change {0} or {1}.",
+                ("image_size", "width"),
+                ("image_size", "height"),
+                width=size.width // math.gcd(size.width, size.height),
+                height=size.height // math.gcd(size.width, size.height),
+            )
+        return self
+
 
 class _MireloSfx20Config(FalModel):
     seed_field: ClassVar[str | None] = "seed"
@@ -227,26 +249,30 @@ class _MireloSfx20AudioConfig(_MireloSfx20Config):
         if bitrate is None:
             return self
         if self.upload_audio_format in ("wav", "flac"):
-            raise ValueError("upload_audio_bitrate_kbps requires mp3 or aac upload_audio_format")
-        if self.upload_audio_format == "mp3" and bitrate not in (
-            32,
-            40,
-            48,
-            56,
-            64,
-            80,
-            96,
-            112,
-            128,
-            160,
-            192,
-            224,
-            256,
-            320,
-        ):
-            raise ValueError("upload_audio_bitrate_kbps must be a supported mp3 constant bitrate")
+            raise FieldRuleError(
+                '{0} requires {1} "mp3" or "aac", but {1} is "{format}". '
+                'Set {1} to "mp3" or "aac", or leave {0} empty.',
+                "upload_audio_bitrate_kbps",
+                "upload_audio_format",
+                format=self.upload_audio_format,
+            )
+        if self.upload_audio_format == "mp3" and bitrate not in _MP3_BITRATES:
+            raise FieldRuleError(
+                '{0} {bitrate} is not a constant bitrate of {1} "mp3". '
+                "Choose one of {choices} for {0}, or choose another {1}.",
+                "upload_audio_bitrate_kbps",
+                "upload_audio_format",
+                bitrate=bitrate,
+                choices=", ".join(map(str, _MP3_BITRATES)),
+            )
         if self.upload_audio_format == "aac" and bitrate > 256:
-            raise ValueError("upload_audio_bitrate_kbps must be at most 256 for aac")
+            raise FieldRuleError(
+                '{0} must be at most 256 when {1} is "aac", but it is {bitrate}. '
+                "Set {0} to 256 or less, or choose another {1}.",
+                "upload_audio_bitrate_kbps",
+                "upload_audio_format",
+                bitrate=bitrate,
+            )
         return self
 
 
@@ -257,11 +283,13 @@ class MireloSfx20TextToAudioConfig(_MireloSfx20AudioConfig):
         min_length=1,
         max_length=2000,
         description="What the sound effect should sound like",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     negative_prompt: str | None = Field(
         default=None,
         max_length=1000,
         description="Sounds to keep out of the result",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     duration: float = Field(
         default=30,
@@ -290,11 +318,13 @@ class MireloSfx20VideoToVideoConfig(_MireloSfx20Config):
             "Optional text guiding the soundtrack. Name sounds the picture does not show, "
             "such as off-screen sounds or an ambience bed, to have them worked into it."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     negative_prompt: str | None = Field(
         default=None,
         max_length=1000,
         description="Sounds to keep out of the result, as a short comma-separated list.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     preserve_speech: bool = Field(
         default=True,
@@ -352,6 +382,7 @@ class Mischief1ImageToVideoConfig(FalModel):
         min_length=1,
         max_length=2000,
         description="What happens in the video. Long, specific prompts steer WAN best.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_url: str = Field(
         ...,
@@ -367,6 +398,7 @@ class Mischief1ImageToVideoConfig(FalModel):
     resolution: Literal["480p", "720p"] = Field(
         default="720p",
         description="480p = 832x480, 720p = 1280x720 (landscape, 16 fps).",
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal[3, 5] = Field(
         default=5,
@@ -376,6 +408,7 @@ class Mischief1ImageToVideoConfig(FalModel):
             "5 s -> 81 frames (5.0625 s). Billing follows the requested seconds, not the "
             "slightly longer rendered clip."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     seed: int | None = Field(
         default=None,
@@ -409,6 +442,7 @@ class _MogeBaseConfig(FalModel):
     image_url: str = Field(
         default="https://storage.googleapis.com/falserverless/example_inputs/dog.png",
         description="Input RGB image to estimate geometry (point map, depth, normals) for.",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution_level: int = Field(
         default=9,
@@ -527,6 +561,7 @@ class MossImageConfig(FalModel):
             "Text prompt for image generation. Supports natural language, tag sequences, "
             "and JSON layouts."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     negative_prompt: str = Field(
         default="",
@@ -535,6 +570,7 @@ class MossImageConfig(FalModel):
             "Negative prompt. When empty, guidance uses transformer layer skipping "
             "for the negative branch."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     enable_prompt_expansion: bool = Field(
         default=True,
@@ -543,6 +579,7 @@ class MossImageConfig(FalModel):
             "requested visible text and uses the selected image dimensions. If "
             "enhancement is unavailable, uses the original prompt."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_size: MossImageSizePreset | MossImageSize = Field(
         default="square_hd",
@@ -550,6 +587,7 @@ class MossImageConfig(FalModel):
             "Output image size. Width and height are rounded to multiples of 16 "
             "between 512 and 2048 pixels."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     num_inference_steps: int = Field(
         default=50,
@@ -601,16 +639,19 @@ class MotionToCodeConfig(FalModel):
             "What to build, or what to change from the reference. Without a video, "
             "MiniMax H3 Max first animates it as a reference clip."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     video_url: str | None = Field(
         default=None,
         description="Reference video to recreate, up to 15 s. Flat motion design works best.",
+        json_schema_extra={"ui": {"important": True}},
     )
     image_url: str | None = Field(
         default=None,
         description=(
             "Reference image: MiniMax H3 Max animates it, and the clip is rebuilt as code."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     audio_url: str | None = Field(
         default=None,
@@ -618,12 +659,14 @@ class MotionToCodeConfig(FalModel):
             "Soundtrack for the loop, up to 15 MB. With a prompt or an image, MiniMax H3 Max "
             "makes its clip to this sound. Without it, the reference's own sound is kept."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: float = Field(
         default=6,
         ge=1,
         le=15,
         description="Loop length in seconds. Ignored with a video, which sets it.",
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = Field(
         default="16:9",
@@ -640,9 +683,9 @@ class MotionToCodeConfig(FalModel):
     @model_validator(mode="after")
     def validate_reference_inputs(self) -> Self:
         if self.video_url and self.image_url:
-            raise ValueError("video_url and image_url are mutually exclusive")
+            raise FieldRuleError.conflict("video_url", "image_url")
         if not (self.prompt or self.video_url or self.image_url):
-            raise ValueError("At least one of prompt, video_url, or image_url is required")
+            raise FieldRuleError.one_of("prompt", "video_url", "image_url")
         return self
 
 
@@ -664,6 +707,7 @@ class MuseImageBaseConfig(FalModel):
         ...,
         min_length=1,
         description="The text prompt used to generate or edit the image.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     aspect_ratio: MuseImageAspectRatio | None = Field(
         default=None,
@@ -676,6 +720,7 @@ class MuseImageBaseConfig(FalModel):
             "the same 1920x1200 image. If omitted, Muse chooses the output dimensions "
             "automatically."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     num_images: int = Field(
         default=1,
@@ -695,14 +740,18 @@ class MuseImageBaseConfig(FalModel):
         ),
     )
 
-    @field_validator("aspect_ratio")
-    @classmethod
-    def validate_aspect_ratio(cls, value: str | None) -> str | None:
-        if value is not None:
-            width, height = map(int, value.split(":"))
+    @model_validator(mode="after")
+    def validate_aspect_ratio(self) -> Self:
+        if self.aspect_ratio is not None:
+            width, height = map(int, self.aspect_ratio.split(":"))
             if width > 16 * height or height > 16 * width:
-                raise ValueError("aspect_ratio must be between 1:16 and 16:1")
-        return value
+                raise FieldRuleError(
+                    '{0} is "{value}", but the ratio must be between 1:16 and 16:1. '
+                    "Write a ratio within that range in {0}.",
+                    "aspect_ratio",
+                    value=self.aspect_ratio,
+                )
+        return self
 
 
 class MuseImageTextToImageConfig(MuseImageBaseConfig):
@@ -1067,12 +1116,18 @@ class VeedDubbingConfig(FalModel):
         ),
     )
 
-    @field_validator("keyterms")
-    @classmethod
-    def validate_keyterm_word_count(cls, value: list[str]) -> list[str]:
-        if any(len(term.split()) > 5 for term in value):
-            raise ValueError("Each keyterm must contain at most 5 words")
-        return value
+    @model_validator(mode="after")
+    def validate_keyterm_word_count(self) -> Self:
+        for index, term in enumerate(self.keyterms):
+            words = len(term.split())
+            if words > 5:
+                raise FieldRuleError(
+                    "{0} has {words} words, but each term may have at most 5 words. "
+                    "Shorten {0}, or split it into shorter terms.",
+                    ("keyterms", index),
+                    words=words,
+                )
+        return self
 
 
 class VeedDubbingProConfig(VeedDubbingConfig):
@@ -1116,6 +1171,7 @@ class Vggt1bConfig(FalModel):
             "Pillow decodes. Images are padded to a square and resized so the longest "
             "side is 518 pixels."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     video_url: str | None = Field(
         default=None,
@@ -1218,10 +1274,12 @@ class VirtualTryOnConfig(FalModel):
     person_image_url: str = Field(
         ...,
         description="The URL of the image of the person trying on the product.",
+        json_schema_extra={"ui": {"important": True}},
     )
     product_image_url: str = Field(
         ...,
         description="The URL of the product image to try on.",
+        json_schema_extra={"ui": {"important": True}},
     )
     num_images: int = Field(
         default=1,

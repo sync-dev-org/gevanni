@@ -664,6 +664,7 @@ class SeedTtsV3Config(FalModel):
         min_length=1,
         max_length=10000,
         description="The text to synthesize into speech.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     voice: SeedTtsV3Voice = Field(
         default="stokie_en",
@@ -685,6 +686,7 @@ class SeedTtsV3Config(FalModel):
             "Optional natural-language instruction that steers the delivery (tone, emotion, "
             "pace), e.g. 'Warm and natural'. It is not spoken aloud."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     speed: float = Field(
         default=1,

@@ -6,13 +6,13 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.providers._fal_models import FalModel
 
 
-class IdolConfig(FalModel):
+class _IdolCommon(FalModel):
     seed_field: ClassVar[str | None] = "seed"
 
-    app_id: ClassVar[str] = "speridlabs/idol"
     image_url: str = Field(
         ...,
         description="URL of the image of a single object to convert into a 3D Gaussian splat.",
@@ -54,7 +54,20 @@ class IdolConfig(FalModel):
     )
 
 
-class IdolMaxConfig(IdolConfig):
+class IdolConfig(_IdolCommon):
+    app_id: ClassVar[str] = "speridlabs/idol"
+    # fal's OpenAPI for speridlabs/idol publishes this (taken 2026-12-10); Idol Max does not.
+    enable_splat_glb: bool = Field(
+        default=False,
+        description=(
+            "Also return the Gaussian splat as a signed GLB using KHR_gaussian_splatting "
+            "(`model_splat_glb`). Requires a viewer supporting that extension to render "
+            "splats; other viewers show colored points."
+        ),
+    )
+
+
+class IdolMaxConfig(_IdolCommon):
     app_id: ClassVar[str] = "speridlabs/idol/max"
     image_url: str = Field(
         ...,
@@ -67,6 +80,7 @@ class IdolMaxConfig(IdolConfig):
             "retexture of the preprocessed image; the base color is not changed. Adds "
             "typically 20 seconds to 2 minutes."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     rig: bool = Field(
         default=False,
@@ -77,6 +91,7 @@ class IdolMaxConfig(IdolConfig):
             "chests get an unusable skeleton. Adds about 15 seconds (about 60 more on a "
             "runner's first such request, which loads the model)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     animations: list[Literal["walk", "run", "jump", "idle"]] = Field(
         default=[],
@@ -109,5 +124,9 @@ class IdolMaxConfig(IdolConfig):
     @model_validator(mode="after")
     def validate_animation_rig(self) -> Self:
         if self.animations and not self.rig:
-            raise ValueError("animations require rig to be true")
+            raise FieldRuleError(
+                "{0} require {1} to be true. Set {1} to true, or leave {0} empty.",
+                "animations",
+                "rig",
+            )
         return self

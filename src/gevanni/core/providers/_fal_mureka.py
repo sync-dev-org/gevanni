@@ -6,6 +6,7 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.providers._fal_models import FalModel
 
 
@@ -29,6 +30,7 @@ class MurekaInstrumentalConfig(_MurekaBaseConfig):
             "Description of the desired instrumental. "
             "Provide exactly one of prompt or instrumental_id."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     instrumental_id: str | None = Field(
         default=None,
@@ -37,12 +39,13 @@ class MurekaInstrumentalConfig(_MurekaBaseConfig):
             "Instrumental ID returned by /files/upload with purpose='instrumental'. "
             "Provide exactly one of instrumental_id or prompt."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_instrumental_source(self) -> Self:
         if (self.prompt is None) == (self.instrumental_id is None):
-            raise ValueError("provide exactly one of prompt or instrumental_id")
+            raise FieldRuleError.exactly_one_of("prompt", "instrumental_id")
         return self
 
 
@@ -57,6 +60,7 @@ class MurekaSongConfig(_MurekaBaseConfig):
             "Lyrics to sing, up to 5,000 characters. Provide this for lyrics-to-song "
             "generation; otherwise provide prompt for prompt-to-song generation."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     melody_id: str | None = Field(
         default=None,
@@ -112,6 +116,7 @@ class MurekaSongConfig(_MurekaBaseConfig):
             "lyrics is omitted, up to 2,000 characters. With lyrics, it acts as a "
             "music-style control and supports up to 1,024 characters."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     gender: Literal["female", "male"] | None = Field(
         default=None,
@@ -124,16 +129,22 @@ class MurekaSongConfig(_MurekaBaseConfig):
     @model_validator(mode="after")
     def validate_song_inputs(self) -> Self:
         if self.lyrics is None and self.prompt is None:
-            raise ValueError("prompt is required when lyrics is omitted")
+            raise FieldRuleError.one_of("prompt", "lyrics")
         if self.lyrics is not None:
             if self.prompt is not None and len(self.prompt) > 1024:
-                raise ValueError("prompt supports up to 1024 characters with lyrics")
+                raise FieldRuleError(
+                    "{0} allows at most 1024 characters when {1} is set, but it has {length}. "
+                    "Shorten {0}, or leave {1} empty.",
+                    "prompt",
+                    "lyrics",
+                    length=len(self.prompt),
+                )
             if self.styles is not None:
-                raise ValueError("styles cannot be used with lyrics")
-        if self.melody_id is not None and any(
-            value is not None for value in (self.prompt, self.reference_id, self.vocal_id)
-        ):
-            raise ValueError("melody_id cannot be combined with prompt, reference_id, or vocal_id")
+                raise FieldRuleError.conflict("styles", "lyrics")
+        if self.melody_id is not None:
+            for source in ("prompt", "reference_id", "vocal_id"):
+                if getattr(self, source) is not None:
+                    raise FieldRuleError.conflict("melody_id", source)
         return self
 
 
@@ -147,6 +158,7 @@ class MurekaSoundtrackConfig(_MurekaBaseConfig):
             "Video ID returned by /files/upload with purpose='soundtrack'. "
             "Provide exactly one of image_id or video_id."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     audio_start: int | None = Field(
         default=None,
@@ -163,6 +175,7 @@ class MurekaSoundtrackConfig(_MurekaBaseConfig):
         min_length=1,
         max_length=1024,
         description="Optional description of the desired soundtrack style and mood.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_id: str | None = Field(
         default=None,
@@ -171,6 +184,7 @@ class MurekaSoundtrackConfig(_MurekaBaseConfig):
             "Image ID returned by /files/upload with purpose='soundtrack'. "
             "Provide exactly one of image_id or video_id."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     audio_end: int | None = Field(
         default=None,
@@ -186,13 +200,19 @@ class MurekaSoundtrackConfig(_MurekaBaseConfig):
     @model_validator(mode="after")
     def validate_soundtrack_inputs(self) -> Self:
         if (self.image_id is None) == (self.video_id is None):
-            raise ValueError("provide exactly one of image_id or video_id")
+            raise FieldRuleError.exactly_one_of("image_id", "video_id")
         if (
             self.audio_start is not None
             and self.audio_end is not None
             and self.audio_end - self.audio_start < 3000
         ):
-            raise ValueError("audio_end - audio_start must be at least 3000 milliseconds")
+            raise FieldRuleError(
+                "{1} must be at least 3000 milliseconds after {0}, but it is {gap} "
+                "milliseconds after. Lower {0}, or raise {1}.",
+                "audio_start",
+                "audio_end",
+                gap=self.audio_end - self.audio_start,
+            )
         return self
 
 
@@ -217,7 +237,7 @@ class _MurekaSongSourceConfig(_MurekaBaseConfig):
     @model_validator(mode="after")
     def validate_song_source(self) -> Self:
         if (self.song_id is None) == (self.upload_audio_id is None):
-            raise ValueError("provide exactly one of song_id or upload_audio_id")
+            raise FieldRuleError.exactly_one_of("song_id", "upload_audio_id")
         return self
 
 
@@ -229,6 +249,7 @@ class MurekaTrackConfig(_MurekaSongSourceConfig):
         min_length=1,
         max_length=5000,
         description="Lyrics for a generated vocal track, up to 5,000 characters.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     generate_start: int | None = Field(
         default=None,
@@ -252,6 +273,7 @@ class MurekaTrackConfig(_MurekaSongSourceConfig):
         min_length=1,
         max_length=1024,
         description="Description of the track's music style and performance.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     generate_type: Literal[
         "Vocals",
@@ -269,27 +291,61 @@ class MurekaTrackConfig(_MurekaSongSourceConfig):
     ] = Field(
         ...,
         description="Type of music or vocal track to generate.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_track_inputs(self) -> Self:
-        if self.generate_end is not None and (
-            self.generate_start is None or self.generate_end <= self.generate_start
-        ):
-            raise ValueError("generate_end requires generate_start and must be greater than it")
+        if self.generate_end is not None:
+            if self.generate_start is None:
+                raise FieldRuleError.requires("generate_end", "generate_start")
+            if self.generate_end <= self.generate_start:
+                raise FieldRuleError(
+                    "{1} must be greater than {0}, but {1} is {end} and {0} is {start}. "
+                    "Raise {1}, or lower {0}.",
+                    "generate_start",
+                    "generate_end",
+                    end=self.generate_end,
+                    start=self.generate_start,
+                )
         if self.vocal_gender is not None and self.generate_type != "Vocals":
-            raise ValueError("vocal_gender is only valid when generate_type is Vocals")
+            raise FieldRuleError(
+                '{0} works only when {1} is "Vocals". Leave {0} empty, or set {1} to "Vocals".',
+                "vocal_gender",
+                "generate_type",
+            )
         return self
 
 
 class MurekaSongExtendConfig(_MurekaSongSourceConfig):
     app_id: ClassVar[str] = "mureka/v8/song/extend"
 
+    song_id: str | None = Field(
+        default=None,
+        min_length=1,
+        description=(
+            "Generated song ID from song_id in a /generate/song response. "
+            "Provide exactly one of song_id or upload_audio_id."
+        ),
+        json_schema_extra={"ui": {"important": True}},
+    )
+
+    upload_audio_id: str | None = Field(
+        default=None,
+        min_length=1,
+        description=(
+            "Audio ID returned by /files/upload with purpose='audio'. "
+            "Provide exactly one of song_id or upload_audio_id."
+        ),
+        json_schema_extra={"ui": {"important": True}},
+    )
+
     lyrics: str = Field(
         ...,
         min_length=1,
         max_length=3000,
         description="Lyrics for the extended section, up to 3,000 characters.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     extend_type: Literal["tail", "head"] = Field(
         default="tail",
@@ -299,11 +355,22 @@ class MurekaSongExtendConfig(_MurekaSongSourceConfig):
         ...,
         ge=0,
         description="Timestamp in milliseconds where extension begins.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
 class MurekaSongRemixConfig(_MurekaSongSourceConfig):
     app_id: ClassVar[str] = "mureka/v8/song/remix"
+
+    song_id: str | None = Field(
+        default=None,
+        min_length=1,
+        description=(
+            "Generated song ID from song_id in a /generate/song response. "
+            "Provide exactly one of song_id or upload_audio_id."
+        ),
+        json_schema_extra={"ui": {"important": True}},
+    )
 
     upload_audio_id: str | None = Field(
         default=None,
@@ -312,6 +379,7 @@ class MurekaSongRemixConfig(_MurekaSongSourceConfig):
             "Audio ID returned by /files/upload with purpose='remix'. "
             "Provide exactly one of song_id or upload_audio_id."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     prompt: str = Field(
         ...,
@@ -321,12 +389,14 @@ class MurekaSongRemixConfig(_MurekaSongSourceConfig):
             "Control the remix's genre, mood, instrumentation, and arrangement with a "
             "prompt, up to 1,024 characters."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     lyrics: str = Field(
         ...,
         min_length=1,
         max_length=5000,
         description="Complete lyrics for the remixed song, up to 5,000 characters.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
 
 
@@ -341,6 +411,7 @@ class MurekaFilesUploadConfig(FalModel):
             "(10,485,760 bytes) or smaller, except for purpose='soundtrack', which accepts "
             "videos up to 100 MB (104,857,600 bytes) and images up to 50 MB (52,428,800 bytes)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     purpose: Literal[
         "reference",
@@ -357,4 +428,5 @@ class MurekaFilesUploadConfig(FalModel):
             "Intended use of the uploaded file. "
             "The returned ID can only be used in parameters that accept this purpose."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )

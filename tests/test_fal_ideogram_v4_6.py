@@ -129,9 +129,9 @@ def test_v46_rejects_invalid_fields(app_id: str, field: str, value: object) -> N
                 "landscape_4_3",
                 "landscape_16_9",
                 {},
-                {"width": 1, "height": 14142},
-                {"width": 14142, "height": 1},
-                {"width": 257, "height": 4128},
+                {"width": 256, "height": 1536},
+                {"width": 4096, "height": 4096},
+                {"width": 1536, "height": 256},
             ],
         ),
     ],
@@ -146,10 +146,10 @@ def test_v46_accepts_enums_and_boundaries(app_id: str, field: str, values: list[
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize("app_id", APP_IDS)
 def test_v46_preserves_explicit_dimensions_for_each_quality(app_id: str) -> None:
-    """V46 preserves explicit dimensions for each quality."""
+    """V46 keeps an allowed size for each quality; fal refused 257x4128 with a 422 (2026-12-10)."""
     for quality in ["very_low", "low", "medium", "high"]:
-        result = config(app_id, quality=quality, image_size={"width": 14142, "height": 14142})
-        assert result.model_dump()["image_size"] == {"width": 14142, "height": 14142}
+        result = config(app_id, quality=quality, image_size={"width": 2048, "height": 2048})
+        assert result.model_dump()["image_size"] == {"width": 2048, "height": 2048}
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -193,8 +193,7 @@ def test_v46_edit_accepts_masked_and_localized_edits() -> None:
         BOX,
         {"x_min": 10, "y_min": 20, "x_max": 1546, "y_max": 276},
         {"x_min": 0, "y_min": 0, "x_max": 2048, "y_max": 2048},
-        {"x_min": 0, "y_min": 0, "x_max": 1, "y_max": 20000},
-        {"x_min": 0, "y_min": 0, "x_max": 20000, "y_max": 20000},
+        {"x_min": 0, "y_min": 0, "x_max": 256, "y_max": 1536},
     ]:
         assert (
             config(EDIT, edit_precision="high", context_window_box=box).model_dump()[

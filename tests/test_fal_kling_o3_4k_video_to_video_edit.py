@@ -103,7 +103,7 @@ def test_kling_o3_4k_video_to_video_edit_schema_preserves_4k_video_constraints()
                     f"https://example.com/ref-{index}https://input.test/.png" for index in range(4)
                 ],
             },
-            "Maximum 4 total",
+            "at most 4 references",
         ),
         (
             {

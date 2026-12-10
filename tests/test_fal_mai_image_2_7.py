@@ -92,14 +92,12 @@ def test_mai_image_2_7_accepts_image_size_presets(app_id: str, image_size: str) 
         {"width": 768, "height": 768},
         {"width": 2048, "height": 2048},
         {"width": 769, "height": 1025},
-        {"width": 1, "height": 1},
-        {"width": 14142, "height": 14142},
     ],
 )
 def test_mai_image_2_7_accepts_custom_sizes_without_rounding(
     app_id: str, image_size: dict[str, int]
 ) -> None:
-    """Mai image 2 7 accepts custom sizes without rounding."""
+    """Accepts custom sizes from 768 px, unrounded; fal refused smaller sides (2026-12-10)."""
     config = validate(app_id, {**parameters_for(app_id), "image_size": image_size})
     assert config.model_dump()["image_size"] == image_size
 
@@ -107,9 +105,9 @@ def test_mai_image_2_7_accepts_custom_sizes_without_rounding(
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize("app_id", APP_IDS)
 def test_mai_image_2_7_preserves_custom_size_defaults(app_id: str) -> None:
-    """Mai image 2 7 preserves custom size defaults."""
+    """Custom size defaults to 1024 px; fal refused a side under 768 with a 422 (2026-12-10)."""
     config = validate(app_id, {**parameters_for(app_id), "image_size": {}})
-    assert config.model_dump()["image_size"] == {"width": 512, "height": 512}
+    assert config.model_dump()["image_size"] == {"width": 1024, "height": 1024}
 
 
 @pytest.mark.req("SP-GEVANNI-59")

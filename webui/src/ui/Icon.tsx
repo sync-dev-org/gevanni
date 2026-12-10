@@ -9,8 +9,9 @@ const paths = {
   arrowLeft: 'm12 5-7 7 7 7M5 12h14', chevronRight: 'm9 6 6 6-6 6', warning: 'm12 3 10 18H2L12 3Zm0 5v6m0 3h.01',
   menu: 'M4 6h16M4 12h16M4 18h16', close: 'm6 6 12 12M18 6 6 18', list: 'M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1',
   settings: 'M4 7h16M4 17h16M8 4v6M16 14v6',
-  // gevanni's own: filmstrip has no icons for audio or a home screen.
+  // gevanni's own: filmstrip has no icons for audio, a home screen or a note that opens.
   audio: 'M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2', home: 'M3 11 12 4l9 7M5 9.5V20h5v-6h4v6h5V9.5',
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 11v5M12 7.5h.01',
 } as const
 export type IconName = keyof typeof paths
 export function Icon({ name, ...props }: SVGProps<SVGSVGElement> & { name: IconName }) {

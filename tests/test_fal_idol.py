@@ -49,6 +49,9 @@ def test_idol_endpoints_preserve_defaults_and_registered_parameter_types(app_id:
         defaults.update(
             enable_pbr=False, rig=False, animations=[], mesh_resolution=1024, enable_usdz=False
         )
+    else:
+        # Only speridlabs/idol publishes this switch in fal's OpenAPI (taken 2026-12-10).
+        defaults["enable_splat_glb"] = False
     assert app_id in SUPPORTED_APP_IDS
     assert config.model_dump() == defaults
     assert type(config) is config_class_for_app_id(app_id)

@@ -358,7 +358,7 @@ INVALID_TTS = [
     ({"turns": TURNS}, "speakers"),
     ({"speakers": SPEAKERS[:1], "turns": TURNS}, "speakers"),
     ({"speakers": [*SPEAKERS, {"name": "Sam", "voice": "Puck"}], "turns": TURNS}, "speakers"),
-    ({"speakers": [SPEAKERS[0], SPEAKERS[0]], "turns": TURNS}, "names"),
+    ({"speakers": [SPEAKERS[0], SPEAKERS[0]], "turns": TURNS}, "speakers[1].name"),
     ({"speakers": [{"name": "Joe"}, SPEAKERS[1]], "turns": TURNS}, "voice"),
     ({"speakers": SPEAKERS, "turns": [{"speaker": "Sam", "text": "hello"}]}, "speaker"),
     ({"speakers": SPEAKERS, "turns": []}, "turns"),

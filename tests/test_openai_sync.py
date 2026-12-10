@@ -669,4 +669,4 @@ def test_edit_model_without_input_images_says_images_are_needed():
     session = Session("openai", transport=httpx.MockTransport(lambda request: pytest.fail()))
     with pytest.raises(JobValidationError) as caught:
         session.validate(Job(app_id="gpt-image-2/edit", parameters={"prompt": "A robot"}))
-    assert any("needs input images" in issue.message for issue in caught.value.issues)
+    assert any("image or images is required" in issue.message for issue in caught.value.issues)

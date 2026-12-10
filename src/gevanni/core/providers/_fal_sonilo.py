@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import ClassVar, Literal
+import itertools
+from typing import ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.providers._fal_models import FalModel
 
 
@@ -31,6 +33,7 @@ class SoniloV11SfxSegment(BaseModel):
     prompt: str = Field(
         default="",
         description="SFX / foley description for this segment.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
 
 
@@ -44,6 +47,7 @@ class SoniloV11VideoToSoundEffectsConfig(FalModel):
             "The video to add sound to (public URL, or upload a file). The generated "
             "audio matches the video's length."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     prompt: str | None = Field(
         default=None,
@@ -51,6 +55,7 @@ class SoniloV11VideoToSoundEffectsConfig(FalModel):
             "Optional. Describe the kind of sound you want; it steers the generated "
             "audio for every scene. Leave empty to caption the video automatically."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     segments: list[SoniloV11SfxSegment] | None = Field(
         default=None,
@@ -76,7 +81,29 @@ class SoniloV11VideoToSoundEffectsConfig(FalModel):
             "Applies to the returned audio and video. When off (default), the result "
             "carries only the generated sound."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
+
+    @model_validator(mode="after")
+    def validate_contiguous_segments(self) -> Self:
+        segments = self.segments or []
+        if segments and segments[0].start != 0:
+            raise FieldRuleError(
+                "{0} is {start:g}, but the first segment must start at 0. Set {0} to 0.",
+                ("segments", 0, "start"),
+                start=segments[0].start,
+            )
+        for index, (segment, following) in enumerate(itertools.pairwise(segments)):
+            if segment.end != following.start:
+                raise FieldRuleError(
+                    "{0} is {end:g} and {1} is {start:g}, but each segment must end where "
+                    "the next one starts, without a gap or an overlap. Make {0} and {1} equal.",
+                    ("segments", index, "end"),
+                    ("segments", index + 1, "start"),
+                    end=segment.end,
+                    start=following.start,
+                )
+        return self
 
 
 class SoniloV11TextToMusicConfig(FalModel):
@@ -86,6 +113,7 @@ class SoniloV11TextToMusicConfig(FalModel):
     prompt: str = Field(
         ...,
         description="Text prompt describing the music to generate.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     duration: int = Field(
         default=90,
@@ -96,12 +124,14 @@ class SoniloV11TextToMusicConfig(FalModel):
             "(one billable unit per second per sample, rounded up; each sample under "
             "10s bills as 10s)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     num_samples: int = Field(
         default=1,
         ge=1,
         le=3,
         description="How many distinct music tracks to generate.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -112,6 +142,7 @@ class SoniloV11TextToSoundEffectsConfig(FalModel):
     prompt: str = Field(
         ...,
         description="Describe the sound you want to create.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     duration: float = Field(
         default=8.0,
@@ -138,6 +169,7 @@ class SoniloV11VideoToMusicConfig(FalModel):
         ge=1,
         le=3,
         description="How many distinct music tracks to generate for the video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     prompt: str | None = Field(
         default=None,
@@ -145,6 +177,7 @@ class SoniloV11VideoToMusicConfig(FalModel):
             "Optional text prompt steering the music style. If omitted, a prompt "
             "is generated automatically from the video."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     prompt_influence: float = Field(
         default=0.5,
@@ -186,12 +219,14 @@ class SoniloV11VideoToVideoMusicConfig(SoniloV11VideoToMusicConfig):
             "under speech). When off (default), the original soundtrack is dropped "
             "and the video carries only the generated music."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     num_samples: int = Field(
         default=1,
         ge=1,
         le=3,
         description="How many distinct scored videos to generate.",
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: float | None = Field(
         default=None,
@@ -217,4 +252,5 @@ class SoniloV11VideoToVideoSoundEffectsConfig(SoniloV11VideoToSoundEffectsConfig
             "Applies to the returned audio and video. When off (default), the result "
             "carries only the generated sound."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )

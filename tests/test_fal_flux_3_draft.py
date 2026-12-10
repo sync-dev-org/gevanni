@@ -141,8 +141,14 @@ def test_drafts_reject_unsupported_fields_and_values(route: str, field: str, val
             "keyframes",
         ),
         ([{"image_url": "https://example.com/a.png", "frame_index": -1}], "frame_index"),
-        ([{"image_url": "https://example.com/a.png", "frame_index": 121}], "duration \\* 24"),
-        ([{"image_url": "https://example.com/a.png", "frame_index": 0}] * 2, "unique"),
+        (
+            [{"image_url": "https://example.com/a.png", "frame_index": 121}],
+            "the last frame of a duration",
+        ),
+        (
+            [{"image_url": "https://example.com/a.png", "frame_index": 0}] * 2,
+            "each value may appear only once",
+        ),
         ([{"frame_index": 0}], "image_url"),
         ([{"image_url": "https://example.com/a.png"}], "frame_index"),
     ],

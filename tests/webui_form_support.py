@@ -118,9 +118,19 @@ INPUT_EXAMPLES = [
     ),
     (
         ("fal",),
-        ("google/nano-banana-2.1/edit",),
+        (
+            "google/nano-banana-2.1/edit",
+            "fal-ai/nano-banana-2/edit",
+            "fal-ai/gemini-3.1-flash-image-preview/edit",
+        ),
         {"image_urls": ["https://input.test/media.png"]},
         "Editing needs at least one image, video, or PDF input.",
+    ),
+    (
+        ("fal",),
+        ("minimax/h3-max/reference-to-video",),
+        {"reference_image_urls": ["https://input.test/media.png"]},
+        "Reference-to-video needs a reference; fal's backend refused none with a 422 (2026-12-10).",
     ),
     (
         ("fal",),

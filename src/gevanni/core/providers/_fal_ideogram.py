@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, ClassVar, Literal
+import math
+from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.providers._fal_models import FalModel
 
 IdeogramV4ImageSizePreset = Literal[
@@ -33,6 +35,42 @@ class IdeogramV4ImageSize(FalModel):
     )
 
 
+# The custom size fal's page states for Ideogram 4 and its LoRA endpoint.
+class IdeogramV4StandardImageSize(FalModel):
+    width: int = Field(
+        default=512,
+        ge=512,
+        le=3840,
+        multiple_of=16,
+        description="The width of the generated image.",
+    )
+    height: int = Field(
+        default=512,
+        ge=512,
+        le=3840,
+        multiple_of=16,
+        description="The height of the generated image.",
+    )
+
+
+# The custom size fal's page states for Ideogram 4 Fast and Instant.
+class IdeogramV4FastImageSize(FalModel):
+    width: int = Field(
+        default=512,
+        ge=512,
+        le=2048,
+        multiple_of=16,
+        description="The width of the generated image.",
+    )
+    height: int = Field(
+        default=512,
+        ge=512,
+        le=2048,
+        multiple_of=16,
+        description="The height of the generated image.",
+    )
+
+
 class IdeogramV4Config(FalModel):
     seed_field: ClassVar[str | None] = "seed"
 
@@ -40,6 +78,7 @@ class IdeogramV4Config(FalModel):
     prompt: str = Field(
         ...,
         description="The prompt to generate an image from.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     expansion_model: Literal["None", "Medium", "Large"] = Field(
         default="Medium",
@@ -48,14 +87,17 @@ class IdeogramV4Config(FalModel):
             "its fee; 'Medium' is fast; 'Large' uses Ideogram's Magic Prompt for the "
             "highest quality."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
-    image_size: IdeogramV4ImageSizePreset | IdeogramV4ImageSize = Field(
+    image_size: IdeogramV4ImageSizePreset | IdeogramV4StandardImageSize = Field(
         default="square_hd",
         description="The resolution of the generated image.",
+        json_schema_extra={"ui": {"important": True}},
     )
     rendering_speed: Literal["TURBO", "BALANCED", "QUALITY"] = Field(
         default="BALANCED",
         description="The rendering speed to use. Faster speeds use fewer denoising steps.",
+        json_schema_extra={"ui": {"important": True}},
     )
     acceleration: Literal["none", "low", "regular", "high"] = Field(
         default="none",
@@ -88,6 +130,25 @@ class IdeogramV4Config(FalModel):
     )
 
 
+class IdeogramV46ImageSize(FalModel):
+    """A custom size; fal's backend refused others with a 422 (called directly, 2026-12-10)."""
+
+    width: int = Field(
+        default=512,
+        ge=256,
+        le=4096,
+        multiple_of=32,
+        description="The width of the generated image.",
+    )
+    height: int = Field(
+        default=512,
+        ge=256,
+        le=4096,
+        multiple_of=32,
+        description="The height of the generated image.",
+    )
+
+
 class IdeogramV46ContextWindowBox(FalModel):
     x_min: int = Field(..., ge=0, description="Left edge in source pixels (inclusive).")
     y_min: int = Field(..., ge=0, description="Top edge in source pixels (inclusive).")
@@ -99,9 +160,13 @@ class _IdeogramV46BaseConfig(FalModel):
     seed_field: ClassVar[str | None] = "seed"
 
     prompt: str = Field(
-        ..., min_length=1, max_length=10000, description="The generation or editing prompt."
+        ...,
+        min_length=1,
+        max_length=10000,
+        description="The generation or editing prompt.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
-    image_size: IdeogramV4ImageSize | Literal["auto"] | IdeogramV4ImageSizePreset = Field(
+    image_size: IdeogramV46ImageSize | Literal["auto"] | IdeogramV4ImageSizePreset = Field(
         default="auto",
         description=(
             "Output size. auto lets the model pick a size of about 2K. Named presets use "
@@ -109,6 +174,7 @@ class _IdeogramV46BaseConfig(FalModel):
             "multiples of 32, at most 4096 per side, with an aspect ratio within 1:6 and 6:1. "
             "Outputs larger than 2048x2048 in area are billed at the 4K price."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     quality: Literal["very_low", "low", "medium", "high"] = Field(
         default="medium",
@@ -116,6 +182,7 @@ class _IdeogramV46BaseConfig(FalModel):
             "Text-to-image quality. very_low renders at most 2K, so it rejects an explicit "
             "image_size larger than 2048x2048 in area."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     background: Literal["transparent", "opaque"] | None = Field(
         default=None,
@@ -132,6 +199,35 @@ class _IdeogramV46BaseConfig(FalModel):
     enable_safety_checker: bool = Field(
         default=True, description="Authorized callers may set false to request relaxed screening."
     )
+
+    @model_validator(mode="after")
+    def validate_custom_aspect_ratio(self) -> Self:
+        # On the model, not the size, so the union's other members add no issues.
+        size = self.image_size
+        if (
+            self.quality == "very_low"
+            and isinstance(size, IdeogramV46ImageSize)
+            and size.width * size.height > 4194304
+        ):
+            raise FieldRuleError(
+                '{0} "very_low" takes a custom {1} of at most 4194304 pixels, but it is {area}. '
+                "Choose another {0}, or make {1} smaller.",
+                "quality",
+                "image_size",
+                area=size.width * size.height,
+            )
+        if isinstance(size, IdeogramV46ImageSize) and max(size.width, size.height) > 6 * min(
+            size.width, size.height
+        ):
+            divisor = math.gcd(size.width, size.height)
+            raise FieldRuleError(
+                "{0} and {1} give an aspect ratio of {ratio}, but it must be within 1:6 and "
+                "6:1. Change {0} or {1}.",
+                ("image_size", "width"),
+                ("image_size", "height"),
+                ratio=f"{size.width // divisor}:{size.height // divisor}",
+            )
+        return self
 
 
 class IdeogramV46Config(_IdeogramV46BaseConfig):
@@ -151,6 +247,7 @@ class IdeogramV46EditConfig(_IdeogramV46BaseConfig):
             "Up to four references plus the primary source, or three references plus the "
             "primary source and mask."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     mask_url: str | None = Field(
         default=None,
@@ -165,6 +262,7 @@ class IdeogramV46EditConfig(_IdeogramV46BaseConfig):
             "regular uses Generate; high uses Precise Edit with unchanged-pixel restoration. "
             "Both always prepare structured edit instructions."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     context_window: Literal["none", "auto"] = Field(
         default="none",
@@ -187,9 +285,11 @@ class IdeogramV46EditConfig(_IdeogramV46BaseConfig):
         ),
     )
     quality: Literal["very_low", "low", "medium", "high"] = Field(
-        default="medium", description="Quality tier for either edit precision. Defaults to medium."
+        default="medium",
+        description="Quality tier for either edit precision. Defaults to medium.",
+        json_schema_extra={"ui": {"important": True}},
     )
-    image_size: IdeogramV4ImageSize | Literal["auto"] | IdeogramV4ImageSizePreset = Field(
+    image_size: IdeogramV46ImageSize | Literal["auto"] | IdeogramV4ImageSizePreset = Field(
         default="auto",
         description=(
             "auto preserves source geometry. Only unmasked regular edits accept named presets "
@@ -198,6 +298,7 @@ class IdeogramV46EditConfig(_IdeogramV46BaseConfig):
             "presets use standard fal dimensions. Outputs larger than 2048x2048 in area are "
             "billed at the 4K price."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     background: Literal["transparent", "opaque"] | None = Field(
         default=None,
@@ -210,18 +311,68 @@ class IdeogramV46EditConfig(_IdeogramV46BaseConfig):
     @model_validator(mode="after")
     def validate_edit_options(self) -> IdeogramV46EditConfig:
         if self.mask_url is not None and len(self.reference_image_urls or []) > 3:
-            raise ValueError("reference_image_urls allows at most three references with mask_url")
+            raise FieldRuleError(
+                "{0} allows at most 3 images when {1} is set, but it has {count}. "
+                "Remove images from {0}, or leave {1} empty.",
+                "reference_image_urls",
+                "mask_url",
+                count=len(self.reference_image_urls or []),
+            )
         if self.context_window == "auto":
             if self.mask_url is None:
-                raise ValueError("context_window auto requires mask_url")
+                raise FieldRuleError(
+                    '{0} "auto" requires {1}. Write a value in {1}, or choose another {0}.',
+                    "context_window",
+                    "mask_url",
+                )
             if self.context_window_box is not None:
-                raise ValueError("context_window_box cannot be combined with context_window auto")
+                raise FieldRuleError(
+                    '{0} cannot be combined with {1} "auto". '
+                    "Leave {0} empty, or choose another {1}.",
+                    "context_window_box",
+                    "context_window",
+                )
         if self.image_size != "auto" and (
             self.mask_url is not None or self.edit_precision != "regular"
         ):
-            raise ValueError("image_size must be auto except for unmasked regular edits")
+            raise FieldRuleError(
+                '{0} must be "auto" when {1} is set or {2} is not "regular". '
+                'Set {0} to "auto", or leave {1} empty and set {2} to "regular".',
+                "image_size",
+                "mask_url",
+                "edit_precision",
+            )
         if self.background is not None and self.edit_precision != "regular":
-            raise ValueError("background is supported only for regular edits")
+            raise FieldRuleError(
+                '{0} works only when {1} is "regular". Leave {0} empty, or set {1} to "regular".',
+                "background",
+                "edit_precision",
+            )
+        return self
+
+    @model_validator(mode="after")
+    def validate_context_window_box(self) -> Self:
+        box = self.context_window_box
+        if box is None:
+            return self
+        width, height = box.x_max - box.x_min, box.y_max - box.y_min
+        problem = (
+            "each side must be at least 256 pixels"
+            if min(width, height) < 256
+            else "it may cover at most 4194304 pixels"
+            if width * height > 4194304
+            else "its aspect ratio must be within 1:6 and 6:1"
+            if max(width, height) > 6 * min(width, height)
+            else None
+        )
+        if problem:
+            raise FieldRuleError(
+                "{0} is {width}x{height} pixels, but {problem}. Change the edges of {0}.",
+                "context_window_box",
+                width=width,
+                height=height,
+                problem=problem,
+            )
         return self
 
 
@@ -232,6 +383,7 @@ class IdeogramV4InstantConfig(FalModel):
     prompt: str = Field(
         ...,
         description="The prompt to generate an image from.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     expansion_model: Literal["None", "Medium"] = Field(
         default="Medium",
@@ -239,10 +391,12 @@ class IdeogramV4InstantConfig(FalModel):
             "Which model expands the prompt. 'None' disables expansion; "
             "'Medium' uses the fast magic prompt model."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
-    image_size: IdeogramV4ImageSizePreset | IdeogramV4ImageSize = Field(
+    image_size: IdeogramV4ImageSizePreset | IdeogramV4FastImageSize = Field(
         default="square_hd",
         description="The resolution of the generated image.",
+        json_schema_extra={"ui": {"important": True}},
     )
     num_images: int = Field(
         default=1,
@@ -278,6 +432,7 @@ class IdeogramV4FastConfig(IdeogramV4InstantConfig):
     rendering_speed: Literal["TURBO", "BALANCED", "QUALITY"] = Field(
         default="BALANCED",
         description="The rendering speed to use. Faster speeds use fewer denoising steps.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -322,7 +477,10 @@ IdeogramV4LoRAWeights = Annotated[
 
 class IdeogramV4LoraConfig(_IdeogramV4StandardConfig):
     app_id: ClassVar[str] = "ideogram/v4/lora"
-    loras: IdeogramV4LoRAWeights = Field(default_factory=list)
+    loras: IdeogramV4LoRAWeights = Field(
+        default_factory=list,
+        json_schema_extra={"ui": {"important": True}},
+    )
 
 
 class IdeogramV4ImageToImageConfig(_IdeogramV4StandardConfig):
@@ -333,6 +491,7 @@ class IdeogramV4ImageToImageConfig(_IdeogramV4StandardConfig):
             "The output image size. Use 'auto' to match the input image size "
             "(capped at ~25MP, up to 8192px per side)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_url: str = Field(
         ...,
@@ -346,12 +505,16 @@ class IdeogramV4ImageToImageConfig(_IdeogramV4StandardConfig):
             "How much to transform the input image. 1.0 ignores the input image entirely; "
             "lower values stay closer to it."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
 class IdeogramV4ImageToImageLoraConfig(IdeogramV4ImageToImageConfig):
     app_id: ClassVar[str] = "ideogram/v4/image-to-image/lora"
-    loras: IdeogramV4LoRAWeights = Field(default_factory=list)
+    loras: IdeogramV4LoRAWeights = Field(
+        default_factory=list,
+        json_schema_extra={"ui": {"important": True}},
+    )
 
 
 class IdeogramV4TilingConfig(_IdeogramV4StandardConfig):
@@ -359,6 +522,7 @@ class IdeogramV4TilingConfig(_IdeogramV4StandardConfig):
     image_size: IdeogramV4ImageSizePreset | IdeogramV4ImageSize = Field(
         default="square_hd",
         description="The resolution of the generated seamlessly tileable image.",
+        json_schema_extra={"ui": {"important": True}},
     )
     image_url: str | None = Field(
         default=None,
@@ -366,6 +530,7 @@ class IdeogramV4TilingConfig(_IdeogramV4StandardConfig):
             "Optional URL of an image. When provided without `mask_url`, performs "
             "image-to-image tiling; with `mask_url`, performs inpainting tiling."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     mask_url: str | None = Field(
         default=None,
@@ -373,6 +538,7 @@ class IdeogramV4TilingConfig(_IdeogramV4StandardConfig):
             "Optional URL of a mask image for inpainting tiling. White regions are "
             "regenerated, black regions are preserved. Requires `image_url`."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     strength: float = Field(
         default=0.8,
@@ -388,12 +554,22 @@ class IdeogramV4TilingConfig(_IdeogramV4StandardConfig):
             "Tiling direction: 'both' (omnidirectional), 'horizontal' (left-right only), "
             "or 'vertical' (top-bottom only)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
+
+    @model_validator(mode="after")
+    def validate_mask_source(self) -> IdeogramV4TilingConfig:
+        if self.mask_url is not None and self.image_url is None:
+            raise FieldRuleError.requires("mask_url", "image_url")
+        return self
 
 
 class IdeogramV4TilingLoraConfig(IdeogramV4TilingConfig):
     app_id: ClassVar[str] = "ideogram/v4/tiling/lora"
-    loras: IdeogramV4LoRAWeights = Field(default_factory=list)
+    loras: IdeogramV4LoRAWeights = Field(
+        default_factory=list,
+        json_schema_extra={"ui": {"important": True}},
+    )
 
 
 class IdeogramVectorImageToVectorConfig(FalModel):
@@ -412,7 +588,11 @@ class IdeogramVectorTextToVectorConfig(FalModel):
 
     app_id: ClassVar[str] = "ideogram/vector/text-to-vector"
     prompt: str = Field(
-        ..., min_length=1, max_length=9500, description="A text description of the SVG to generate."
+        ...,
+        min_length=1,
+        max_length=9500,
+        description="A text description of the SVG to generate.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     quality: Literal["low", "medium", "high"] = Field(
         default="medium",

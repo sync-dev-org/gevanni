@@ -74,7 +74,7 @@ def test_kling_v3_pro_image_to_video_accepts_multi_prompt_and_elements() -> None
                 "multi_prompt": [{"prompt": "Second shot."}],
                 "start_image_url": "https://example.com/start.png",
             },
-            "not both",
+            "cannot be combined with multi_prompt",
         ),
         ({"prompt": "x" * 2501, "start_image_url": "https://example.com/start.png"}, "prompt"),
         (
@@ -134,7 +134,7 @@ def test_kling_v3_pro_image_to_video_accepts_multi_prompt_and_elements() -> None
                     }
                 ],
             },
-            "either image fields or video_url",
+            "takes images or a video, not both",
         ),
         (
             {
@@ -183,7 +183,7 @@ def test_kling_v3_pro_image_to_video_accepts_multi_prompt_and_elements() -> None
                     {"video_url": "https://example.com/clip-2.mp4"},
                 ],
             },
-            "one element with a video",
+            "At most 1 element may have a video",
         ),
     ],
 )

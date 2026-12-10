@@ -6,6 +6,7 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.providers._fal_models import FalModel
 
 BriaFibo2AspectRatio = Literal[
@@ -37,6 +38,7 @@ class BriaFibo2PromptObject(BaseModel):
     description: str | None = Field(
         default=None,
         description="A description of the object to be generated.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     location: str | None = Field(
         default=None,
@@ -178,6 +180,7 @@ class BriaFibo2Vgl(BaseModel):
     short_description: str | None = Field(
         default=None,
         description="A short description of the image to be generated.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     objects: list[BriaFibo2PromptObject] | None = Field(
         default=[],
@@ -226,6 +229,7 @@ class BriaFibo2VglEdit(BriaFibo2Vgl):
     edit_instruction: str | None = Field(
         default=None,
         description="The edit instruction for the image.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
 
 
@@ -254,6 +258,7 @@ class BriaFibo2EditConfig(BriaFibo2BaseConfig):
             "1-4 images to edit (files or URLs). The instruction refers to them as "
             "<image_1>, <image_2> and so on, in the order they are sent."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     instruction: str | None = Field(
         default=None,
@@ -263,6 +268,7 @@ class BriaFibo2EditConfig(BriaFibo2BaseConfig):
             "returned. With 'vgl', the change to make to it. 'prompt' is accepted as "
             "an alias."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     aspect_ratio: BriaFibo2AspectRatio | None = Field(
         default=None,
@@ -270,6 +276,7 @@ class BriaFibo2EditConfig(BriaFibo2BaseConfig):
             "Output aspect ratio, at about one megapixel. Left unset, the output keeps "
             "the ratio of the first image. A single image always keeps its own ratio."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     mask_url: str | None = Field(
         default=None,
@@ -293,9 +300,19 @@ class BriaFibo2EditConfig(BriaFibo2BaseConfig):
     @model_validator(mode="after")
     def validate_edit_inputs(self) -> Self:
         if self.mask_url is not None and len(self.image_urls) != 1:
-            raise ValueError("mask_url is supported only with a single image")
+            raise FieldRuleError(
+                "{0} works only with exactly one image in {1}, but {1} has {count}. "
+                "Keep one image in {1}, or leave {0} empty.",
+                "mask_url",
+                "image_urls",
+                count=len(self.image_urls),
+            )
         if self.vgl is not None and self.instruction is None and self.vgl.edit_instruction is None:
-            raise ValueError("vgl requires edit_instruction when instruction is omitted")
+            raise FieldRuleError(
+                "{1} is required when {0} is empty. Write a value in {0} or {1}.",
+                "instruction",
+                ("vgl", "edit_instruction"),
+            )
         return self
 
 
@@ -307,6 +324,7 @@ class BriaFibo2GenerateConfig(BriaFibo2BaseConfig):
             "What to generate, in free-form text. It is expanded into a VGL, which is "
             "returned. With 'vgl', the change to make to it."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     style: Literal["Kodak Film", "Hard Flash", "Hazy Dreamy", "Rough Realism"] | None = Field(
         default=None,
@@ -314,6 +332,7 @@ class BriaFibo2GenerateConfig(BriaFibo2BaseConfig):
             "A style for the generated image. Requires 'prompt'; not with 'image_url', "
             "'vgl' or 'negative_prompt'."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_url: str | None = Field(
         default=None,
@@ -333,6 +352,7 @@ class BriaFibo2GenerateConfig(BriaFibo2BaseConfig):
             "rendered. Accepts what a previous request returned. Not with 'image_url' "
             "or 'style'."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: BriaFibo2AspectRatio = Field(
         default="1:1",
@@ -341,6 +361,7 @@ class BriaFibo2GenerateConfig(BriaFibo2BaseConfig):
             "1:3, 1:4, 1:5, 2:1, 2:3, 3:1, 3:2, 3:4, 4:1, 4:3, 4:5, 5:1, 5:4, 9:16, "
             "9:21, 10:16, 16:9, 16:10, 21:9"
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["1K", "2K"] | None = Field(
         default=None,
@@ -351,17 +372,19 @@ class BriaFibo2GenerateConfig(BriaFibo2BaseConfig):
             "1:1 (2816x1584 at 16:9). The extra pass takes about three times as long "
             "as the image itself. 1MP and 4MP are accepted as the same two sizes."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_generation_modes(self) -> Self:
         if self.style is not None:
             if self.prompt is None:
-                raise ValueError("style requires prompt")
-            if self.image_url is not None or self.vgl is not None:
-                raise ValueError("style cannot be combined with image_url or vgl")
+                raise FieldRuleError.requires("style", "prompt")
+            for source in ("image_url", "vgl"):
+                if getattr(self, source) is not None:
+                    raise FieldRuleError.conflict("style", source)
         if self.image_url is not None and self.vgl is not None:
-            raise ValueError("image_url cannot be combined with vgl")
+            raise FieldRuleError.conflict("image_url", "vgl")
         return self
 
 
@@ -376,6 +399,7 @@ class BriaFiboEdit15ExpandConfig(FalModel):
     image_url: str = Field(
         ...,
         description="The image to expand (file or URL).",
+        json_schema_extra={"ui": {"important": True}},
     )
     canvas_size: list[int] | None = Field(
         default=None,
@@ -386,6 +410,7 @@ class BriaFiboEdit15ExpandConfig(FalModel):
             "height]. Area must be under 25 megapixels. Pairs with "
             "'original_image_location'."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: (
         Literal["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9"] | None
@@ -424,6 +449,7 @@ class BriaFiboEdit15ExpandConfig(FalModel):
             "only to extend the image, which is usually what you want for a plain "
             "canvas change."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     seed: int | None = Field(
         default=None,
@@ -441,6 +467,7 @@ class BriaFiboEdit15ExpandConfig(FalModel):
             "'prompt'. Present only so a request written against the SDXL expansion "
             "endpoint fails loudly here instead of silently losing the field."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     sync_mode: bool = Field(
         default=False,
@@ -478,12 +505,26 @@ class BriaFiboEdit15ExpandConfig(FalModel):
 
     @model_validator(mode="after")
     def validate_expansion_inputs(self) -> Self:
+        if self.canvas_size is not None and self.canvas_size[0] * self.canvas_size[1] >= 25_000_000:
+            raise FieldRuleError(
+                "{0} gives {area} pixels, but it must be under 25000000 pixels. Make {0} smaller.",
+                "canvas_size",
+                area=self.canvas_size[0] * self.canvas_size[1],
+            )
         if self.negative_prompt is not None:
-            raise ValueError("negative_prompt is not supported")
+            raise FieldRuleError(
+                "{0} is not supported by this model. Leave {0} empty.", "negative_prompt"
+            )
         if self.aspect_ratio is None and (
             (self.canvas_size is None) != (self.original_image_location is None)
         ):
-            raise ValueError("canvas_size and original_image_location must be provided together")
+            raise FieldRuleError(
+                "{0} and {1} must be given together when {2} is empty. "
+                "Write a value in each of {0} and {1}, leave both empty, or write a value in {2}.",
+                "canvas_size",
+                "original_image_location",
+                "aspect_ratio",
+            )
         return self
 
 
@@ -497,6 +538,7 @@ class BriaGuidedRemoveBackgroundConfig(FalModel):
             "Source image as a public URL, a base64 data URI "
             "(data:image/png;base64,...) or raw base64-encoded image bytes."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     prompt: str | None = Field(
         default=None,
@@ -507,6 +549,7 @@ class BriaGuidedRemoveBackgroundConfig(FalModel):
             "('only the chair'). Everything kept is the original pixels with a new "
             "alpha channel. Leave it empty for the plain cutout of the obvious subject."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     autocrop: bool = Field(
         default=False,
@@ -530,10 +573,12 @@ class BriaIncreaseResolutionConfig(FalModel):
     image_url: str = Field(
         ...,
         description="URL of the image to upscale.",
+        json_schema_extra={"ui": {"important": True}},
     )
     desired_increase: Literal[2, 4] = Field(
         default=2,
         description="Upscale factor. Each factor is its own SwinIR checkpoint.",
+        json_schema_extra={"ui": {"important": True}},
     )
     output_type: Literal["png", "jpeg"] = Field(
         default="png",
@@ -560,6 +605,7 @@ class BriaRmbg3Config(FalModel):
     image_url: str = Field(
         ...,
         description="Input image to remove the background from (file or URL).",
+        json_schema_extra={"ui": {"important": True}},
     )
     prompt: str | None = Field(
         default=None,
@@ -570,6 +616,7 @@ class BriaRmbg3Config(FalModel):
             "('only the chair'). Everything kept is the original pixels with a new "
             "alpha channel. Leave it empty for the plain cutout of the obvious subject."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     sync_mode: bool = Field(
         default=False,
@@ -611,6 +658,7 @@ class BriaVideoEraseConfig(FalModel):
     video_url: str = Field(
         ...,
         description="Input video to erase object from. duration must be less than 5s.",
+        json_schema_extra={"ui": {"important": True}},
     )
     auto_trim: bool = Field(
         default=True,
@@ -645,12 +693,17 @@ class BriaVideoEraseMaskConfig(BriaVideoEraseConfig):
     mask_video_url: str = Field(
         ...,
         description="Input video to mask erase object from. duration must be less than 5s.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
 class BriaVideoErasePromptConfig(BriaVideoEraseConfig):
     app_id: ClassVar[str] = "bria/video/erase/prompt"
-    prompt: str = Field(..., description="Input prompt to detect object to erase")
+    prompt: str = Field(
+        ...,
+        description="Input prompt to detect object to erase",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
+    )
 
 
 class BriaVideoIncreaseResolutionConfig(FalModel):
@@ -663,10 +716,12 @@ class BriaVideoIncreaseResolutionConfig(FalModel):
             "Input video to increase resolution. "
             "Size should be less than 7680,4320 and duration less than 30s."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     desired_increase: Literal["2", "4"] = Field(
         default="2",
         description="desired_increase factor. Options: 2x, 4x.",
+        json_schema_extra={"ui": {"important": True}},
     )
     preserve_audio: bool = Field(
         default=True,
@@ -678,6 +733,7 @@ class BriaVideoIncreaseResolutionConfig(FalModel):
             "Output container and codec. Options: mp4_h265, mp4_h264, webm_vp9, mov_h265, "
             "mov_proresks, mkv_h265, mkv_h264, mkv_vp9, gif."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -691,6 +747,7 @@ class BriaVideoBackgroundRemovalConfig(FalModel):
             "Input video to remove background from. "
             "Size should be less than 4000x4000 and duration less than 30s."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     background_color: Literal[
         "Transparent",
@@ -710,6 +767,7 @@ class BriaVideoBackgroundRemovalConfig(FalModel):
             "Background color. Options: Transparent, Black, White, Gray, Red, Green, Blue, "
             "Yellow, Cyan, Magenta, Orange."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     preserve_audio: bool = Field(
         default=True,
@@ -721,12 +779,17 @@ class BriaVideoBackgroundRemovalConfig(FalModel):
             "Output container and codec. Options: mp4_h265, mp4_h264, webm_vp9, mov_h265, "
             "mov_proresks, mkv_h265, mkv_h264, mkv_vp9, gif."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
 class BriaVideoBackgroundRemovalV3Config(BriaVideoBackgroundRemovalConfig):
     app_id: ClassVar[str] = "bria/video/background-removal/v3"
-    video_url: str = Field(..., description="Input video to remove background from.")
+    video_url: str = Field(
+        ...,
+        description="Input video to remove background from.",
+        json_schema_extra={"ui": {"important": True}},
+    )
     auto_zoom: bool = Field(
         default=False,
         description=(
@@ -743,6 +806,7 @@ class BriaVideoBackgroundRemovalGreenScreenDespillConfig(FalModel):
     video_url: str = Field(
         ...,
         description="Input video filmed on a green screen.",
+        json_schema_extra={"ui": {"important": True}},
     )
     spill_suppression: float = Field(
         default=1.0,
@@ -753,6 +817,7 @@ class BriaVideoBackgroundRemovalGreenScreenDespillConfig(FalModel):
             "the red/blue average on green-dominant pixels, removing the green fringe around "
             "the subject. 0 disables it."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     preserve_audio: bool = Field(
         default=True,
@@ -764,4 +829,5 @@ class BriaVideoBackgroundRemovalGreenScreenDespillConfig(FalModel):
             "Output container and codec. Options: mp4_h265, mp4_h264, webm_vp9, mov_h265, "
             "mov_proresks, mkv_h265, mkv_h264, mkv_vp9, gif."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )

@@ -93,7 +93,7 @@ def test_kling_o3_4k_reference_to_video_accepts_seven_total_references() -> None
                     }
                 ],
             },
-            "either image fields or video_url",
+            "takes images or a video, not both",
         ),
         (
             KlingVideoO3ProReferenceToVideoConfig,
@@ -136,7 +136,7 @@ def test_kling_o3_4k_reference_to_video_accepts_seven_total_references() -> None
                     {"video_url": "https://example.com/clip-2.mp4"},
                 ],
             },
-            "one element with a video",
+            "At most 1 element may have a video",
         ),
         (
             KlingVideoO3ProReferenceToVideoConfig,
@@ -150,7 +150,7 @@ def test_kling_o3_4k_reference_to_video_accepts_seven_total_references() -> None
                     "https://example.com/ref-4.png",
                 ],
             },
-            "Maximum 4 total",
+            "at most 4 references",
         ),
         (
             KlingVideoO34kReferenceToVideoConfig,
@@ -167,7 +167,7 @@ def test_kling_o3_4k_reference_to_video_accepts_seven_total_references() -> None
                     "https://example.com/ref-8.png",
                 ],
             },
-            "Maximum 7 total",
+            "at most 7 references",
         ),
     ],
 )

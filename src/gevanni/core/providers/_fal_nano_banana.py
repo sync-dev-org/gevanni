@@ -4,6 +4,7 @@ from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import FileURLFields
 from gevanni.core.providers._fal_models import FalModel
 
@@ -28,6 +29,7 @@ class NanoBananaCommon(FalModel):
         min_length=3,
         max_length=50000,
         description="The text prompt to generate an image from.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     num_images: int = Field(
         default=1,
@@ -42,6 +44,7 @@ class NanoBananaCommon(FalModel):
     aspect_ratio: NanoBananaAspectRatio = Field(
         default="1:1",
         description="The aspect ratio of the generated image.",
+        json_schema_extra={"ui": {"important": True}},
     )
     output_format: Literal["jpeg", "png", "webp"] = Field(
         default="png",
@@ -95,6 +98,7 @@ class GeminiTextPart(GeminiPartBase):
     text: str = Field(
         ...,
         description="Text at this position in the conversation.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
 
 
@@ -217,10 +221,12 @@ class NanoBananaEditConfig(NanoBananaCommon):
         min_length=3,
         max_length=50000,
         description="The prompt for image editing.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: NanoBananaEditAspectRatio | None = Field(
         default="auto",
         description="The aspect ratio of the generated image.",
+        json_schema_extra={"ui": {"important": True}},
     )
     image_urls: list[str] = Field(
         ...,
@@ -309,6 +315,7 @@ class NanoBananaProCommon(NanoBananaCommon):
     aspect_ratio: NanoBananaExtendedAspectRatio | None = Field(
         default="1:1",
         description="The aspect ratio of the generated image.",
+        json_schema_extra={"ui": {"important": True}},
     )
     system_prompt: str = Field(
         default="",
@@ -318,10 +325,12 @@ class NanoBananaProCommon(NanoBananaCommon):
             "across the request. Leave blank to omit; when provided, it is sent as the system "
             "instruction to Gemini (or as a system message on OpenAI-compatible providers)."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     resolution: Literal["1K", "2K", "4K"] = Field(
         default="1K",
         description="The resolution of the image to generate.",
+        json_schema_extra={"ui": {"important": True}},
     )
     enable_web_search: bool = Field(
         default=False,
@@ -330,6 +339,26 @@ class NanoBananaProCommon(NanoBananaCommon):
             "the latest information from the web to generate the image."
         ),
     )
+
+    @model_validator(mode="after")
+    def limit_reference_images(self) -> Self:
+        # The context description: "images count toward the total 14-reference limit".
+        # fal's backend refused 14 image URLs plus a context image with a 422 (2026-12-10).
+        fields = [
+            name for name in ("image_urls", "context", "history") if name in type(self).model_fields
+        ]
+        images = len(getattr(self, "image_urls", [])) + sum(
+            isinstance(part, GeminiImagePart)
+            for part in [*self.context, *(p for m in self.history for p in m.parts)]
+        )
+        if images > 14:
+            raise FieldRuleError(
+                "{all_fields} hold {images} images, but at most 14 are allowed across them. "
+                "Remove images from {any_field}.",
+                *fields,
+                images=images,
+            )
+        return self
 
 
 class NanoBananaProConfig(NanoBananaProCommon):
@@ -343,16 +372,19 @@ class NanoBananaProEditConfig(NanoBananaProCommon):
         min_length=3,
         max_length=50000,
         description="The prompt for image editing.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_urls: list[str] = Field(
         default_factory=list,
         description=(
             "The URLs of the images to use for image-to-image generation or image editing."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: NanoBananaExtendedAspectRatio | None = Field(
         default="auto",
         description=("The aspect ratio of the generated image, including 1:4, 4:1, 1:8 and 8:1."),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -396,10 +428,12 @@ class NanoBanana2Common(NanoBananaProCommon):
             "The aspect ratio of the generated image. Supports extreme ratios: 4:1, 1:4, 8:1, "
             '1:8. Use "auto" to let the model decide based on the prompt.'
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["0.5K", "1K", "2K", "4K"] = Field(
         default="1K",
         description="The resolution of the image to generate.",
+        json_schema_extra={"ui": {"important": True}},
     )
     limit_generations: bool = Field(
         default=True,
@@ -409,6 +443,7 @@ class NanoBanana2Common(NanoBananaProCommon):
             "regarding the number of images to generate and ignore any intermediate images "
             "generated by the model. This may affect generation quality."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     enable_image_search: bool = Field(
         default=False,
@@ -431,19 +466,23 @@ class NanoBanana2EditConfig(NanoBanana2Common):
         min_length=3,
         max_length=50000,
         description="The prompt for image editing.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_urls: list[str] = Field(
+        max_length=14,
         default_factory=list,
         description=(
             "The URLs of the images to use for image-to-image generation or image editing. "
             "Optional when at least one of `video_url`, `audio_url`, or `pdf_url` is provided."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: NanoBananaExtendedAspectRatio | None = Field(
         default="auto",
         description=(
             "The aspect ratio of the generated image. Supports extreme ratios: 4:1, 1:4, 8:1, 1:8."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     video_url: str | None = Field(
         default=None,
@@ -468,6 +507,13 @@ class NanoBanana2EditConfig(NanoBanana2Common):
         ),
     )
 
+    @model_validator(mode="after")
+    def validate_input_context(self) -> Self:
+        # The description makes image_urls optional only when another input is given.
+        if not (self.image_urls or self.video_url or self.audio_url or self.pdf_url):
+            raise FieldRuleError.one_of("image_urls", "video_url", "audio_url", "pdf_url")
+        return self
+
 
 class NanoBananaLiteCommon(NanoBananaCommon):
     """Shared parameters for nano-banana-lite generation and editing."""
@@ -480,6 +526,7 @@ class NanoBananaLiteCommon(NanoBananaCommon):
             "across the request. Leave blank to omit; when provided, it is sent as the system "
             "instruction to Gemini (or as a system message on OpenAI-compatible providers)."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: NanoBananaExtendedAspectRatio | None = Field(
         default="auto",
@@ -487,6 +534,7 @@ class NanoBananaLiteCommon(NanoBananaCommon):
             "The aspect ratio of the generated image. Supports extreme ratios: 4:1, 1:4, 8:1, "
             '1:8. Use "auto" to let the model decide based on the prompt.'
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     limit_generations: bool = Field(
         default=True,
@@ -496,6 +544,7 @@ class NanoBananaLiteCommon(NanoBananaCommon):
             "regarding the number of images to generate and ignore any intermediate images "
             "generated by the model. This may affect generation quality."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     thinking_level: Literal["minimal", "high"] | None = Field(
         default=None,
@@ -517,18 +566,21 @@ class NanoBananaLiteEditConfig(NanoBananaLiteCommon):
         min_length=3,
         max_length=50000,
         description="The prompt for image editing.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: NanoBananaExtendedAspectRatio | None = Field(
         default="auto",
         description=(
             "The aspect ratio of the generated image. Supports extreme ratios: 4:1, 1:4, 8:1, 1:8."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_urls: list[str] = Field(
         default_factory=list,
         description=(
             "The URLs of the images to use for image-to-image generation or image editing."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -561,6 +613,7 @@ class NanoBanana21Common(FalModel):
         min_length=3,
         max_length=50000,
         description="The text prompt to generate an image from.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     num_images: int = Field(
         default=1,
@@ -578,6 +631,7 @@ class NanoBanana21Common(FalModel):
             "The aspect ratio of the generated image. Supports extreme ratios: "
             '4:1, 1:4, 8:1, 1:8. Use "auto" to let the model decide based on the prompt.'
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     output_format: Literal["jpeg", "png", "webp"] = Field(
         default="png",
@@ -606,10 +660,12 @@ class NanoBanana21Common(FalModel):
             "as the system instruction to Gemini (or as a system message on "
             "OpenAI-compatible providers)."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     resolution: Literal["1K", "2K", "4K"] = Field(
         default="1K",
         description="The resolution of the image to generate.",
+        json_schema_extra={"ui": {"important": True}},
     )
     limit_generations: bool = Field(
         default=True,
@@ -619,6 +675,7 @@ class NanoBanana21Common(FalModel):
             "prompt regarding the number of images to generate and ignore any intermediate "
             "images generated by the model. This may affect generation quality."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     enable_web_search: bool = Field(
         default=False,
@@ -647,12 +704,14 @@ class NanoBanana21EditConfig(NanoBanana21Common):
         min_length=3,
         max_length=50000,
         description="The prompt for image editing.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: NanoBanana21AspectRatio | None = Field(
         default="auto",
         description=(
             "The aspect ratio of the generated image. Supports extreme ratios: 4:1, 1:4, 8:1, 1:8."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_urls: list[str] = Field(
         default_factory=list,
@@ -660,6 +719,7 @@ class NanoBanana21EditConfig(NanoBanana21Common):
             "The URLs of the images to use for image-to-image generation or image editing. "
             "Optional when `video_url` or `pdf_url` is provided."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     video_url: str | None = Field(
         default=None,
@@ -680,5 +740,5 @@ class NanoBanana21EditConfig(NanoBanana21Common):
     @model_validator(mode="after")
     def validate_input_context(self) -> Self:
         if not (self.image_urls or self.video_url or self.pdf_url):
-            raise ValueError("image_urls, video_url, or pdf_url is required")
+            raise FieldRuleError.one_of("image_urls", "video_url", "pdf_url")
         return self

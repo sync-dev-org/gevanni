@@ -2,12 +2,29 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import FileURLFields
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import FalModel, limit_image_size, limit_total
+
+# The modes fal's backend listed in its 422 for an unknown mode (called directly on 2026-12-10).
+MinimaxH3PromptExpansionMode = Literal["disabled", "fast", "balanced", "quality"]
+MinimaxH3MaxPromptExpansionMode = Literal["disabled", "fast", "balanced", "quality", "perl"]
+
+
+def require_target_audio_duration(model: FalModel) -> None:
+    if model.target_audio_url is not None and model.duration < 2:
+        raise FieldRuleError(
+            "{0} must be at least 2 seconds when {1} is set, but it is {duration}. "
+            "Set {0} to 2 or more, or leave {1} empty.",
+            "duration",
+            "target_audio_url",
+            duration=model.duration,
+        )
 
 
 class MinimaxH3BaseConfig(FalModel):
@@ -18,12 +35,14 @@ class MinimaxH3BaseConfig(FalModel):
         min_length=1,
         max_length=50_000,
         description="Text prompt for video generation",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     duration: int = Field(
         default=5,
         ge=5,
         le=15,
         description="The duration of the video in seconds.",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480P", "768P", "2K", "4K"] = Field(
         default="2K",
@@ -31,6 +50,7 @@ class MinimaxH3BaseConfig(FalModel):
             "The resolution of the generated video. 480P and 768P are native "
             "generation modes; 2K and 4K upscale a 768P base result."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     seed: int | None = Field(
         default=None,
@@ -44,13 +64,14 @@ class MinimaxH3BaseConfig(FalModel):
         default=False,
         description="Return the generated video as base64 instead of a CDN URL.",
     )
-    prompt_expansion_mode: str | None = Field(
+    prompt_expansion_mode: MinimaxH3PromptExpansionMode | None = Field(
         default="balanced",
         description=(
             "How much effort to spend rewriting the prompt before generation. "
             "'disabled' skips prompt expansion. 'fast' returns in about a second. "
             "'balanced' picks per request. 'quality' spends up to ~30s on a richer prompt."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     target_audio_url: Annotated[str, Field(min_length=1, pattern=r"\S")] | None = Field(
         default=None,
@@ -75,10 +96,12 @@ class MinimaxH3ReferenceBaseConfig(MinimaxH3BaseConfig):
             "modality and order in the reference lists: Image 1, Image 2, Video 1, "
             "Audio 1, and so on."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: Literal["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
         default="adaptive",
         description="The aspect ratio of the generated video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     reference_image_urls: list[str] = Field(
         default_factory=list,
@@ -88,6 +111,7 @@ class MinimaxH3ReferenceBaseConfig(MinimaxH3BaseConfig):
             "1, Image 2, and so on. Reference images, videos, and audio clips must add "
             "up to at most 12 files."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     reference_video_urls: list[str] = Field(
         default_factory=list,
@@ -97,6 +121,7 @@ class MinimaxH3ReferenceBaseConfig(MinimaxH3BaseConfig):
             "at most 15 seconds), referenced in the prompt as Video 1, Video 2, and so "
             "on. Reference images, videos, and audio clips must add up to at most 12 files."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     reference_audio_urls: list[str] = Field(
         default_factory=list,
@@ -107,6 +132,7 @@ class MinimaxH3ReferenceBaseConfig(MinimaxH3BaseConfig):
             "Images, videos, and audio can be provided individually or together. "
             "Reference images, videos, and audio clips must add up to at most 12 files."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     target_audio_url: Annotated[str, Field(min_length=1, pattern=r"\S")] | None = Field(
         default=None,
@@ -122,18 +148,11 @@ class MinimaxH3ReferenceBaseConfig(MinimaxH3BaseConfig):
 
     @model_validator(mode="after")
     def validate_reference_file_constraints(self) -> Self:
-        reference_count = (
-            len(self.reference_image_urls)
-            + len(self.reference_video_urls)
-            + len(self.reference_audio_urls)
+        limit_total(
+            self, 12, "reference_image_urls", "reference_video_urls", "reference_audio_urls"
         )
-        if reference_count > 12:
-            raise ValueError(
-                "total files across reference_image_urls, reference_video_urls, and "
-                "reference_audio_urls must be <= 12"
-            )
         if self.target_audio_url is not None and self.reference_audio_urls:
-            raise ValueError("target_audio_url cannot be combined with reference_audio_urls")
+            raise FieldRuleError.conflict("target_audio_url", "reference_audio_urls")
         return self
 
 
@@ -151,15 +170,15 @@ class MinimaxH3ImageSize(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     width: int = Field(
-        default=512,
-        gt=0,
-        le=14142,
+        default=1024,
+        ge=468,
+        le=7745,
         description="The width of the generated image.",
     )
     height: int = Field(
-        default=512,
-        gt=0,
-        le=14142,
+        default=1024,
+        ge=468,
+        le=7745,
         description="The height of the generated image.",
     )
 
@@ -196,6 +215,13 @@ class H3ImageLoraInput(BaseModel):
     )
 
 
+_H3_IMAGE_SMALL_PRESETS = {
+    "square": "512x512",
+    "portrait_16_9": "576x1024",
+    "landscape_16_9": "1024x576",
+}
+
+
 class MinimaxH3ImageCommon(FalModel):
     """Shared image parameters for MiniMax H3-Image endpoints."""
 
@@ -208,6 +234,7 @@ class MinimaxH3ImageCommon(FalModel):
             "rewritten into the long, complete description the model works best "
             "with; with it off, it is used verbatim."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_size: MinimaxH3ImageSize | MinimaxH3ImageSizePreset = Field(
         default=MinimaxH3ImageSize(width=2048, height=2048),
@@ -215,6 +242,7 @@ class MinimaxH3ImageCommon(FalModel):
             "The exact output size. Output area must be 655360 to 20000000 pixels, "
             "inclusive, with aspect ratio between 1:3 and 3:1, inclusive."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     num_images: int = Field(
         default=1,
@@ -233,6 +261,21 @@ class MinimaxH3ImageCommon(FalModel):
             "won't be available in the request history."
         ),
     )
+
+    @model_validator(mode="after")
+    def validate_custom_image_size(self) -> Self:
+        # fal's backend refused these presets with a 422, "Got <size>" (2026-12-10).
+        small = isinstance(self.image_size, str) and _H3_IMAGE_SMALL_PRESETS.get(self.image_size)
+        if small:
+            raise FieldRuleError(
+                '{0} "{preset}" is {size} pixels, below the 655360 pixels this model needs. '
+                "Choose another preset, such as square_hd, or give a width and height.",
+                "image_size",
+                preset=self.image_size,
+                size=small,
+            )
+        limit_image_size(self, min_area=655360, max_area=20000000, max_ratio=3)
+        return self
 
 
 class MinimaxH3ImageLoraCommon(FalModel):
@@ -282,6 +325,7 @@ class MinimaxH3ImageEditCommon(MinimaxH3ImageCommon):
             "The edit to make. Refer to the input images as Image 1, Image 2, ... "
             "in `image_urls` order."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_size: MinimaxH3ImageSize | MinimaxH3ImageSizePreset | Literal["auto"] = Field(
         default="auto",
@@ -291,6 +335,7 @@ class MinimaxH3ImageEditCommon(MinimaxH3ImageCommon):
             "`auto` keeps the first image's aspect ratio, limited to 1:3..3:1, "
             "within a 2048x2048 area."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_urls: list[str] = Field(
         ...,
@@ -300,6 +345,7 @@ class MinimaxH3ImageEditCommon(MinimaxH3ImageCommon):
             "The images to edit or compose, at most 16, in the order the prompt cites "
             "them. Each side must be 128 to 8192 pixels."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -321,6 +367,7 @@ class MinimaxH3ImageToVideoConfig(MinimaxH3BaseConfig):
             "canvas follows that last frame instead. If both images are omitted, the "
             "request is handled as text-to-video (16:9 by default)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     end_image_url: str | None = Field(
         default=None,
@@ -329,6 +376,7 @@ class MinimaxH3ImageToVideoConfig(MinimaxH3BaseConfig):
             "alone for end-only keyframe generation; in that case the output canvas "
             "follows this image."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -341,6 +389,7 @@ class MinimaxH3TextToVideoConfig(MinimaxH3BaseConfig):
     aspect_ratio: Literal["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
         default="16:9",
         description="The aspect ratio of the generated video.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -393,6 +442,7 @@ class MinimaxH3ImageToVideoLoraConfig(MinimaxH3ImageToVideoConfig):
             "image; a fixed ratio center-crops the keyframes to fit. Without "
             "keyframes, 'adaptive' generates 16:9."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -408,6 +458,7 @@ class MinimaxH3Max3dToVideoConfig(FalModel):
     video_url: str = Field(
         ...,
         description="Blender video, up to 15 seconds and 32 shots, at a public HTTPS URL.",
+        json_schema_extra={"ui": {"important": True}},
     )
     prompt: str | None = Field(
         default=None,
@@ -417,6 +468,7 @@ class MinimaxH3Max3dToVideoConfig(FalModel):
             "move, for example: 'The moving block represents a running person.' "
             "Camera, trajectories, timing and object count remain defined by the video."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     reference_image_urls: list[str] = Field(
         default_factory=list,
@@ -428,6 +480,7 @@ class MinimaxH3Max3dToVideoConfig(FalModel):
             "automatically creates appearance references within your new-image "
             "limit. Camera and movement always come from the video."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     max_generated_reference_images: int = Field(
         default=2,
@@ -438,10 +491,12 @@ class MinimaxH3Max3dToVideoConfig(FalModel):
             "Ignored when reference images are supplied. Uses fewer when enough "
             "views are covered. Uncovered shots stay in the video."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480P", "768P", "1080P"] = Field(
         default="768P",
         description="Output quality. Duration is taken automatically from the video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     enable_safety_checker: bool = Field(
         default=True,
@@ -519,6 +574,7 @@ class MinimaxH3MaxCameraControlsConfig(FalModel):
             "Text prompt for video generation. When omitted or blank, defaults to "
             "preserving the frozen reference scene while only the camera moves."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     duration: float = Field(
         default=5,
@@ -527,6 +583,7 @@ class MinimaxH3MaxCameraControlsConfig(FalModel):
         description=(
             "Video length in seconds. The output can run up to about 0.7 s longer than requested."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480P", "768P", "1080P"] = Field(
         default="480P",
@@ -534,6 +591,7 @@ class MinimaxH3MaxCameraControlsConfig(FalModel):
             "The native generation resolution, or 1080P latent refinement from a "
             "native 768P source."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     seed: int | None = Field(
         default=None,
@@ -547,19 +605,20 @@ class MinimaxH3MaxCameraControlsConfig(FalModel):
         default=False,
         description="Return the generated video as base64 instead of a CDN URL.",
     )
-    prompt_expansion_mode: str = Field(
+    prompt_expansion_mode: MinimaxH3MaxPromptExpansionMode = Field(
         ...,
         description=(
             "How much effort to spend rewriting the prompt before generation. "
             "'disabled' skips prompt expansion. 'balanced' returns in about a second. "
             "'quality' spends up to ~30s on a richer prompt."
         ),
-        json_schema_extra={"default": "balanced"},
+        json_schema_extra={"default": "balanced", "ui": {"important": True}},
     )
     image_url: str = Field(
         ...,
         min_length=1,
         description="URL of the image to use as the first frame.",
+        json_schema_extra={"ui": {"important": True}},
     )
     camera_trajectory: list[H3MaxCameraKeyframe] | None = Field(
         default=None,
@@ -570,6 +629,7 @@ class MinimaxH3MaxCameraControlsConfig(FalModel):
             "final pose is held for the remainder of the video. Signed full turns are "
             "preserved, with at most 32 turns of total azimuth travel."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     free_camera_preset: (
         Literal[
@@ -618,6 +678,22 @@ class MinimaxH3MaxCameraControlsConfig(FalModel):
         ),
     )
 
+    @model_validator(mode="after")
+    def validate_azimuth_travel(self) -> Self:
+        keyframes = self.camera_trajectory or []
+        degrees = sum(
+            abs(after.azimuth - before.azimuth)
+            for before, after in zip(keyframes, keyframes[1:], strict=False)
+        )
+        if degrees > 32 * 360:
+            raise FieldRuleError(
+                "The azimuth in {0} travels {turns:g} turns, but it may travel at most 32 turns "
+                "in all. Bring the azimuth values in {0} closer together.",
+                "camera_trajectory",
+                turns=degrees / 360,
+            )
+        return self
+
 
 class MinimaxH3MaxExtendVideoConfig(FalModel):
     seed_field: ClassVar[str | None] = "seed"
@@ -630,12 +706,14 @@ class MinimaxH3MaxExtendVideoConfig(FalModel):
             "URL of the video to extend. Must be 1.625 s to 60 s long, up to 50 MB, "
             "aspect ratio between 0.4 and 2.5."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     prompt: str = Field(
         ...,
         min_length=1,
         max_length=50_000,
         description="What happens next. Describe the continuation, not the source.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     reference_audio_urls: list[str] = Field(
         default_factory=list,
@@ -665,10 +743,12 @@ class MinimaxH3MaxExtendVideoConfig(FalModel):
             "1.625 seconds from the source's ending and may be longer because of "
             "frame rounding."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480P", "768P", "1080P", "2K"] = Field(
         default="768P",
         description="Output video resolution.",
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
         default="auto",
@@ -704,6 +784,7 @@ class MinimaxH3MaxTurboImageToVideoConfig(FalModel):
         min_length=1,
         max_length=50_000,
         description="Text prompt for video generation",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     duration: float = Field(
         default=5,
@@ -713,6 +794,7 @@ class MinimaxH3MaxTurboImageToVideoConfig(FalModel):
             "Video length in seconds. The output can run up to about 0.7 s longer "
             "than requested. Use at least 2 s with target_audio_url."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480P", "768P", "1080P"] = Field(
         default="768P",
@@ -720,6 +802,7 @@ class MinimaxH3MaxTurboImageToVideoConfig(FalModel):
             "The native generation resolution, or 1080P latent refinement from a "
             "native 768P source."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     seed: int | None = Field(
         default=None,
@@ -733,14 +816,14 @@ class MinimaxH3MaxTurboImageToVideoConfig(FalModel):
         default=False,
         description="Return the generated video as base64 instead of a CDN URL.",
     )
-    prompt_expansion_mode: str = Field(
+    prompt_expansion_mode: MinimaxH3MaxPromptExpansionMode = Field(
         ...,
         description=(
             "How much effort to spend rewriting the prompt before generation. "
             "'disabled' skips prompt expansion. 'balanced' returns in about a second. "
             "'quality' spends up to ~30s on a richer prompt."
         ),
-        json_schema_extra={"default": "balanced"},
+        json_schema_extra={"default": "balanced", "ui": {"important": True}},
     )
     image_url: str | None = Field(
         default=None,
@@ -750,6 +833,7 @@ class MinimaxH3MaxTurboImageToVideoConfig(FalModel):
             "canvas follows that last frame instead. If both images are omitted, the "
             "request is handled as text-to-video (16:9 by default)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     end_image_url: str | None = Field(
         default=None,
@@ -758,6 +842,7 @@ class MinimaxH3MaxTurboImageToVideoConfig(FalModel):
             "alone for end-only keyframe generation; in that case the output canvas "
             "follows this image."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     target_audio_url: Annotated[str, Field(min_length=1, pattern=r"\S")] | None = Field(
         default=None,
@@ -773,8 +858,7 @@ class MinimaxH3MaxTurboImageToVideoConfig(FalModel):
 
     @model_validator(mode="after")
     def validate_target_audio_duration(self) -> Self:
-        if self.target_audio_url is not None and self.duration < 2:
-            raise ValueError("duration must be >= 2 with target_audio_url")
+        require_target_audio_duration(self)
         return self
 
 
@@ -787,9 +871,22 @@ class MinimaxH3MaxInsertVideoConfig(FalModel):
 
     app_id: ClassVar[str] = "minimax/h3-max/insert-video"
     video_url: str = Field(..., min_length=1)
-    prompt: str | None = Field(default=None, min_length=1, max_length=50_000)
-    reference_image_urls: list[str] = Field(default_factory=list, max_length=9)
-    reference_video_urls: list[str] = Field(default_factory=list, max_length=3)
+    prompt: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=50_000,
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
+    )
+    reference_image_urls: list[str] = Field(
+        default_factory=list,
+        max_length=9,
+        json_schema_extra={"ui": {"important": True}},
+    )
+    reference_video_urls: list[str] = Field(
+        default_factory=list,
+        max_length=3,
+        json_schema_extra={"ui": {"important": True}},
+    )
     start_time: float = Field(..., ge=1.625, le=60)
     resume_time: float = Field(..., gt=1.625, le=60)
     duration: float = Field(default=5, ge=5, le=13)
@@ -806,6 +903,7 @@ class MinimaxH3MaxLipSyncImageToVideoConfig(FalModel):
     image_url: str = Field(
         ...,
         description="Image to animate. The aspect ratio must be between 0.4 and 2.5.",
+        json_schema_extra={"ui": {"important": True}},
     )
     audio_url: str = Field(
         ...,
@@ -818,6 +916,7 @@ class MinimaxH3MaxLipSyncImageToVideoConfig(FalModel):
     resolution: Literal["480P", "768P", "1080P", "2K"] = Field(
         default="768P",
         description="Output resolution. Uses the supported aspect ratio nearest the image.",
+        json_schema_extra={"ui": {"important": True}},
     )
     enable_transcription: bool = Field(
         default=True,
@@ -849,6 +948,7 @@ class MinimaxH3MaxRecastConfig(FalModel):
         description=(
             "The source video, 5 to 30 seconds long, with no single shot longer than 15 seconds."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     reference_image_urls: list[str] = Field(
         ...,
@@ -858,11 +958,13 @@ class MinimaxH3MaxRecastConfig(FalModel):
             "One photo per new person. By default they replace the main people "
             "in the video from left to right, each in every shot they appear in."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     prompt: str | None = Field(
         default=None,
         max_length=2000,
         description="Optional: who becomes whom, or what else to keep or change.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     resolution: Literal["768P", "1080P"] = Field(default="1080P")
     seed: int | None = Field(
@@ -909,6 +1011,7 @@ class MinimaxH3MaxTurboReferenceToVideoConfig(MinimaxH3ReferenceBaseConfig):
             "Video length in seconds. The output can run up to about 0.7 s longer "
             "than requested. Use at least 2 s with target_audio_url."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480P", "768P", "1080P"] = Field(
         default="768P",
@@ -916,15 +1019,16 @@ class MinimaxH3MaxTurboReferenceToVideoConfig(MinimaxH3ReferenceBaseConfig):
             "The native generation resolution, or 1080P latent refinement from a "
             "native 768P source."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
-    prompt_expansion_mode: str = Field(
+    prompt_expansion_mode: MinimaxH3MaxPromptExpansionMode = Field(
         ...,
         description=(
             "How much effort to spend rewriting the prompt before generation. "
             "'disabled' skips prompt expansion. 'balanced' returns in about a second. "
             "'quality' spends up to ~30s on a richer prompt."
         ),
-        json_schema_extra={"default": "balanced"},
+        json_schema_extra={"default": "balanced", "ui": {"important": True}},
     )
     reference_conditions: list[H3MaxTurboReferenceCondition] = Field(
         default_factory=list,
@@ -937,17 +1041,24 @@ class MinimaxH3MaxTurboReferenceToVideoConfig(MinimaxH3ReferenceBaseConfig):
 
     @model_validator(mode="after")
     def validate_ordered_reference_constraints(self) -> Self:
-        if self.reference_conditions and (
-            self.reference_image_urls or self.reference_video_urls or self.reference_audio_urls
-        ):
-            raise ValueError("reference_conditions cannot be combined with reference_*_urls")
+        if self.reference_conditions:
+            for references in (
+                "reference_image_urls",
+                "reference_video_urls",
+                "reference_audio_urls",
+            ):
+                if getattr(self, references):
+                    raise FieldRuleError.conflict("reference_conditions", references)
         if self.target_audio_url is not None:
-            if any(reference.type == "audio" for reference in self.reference_conditions):
-                raise ValueError(
-                    "target_audio_url cannot be combined with audio reference_conditions"
-                )
-            if self.duration < 2:
-                raise ValueError("duration must be >= 2 with target_audio_url")
+            for index, reference in enumerate(self.reference_conditions):
+                if reference.type == "audio":
+                    raise FieldRuleError(
+                        "{0} cannot be combined with {1}, an audio reference. "
+                        "Leave {0} empty, or remove {1}.",
+                        "target_audio_url",
+                        ("reference_conditions", index),
+                    )
+        require_target_audio_duration(self)
         return self
 
 
@@ -960,6 +1071,7 @@ class MinimaxH3MaxReferenceToVideoConfig(MinimaxH3MaxTurboReferenceToVideoConfig
             "exactly on this image while the references keep the subjects consistent; "
             "the output canvas follows this image."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     end_image_url: Annotated[str, Field(min_length=1)] | None = Field(
         default=None,
@@ -967,6 +1079,7 @@ class MinimaxH3MaxReferenceToVideoConfig(MinimaxH3MaxTurboReferenceToVideoConfig
             "Optional URL of the image to use as the last frame. "
             "The video ends exactly on this image."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     middle_image_url: Annotated[str, Field(min_length=1)] | None = Field(
         default=None,
@@ -974,6 +1087,7 @@ class MinimaxH3MaxReferenceToVideoConfig(MinimaxH3MaxTurboReferenceToVideoConfig
             "Optional image to guide the video at middle_frame_time. Requires start "
             "and end images and native 480P or 768P resolution."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     middle_frame_time: Annotated[float, Field(gt=0, lt=15)] | None = Field(
         default=None,
@@ -982,17 +1096,54 @@ class MinimaxH3MaxReferenceToVideoConfig(MinimaxH3MaxTurboReferenceToVideoConfig
             "to the nearest frame at 24 fps; it must fall strictly between the first "
             "and last frames of the requested duration. Requires middle_image_url."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_middle_keyframe(self) -> Self:
+        # fal's backend refused both of these with a 422 (called directly on 2026-12-10).
+        references = (
+            "reference_image_urls",
+            "reference_video_urls",
+            "reference_audio_urls",
+            "reference_conditions",
+        )
+        if not any(getattr(self, field) for field in references):
+            raise FieldRuleError(
+                "{0}, {1}, {2} or {3} needs a value, because this model generates from references. "
+                "Write a value in one of them.",
+                *references,
+            )
+        if self.middle_frame_time is not None:
+            frame = int(self.middle_frame_time * 24 + 0.5)
+            if not 0 < frame < self.duration * 24:
+                raise FieldRuleError(
+                    "{0} {time:g} rounds to frame {frame} at 24 fps, but it must round to a frame "
+                    "strictly inside {1} ({duration:g} seconds). Change {0} or {1}.",
+                    "middle_frame_time",
+                    "duration",
+                    time=self.middle_frame_time,
+                    frame=frame,
+                    duration=self.duration,
+                )
         if self.middle_frame_time is not None and self.middle_image_url is None:
-            raise ValueError("middle_frame_time requires middle_image_url")
+            raise FieldRuleError.requires("middle_frame_time", "middle_image_url")
         if self.middle_image_url is not None:
             if self.image_url is None or self.end_image_url is None:
-                raise ValueError("middle_image_url requires image_url and end_image_url")
+                raise FieldRuleError(
+                    "{0} requires {1} and {2}. Write values in {1} and {2}, or leave {0} empty.",
+                    "middle_image_url",
+                    "image_url",
+                    "end_image_url",
+                )
             if self.resolution not in {"480P", "768P"}:
-                raise ValueError("middle_image_url requires native 480P or 768P resolution")
+                raise FieldRuleError(
+                    '{0} requires {1} "480P" or "768P", but {1} is "{resolution}". '
+                    'Set {1} to "480P" or "768P", or leave {0} empty.',
+                    "middle_image_url",
+                    "resolution",
+                    resolution=self.resolution,
+                )
         return self
 
 
@@ -1007,6 +1158,7 @@ class MinimaxH3MaxReframeVideoConfig(FalModel):
             "Optional guidance for the new surroundings. Expansion captions "
             "the source automatically."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     video_url: str = Field(
         ...,
@@ -1020,6 +1172,7 @@ class MinimaxH3MaxReframeVideoConfig(FalModel):
         description=(
             "Target canvas aspect ratio; the source is contain-fitted and the rest is outpainted."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480p", "768p", "1080p"] = Field(
         default="768p",
@@ -1027,6 +1180,7 @@ class MinimaxH3MaxReframeVideoConfig(FalModel):
             "Target canvas resolution profile. 1080p uses learned latent "
             "upscaling from a native 768p reframe."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     seed: int | None = Field(default=None, ge=0, le=4_294_967_295)
     enable_safety_checker: bool = Field(default=True)
@@ -1045,11 +1199,13 @@ class MinimaxH3MaxRelightConfig(FalModel):
             "56 frames (about 2.33 seconds) remaining. The output matches this "
             "prepared video's frame count and duration."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     reference_image_url: str = Field(
         ...,
         min_length=1,
         description="Sphere render showing the target lighting.",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480P", "768P", "1080P", "2K"] = Field(
         default="768P",
@@ -1085,6 +1241,7 @@ class MinimaxH3MaxTurboTextToVideoConfig(FalModel):
         min_length=1,
         max_length=50_000,
         description="Text prompt for video generation",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     duration: float = Field(
         default=5,
@@ -1094,6 +1251,7 @@ class MinimaxH3MaxTurboTextToVideoConfig(FalModel):
             "Video length in seconds. The output can run up to about 0.7 s longer "
             "than requested. Use at least 2 s with target_audio_url."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["480P", "768P", "1080P"] = Field(
         default="768P",
@@ -1101,6 +1259,7 @@ class MinimaxH3MaxTurboTextToVideoConfig(FalModel):
             "The native generation resolution, or 1080P latent refinement from a "
             "native 768P source."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     seed: int | None = Field(
         default=None,
@@ -1114,18 +1273,19 @@ class MinimaxH3MaxTurboTextToVideoConfig(FalModel):
         default=False,
         description="Return the generated video as base64 instead of a CDN URL.",
     )
-    prompt_expansion_mode: str = Field(
+    prompt_expansion_mode: MinimaxH3MaxPromptExpansionMode = Field(
         ...,
         description=(
             "How much effort to spend rewriting the prompt before generation. "
             "'disabled' skips prompt expansion. 'balanced' returns in about a second. "
             "'quality' spends up to ~30s on a richer prompt."
         ),
-        json_schema_extra={"default": "balanced"},
+        json_schema_extra={"default": "balanced", "ui": {"important": True}},
     )
     aspect_ratio: Literal["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
         default="16:9",
         description="The aspect ratio of the generated video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     target_audio_url: Annotated[str, Field(min_length=1, pattern=r"\S")] | None = Field(
         default=None,
@@ -1141,17 +1301,34 @@ class MinimaxH3MaxTurboTextToVideoConfig(FalModel):
 
     @model_validator(mode="after")
     def validate_target_audio_duration(self) -> Self:
-        if self.target_audio_url is not None and self.duration < 2:
-            raise ValueError("duration must be >= 2 with target_audio_url")
+        require_target_audio_duration(self)
         return self
 
 
 class MinimaxH3MaxTextToVideoConfig(MinimaxH3MaxTurboTextToVideoConfig):
     app_id: ClassVar[str] = "minimax/h3-max/text-to-video"
 
+    prompt_expansion_mode: MinimaxH3MaxPromptExpansionMode = Field(
+        ...,
+        description=(
+            "How much effort to spend rewriting the prompt before generation. "
+            "'disabled' skips prompt expansion. 'balanced' returns in about a second. "
+            "'quality' spends up to ~30s on a richer prompt."
+        ),
+        json_schema_extra={"default": "balanced"},
+    )
+
 
 class MinimaxH3MaxTurboExtendVideoConfig(MinimaxH3MaxExtendVideoConfig):
     app_id: ClassVar[str] = "minimax/h3-max-turbo/extend-video"
+
+
+# The structure tags the description names, any case, with an optional number as in [Verse 1].
+_LEADING_TAG = re.compile(
+    r"^\s*(\[(?:intro|verse|pre-chorus|chorus|post-chorus|bridge|instrumental|solo|outro)"
+    r"(?:[ \t]*\d+)?\])[ \t]*\S",
+    re.IGNORECASE,
+)
 
 
 class MinimaxMusic3Config(FalModel):
@@ -1166,6 +1343,7 @@ class MinimaxMusic3Config(FalModel):
             "BPM, key, emotional progression), vocal details, and a section-by-section "
             "arrangement."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     lyrics: str = Field(
         ...,
@@ -1175,6 +1353,7 @@ class MinimaxMusic3Config(FalModel):
             "each be on their own line; text on the same line as a leading tag is "
             "dropped by the model's input contract."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     duration: float = Field(
         default=60.0,
@@ -1210,3 +1389,19 @@ class MinimaxMusic3Config(FalModel):
         default=True,
         description="Authorized callers may set false to request relaxed screening.",
     )
+
+    @model_validator(mode="after")
+    def validate_structure_tag_lines(self) -> Self:
+        # The description says each tag must be on its own line and text after it is dropped.
+        for number, line in enumerate(self.lyrics.splitlines(), start=1):
+            match = _LEADING_TAG.match(line)
+            if match:
+                raise FieldRuleError(
+                    "{0} line {line} puts text after the structure tag {tag}, and the model "
+                    "drops text on a tag's line. Put {tag} on its own line and move the text "
+                    "to the next line.",
+                    "lyrics",
+                    line=number,
+                    tag=match.group(1),
+                )
+        return self

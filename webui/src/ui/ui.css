@@ -38,6 +38,8 @@ input::placeholder, textarea::placeholder { color: var(--text-subtle); opacity: 
 @media (prefers-reduced-motion: reduce) { .ui-overlay { transition: none; } }
 
 .ui-field, .ui-select-field { display: grid; gap: var(--space-2); min-width: 0; }
+.ui-select-head { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.ui-select-head > .ui-label { min-width: 0; }
 .ui-label { display: block; color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: var(--leading-ui); overflow-wrap: anywhere; }
 .ui-input, .ui-select { display: block; width: 100%; min-width: 0; min-height: var(--target); padding: var(--space-2) var(--space-3); color: var(--text); background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: var(--radius-control); font-size: var(--text-base); }
 .ui-input:focus { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
@@ -62,6 +64,35 @@ textarea.ui-input { resize: vertical; line-height: var(--leading-copy); }
 .ui-checkbox[data-disabled] { opacity: .5; cursor: not-allowed; }
 .ui-checkbox:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 
+/* filmstrip's slider and switch (shared/ui/ui.css): Base UI's Slider and Switch, with the same tracks and thumbs. */
+.ui-slider { width: 100%; min-width: 0; }
+.ui-slider-control { display: flex; align-items: center; min-height: var(--target); touch-action: none; user-select: none; }
+.ui-slider-track { position: relative; width: 100%; height: var(--line-width); border-radius: var(--radius-media); background: var(--border-strong); }
+.ui-slider-indicator { border-radius: inherit; background: var(--selection); }
+.ui-slider-thumb { width: var(--space-4); height: var(--space-4); border-radius: 50%; background: var(--text); }
+.ui-slider[data-disabled] { opacity: .5; }
+.ui-switch { position: relative; display: inline-flex; align-items: center; width: var(--switch-width); height: var(--switch-height); padding: var(--line-width); border: 1px solid var(--border-strong); border-radius: var(--switch-height); background: var(--surface-3); flex: none; }
+.ui-switch[data-checked] { background: var(--aux); border-color: var(--aux); }
+.ui-switch-thumb { width: var(--switch-thumb); height: var(--switch-thumb); border-radius: 50%; background: var(--text); transition: transform var(--duration-fast); }
+.ui-switch[data-checked] .ui-switch-thumb { transform: translateX(var(--switch-travel)); background: var(--on-aux); }
+.ui-switch[data-disabled] { opacity: .5; cursor: not-allowed; }
+.ui-switch:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+
+/* An (i) that opens a note in a popover (InfoPopover). The (i) is muted like the text it stands for and turns teal on
+   hover and while its note is open. The note is as wide as the row that holds the (i), opens above the row with its
+   point on the (i), and reads at the description's size with the copy leading; a long note scrolls within it. */
+.ui-info { position: relative; display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; margin: -2px 0 -2px 2px; padding: 0; border: 0; border-radius: var(--radius-pill); background: none; color: var(--text-muted); transition: color var(--duration-fast), background var(--duration-fast); }
+.ui-info svg { width: var(--space-4); height: var(--space-4); }
+.ui-info:hover, .ui-info[data-popup-open] { color: var(--aux); }
+.ui-info[data-popup-open] { background: var(--control); }
+.ui-info:focus-visible { outline-offset: 0; }
+.ui-info-popup { position: relative; width: var(--anchor-width); max-width: calc(100vw - var(--space-6)); padding: var(--space-3) var(--space-4); border: 1px solid var(--border-strong); border-radius: var(--radius-overlay); background: var(--floating); color: var(--text); box-shadow: var(--shadow-overlay); outline: none; transform-origin: var(--transform-origin); transition: opacity var(--duration-panel), transform var(--duration-panel) var(--ease-out); }
+.ui-info-popup[data-starting-style], .ui-info-popup[data-ending-style] { opacity: 0; transform: scale(.98); }
+.ui-info-text { max-height: min(40vh, calc(var(--available-height) - var(--space-6))); overflow-y: auto; margin: 0; font-size: var(--text-sm); line-height: var(--leading-copy); overflow-wrap: anywhere; }
+.ui-info-popup::after { content: ''; position: absolute; left: calc(var(--info-pointer) - 6px); width: 10px; height: 10px; border: solid var(--border-strong); background: var(--floating); transform: rotate(45deg); }
+.ui-info-popup[data-side=top]::after { bottom: -6px; border-width: 0 1px 1px 0; }
+.ui-info-popup[data-side=bottom]::after { top: -6px; border-width: 1px 0 0 1px; }
+
 .ui-description { margin: 0; color: var(--text-muted); font-size: var(--text-sm); line-height: var(--leading-ui); overflow-wrap: anywhere; }
 .ui-description:empty { display: none; }
 .ui-error { margin: 0; color: var(--feedback-error); font-size: var(--text-sm); line-height: var(--leading-ui); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -85,8 +116,9 @@ textarea.ui-input { resize: vertical; line-height: var(--leading-copy); }
 
 @media (pointer: coarse) {
   .ui-input, .ui-select { font-size: var(--text-lg); min-height: var(--target-touch); }
-  .ui-button, .ui-button-small, .ui-check-field, .ui-select-item, .ui-upload { min-height: var(--target-touch); }
+  .ui-button, .ui-button-small, .ui-check-field, .ui-select-item, .ui-upload, .ui-slider-control { min-height: var(--target-touch); }
   .ui-icon-button { width: var(--target-touch); }
+  .ui-info::after { content: ''; position: absolute; inset: -10px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
 

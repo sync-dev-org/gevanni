@@ -58,10 +58,12 @@ def test_seedream_v5_pro_accepts_one_and_a_half_k_resolution(app_id: str) -> Non
 
 
 @pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-165")
 @pytest.mark.parametrize("background", ("opaque", "transparent"))
 def test_seedream_v5_pro_edit_preserves_background_in_request(background: str) -> None:
-    """Seedream v5 pro edit preserves background in request."""
-    config = validate_parameters(EDIT, {**_parameters(EDIT), "background": background})
+    """Seedream v5 pro edit preserves background in request, with PNG output for transparent."""
+    output = {"output_format": "png"} if background == "transparent" else {}
+    config = validate_parameters(EDIT, {**_parameters(EDIT), "background": background, **output})
     assert config is not None
     assert config.model_dump(exclude={"app_id"})["background"] == background
 

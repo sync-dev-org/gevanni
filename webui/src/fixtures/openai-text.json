@@ -3,7 +3,10 @@
   "properties": {
     "input": {
       "title": "Input",
-      "type": "string"
+      "type": "string",
+      "ui": {
+        "field": "textarea"
+      }
     }
   },
   "required": [

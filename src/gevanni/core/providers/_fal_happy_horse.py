@@ -7,6 +7,7 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.providers._fal_models import FalModel
 
 
@@ -19,15 +20,18 @@ class HappyHorseImageToVideoConfig(FalModel):
         description=(
             "URL of the first frame image. Supported formats are JPEG, JPG, PNG, BMP, and WEBP."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     prompt: str | None = Field(
         default=None,
         max_length=2500,
         description="Optional text prompt guiding the animation.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     resolution: Literal["720p", "1080p"] = Field(
         default="1080p",
         description="Output video resolution tier.",
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] = Field(
         default=5,
@@ -35,6 +39,7 @@ class HappyHorseImageToVideoConfig(FalModel):
             "Output video duration in seconds. "
             "Allowed values: 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 (int)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     seed: int | None = Field(
         default=None,
@@ -63,6 +68,7 @@ class HappyHorseReferenceToVideoConfig(FalModel):
             "Text prompt describing the desired video. Refer to subjects from "
             "image_urls as character1, character2, and so on."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     image_urls: list[str] = Field(
         ...,
@@ -72,14 +78,17 @@ class HappyHorseReferenceToVideoConfig(FalModel):
             "Reference images for subject consistency. The order matches character1 "
             "through character9 prompt references."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: Literal["16:9", "9:16", "1:1", "4:3", "3:4"] = Field(
         default="16:9",
         description="Aspect ratio of the generated video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["720p", "1080p"] = Field(
         default="1080p",
         description="Output video resolution tier.",
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] = Field(
         default=5,
@@ -87,6 +96,7 @@ class HappyHorseReferenceToVideoConfig(FalModel):
             "Output video duration in seconds. "
             "Allowed values: 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 (int)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     seed: int | None = Field(
         default=None,
@@ -106,9 +116,13 @@ class HappyHorseReferenceToVideoConfig(FalModel):
         for match in _CHARACTER_REFERENCE_PATTERN.finditer(self.prompt):
             character_index = int(match.group(1))
             if character_index < 1 or character_index > image_count:
-                raise ValueError(
-                    f"prompt references character{character_index}, "
-                    f"but image_urls has {image_count} images"
+                raise FieldRuleError(
+                    "{0} refers to character{index}, but {1} holds {count} images. "
+                    "Add images to {1}, or change character{index} in {0}.",
+                    "prompt",
+                    "image_urls",
+                    index=character_index,
+                    count=image_count,
                 )
         return self
 
@@ -122,14 +136,17 @@ class HappyHorseTextToVideoConfig(FalModel):
         min_length=1,
         max_length=2500,
         description="Text prompt describing the desired video.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     aspect_ratio: Literal["16:9", "9:16", "1:1", "4:3", "3:4"] = Field(
         default="16:9",
         description="Aspect ratio of the generated video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["720p", "1080p"] = Field(
         default="1080p",
         description="Output video resolution tier.",
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] = Field(
         default=5,
@@ -137,6 +154,7 @@ class HappyHorseTextToVideoConfig(FalModel):
             "Output video duration in seconds. "
             "Allowed values: 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 (int)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     seed: int | None = Field(
         default=None,
@@ -160,6 +178,7 @@ class HappyHorseVideoEditConfig(FalModel):
     video_url: str = Field(
         ...,
         description=("URL of the source video to edit. Supported formats are MP4 and MOV."),
+        json_schema_extra={"ui": {"important": True}},
     )
     prompt: str = Field(
         ...,
@@ -169,15 +188,18 @@ class HappyHorseVideoEditConfig(FalModel):
             "Text prompt describing the desired edit. Refer to supplied reference "
             "images as @Image1, @Image2, and so on."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     reference_image_urls: list[str] | None = Field(
         default=None,
         max_length=5,
         description="Optional reference images used to guide the edit.",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["720p", "1080p"] = Field(
         default="1080p",
         description="Output video resolution tier.",
+        json_schema_extra={"ui": {"important": True}},
     )
     audio_setting: Literal["auto", "origin"] = Field(
         default="auto",
@@ -204,8 +226,12 @@ class HappyHorseVideoEditConfig(FalModel):
         for match in _IMAGE_REFERENCE_PATTERN.finditer(self.prompt):
             image_index = int(match.group(1))
             if image_index < 1 or image_index > reference_count:
-                raise ValueError(
-                    f"prompt references @Image{image_index}, "
-                    f"but reference_image_urls has {reference_count} images"
+                raise FieldRuleError(
+                    "{0} refers to @Image{index}, but {1} holds {count} images. "
+                    "Add images to {1}, or change @Image{index} in {0}.",
+                    "prompt",
+                    "reference_image_urls",
+                    index=image_index,
+                    count=reference_count,
                 )
         return self

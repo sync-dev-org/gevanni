@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any, ClassVar, Literal, cast
+from typing import Annotated, Any, ClassVar, Literal, Self, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
+from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import InputFile, LocalFile, materialize
 from gevanni.core.models import Model
 
@@ -24,12 +25,18 @@ class TopazModel(Model):
         base_dir = (info.context or {}).get("base_dir", Path.cwd())
         return str((Path(base_dir) / Path(value)).resolve())
 
-    @field_validator("source_path", check_fields=False)
-    @classmethod
-    def stored_media_type(cls, value):
-        if isinstance(value, InputFile) and not value.mime_type.startswith(f"{cls.api_family}/"):
-            raise ValueError(f"Input must have a known {cls.api_family} MIME type")
-        return value
+    @model_validator(mode="after")
+    def stored_media_type(self) -> Self:
+        source = getattr(self, "source_path", None)
+        if isinstance(source, InputFile) and not source.mime_type.startswith(f"{self.api_family}/"):
+            raise FieldRuleError(
+                '{0} is a stored "{mime}" file, but this model takes {family} files. '
+                "Use a stored {family} file or a local {family} file in {0}.",
+                "source_path",
+                mime=source.mime_type,
+                family=self.api_family,
+            )
+        return self
 
 
 class ImageJobConfig(TopazModel):
@@ -42,11 +49,24 @@ class ImageJobConfig(TopazModel):
     source_path: str | InputFile | None = Field(
         default=None,
         description="Local image path to upload as multipart form-data image.",
+        json_schema_extra={"ui": {"important": True}},
     )
-    source_url: str | None = Field(default=None, description="Public URL of the source image.")
-    source_id: str | None = Field(default=None, description="Topaz source image identifier.")
-    output_height: int | None = Field(default=None, ge=1, le=32000)
-    output_width: int | None = Field(default=None, ge=1, le=32000)
+    source_url: str | None = Field(
+        default=None,
+        description="Public URL of the source image.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    source_id: str | None = Field(
+        default=None,
+        description="Topaz source image identifier.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    output_height: int | None = Field(
+        default=None, ge=1, le=32000, json_schema_extra={"ui": {"important": True}}
+    )
+    output_width: int | None = Field(
+        default=None, ge=1, le=32000, json_schema_extra={"ui": {"important": True}}
+    )
     crop_to_fill: bool = False
     output_format: Literal["jpeg", "jpg", "png", "tiff", "tif"] = "jpeg"
     webhook_url: str | None = None
@@ -55,7 +75,7 @@ class ImageJobConfig(TopazModel):
     def require_one_image_source(self) -> ImageJobConfig:
         sources = [self.source_path, self.source_url, self.source_id]
         if sum(value is not None for value in sources) != 1:
-            raise ValueError("exactly one of source_path, source_url, or source_id is required")
+            raise FieldRuleError.exactly_one_of("source_path", "source_url", "source_id")
         return self
 
     @property
@@ -114,7 +134,7 @@ class Bloom2(ImageJobConfig):
     )
 
     color_preservation: bool = True
-    creativity: int = Field(default=3, ge=1, le=9)
+    creativity: int = Field(default=3, ge=1, le=9, json_schema_extra={"ui": {"important": True}})
     grain: bool = False
     grain_density: float = Field(default=0.5, ge=0, le=1)
     grain_model: Literal["silver", "gaussian", "grey"] = "silver"
@@ -122,7 +142,11 @@ class Bloom2(ImageJobConfig):
     grain_strength: float = Field(default=0.5, ge=0, le=1)
     input_height: int | None = None
     input_width: int | None = None
-    prompt: str = Field(default="", max_length=1024)
+    prompt: str = Field(
+        default="",
+        max_length=1024,
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
+    )
     seed: int = Field(default=2, ge=1, le=2000)
 
     def to_form_fields(self) -> dict[str, str]:
@@ -247,9 +271,14 @@ class ExternalStorage(BaseModel):
         if (has_presigned_url and has_any_role_field) or (
             not has_presigned_url and not has_all_role_fields
         ):
-            raise ValueError(
-                "exactly one external storage access mode is required: presigned_url alone, "
-                "or bucket_name + key + aws_credentials together"
+            raise FieldRuleError(
+                "External storage takes {0} alone, or {1}, {2}, and {3} together. "
+                "Write a value in {0} and leave {1}, {2}, and {3} empty, "
+                "or write values in {1}, {2}, and {3} and leave {0} empty.",
+                "presigned_url",
+                "bucket_name",
+                "key",
+                "aws_credentials",
             )
         return self
 
@@ -316,9 +345,11 @@ class VideoJobConfig(TopazModel):
     audio_codec: Literal["AAC", "AC3", "PCM"] = "AAC"
     audio_transfer: Literal["Copy", "Convert", "None"] = "Copy"
     audio_bitrate: str | None = None
-    output_frame_rate: float | None = Field(default=None, gt=0)
+    output_frame_rate: float | None = Field(
+        default=None, gt=0, json_schema_extra={"ui": {"important": True}}
+    )
     dynamic_compression_level: Literal["Low", "Mid", "High"] | None = "High"
-    video_bitrate: str | None = Field(
+    video_bitrate: Annotated[str, Field(pattern=r"^[0-9]+[km]$")] | None = Field(
         default=None, json_schema_extra=lambda schema: schema.pop("default", None)
     )
     video_encoder: VideoEncoder | None = None
@@ -407,13 +438,6 @@ class VideoJobConfig(TopazModel):
             )
         )
 
-    @field_validator("video_bitrate", mode="before")
-    @classmethod
-    def validate_video_bitrate_syntax(cls, value: Any) -> Any:
-        if value is not None:
-            _parse_video_bitrate_kbps(value)
-        return value
-
     @model_validator(mode="after")
     def validate_output_settings(self) -> VideoJobConfig:
         encoder = self.video_encoder or "H265"
@@ -421,54 +445,84 @@ class VideoJobConfig(TopazModel):
         if self.video_profile is not None and self.video_profile.casefold() not in {
             profile.casefold() for profile in allowed_profiles
         }:
-            allowed = ", ".join(allowed_profiles)
-            raise ValueError(
-                f"video_profile must be one of [{allowed}] for video_encoder {encoder}"
+            raise FieldRuleError(
+                '{0} must be one of {allowed} when {1} is "{encoder}", but it is "{profile}". '
+                "Choose one of them for {0}, or choose another {1}.",
+                "video_profile",
+                "video_encoder",
+                allowed=", ".join(allowed_profiles),
+                encoder=encoder,
+                profile=self.video_profile,
             )
 
         allowed_containers = _ENCODER_CONTAINERS[encoder]
         if self.output_container is not None and self.output_container not in allowed_containers:
-            allowed = ", ".join(allowed_containers)
-            raise ValueError(
-                f"output_container must be one of [{allowed}] for video_encoder {encoder}"
+            raise FieldRuleError(
+                '{0} must be one of {allowed} when {1} is "{encoder}", but it is "{container}". '
+                "Choose one of them for {0}, or choose another {1}.",
+                "output_container",
+                "video_encoder",
+                allowed=", ".join(allowed_containers),
+                encoder=encoder,
+                container=self.output_container,
             )
 
         bitrate_is_explicit = "video_bitrate" in self.model_fields_set
         compression_is_explicit = "dynamic_compression_level" in self.model_fields_set
         if encoder not in _DYNAMIC_COMPRESSION_ENCODERS and compression_is_explicit:
-            allowed = ", ".join(sorted(_DYNAMIC_COMPRESSION_ENCODERS))
-            raise ValueError(
-                "dynamic_compression_level is not allowed for "
-                f"video_encoder {encoder}; allowed encoders: {allowed}"
+            raise FieldRuleError(
+                '{0} works only when {1} is one of {allowed}, but {1} is "{encoder}". '
+                "Leave {0} empty, or choose one of them for {1}.",
+                "dynamic_compression_level",
+                "video_encoder",
+                allowed=", ".join(sorted(_DYNAMIC_COMPRESSION_ENCODERS)),
+                encoder=encoder,
             )
         if bitrate_is_explicit and compression_is_explicit:
-            raise ValueError(
-                "video_bitrate and dynamic_compression_level are mutually exclusive; "
-                "only one may be explicitly set"
-            )
+            raise FieldRuleError.conflict("video_bitrate", "dynamic_compression_level")
 
         if encoder == "VP9" and self.video_bitrate is None:
-            raise ValueError("video_bitrate is required for video_encoder VP9")
+            raise FieldRuleError(
+                '{0} is required when {1} is "VP9". Write a value in {0}, or choose another {1}.',
+                "video_bitrate",
+                "video_encoder",
+            )
         if self.video_bitrate is not None:
             bitrate_kbps = _parse_video_bitrate_kbps(self.video_bitrate)
             limit_kbps = _ENCODER_MAX_BITRATE_KBPS[encoder]
             if limit_kbps is not None and bitrate_kbps > limit_kbps:
-                raise ValueError(
-                    f"video_bitrate must be at most {limit_kbps // 1000}m "
-                    f"for video_encoder {encoder}"
+                raise FieldRuleError(
+                    '{0} must be at most {limit}m when {1} is "{encoder}", but it is '
+                    '"{bitrate}". Lower {0}, or choose another {1}.',
+                    "video_bitrate",
+                    "video_encoder",
+                    limit=limit_kbps // 1000,
+                    encoder=encoder,
+                    bitrate=self.video_bitrate,
                 )
 
         max_width, max_height = _ENCODER_MAX_RESOLUTION[encoder]
         actual_long, actual_short = sorted((self.output_width, self.output_height), reverse=True)
         maximum_long, maximum_short = sorted((max_width, max_height), reverse=True)
         if actual_long > maximum_long or actual_short > maximum_short:
-            raise ValueError(
-                "output_width and output_height exceed the maximum "
-                f"{max_width}x{max_height} in either orientation for video_encoder {encoder}"
+            raise FieldRuleError(
+                "{0} and {1} must fit within {maximum} in either orientation when {2} is "
+                '"{encoder}", but they are {actual}. Lower {0} and {1}, or choose another {2}.',
+                "output_width",
+                "output_height",
+                "video_encoder",
+                maximum=f"{max_width}x{max_height}",
+                encoder=encoder,
+                actual=f"{self.output_width}x{self.output_height}",
             )
 
         if self.audio_bitrate is not None and self.audio_transfer == "None":
-            raise ValueError("audio_bitrate requires audio_transfer to be one of [Copy, Convert]")
+            raise FieldRuleError(
+                '{0} requires {1} "Copy" or "Convert", but {1} is "None". '
+                'Set {1} to "Copy" or "Convert", or leave {0} empty.',
+                "audio_bitrate",
+                "audio_transfer",
+            )
         return self
 
     def _source_payload(self) -> dict[str, Any]:
@@ -529,18 +583,29 @@ class ExpressVideoJobConfig(VideoJobConfig):
     """Express submission accepts a local upload or an external source without decoding it."""
 
     express: ClassVar[bool] = True
-    source_path: str | InputFile | None = None
-    source_external: ExternalStorage | None = None
+    source_path: str | InputFile | None = Field(
+        default=None, json_schema_extra={"ui": {"important": True}}
+    )
+    source_external: ExternalStorage | None = Field(
+        default=None, json_schema_extra={"ui": {"important": True}}
+    )
+    source_container: SourceContainer | None = Field(
+        default=None, json_schema_extra={"ui": {"important": True}}
+    )
 
     @model_validator(mode="after")
     def autofill_source_metadata(self) -> ExpressVideoJobConfig:
         if self.source_external is not None:
             if self.source_container is None:
-                raise ValueError("source_external requires an explicit source_container")
+                raise FieldRuleError(
+                    "{0} is required when {1} is set. Write a value in {0}, or leave {1} empty.",
+                    "source_container",
+                    "source_external",
+                )
             return self
         source = self.source_file
         if source is None:
-            raise ValueError("source_path is required when source_external is not set")
+            raise FieldRuleError.one_of("source_path", "source_external")
         if not source.exists():
             raise ValueError(f"{source}: source_path does not exist")
         if self.source_container is None:
@@ -619,13 +684,21 @@ class Proteus(VideoJobConfig):
     model_code: ClassVar[str] = "prob-4"
 
     video_type: Literal["Progressive", "Interlaced", "ProgressiveInterlaced"] | None = None
-    auto: Literal["Auto", "Manual", "Relative"] | None = None
+    auto: Literal["Auto", "Manual", "Relative"] | None = Field(
+        default=None, json_schema_extra={"ui": {"important": True}}
+    )
     field_order: Literal["TopFirst", "BottomFirst", "Auto"] | None = None
     focus_fix_level: Literal["None", "Normal", "Strong"] | None = None
     grain_type: Literal["silver_rich", "gaussian", "grey"] | None = None
-    compression: float | None = Field(default=None, ge=-1, le=1)
-    details: float | None = Field(default=None, ge=-1, le=1)
-    noise: float | None = Field(default=None, ge=-1, le=1)
+    compression: float | None = Field(
+        default=None, ge=-1, le=1, json_schema_extra={"ui": {"important": True}}
+    )
+    details: float | None = Field(
+        default=None, ge=-1, le=1, json_schema_extra={"ui": {"important": True}}
+    )
+    noise: float | None = Field(
+        default=None, ge=-1, le=1, json_schema_extra={"ui": {"important": True}}
+    )
     halo: float | None = Field(default=None, ge=-1, le=1)
     preblur: float | None = Field(default=None, ge=-1, le=1)
     blur: float | None = Field(default=None, ge=-1, le=1)
@@ -704,7 +777,11 @@ class BloomCommon(ImageJobConfig):
     face_enhancement_strength: float | None = Field(default=None, ge=0, le=1)
     face_enhancement_creativity: float | None = Field(default=None, ge=0, le=1)
     subject_detection: Literal["foreground", "background", "all"] | None = None
-    prompt: str = Field(default="", max_length=1024)
+    prompt: str = Field(
+        default="",
+        max_length=1024,
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
+    )
     autoprompt: bool = False
     creativity: int
     texture: int | None = Field(default=None, ge=1, le=5)
@@ -720,12 +797,19 @@ class BloomCommon(ImageJobConfig):
         if self.face_enhancement and (
             self.face_enhancement_strength is None or self.face_enhancement_creativity is None
         ):
-            raise ValueError(
-                "face_enhancement_strength and face_enhancement_creativity are required "
-                "when face_enhancement=true"
+            raise FieldRuleError(
+                "{1} and {2} are required when {0} is true. "
+                "Write values in {1} and {2}, or set {0} to false.",
+                "face_enhancement",
+                "face_enhancement_strength",
+                "face_enhancement_creativity",
             )
         if self.detail and self.detail_strength is None:
-            raise ValueError("detail_strength is required when detail=true")
+            raise FieldRuleError(
+                "{1} is required when {0} is true. Write a value in {1}, or set {0} to false.",
+                "detail",
+                "detail_strength",
+            )
         return self
 
     def to_form_fields(self) -> dict[str, str]:
@@ -757,7 +841,7 @@ class BloomCreative(BloomCommon):
         "mask_uri",
     )
 
-    creativity: int = Field(default=3, ge=1, le=9)
+    creativity: int = Field(default=3, ge=1, le=9, json_schema_extra={"ui": {"important": True}})
     face_preservation: bool = True
     color_preservation: bool = True
     creativity_boost: bool = False
@@ -776,9 +860,14 @@ class BloomCreative(BloomCommon):
             or self.grain_density is None
             or self.grain_size is None
         ):
-            raise ValueError(
-                "grain_model, grain_strength, grain_density, and grain_size are required "
-                "when grain=true"
+            raise FieldRuleError(
+                "{1}, {2}, {3}, and {4} are required when {0} is true. "
+                "Write values in {1}, {2}, {3}, and {4}, or set {0} to false.",
+                "grain",
+                "grain_model",
+                "grain_strength",
+                "grain_density",
+                "grain_size",
             )
         return self
 
@@ -791,7 +880,7 @@ class BloomRealism(BloomCommon):
 
     app_id: ClassVar[str] = "topaz/bloom-realism"
     model_name: ClassVar[str] = "Bloom Realism"
-    creativity: int = Field(default=2, ge=1, le=4)
+    creativity: int = Field(default=2, ge=1, le=4, json_schema_extra={"ui": {"important": True}})
 
 
 class Astra2(VideoJobConfig):
@@ -809,10 +898,18 @@ class Astra2(VideoJobConfig):
     video_codec: Literal["ffv1", "prores", "vp9"] | None = None
     astra_video_profile: Literal["420", "422", "444"] | None = None
     watermark: bool | None = None
-    creativity: float | None = Field(default=None, ge=0, le=1)
-    realism: float | None = Field(default=None, ge=0, le=1)
-    sharp: float | None = Field(default=None, ge=0, le=1)
-    prompt: str | None = None
+    creativity: float | None = Field(
+        default=None, ge=0, le=1, json_schema_extra={"ui": {"important": True}}
+    )
+    realism: float | None = Field(
+        default=None, ge=0, le=1, json_schema_extra={"ui": {"important": True}}
+    )
+    sharp: float | None = Field(
+        default=None, ge=0, le=1, json_schema_extra={"ui": {"important": True}}
+    )
+    prompt: str | None = Field(
+        default=None, json_schema_extra={"ui": {"important": True, "field": "textarea"}}
+    )
 
     def to_create_request_payload(self) -> dict[str, Any]:
         filter_payload: dict[str, Any] = {"model": self.model_code}
@@ -862,7 +959,9 @@ class StarlightCommon(VideoJobConfig):
 
     start_idx: int | None = Field(default=None, ge=0)
     end_idx: float | None = Field(default=None, ge=0)
-    upscaling_factor: float | None = Field(default=None, gt=0)
+    upscaling_factor: float | None = Field(
+        default=None, gt=0, json_schema_extra={"ui": {"important": True}}
+    )
     ffmpeg_encoding: str | None = None
     ffmpeg_preproc_filters: str | None = None
 
@@ -938,7 +1037,9 @@ class StarlightPrecise26(StarlightPrecise25):
     app_id: ClassVar[str] = "topaz/starlight-precise-2.6"
     model_code: ClassVar[str] = "slp-2.6"
 
-    sharpness: float | None = Field(default=None, ge=1, le=5)
+    sharpness: float | None = Field(
+        default=None, ge=1, le=5, json_schema_extra={"ui": {"important": True}}
+    )
 
     def to_create_request_payload(self) -> dict[str, Any]:
         payload = super().to_create_request_payload()
@@ -970,7 +1071,9 @@ class StarlightFast2(StarlightCommon):
     input_frame_count: int | None = Field(default=None, ge=1, le=9000)
     start_idx: int = Field(default=0, ge=0)
     end_idx: float = Field(default=1000000.0, ge=0)
-    upscaling_factor: float = Field(default=1.0, gt=0)
+    upscaling_factor: float = Field(
+        default=1.0, gt=0, json_schema_extra={"ui": {"important": True}}
+    )
     low_sharpness: bool = False
     keep_original: bool = False
     ffmpeg_preproc_filters: str = ""
@@ -997,7 +1100,9 @@ class StarlightHQ(StarlightCommon):
 
     start_idx: int = Field(default=0, ge=0)
     end_idx: float = Field(default=1000000.0, ge=0)
-    upscaling_factor: float = Field(default=1.0, gt=0)
+    upscaling_factor: float = Field(
+        default=1.0, gt=0, json_schema_extra={"ui": {"important": True}}
+    )
     low_sharpness: bool = False
     keep_original: bool = False
     ffmpeg_preproc_filters: str = ""
@@ -1016,7 +1121,9 @@ class StarlightMini(StarlightCommon):
     # The Topaz docs describe the API default as infinity. Omitting it lets the
     # API apply that default without serializing a non-finite JSON number.
     end_idx: float | None = Field(default=None, ge=0)
-    upscaling_factor: float = Field(default=1.0, gt=0)
+    upscaling_factor: float = Field(
+        default=1.0, gt=0, json_schema_extra={"ui": {"important": True}}
+    )
     ffmpeg_preproc_filters: str = ""
 
 
@@ -1041,7 +1148,9 @@ class StarlightSharp(StarlightCommon):
 
     start_idx: int = Field(default=0, ge=0)
     end_idx: float = Field(default=1000000.0, ge=0)
-    upscaling_factor: float = Field(default=1.0, gt=0)
+    upscaling_factor: float = Field(
+        default=1.0, gt=0, json_schema_extra={"ui": {"important": True}}
+    )
     low_sharpness: bool = False
     keep_original: bool = False
     ffmpeg_preproc_filters: str = ""

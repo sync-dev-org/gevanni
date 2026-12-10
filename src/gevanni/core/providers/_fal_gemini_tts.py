@@ -6,6 +6,7 @@ from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gevanni.core.errors import FieldRuleError, reject_repeats
 from gevanni.core.providers._fal_models import FalModel
 
 GeminiTtsVoice = Literal[
@@ -177,10 +178,12 @@ class Gemini38SpeechTurn(BaseModel):
         ...,
         min_length=1,
         description="Verbatim transcript for this turn.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     style_instructions: str | None = Field(
         default=None,
         description="Optional delivery style for this turn.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
 
 
@@ -197,6 +200,7 @@ class GeminiTtsCommon(FalModel):
             "'Speak warmly and slowly', 'Read this as a dramatic newscast', 'Use a British "
             "accent with a cheerful tone', 'Whisper mysteriously'."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     voice: GeminiTtsVoice = Field(
         default="Kore",
@@ -206,6 +210,7 @@ class GeminiTtsCommon(FalModel):
             "(upbeat, lively male), Charon (calm, professional male), Zephyr (bright, clear "
             "female), Aoede (warm, melodic female)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     language_code: GeminiTtsLanguage | None = Field(
         default=None,
@@ -254,6 +259,7 @@ class Gemini31FlashTtsConfig(GeminiTtsCommon):
             " lines with speaker aliases defined in the speakers field (e.g. 'Alice: "
             "Hello!\\nBob: Hi!')."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     speakers: (
         Annotated[list[GeminiTtsSpeaker], Field(min_length=2, max_length=10)]
@@ -280,6 +286,7 @@ class Gemini38FlashTtsConfig(FalModel):
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "google/gemini-3.8-flash-tts"
+    # SP-GEVANNI-161: author-selected single-speaker and dialogue input controls.
     prompt: str | None = Field(
         default=None,
         description=(
@@ -288,6 +295,7 @@ class Gemini38FlashTtsConfig(FalModel):
             "omit prompt and provide speakers and turns instead. The provider limits the "
             "complete input to 8,192 tokens."
         ),
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     style_instructions: str | None = Field(
         default=None,
@@ -295,10 +303,12 @@ class Gemini38FlashTtsConfig(FalModel):
             "Delivery style, separate from the spoken transcript. Applies to all turns unless "
             "overridden."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     voice: GeminiTtsVoice = Field(
         default="Kore",
         description="Prebuilt voice for single-speaker speech.",
+        json_schema_extra={"ui": {"important": True}},
     )
     speakers: list[Gemini38TtsSpeaker] | None = Field(
         default=None,
@@ -307,11 +317,13 @@ class Gemini38FlashTtsConfig(FalModel):
         description=(
             "Exactly two distinct speaker aliases and their prebuilt voices for dialogue."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     turns: list[Gemini38SpeechTurn] | None = Field(
         default=None,
         min_length=1,
         description="Ordered dialogue turns, each identifying a configured speaker.",
+        json_schema_extra={"ui": {"important": True}},
     )
     enable_safety_checker: bool = Field(
         default=True,
@@ -320,17 +332,37 @@ class Gemini38FlashTtsConfig(FalModel):
 
     @model_validator(mode="after")
     def validate_speech_input(self) -> Self:
+        if self.prompt is not None and (self.speakers is not None or self.turns is not None):
+            raise FieldRuleError(
+                "{0} cannot be combined with {1} and {2}. For dialogue, leave {0} empty and "
+                "give {1} and {2}; for one voice, leave {1} and {2} empty.",
+                "prompt",
+                "speakers",
+                "turns",
+            )
         if self.speakers is None and self.turns is None:
             if self.prompt is None:
-                raise ValueError("prompt or speakers and turns are required")
+                raise FieldRuleError(
+                    "{0} is required when {1} and {2} are empty. "
+                    "Write a value in {0}, or give both {1} and {2}.",
+                    "prompt",
+                    "speakers",
+                    "turns",
+                )
             return self
         if self.speakers is None or self.turns is None:
-            raise ValueError("speakers and turns must be provided together")
+            raise FieldRuleError.together("speakers", "turns")
+        reject_repeats("speakers", [speaker.speaker_id for speaker in self.speakers], "speaker_id")
         aliases = {speaker.speaker_id for speaker in self.speakers}
-        if len(aliases) != len(self.speakers):
-            raise ValueError("speakers must have distinct speaker_id aliases")
-        if any(turn.speaker_id not in aliases for turn in self.turns):
-            raise ValueError("each turn speaker_id must identify a configured speaker")
+        for index, turn in enumerate(self.turns):
+            if turn.speaker_id not in aliases:
+                raise FieldRuleError(
+                    '{0} is "{alias}", but no entry of {1} has that speaker_id. '
+                    "Use a speaker_id from {1} in {0}, or add that speaker to {1}.",
+                    ("turns", index, "speaker_id"),
+                    "speakers",
+                    alias=turn.speaker_id,
+                )
         return self
 
 
@@ -352,6 +384,7 @@ class GeminiTtsConfig(GeminiTtsCommon):
             " field (e.g. 'Alice: Hello!\\nBob: Hi!'). Supports inline pace/style markers like "
             "[slowly], [whispering], [excited], [extremely fast]."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     model: Literal["gemini-2.5-flash-tts", "gemini-2.5-pro-tts"] = Field(
         default="gemini-2.5-flash-tts",

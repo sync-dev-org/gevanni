@@ -162,7 +162,7 @@ def test_guided_background_removal_preserves_inline_images_and_rejects_bare_base
         ) as session:
             with pytest.raises(JobValidationError) as failure:
                 session.validate(Job(app_id=app_id, parameters={"image_url": "aW1hZ2U="}))
-            assert "public URL or local file path" in failure.value.issues[0].message
+            assert "public http or https URL" in failure.value.issues[0].message
             assert submissions == []
             result = await run_task(session, Job(app_id=app_id, parameters={"image_url": image}))
         assert result.artifacts[0].data == b"result"

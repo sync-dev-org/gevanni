@@ -5,6 +5,8 @@ import type { Trial } from './types'
 // Which jobs a screen shows: every job, the jobs of one provider and model (SP-GEVANNI-130), or one job.
 export type HistoryScope = { provider: string; model: string } | { job: string } | 'all'
 export type Operation = 'cancel' | 'fetch' | 'retry' | 'delete'
+// A job the service would not delete, and the reason it gave.
+export type Refusal = { id: string; message: string }
 
 function listUrl(scope: HistoryScope) {
   if (scope === 'all' || 'job' in scope) return '/api/jobs'
@@ -91,5 +93,22 @@ export function useTrials(scope: HistoryScope) {
     }
   }
 
-  return { trials, loading, error, missing, busy, reload, action }
+  // Deletes each chosen job with its own request (SP-GEVANNI-159) and resolves the jobs the service refused, with its
+  // reasons. The removed jobs leave the history at once; the list is then read again.
+  async function removeMany(ids: string[]): Promise<Refusal[]> {
+    const pending = ids.filter(id => !busy.includes(id))
+    if (pending.length === 0 || activeRead.current?.signal.aborted) return []
+    setBusy(previous => [...previous, ...pending])
+    setError('')
+    const results = await Promise.allSettled(pending.map(id => request<void>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' })))
+    const refused = results.flatMap((result, index) => result.status === 'rejected' ? [{ id: pending[index], message: errorMessage(result.reason) }] : [])
+    const removed = pending.filter((_, index) => results[index].status === 'fulfilled')
+    if (activeRead.current?.signal.aborted) return refused
+    setTrials(previous => previous.filter(trial => !removed.includes(trial.id)))
+    setBusy(previous => previous.filter(item => !pending.includes(item)))
+    await reload(false)
+    return refused
+  }
+
+  return { trials, loading, error, missing, busy, reload, action, removeMany }
 }

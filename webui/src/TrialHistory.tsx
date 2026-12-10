@@ -11,6 +11,7 @@ import { Button } from './ui/Button'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 import { EmptyState, StatusBadge } from './ui/Display'
 import { jobPath } from './routes'
+import { Selectable, type Selection } from './HistorySelection'
 import type { Operation } from './useTrials'
 
 type Props = {
@@ -27,13 +28,13 @@ function previousJob(trials: Trial[], index: number): Job | undefined {
   return trials.slice(index + 1).find(older => older.job && older.provider === trial.provider && older.job.app_id === trial.job?.app_id)?.job
 }
 
-export function TrialHistory({ trials, busy, loading, onRestore, onAction }: Props) {
+export function TrialHistory({ trials, busy, loading, onRestore, onAction, selection }: Props & { selection?: Selection }) {
   const { t } = useTranslation('playground')
   if (!trials.length) return <div className="trial-history" aria-busy={loading}>
     <EmptyState title={loading ? t('model.loading') : t('model.empty')} description={t('model.emptyDescription')} />
   </div>
   return <div className="trial-history" aria-busy={loading}>
-    {trials.map((trial, index) => <TrialEntry key={trial.id} trial={trial} previous={previousJob(trials, index)} busy={busy.includes(trial.id)} linked onRestore={() => onRestore(trial)} onAction={operation => onAction(trial.id, operation)} />)}
+    {trials.map((trial, index) => <Selectable key={trial.id} selection={selection} trial={trial}><TrialEntry trial={trial} previous={previousJob(trials, index)} busy={busy.includes(trial.id)} linked onRestore={() => onRestore(trial)} onAction={operation => onAction(trial.id, operation)} /></Selectable>)}
   </div>
 }
 

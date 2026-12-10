@@ -159,10 +159,6 @@ from gevanni.core.providers._fal_iris import (
     IrisZTextToImageConfig,
     IrisZTextToRgbdConfig,
 )
-from gevanni.core.providers._fal_kandinsky6 import (
-    Kandinsky6ProImageToVideoConfig,
-    Kandinsky6ProTextToVideoConfig,
-)
 from gevanni.core.providers._fal_kling_o3 import (
     KlingVideoO3ProImageToVideoConfig,
     KlingVideoO3ProReferenceToVideoConfig,
@@ -776,8 +772,6 @@ class FalProvider(Provider):
                 IrisZSmallTextToImageConfig,
                 IrisZTextToRgbdConfig,
                 IrisZSmallTextToRgbdConfig,
-                Kandinsky6ProImageToVideoConfig,
-                Kandinsky6ProTextToVideoConfig,
                 Krea3EditConfig,
                 Krea3EditLoraConfig,
                 Krea3TextToImageConfig,

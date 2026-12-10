@@ -174,7 +174,7 @@ def test_minimax_h3_max_turbo_reference_to_video_checks_ordered_reference_fields
     config_class: type[BaseFalConfig], reference: dict[str, object], needle: str
 ) -> None:
     """Minimax h3 max turbo reference to video checks ordered reference fields."""
-    with pytest.raises(ValidationError, match=needle + "|public URL or local file path"):
+    with pytest.raises(ValidationError, match=needle + "|public http or https URL"):
         config_class.model_validate(
             parameter_values({"app_id": APP_ID, **PARAMETERS, "reference_conditions": [reference]})
         )
@@ -306,21 +306,19 @@ def test_minimax_h3_max_turbo_reference_to_video_rejects_invalid_parameters(
     config_class: type[BaseFalConfig], parameters: dict[str, object], needle: str
 ) -> None:
     """Minimax h3 max turbo reference to video rejects invalid parameters."""
-    with pytest.raises(ValidationError, match=needle + "|public URL or local file path"):
+    with pytest.raises(ValidationError, match=needle + "|public http or https URL"):
         config_class.model_validate(parameter_values({"app_id": APP_ID, **parameters}))
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-def test_minimax_h3_max_turbo_reference_to_video_does_not_invent_prompt_expansion_enum(
+def test_minimax_h3_max_turbo_reference_to_video_accepts_backend_mode_perl(
     config_class: type[BaseFalConfig],
 ) -> None:
-    """Minimax h3 max turbo reference to video does not invent prompt expansion enum."""
+    """Accepts "perl", a mode fal's backend listed in a 422 (actual API, 2026-12-10)."""
     config = config_class.model_validate(
-        parameter_values(
-            {"app_id": APP_ID, **PARAMETERS, "prompt_expansion_mode": "provider-defined-mode"}
-        )
+        parameter_values({"app_id": APP_ID, **PARAMETERS, "prompt_expansion_mode": "perl"})
     )
-    assert config.model_dump()["prompt_expansion_mode"] == "provider-defined-mode"
+    assert config.model_dump()["prompt_expansion_mode"] == "perl"
 
 
 @pytest.mark.req("SP-GEVANNI-59")

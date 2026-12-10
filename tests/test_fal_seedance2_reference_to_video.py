@@ -174,14 +174,14 @@ def test_seedance2_reference_to_video_config_accepts_bitrate_mode_enum(bitrate_m
                 "video_urls": [f"https://example.com/video-{index}.mp4" for index in range(3)],
                 "audio_urls": ["https://example.com/audio.mp3"],
             },
-            "total files",
+            "together allow at most 12 files",
         ),
         (
             {
                 "prompt": "Generate audio-only reference motion.",
                 "audio_urls": ["https://example.com/audio.mp3"],
             },
-            "audio_urls require image_urls or video_urls",
+            "audio_urls requires image_urls or video_urls",
         ),
         (
             {"prompt": "Reject null image references before submit.", "image_urls": None},

@@ -1,6 +1,6 @@
 import { Select as BaseSelect } from '@base-ui/react/select'
 import { Input } from '@base-ui/react/input'
-import { useId, type ComponentProps } from 'react'
+import { useId, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Icon } from './Icon'
 
@@ -14,6 +14,8 @@ type SelectProps = {
   hideLabel?: boolean
   // A label element outside the select, pointing at its id, already names it, so the select draws none.
   labelledElsewhere?: boolean
+  // Drawn after the label, in one row with it, such as an (i) that opens a description.
+  info?: ReactNode
   value: string | null
   options: SelectOption[]
   onValueChange: (value: string | null) => void
@@ -22,7 +24,7 @@ type SelectProps = {
   descriptionId?: string
 }
 
-export function Select({ id, label, hideLabel, labelledElsewhere, options, value, onValueChange, disabled, invalid, descriptionId }: SelectProps) {
+export function Select({ id, label, hideLabel, labelledElsewhere, info, options, value, onValueChange, disabled, invalid, descriptionId }: SelectProps) {
   const { t } = useTranslation('ui')
   const generated = useId()
   const controlId = id ?? generated
@@ -30,8 +32,9 @@ export function Select({ id, label, hideLabel, labelledElsewhere, options, value
     const option = options.find(item => item.value === selected)
     return option ? <span lang={option.lang}>{option.label}</span> : t('actions.choose')
   }
+  const labelElement = <label className={hideLabel ? 'sr-only' : 'ui-label'} htmlFor={controlId}>{label}</label>
   return <div className="ui-select-field">
-    {!labelledElsewhere && <label className={hideLabel ? 'sr-only' : 'ui-label'} htmlFor={controlId}>{label}</label>}
+    {!labelledElsewhere && (info && !hideLabel ? <div className="ui-select-head">{labelElement}{info}</div> : labelElement)}
     <BaseSelect.Root items={options} value={value} onValueChange={onValueChange} disabled={disabled}>
       <BaseSelect.Trigger id={controlId} className="ui-select" aria-invalid={invalid || undefined} aria-describedby={descriptionId}>
         <BaseSelect.Value>{shown}</BaseSelect.Value><BaseSelect.Icon className="ui-select-icon"><Icon name="chevronDown" /></BaseSelect.Icon>

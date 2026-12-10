@@ -76,6 +76,12 @@ Var SkillConfigDir
 Var GevExe
 Var AutostartSelected
 Var AutostartCheck
+Var RollbackDir
+Var RollbackScript
+Var RollbackActive
+Var FailureReason
+Var FailureLog
+Var FailureSummary
 
 ; Keep the tested versions here; the first entry is the default, including /S.
 !macro PythonVersions action
@@ -114,6 +120,7 @@ Var AutostartCheck
 !macro WriteProviderVariable selected name value
   ${If} ${selected} == ${BST_CHECKED}
     ClearErrors
+    !insertmacro SaveInstallState "Environment" "${name}"
     WriteRegStr HKCU "Environment" "${name}" "${value}"
     IfErrors failed
     WriteRegDWORD HKCU "${UNINSTALL_KEY}\Environment" "${name}" 1
@@ -137,6 +144,123 @@ Var AutostartCheck
     Abort
   ${EndIf}
 !macroend
+
+; Keep a complete UTF-16 log without putting registry values or secrets in command lines.
+!macro ExecInstall command
+  ${If} $RollbackDir == ""
+    nsExec::ExecToLog `${command}`
+  ${Else}
+    ClearErrors
+    FileOpen $9 "$PLUGINSDIR\install-command.txt" w
+    ${IfNot} ${Errors}
+      FileWriteUTF16LE /BOM $9 `${command}`
+      FileClose $9
+    ${EndIf}
+    ${If} ${Errors}
+      Push "could not prepare installer command"
+    ${Else}
+      nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$RollbackScript" -Mode Run -StateDirectory "$RollbackDir" -CommandFile "$PLUGINSDIR\install-command.txt"'
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro RequireInstallSuccess operation guidance
+  Pop $ExitCode
+  ${If} $ExitCode != "0"
+    StrCpy $FailureReason "${operation} failed (exit code: $ExitCode). ${guidance}"
+    Call RollbackInstall
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+!macroend
+
+!macro SaveInstallState kind target
+  ${If} $RollbackDir != ""
+    !insertmacro ExecInstall '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$RollbackScript" -Mode Save -StateDirectory "$RollbackDir" -Kind "${kind}" -Target "${target}" -IncludeTask $AutostartSelected'
+    !insertmacro RequireInstallSuccess "Saving the previous ${kind} state" "The installation was stopped before changing this item."
+  ${EndIf}
+!macroend
+
+Function BeginInstallTransaction
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  ClearErrors
+  File "rollback.ps1"
+  StrCpy $RollbackScript "$PLUGINSDIR\rollback.ps1"
+  ${IfNot} ${Errors}
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$RollbackScript" -Mode Begin -OutputFile "$PLUGINSDIR\rollback-directory.txt"'
+    Pop $ExitCode
+    ${If} $ExitCode == "0"
+      ClearErrors
+      FileOpen $0 "$PLUGINSDIR\rollback-directory.txt" r
+      ${IfNot} ${Errors}
+        FileReadUTF16LE $0 $RollbackDir
+        FileClose $0
+        ${If} $RollbackDir != ""
+          StrCpy $RollbackActive 1
+          ; Save the task first so it is restarted only after files and registry are restored.
+          !insertmacro SaveInstallState "Task" ""
+          !insertmacro SaveInstallState "Registry" "${UNINSTALL_KEY}"
+          Return
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  StrCpy $FailureReason "Could not prepare the installation recovery record. No installation changes were made."
+  Call RollbackInstall
+  SetErrorLevel 1
+  Abort
+FunctionEnd
+
+Function RollbackInstall
+  ${If} $RollbackActive == 1
+    ; Do not retry from .onInstFailed after this attempt, even if manual recovery is needed.
+    StrCpy $RollbackActive 0
+    ; Release the install directory so recovery can remove it after a failed first install.
+    SetOutPath "$PLUGINSDIR"
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$RollbackScript" -Mode Rollback -StateDirectory "$RollbackDir" -Reason "$FailureReason"'
+    Pop $ExitCode
+    StrCpy $FailureSummary "gevanni installation failed. See the complete log for the recovery result."
+    IfFileExists "$RollbackDir\journal.clixml" 0 rollback_record_gone
+    IfFileExists "$RollbackDir\recover.ps1" 0 rollback_record_gone
+      StrCpy $FailureSummary "$FailureSummary$\r$\nRecovery record: $RollbackDir"
+    rollback_record_gone:
+  ${Else}
+    StrCpy $FailureSummary "$FailureReason"
+  ${EndIf}
+  StrCpy $FailureLog "$PROFILE\.gevanni\logs\installer.log"
+  Call ShowFailureLog
+FunctionEnd
+
+Function CommitInstallTransaction
+  ; All installation stages succeeded. Cleanup failure must not undo a committed install.
+  StrCpy $RollbackActive 0
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$RollbackScript" -Mode Commit -StateDirectory "$RollbackDir"'
+  Pop $ExitCode
+  ${If} $ExitCode != "0"
+    StrCpy $FailureSummary "gevanni was installed successfully, but backup cleanup is incomplete."
+    IfFileExists "$RollbackDir\journal.clixml" 0 commit_record_gone
+    IfFileExists "$RollbackDir\recover.ps1" 0 commit_record_gone
+      StrCpy $FailureSummary "$FailureSummary$\r$\nRecovery record: $RollbackDir"
+    commit_record_gone:
+    StrCpy $FailureLog "$PROFILE\.gevanni\logs\installer.log"
+    Call ShowFailureLog
+  ${EndIf}
+FunctionEnd
+
+Function .onInstFailed
+  ${If} $RollbackActive == 1
+    StrCpy $FailureReason "The installation was interrupted."
+    Call RollbackInstall
+  ${EndIf}
+FunctionEnd
+
+Function .onUserAbort
+  ${If} $RollbackActive == 1
+    StrCpy $FailureReason "The installation was cancelled."
+    Call RollbackInstall
+  ${EndIf}
+FunctionEnd
 
 Function .onInit
   SetShellVarContext current
@@ -171,27 +295,68 @@ Function AutostartPageLeave
   ${NSD_GetState} $AutostartCheck $AutostartSelected
 FunctionEnd
 
+Function CheckAutostartRegistration
+  IfSilent check_done
+  ${If} $AutostartSelected != ${BST_CHECKED}
+    Return
+  ${EndIf}
+  ; Probe from temporary files before stopping a task or overwriting installed helpers.
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR\autostart-check"
+  Delete "$PROFILE\.gevanni\logs\autostart-install.log"
+  ClearErrors
+  File "autostart.ps1"
+  File "autostart-task.xml"
+  IfErrors 0 check_ready
+    StrCpy $ExitCode "could not extract the Task Scheduler check"
+    Goto check_failed
+  check_ready:
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\autostart-check\autostart.ps1" -Mode Probe -Launcher "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"'
+  Pop $ExitCode
+  ${If} $ExitCode != "0"
+    check_failed:
+    Call ShowAutostartFailure
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  check_done:
+FunctionEnd
+
 Function PrepareAutostart
-  ; Keep these helpers available to uninstall even if a later installation step fails.
+  !insertmacro SaveInstallState "Path" "$INSTDIR\autostart.ps1"
+  !insertmacro SaveInstallState "Path" "$INSTDIR\autostart-task.xml"
+  !insertmacro SaveInstallState "Path" "$INSTDIR\uninstall.exe"
+  ; Preserve installed helpers and the uninstaller before replacing them.
   SetOutPath "$INSTDIR"
   ClearErrors
   File "autostart.ps1"
   File "autostart-task.xml"
   IfErrors 0 helpers_ready
-    MessageBox MB_OK|MB_ICONSTOP "Could not extract gevanni's background setup files. Check your install directory and retry." /SD IDOK
+    StrCpy $FailureReason "Could not extract gevanni's background setup files. Check your install directory and retry."
+    Call RollbackInstall
     SetErrorLevel 1
     Abort
   helpers_ready:
   ; Only an owned task is stopped. Do so before uv replaces its executable environment.
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\autostart.ps1" -Mode Stop'
-  !insertmacro RequireSuccess "Stopping gevanni background mode" "The existing tool environment was kept. Check Task Scheduler and retry."
+  !insertmacro ExecInstall '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\autostart.ps1" -Mode Stop'
+  !insertmacro RequireInstallSuccess "Stopping gevanni background mode" "The existing tool environment was kept. Check Task Scheduler and retry."
 FunctionEnd
 
 Function ConfigureAutostart
+  !insertmacro SaveInstallState "Path" "$SMPROGRAMS\gevanni.lnk"
+  !insertmacro SaveInstallState "Path" "$SMPROGRAMS\gevanni.url"
   IfSilent manual_mode
   ${If} $AutostartSelected == ${BST_CHECKED}
-    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\autostart.ps1" -Mode Install -Launcher "$ToolBin\gev-background.exe"'
-    !insertmacro RequireSuccess "Registering gevanni background mode" "Check Task Scheduler permissions and retry, or reinstall with background mode unchecked."
+    ; Do not show an older failure if PowerShell cannot start or write a new log.
+    Delete "$PROFILE\.gevanni\logs\autostart-install.log"
+    !insertmacro ExecInstall '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\autostart.ps1" -Mode Install -Launcher "$ToolBin\gev-background.exe"'
+    Pop $ExitCode
+    ${If} $ExitCode != "0"
+      StrCpy $FailureReason "Registering or starting gevanni background mode failed."
+      Call RollbackInstall
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
     Delete "$SMPROGRAMS\gevanni.lnk"
     ClearErrors
     WriteINIStr "$SMPROGRAMS\gevanni.url" "InternetShortcut" "URL" "http://127.0.0.1:8716/"
@@ -199,8 +364,8 @@ Function ConfigureAutostart
     Return
   ${EndIf}
   manual_mode:
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\autostart.ps1" -Mode Remove'
-  !insertmacro RequireSuccess "Removing gevanni background mode" "Check Task Scheduler and retry."
+  !insertmacro ExecInstall '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\autostart.ps1" -Mode Remove'
+  !insertmacro RequireInstallSuccess "Removing gevanni background mode" "Check Task Scheduler and retry."
   Delete "$SMPROGRAMS\gevanni.url"
   ClearErrors
   CreateShortcut "$SMPROGRAMS\gevanni.lnk" "$ToolBin\gev.exe" \
@@ -209,9 +374,65 @@ Function ConfigureAutostart
   IfErrors shortcut_failed
   Return
   shortcut_failed:
-    MessageBox MB_OK|MB_ICONSTOP "Could not create gevanni's Start menu shortcut. Check your Start menu permissions and retry." /SD IDOK
+    StrCpy $FailureReason "Could not create gevanni's Start menu shortcut. Check your Start menu permissions and retry."
+    Call RollbackInstall
     SetErrorLevel 1
     Abort
+FunctionEnd
+
+Function ShowAutostartFailure
+  StrCpy $5 "gevanni background mode setup failed (exit code: $ExitCode).$\r$\nSetup has been stopped.$\r$\nLog: $PROFILE\.gevanni\logs\autostart-install.log"
+  StrCpy $FailureSummary "$5"
+  StrCpy $FailureLog "$PROFILE\.gevanni\logs\autostart-install.log"
+  Call ShowFailureLog
+FunctionEnd
+
+Function ShowFailureLog
+  DetailPrint "$FailureSummary"
+  DetailPrint "Log: $FailureLog"
+  ClearErrors
+  FileOpen $0 "$FailureLog" r
+  IfErrors log_unavailable
+  print_log:
+    ClearErrors
+    FileReadUTF16LE $0 $1
+    IfErrors show_log
+    DetailPrint "$1"
+    Goto print_log
+  show_log:
+  IfSilent silent_log
+  ; Pass the full log as a WCHAR buffer: NSIS strings would truncate long reasons.
+  FileSeek $0 0 END $2
+  ${If} $2 > 2
+    IntOp $2 $2 - 2 ; Skip the UTF-16LE BOM.
+    FileSeek $0 2 SET
+    IntOp $3 $2 + 2 ; Include a terminating wide null.
+    System::Alloc $3
+    Pop $1
+    ${If} $1 P<> 0
+      System::Call 'kernel32::ReadFile(p r0, p r1, i r2, *i .r3, p 0) i.r4'
+      ${If} $4 != 0
+      ${AndIf} $3 == $2
+        IntOp $3 $1 + $2
+        System::Call '*$3(&i2 0)'
+        System::Call 'user32::MessageBoxW(p $HWNDPARENT, p r1, w "gevanni setup", i 0x30) i.r4' ; MB_OK | MB_ICONEXCLAMATION
+      ${Else}
+        StrCpy $4 0
+      ${EndIf}
+      System::Free $1
+      FileClose $0
+      ${If} $4 != 0
+        Return
+      ${EndIf}
+      Goto log_unavailable
+    ${EndIf}
+  ${EndIf}
+  FileClose $0
+  log_unavailable:
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$FailureSummary$\r$\nLog: $FailureLog$\r$\nThe complete failure log could not be read. See the setup details for PowerShell errors." /SD IDOK
+    Return
+  silent_log:
+    FileClose $0
 FunctionEnd
 
 Function un.RemoveAutostart
@@ -223,11 +444,12 @@ Function un.RemoveAutostart
 FunctionEnd
 
 Function InstallUv
+  !insertmacro SaveInstallState "Environment" "Path"
   DetailPrint "Installing or updating uv. Network access is required."
   ; Ignore installer-location overrides in this child only; retain the documented
   ; XDG defaults. The official script owns PATH registration and its TLS handling.
-  nsExec::ExecToLog `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$ErrorActionPreference = 'Stop'; 'UV_INSTALL_DIR','CARGO_DIST_FORCE_INSTALL_DIR','UV_UNMANAGED_INSTALL','UV_NO_MODIFY_PATH','INSTALLER_NO_MODIFY_PATH' | ForEach-Object { [Environment]::SetEnvironmentVariable($$_, $$null, 'Process') }; irm https://astral.sh/uv/install.ps1 | iex"`
-  !insertmacro RequireSuccess "uv installation" "Install uv manually using https://docs.astral.sh/uv/getting-started/installation/ and retry. Your system policy or network may have blocked its PowerShell script."
+  !insertmacro ExecInstall `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$ErrorActionPreference = 'Stop'; 'UV_INSTALL_DIR','CARGO_DIST_FORCE_INSTALL_DIR','UV_UNMANAGED_INSTALL','UV_NO_MODIFY_PATH','INSTALLER_NO_MODIFY_PATH' | ForEach-Object { [Environment]::SetEnvironmentVariable($$_, [System.Management.Automation.Language.NullString]::Value, 'Process') }; irm https://astral.sh/uv/install.ps1 | iex"`
+  !insertmacro RequireInstallSuccess "uv installation" "Install uv manually using https://docs.astral.sh/uv/getting-started/installation/ and retry. Your system policy or network may have blocked its PowerShell script."
   ; https://docs.astral.sh/uv/reference/storage/#executable-directory
   ReadEnvStr $0 "XDG_BIN_HOME"
   ${If} $0 != ""
@@ -241,7 +463,8 @@ Function InstallUv
     ${EndIf}
   ${EndIf}
   IfFileExists "$UvExe" uv_installed
-    MessageBox MB_OK|MB_ICONSTOP "uv installation did not create uv.exe in its default directory. Install uv manually using https://docs.astral.sh/uv/getting-started/installation/ and retry." /SD IDOK
+    StrCpy $FailureReason "uv installation did not create uv.exe in its default directory. Install uv manually using https://docs.astral.sh/uv/getting-started/installation/ and retry."
+    Call RollbackInstall
     SetErrorLevel 1
     Abort
   uv_installed:
@@ -387,7 +610,8 @@ Function WriteEnvironment
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
   Goto done
   failed:
-    MessageBox MB_OK|MB_ICONSTOP "gevanni is installed, but its user environment variables could not be saved or recorded. Check your user registry permissions and retry this installer." /SD IDOK
+    StrCpy $FailureReason "The user environment variables or their uninstall records could not be saved. Check your user registry permissions and retry this installer."
+    Call RollbackInstall
     SetErrorLevel 1
     Abort
   done:
@@ -431,10 +655,10 @@ Function InstallSkill
     StrCpy $SkillOutput "Could not select the Claude Code configuration directory. Check directory permissions."
     Goto skill_failed
   ${EndIf}
-  nsExec::ExecToStack '"$ToolBin\gev.exe" skill install'
+  !insertmacro SaveInstallState "Skill" "$SkillConfigDir\skills\gevanni"
+  !insertmacro ExecInstall '"$ToolBin\gev.exe" skill install'
   Pop $ExitCode
-  Pop $SkillOutput
-  DetailPrint "$SkillOutput"
+  StrCpy $SkillOutput "Exit code: $ExitCode. The complete command output is included in this log."
   ${If} $ExitCode != "0"
     Goto skill_failed
   ${EndIf}
@@ -443,10 +667,15 @@ Function InstallSkill
   WriteRegStr HKCU "${UNINSTALL_KEY}" "ClaudeConfigDir" "$SkillConfigDir"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "SkillInstalled" 1
   IfErrors 0 skill_done
-    StrCpy $SkillOutput "The skill was installed, but its uninstall record could not be saved. Check your user registry permissions."
+    StrCpy $FailureReason "The skill was installed, but its uninstall record could not be saved. Check your user registry permissions."
+    Call RollbackInstall
+    SetErrorLevel 1
+    Abort
   skill_failed:
-    DetailPrint "Claude Code skill installation failed. $SkillOutput"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "gevanni is installed, but Claude Code skill setup failed.$\r$\n$SkillOutput$\r$\nSee gev skill install --help, resolve the error, then run gev skill install or retry setup." /SD IDOK
+    StrCpy $FailureReason "gev skill install failed. $SkillOutput Resolve the reported error and run setup again, or rerun setup with the Claude Code skill option unchecked."
+    Call RollbackInstall
+    SetErrorLevel 1
+    Abort
   skill_done:
 FunctionEnd
 
@@ -531,7 +760,7 @@ Function ReadToolBin
   ${If} $0 == 0
     Goto cleanup_tool_bin
   ${EndIf}
-  nsExec::ExecToLog '"$SYSDIR\cmd.exe" /D /V:OFF /S /C ""%GEVANNI_INSTALL_UV%" tool dir --bin > "%GEVANNI_INSTALL_BIN_OUTPUT%""'
+  !insertmacro ExecInstall '"$SYSDIR\cmd.exe" /D /V:OFF /S /C ""%GEVANNI_INSTALL_UV%" tool dir --bin > "%GEVANNI_INSTALL_BIN_OUTPUT%""'
   Pop $ExitCode
   ${If} $ExitCode != "0"
     Goto cleanup_tool_bin
@@ -603,10 +832,12 @@ Function ValidateToolBin
 FunctionEnd
 
 Section "Install"
+  Call CheckAutostartRegistration
+  Call BeginInstallTransaction
   Call PrepareAutostart
   Call InstallUv
-  nsExec::ExecToLog '"$UvExe" --version'
-  !insertmacro RequireSuccess "uv --version" "Repair your uv installation and reopen this installer."
+  !insertmacro ExecInstall '"$UvExe" --version'
+  !insertmacro RequireInstallSuccess "uv --version" "Repair your uv installation and reopen this installer."
 
   DetailPrint "Installing gevanni ${VERSION}. This requires network access to download dependencies."
   InitPluginsDir
@@ -614,33 +845,39 @@ Section "Install"
   ClearErrors
   File /oname=constraints.txt "${CONSTRAINTS_FILE}"
   IfErrors 0 constraints_ready
-    MessageBox MB_OK|MB_ICONSTOP "Could not extract gevanni dependency constraints. Check your temporary directory and retry this installer." /SD IDOK
+    StrCpy $FailureReason "Could not extract gevanni dependency constraints. Check your temporary directory and retry this installer."
+    Call RollbackInstall
     SetErrorLevel 1
     Abort
   constraints_ready:
   ClearErrors
   File /oname=${WHEEL_NAME} "${WHEEL_FILE}"
   IfErrors 0 wheel_ready
-    MessageBox MB_OK|MB_ICONSTOP "Could not extract the gevanni wheel. Check your temporary directory and retry this installer." /SD IDOK
+    StrCpy $FailureReason "Could not extract the gevanni wheel. Check your temporary directory and retry this installer."
+    Call RollbackInstall
     SetErrorLevel 1
     Abort
   wheel_ready:
+  !insertmacro ExecInstall '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$RollbackScript" -Mode Save -StateDirectory "$RollbackDir" -Kind Tool -UvExe "$UvExe" -Wheel "$PLUGINSDIR\${WHEEL_NAME}"'
+  !insertmacro RequireInstallSuccess "Saving the previous gevanni tool environment" "The existing environment must be recoverable before installing."
   ; Reinstall also repairs an existing tool environment with different dependencies.
-  nsExec::ExecToLog '"$UvExe" tool install --reinstall --constraints "$PLUGINSDIR\constraints.txt" --system-certs --python "$PythonVersion" "$PLUGINSDIR\${WHEEL_NAME}[server,media]"'
-  !insertmacro RequireSuccess "uv tool install" "Check network access, close any running gevanni console, then retry. See the details above."
-  nsExec::ExecToLog '"$UvExe" tool update-shell'
-  !insertmacro RequireSuccess "uv tool update-shell" "gevanni is installed, but PATH setup failed. Run uv tool update-shell in a terminal, then retry this installer."
+  !insertmacro ExecInstall '"$UvExe" tool install --reinstall --constraints "$PLUGINSDIR\constraints.txt" --system-certs --python "$PythonVersion" "$PLUGINSDIR\${WHEEL_NAME}[server,media]"'
+  !insertmacro RequireInstallSuccess "uv tool install" "Check network access, close any running gevanni console, then retry. See the details above."
+  !insertmacro ExecInstall '"$UvExe" tool update-shell'
+  !insertmacro RequireInstallSuccess "uv tool update-shell" "gevanni is installed, but PATH setup failed. Run uv tool update-shell in a terminal, then retry this installer."
 
   ; Ask uv for the executable directory; do not copy its directory-selection rules.
   Call ReadToolBin
   ${If} $ExitCode != "0"
-    MessageBox MB_OK|MB_ICONSTOP "uv tool dir --bin failed (exit code: $ExitCode). Repair uv and retry this installer." /SD IDOK
+    StrCpy $FailureReason "uv tool dir --bin failed (exit code: $ExitCode). Repair uv and retry this installer."
+    Call RollbackInstall
     SetErrorLevel 1
     Abort
   ${EndIf}
   Call ValidateToolBin
   IfErrors 0 executable_found
-    MessageBox MB_OK|MB_ICONSTOP "Could not read a valid uv executable directory or find gev.exe. Paths containing ? or * cannot be used. Run uv tool dir --bin in a terminal, check that gev.exe exists there, then retry this installer." /SD IDOK
+    StrCpy $FailureReason "Could not read a valid uv executable directory or find gev.exe. Paths containing ? or * cannot be used. Run uv tool dir --bin in a terminal, check that gev.exe exists there, then retry this installer."
+    Call RollbackInstall
     SetErrorLevel 1
     Abort
   executable_found:
@@ -664,10 +901,12 @@ Section "Install"
   Call WriteEnvironment
   Call InstallSkill
   Call ConfigureAutostart
+  Call CommitInstallTransaction
   DetailPrint "Installed. Open gevanni from the Start menu, or open a new terminal to use gev."
   Goto done
   registration_failed:
-    MessageBox MB_OK|MB_ICONSTOP "gevanni is installed, but its shortcut or uninstall registration could not be created. Close any running gevanni console and retry this installer." /SD IDOK
+    StrCpy $FailureReason "The shortcut or uninstall registration could not be created. Close any running gevanni console and retry this installer."
+    Call RollbackInstall
     SetErrorLevel 1
     Abort
   done:

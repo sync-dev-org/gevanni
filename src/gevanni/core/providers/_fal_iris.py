@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import FalModel, limit_image_size
 
 IrisZImageSizePreset = Literal[
     "square_hd",
@@ -21,14 +21,16 @@ IrisZImageSizePreset = Literal[
 class IrisZImageSize(FalModel):
     width: int = Field(
         default=512,
-        gt=0,
-        le=14142,
+        ge=256,
+        le=2048,
+        multiple_of=16,
         description="The width of the generated image.",
     )
     height: int = Field(
         default=512,
-        gt=0,
-        le=14142,
+        ge=256,
+        le=2048,
+        multiple_of=16,
         description="The height of the generated image.",
     )
 
@@ -124,6 +126,7 @@ class _IrisZDepthToImageBaseConfig(_IrisZGenerationBaseConfig):
             "The prompt to generate an image from. Prompts are truncated to 512 "
             "text-encoder tokens. Leave empty for an unconditional image."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     resolution: Literal["512", "1024"] = Field(
         default="1024",
@@ -146,6 +149,7 @@ class _IrisZTextBaseConfig(_IrisZGenerationBaseConfig):
             "The prompt to generate an image from. Prompts are truncated to 512 "
             "text-encoder tokens."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_size: IrisZImageSize | IrisZImageSizePreset = Field(
         default="square_hd",
@@ -154,6 +158,11 @@ class _IrisZTextBaseConfig(_IrisZGenerationBaseConfig):
             "256 and 2048, with at most 1310720 pixels. The model was trained at 512 and 1024."
         ),
     )
+
+    @model_validator(mode="after")
+    def validate_custom_image_size(self) -> Self:
+        limit_image_size(self, max_area=1310720)
+        return self
 
 
 class IrisZDepthConfig(_IrisZDepthBaseConfig):

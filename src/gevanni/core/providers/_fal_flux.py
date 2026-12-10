@@ -6,6 +6,7 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import ConfigDict, Field, model_validator
 
+from gevanni.core.errors import FieldRuleError, reject_repeats
 from gevanni.core.inputs import FileURLFields
 from gevanni.core.providers._fal_models import FalModel
 
@@ -27,6 +28,7 @@ class Flux3BaseConfig(FalModel):
     prompt: str = Field(
         ...,
         description="The text prompt describing the video you want to generate.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     resolution: Flux3Resolution = Field(
         default="720p",
@@ -34,6 +36,7 @@ class Flux3BaseConfig(FalModel):
             "Resolution of the generated video. `1080p`, `1440p` (2K) and `2160p` (4K) "
             "are finished by the video upsampler; exact dimensions depend on the aspect ratio."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     safety_tolerance: int = Field(
         default=2,
@@ -73,16 +76,25 @@ class Flux3Keyframe(FileURLFields):
 
 def validate_flux_3_keyframe_positions(keyframes: list[Flux3Keyframe], duration: int) -> None:
     frame_indexes = [keyframe.frame_index for keyframe in keyframes]
-    if len(set(frame_indexes)) != len(frame_indexes):
-        raise ValueError("keyframe frame_index values must be unique")
-    if any(frame_index > duration * 24 for frame_index in frame_indexes):
-        raise ValueError("keyframe frame_index must be at most duration * 24")
+    reject_repeats("keyframes", frame_indexes, "frame_index")
+    for index, frame_index in enumerate(frame_indexes):
+        if frame_index > duration * 24:
+            raise FieldRuleError(
+                "{0} is {frame_index}, but the last frame of a {1} of {duration} seconds "
+                "is {last} (24 frames per second). Lower {0}, or raise {1}.",
+                ("keyframes", index, "frame_index"),
+                "duration",
+                frame_index=frame_index,
+                duration=duration,
+                last=duration * 24,
+            )
 
 
 class Flux3DraftBaseConfig(FalModel):
     prompt: str = Field(
         ...,
         description="The text prompt describing the draft video.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: Flux3AspectRatio = Field(
         default="auto",
@@ -91,6 +103,7 @@ class Flux3DraftBaseConfig(FalModel):
     duration: Flux3FlexibleDuration = Field(
         default="auto",
         description="Draft duration in whole seconds from 5 through 20, or `auto`.",
+        json_schema_extra={"ui": {"important": True}},
     )
     generate_audio: bool = Field(
         default=True,
@@ -112,6 +125,7 @@ class Flux3DraftEnhanceConfig(FalModel):
     draft_cache_url: str = Field(
         ...,
         description="URL or data URI of the encrypted draft cache bundle to enhance.",
+        json_schema_extra={"ui": {"important": True}},
     )
     safety_tolerance: int = Field(
         default=2,
@@ -135,10 +149,12 @@ class Flux3EditVideoConfig(FalModel):
             "The text prompt describing how to change the input video. "
             "The clip is re-rendered preserving motion, timing, and framing."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     video_url: str = Field(
         ...,
         description="URL of the input video. MP4, under 50 MB and under 15 seconds.",
+        json_schema_extra={"ui": {"important": True}},
     )
     safety_tolerance: int = Field(
         default=2,
@@ -159,14 +175,17 @@ class Flux3ExtendVideoConfig(Flux3BaseConfig):
             "The text prompt describing how the video continues from the source clip's "
             "final frames."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     duration: Flux3FlexibleDuration = Field(
         default="auto",
         description=("Duration of the generated video in seconds. `auto` lets the model choose."),
+        json_schema_extra={"ui": {"important": True}},
     )
     video_url: str = Field(
         ...,
         description="URL of the input video. MP4, under 50 MB and under 15 seconds.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -175,6 +194,7 @@ class Flux3ExtendVideoDraftConfig(Flux3DraftBaseConfig):
     video_url: str = Field(
         ...,
         description="URL or data URI of the source MP4, at most 50 MiB.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -186,14 +206,17 @@ class Flux3FirstLastFrameToVideoConfig(Flux3BaseConfig):
             "Duration of the generated video in seconds. "
             "An explicit duration is required to place the end frame."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     start_image_url: str = Field(
         ...,
         description=("URL of the image used as the first frame of the video (PNG, JPEG, or WebP)."),
+        json_schema_extra={"ui": {"important": True}},
     )
     end_image_url: str = Field(
         ...,
         description=("URL of the image used as the last frame of the video (PNG, JPEG, or WebP)."),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -205,14 +228,17 @@ class Flux3FirstLastFrameToVideoDraftConfig(Flux3DraftBaseConfig):
             "Draft duration in whole seconds from 5 through 20. "
             "An explicit duration pins the two images to the video boundaries."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     start_image_url: str = Field(
         ...,
         description="URL or data URI of the image used as the first frame of the draft.",
+        json_schema_extra={"ui": {"important": True}},
     )
     end_image_url: str = Field(
         ...,
         description="URL or data URI of the image used as the last frame of the draft.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -239,6 +265,7 @@ class Flux3ImageBaseConfig(FalModel):
     prompt: str = Field(
         ...,
         description="The prompt to generate an image from.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: Flux3ImageAspectRatio = Field(
         default="auto",
@@ -277,10 +304,12 @@ class Flux3ImageToVideoConfig(Flux3BaseConfig):
     duration: Flux3FlexibleDuration = Field(
         default="auto",
         description=("Duration of the generated video in seconds. `auto` lets the model choose."),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_url: str = Field(
         ...,
         description="URL of the image the video starts from (PNG, JPEG, or WebP).",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -289,6 +318,7 @@ class Flux3ImageToVideoDraftConfig(Flux3DraftBaseConfig):
     image_url: str = Field(
         ...,
         description="URL or data URI of the opening keyframe image.",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -300,6 +330,7 @@ class Flux3KeyframesToVideoConfig(Flux3BaseConfig):
             "Duration of the generated video in seconds. "
             "An explicit duration is required to validate keyframe positions."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     keyframes: list[Flux3Keyframe] = Field(
         ...,
@@ -309,6 +340,7 @@ class Flux3KeyframesToVideoConfig(Flux3BaseConfig):
             "Keyframe images pinned to frame positions in the generated video. "
             "Up to 10 keyframes with unique `frame_index` values."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
@@ -325,6 +357,7 @@ class Flux3KeyframesToVideoDraftConfig(Flux3DraftBaseConfig):
             "Draft duration in whole seconds from 5 through 20. "
             "An explicit duration is required to validate keyframe positions."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     keyframes: list[Flux3Keyframe] = Field(
         ...,
@@ -334,6 +367,7 @@ class Flux3KeyframesToVideoDraftConfig(Flux3DraftBaseConfig):
             "Keyframe images pinned to frame positions in the generated draft. "
             "Up to 10 keyframes with unique `frame_index` values."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
@@ -365,14 +399,16 @@ FLUX3_KLEIN_IMAGE_SIZE_LIMITS = {
 class Flux3KleinImageSize(FalModel):
     width: int = Field(
         default=512,
-        gt=0,
-        le=14142,
+        ge=256,
+        le=4096,
+        multiple_of=16,
         description="The width of the generated image.",
     )
     height: int = Field(
         default=512,
-        gt=0,
-        le=14142,
+        ge=256,
+        le=4096,
+        multiple_of=16,
         description="The height of the generated image.",
     )
 
@@ -419,6 +455,7 @@ class Flux3KleinBoundingBoxBase(FalModel):
         ...,
         max_length=500,
         description="What to draw in this box: the object and its look.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
 
 
@@ -469,9 +506,30 @@ class Flux3KleinEditBoundingBox(Flux3KleinBoundingBoxBase):
 
     @model_validator(mode="after")
     def validate_source_image_index(self) -> Self:
+        # fal's backend refused a box with the reference fields with a 422 (2026-12-10).
+        if self.box is not None:
+            for other in ("source_image_index", "source_box", "target_box"):
+                if getattr(self, other) is not None:
+                    raise FieldRuleError.conflict("box", other)
         if self.source_box is not None and self.source_image_index is None:
-            raise ValueError("source_box requires source_image_index")
+            raise FieldRuleError.requires("source_box", "source_image_index")
         return self
+
+
+def validate_source_image_indexes(model: FalModel) -> None:
+    """A layout box taken from a reference names an image that image_urls holds."""
+    count = len(model.image_urls)
+    for index, layout in enumerate(model.bounding_boxes or []):
+        if layout.source_image_index is not None and layout.source_image_index >= count:
+            raise FieldRuleError(
+                "{0} is {source}, but {1} holds {count} {images}, counted from 0. "
+                "Use an index below {count} in {0}, or add images to {1}.",
+                ("bounding_boxes", index, "source_image_index"),
+                "image_urls",
+                source=layout.source_image_index,
+                count=count,
+                images="image" if count == 1 else "images",
+            )
 
 
 class Flux3KleinLoRAInput(FalModel):
@@ -498,6 +556,7 @@ class Flux3KleinCommon(FalModel):
             "The prompt to generate an image from. The model is trained on detailed captions: "
             "describe framing, subject, background and lighting."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     enable_prompt_expansion: bool = Field(
         default=True,
@@ -541,6 +600,7 @@ class Flux3KleinLoraConfig(FalModel):
         default_factory=list,
         max_length=3,
         description="LoRA weights to apply (maximum 3).",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -551,6 +611,7 @@ class Flux3KleinBaseLoraConfig(Flux3KleinLoraConfig):
             "The negative prompt to use. "
             "Use it to address details that you don't want in the image."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     num_inference_steps: int = Field(
         default=50,
@@ -574,6 +635,7 @@ class Flux3KleinEditImageConfig(Flux3KleinCommon):
             "A complete caption of the target image with the edit folded in. Refer to the "
             "references by their order: the first image, the second image."
         ),
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_urls: list[str] = Field(
         ...,
@@ -588,7 +650,7 @@ class Flux3KleinEditImageConfig(Flux3KleinCommon):
             "reference image's own size (scaled to at most 4 megapixels) is used, or the first "
             "reference image's size (at most 1 megapixel) when several are given."
         ),
-        json_schema_extra={"x-fal": FLUX3_KLEIN_IMAGE_SIZE_LIMITS},
+        json_schema_extra={"x-fal": FLUX3_KLEIN_IMAGE_SIZE_LIMITS, "ui": {"important": True}},
     )
     bounding_boxes: list[Flux3KleinEditBoundingBox] | None = Field(
         default=None,
@@ -598,7 +660,13 @@ class Flux3KleinEditImageConfig(Flux3KleinCommon):
             "remove objects from the references, or place new ones. Name boxes in the prompt "
             "by label, e.g. `<dragon>`."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
+
+    @model_validator(mode="after")
+    def validate_layout_sources(self) -> Self:
+        validate_source_image_indexes(self)
+        return self
 
 
 class Flux3KleinEditImageLoraConfig(Flux3KleinEditImageConfig, Flux3KleinLoraConfig):
@@ -616,7 +684,7 @@ class Flux3KleinTextToImageConfig(Flux3KleinCommon):
         description=(
             "The size of the generated image. Each side can be 256 to 4096 pixels (native 4K)."
         ),
-        json_schema_extra={"x-fal": FLUX3_KLEIN_IMAGE_SIZE_LIMITS},
+        json_schema_extra={"x-fal": FLUX3_KLEIN_IMAGE_SIZE_LIMITS, "ui": {"important": True}},
     )
     bounding_boxes: list[Flux3KleinBoundingBox] | None = Field(
         default=None,
@@ -626,6 +694,7 @@ class Flux3KleinTextToImageConfig(Flux3KleinCommon):
             "fractions of the image size, with (0, 0) at the top-left. Name boxes in the prompt "
             "by label, e.g. `A red fox <fox> sits under a red umbrella <umbrella>`."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -644,10 +713,12 @@ class Flux3MaxBaseConfig(FalModel):
         ...,
         min_length=1,
         description="The text prompt describing the video you want to generate.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     duration: Flux3FixedDuration = Field(
         default=5,
         description="Duration of the generated video in seconds.",
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["720p", "1080p", "2K", "4K"] = Field(
         default="720p",
@@ -655,6 +726,7 @@ class Flux3MaxBaseConfig(FalModel):
             "Resolution of the generated video. `1080p`, `2K` (1440p) and `4K` (2160p) "
             "are upscaled from the 720p generation; exact dimensions depend on the aspect ratio."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     reasoning_level: Literal["low", "high"] = Field(
         default="high",
@@ -662,6 +734,7 @@ class Flux3MaxBaseConfig(FalModel):
             "How much effort the harness spends reasoning about the given prompt. "
             "Higher reasoning effort means slower generation time."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: Flux3AspectRatio = Field(
         default="auto",
@@ -686,16 +759,19 @@ class Flux3MaxImageToVideoConfig(Flux3MaxBaseConfig):
         ...,
         min_length=1,
         description="The text prompt describing how the video unfolds from the image.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     image_url: str = Field(
         ...,
         description="URL of the image the video starts from (PNG, JPEG, or WebP).",
+        json_schema_extra={"ui": {"important": True}},
     )
     end_image_url: str | None = Field(
         default=None,
         description=(
             "Optional URL of the image used as the last frame of the video (PNG, JPEG, or WebP)."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -705,6 +781,7 @@ class Flux3MaxKeyframesToVideoConfig(Flux3MaxBaseConfig):
         ...,
         min_length=1,
         description="The text prompt describing how the video moves between keyframes.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     keyframes: list[Flux3Keyframe] = Field(
         ...,
@@ -714,15 +791,12 @@ class Flux3MaxKeyframesToVideoConfig(Flux3MaxBaseConfig):
             "Keyframe images pinned to frame positions in the generated video. "
             "Up to 10 keyframes with unique `frame_index` values."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_keyframe_positions(self) -> Self:
-        frame_indexes = [keyframe.frame_index for keyframe in self.keyframes]
-        if len(set(frame_indexes)) != len(frame_indexes):
-            raise ValueError("keyframe frame_index values must be unique")
-        if any(frame_index > self.duration * 24 for frame_index in frame_indexes):
-            raise ValueError("keyframe frame_index must be at most duration * 24")
+        validate_flux_3_keyframe_positions(self.keyframes, self.duration)
         return self
 
 
@@ -740,6 +814,7 @@ class Flux3TextToImageConfig(Flux3ImageBaseConfig):
             "fractions of the image size, with (0, 0) at the top-left. Name boxes in the prompt "
             "by label, e.g. `A red fox <fox> sits under a red umbrella <umbrella>`."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -748,6 +823,7 @@ class Flux3TextToVideoConfig(Flux3BaseConfig):
     duration: Flux3FlexibleDuration = Field(
         default="auto",
         description=("Duration of the generated video in seconds. `auto` lets the model choose."),
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -778,6 +854,7 @@ class FluxVideoUpscaleConfig(FalModel):
     prompt: str | None = Field(
         default=None,
         description="Optional description used to guide creative detail enhancement.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     safety_tolerance: int = Field(
         default=2,
@@ -797,6 +874,7 @@ class Flux3EditImageConfig(Flux3ImageBaseConfig):
             "remove objects from the references, or place new ones. Name boxes in the prompt "
             "by label, e.g. `<dragon>`."
         ),
+        json_schema_extra={"ui": {"important": True}},
     )
     image_urls: list[str] = Field(
         ...,
@@ -809,3 +887,8 @@ class Flux3EditImageConfig(Flux3ImageBaseConfig):
             "The first controls auto aspect ratio."
         ),
     )
+
+    @model_validator(mode="after")
+    def validate_layout_sources(self) -> Self:
+        validate_source_image_indexes(self)
+        return self

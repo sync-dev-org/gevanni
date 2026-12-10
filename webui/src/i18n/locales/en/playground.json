@@ -209,5 +209,22 @@
     "description": "The job leaves the history and its result page closes. Files already in the store and files you downloaded stay where they are.",
     "keep": "Keep",
     "confirm": "Remove job"
+  },
+  "selection": {
+    "start": "Select",
+    "count_one": "{{count}} selected",
+    "count_other": "{{count}} selected",
+    "remove": "Remove selected",
+    "done": "Done",
+    "item": "Select {{model}} job {{id}}",
+    "confirmTitle_one": "Remove {{count}} job?",
+    "confirmTitle_other": "Remove {{count}} jobs?",
+    "confirmDescription_one": "The job leaves the history. Files already in the store and files you downloaded stay where they are.",
+    "confirmDescription_other": "The {{count}} jobs leave the history. Files already in the store and files you downloaded stay where they are.",
+    "confirm_one": "Remove {{count}} job",
+    "confirm_other": "Remove {{count}} jobs",
+    "refused_one": "{{count}} job could not be removed.",
+    "refused_other": "{{count}} jobs could not be removed.",
+    "refusedJob": "{{model}}, job {{id}}: {{reason}}"
   }
 }

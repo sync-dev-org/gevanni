@@ -321,6 +321,71 @@ def test_service_validation_errors_reach_cli_without_secret_values(
     assert calls == []
 
 
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-100")
+def test_cli_shows_each_rule_failure_on_a_line_named_by_its_field(cli_service, write_job):
+    """A rule failure from the service is shown once per field it concerns, field name first.
+
+    No line shows an empty ": :" location.
+    """
+    calls = []
+    service = cli_service(transport=httpx.MockTransport(lambda request: calls.append(request)))
+    path = write_job(
+        app_id="minimax/h3-max/reference-to-video",
+        parameters={
+            "prompt": "Use Audio 1 as the voice.",
+            "prompt_expansion_mode": "balanced",
+            "target_audio_url": "https://example.com/target.wav",
+            "reference_audio_urls": ["https://example.com/reference.wav"],
+        },
+    )
+    result = CliRunner().invoke(
+        create_app(), ["fal", "validate", "-c", str(path)], env={"GEVANNI_SERVER_URL": service.url}
+    )
+    assert result.exit_code == 1, result.output
+    assert "422" in result.stderr
+    assert ": :" not in result.stderr
+    lines = result.stderr.removeprefix("Service request failed (HTTP 422): ").splitlines()
+    assert [line.split(": ", 1)[0] for line in lines] == [
+        "target_audio_url",
+        "reference_audio_urls",
+    ]
+    assert calls == []
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-100")
+@pytest.mark.parametrize(
+    ("inputs", "name"),
+    [
+        ({"image_urls": ["https://example.com/a.png", "missing.png"]}, "image_urls[1]"),
+        ({"elements": [{"frontal_image_url": "missing.png"}]}, "elements[0].frontal_image_url"),
+    ],
+)
+def test_cli_names_list_items_as_the_job_json_and_the_message_do(
+    cli_service, write_job, inputs, name
+):
+    """A failure inside a list is shown under the field name the message uses.
+
+    The CLI writes the location as the job JSON names the field, with the list
+    position in brackets (`image_urls[1]`, `elements[0].frontal_image_url`), so the
+    line starts with the same name as the rule's message.
+    """
+    calls = []
+    service = cli_service(transport=httpx.MockTransport(lambda request: calls.append(request)))
+    path = write_job(
+        app_id="kling/v4/flash/reference-to-video",
+        parameters={"prompt": "A dancer turns.", **inputs},
+    )
+    result = CliRunner().invoke(
+        create_app(), ["fal", "validate", "-c", str(path)], env={"GEVANNI_SERVER_URL": service.url}
+    )
+    assert result.exit_code == 1, result.output
+    line = result.stderr.removeprefix("Service request failed (HTTP 422): ").strip()
+    assert line.startswith(f"{name}: {name} must be a public http or https URL")
+    assert calls == []
+
+
 @pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-68")
 @pytest.mark.req("SP-GEVANNI-6")

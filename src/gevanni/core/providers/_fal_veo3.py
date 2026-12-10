@@ -49,6 +49,7 @@ class Veo31TextToVideoConfig(FalModel):
         ...,
         max_length=20_000,
         description="The text prompt describing the video you want to generate",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: Veo31AspectRatio = Field(
         default="16:9",
@@ -61,6 +62,7 @@ class Veo31TextToVideoConfig(FalModel):
     negative_prompt: str | None = Field(
         default=None,
         description="A negative prompt to guide the video generation.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     resolution: Veo31Resolution = Field(
         default="720p",
@@ -93,10 +95,12 @@ class Veo31ExtendVideoConfig(Veo31TextToVideoConfig):
         ...,
         max_length=20_000,
         description="The text prompt describing how the video should be extended",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: Veo31AutoAspectRatio = Field(
         default="auto",
         description=VEO31_AUTO_ASPECT_RATIO_DESCRIPTION,
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal["7s"] = Field(
         default="7s",
@@ -130,10 +134,12 @@ class Veo31FirstLastFrameToVideoConfig(FalModel):
         ...,
         max_length=20_000,
         description="The text prompt describing the video you want to generate",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: Veo31AutoAspectRatio = Field(
         default="auto",
         description=VEO31_AUTO_ASPECT_RATIO_DESCRIPTION,
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Veo31Duration = Field(
         default="8s",
@@ -142,6 +148,7 @@ class Veo31FirstLastFrameToVideoConfig(FalModel):
     negative_prompt: str | None = Field(
         default=None,
         description="A negative prompt to guide the video generation.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     resolution: Veo31Resolution = Field(
         default="720p",
@@ -169,10 +176,12 @@ class Veo31FirstLastFrameToVideoConfig(FalModel):
     first_frame_url: str = Field(
         ...,
         description="URL of the first frame of the video",
+        json_schema_extra={"ui": {"important": True}},
     )
     last_frame_url: str = Field(
         ...,
         description="URL of the last frame of the video",
+        json_schema_extra={"ui": {"important": True}},
     )
 
 
@@ -184,10 +193,12 @@ class Veo31ImageToVideoConfig(FalModel):
         ...,
         max_length=20_000,
         description="The text prompt describing the video you want to generate",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: Veo31AutoAspectRatio = Field(
         default="auto",
         description=("The aspect ratio of the generated video. Only 16:9 and 9:16 are supported."),
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Veo31Duration = Field(
         default="8s",
@@ -196,6 +207,7 @@ class Veo31ImageToVideoConfig(FalModel):
     negative_prompt: str | None = Field(
         default=None,
         description="A negative prompt to guide the video generation.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     resolution: Veo31Resolution = Field(
         default="720p",
@@ -244,10 +256,12 @@ class Veo31LiteImageToVideoConfig(Veo31ImageToVideoConfig):
         ...,
         max_length=20_000,
         description="The text prompt describing how the image should be animated",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: Veo31AutoAspectRatio = Field(
         default="auto",
         description=VEO31_AUTO_ASPECT_RATIO_DESCRIPTION,
+        json_schema_extra={"ui": {"important": True}},
     )
     resolution: Literal["720p", "1080p"] = Field(
         default="720p",
@@ -276,6 +290,7 @@ class Veo31ReferenceToVideoConfig(FalModel):
         ...,
         max_length=20_000,
         description="The text prompt describing the video you want to generate",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: Veo31AspectRatio = Field(
         default="16:9",
@@ -319,10 +334,12 @@ class Veo3Common(FalModel):
         ...,
         max_length=20_000,
         description="The text prompt describing the video you want to generate",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: Literal["16:9", "9:16"] = Field(
         default="16:9",
         description="The aspect ratio of the generated video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     duration: Literal["4s", "6s", "8s"] = Field(
         default="8s",
@@ -331,6 +348,7 @@ class Veo3Common(FalModel):
     negative_prompt: str | None = Field(
         default=None,
         description="A negative prompt to guide the video generation.",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     resolution: Literal["720p", "1080p"] = Field(
         default="720p",
@@ -366,10 +384,12 @@ class Veo3ImageToVideoConfig(Veo3Common):
         ...,
         max_length=20_000,
         description="The text prompt describing how the image should be animated",
+        json_schema_extra={"ui": {"field": "textarea"}},
     )
     aspect_ratio: Literal["auto", "16:9", "9:16"] = Field(
         default="auto",
         description="The aspect ratio of the generated video.",
+        json_schema_extra={"ui": {"important": True}},
     )
     auto_fix: bool = Field(
         default=False,
