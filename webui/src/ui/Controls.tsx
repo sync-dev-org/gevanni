@@ -6,8 +6,9 @@ import { useTranslation } from 'react-i18next'
 import { Icon, type IconName } from './Icon'
 
 // An option whose value is null stands for no choice, as Base UI's null item. An option with `lang` is text in that
-// language, such as a language's name in its own language.
-type SelectOption = { value: string | null; label: string; lang?: string }
+// language, such as a language's name in its own language. An `unset` option, such as a form's Not set, names the
+// absence of a value though it has a value of its own.
+type SelectOption = { value: string | null; label: string; lang?: string; unset?: boolean }
 type SelectProps = {
   id?: string
   label: string
@@ -33,11 +34,14 @@ export function Select({ id, label, hideLabel, labelledElsewhere, info, options,
     const option = options.find(item => item.value === selected)
     return option ? <span lang={option.lang}>{option.label}</span> : t('actions.choose')
   }
+  // The select holds no value while it shows Choose… or an unset option; `data-unset` draws that in a quieter color.
+  const chosen = options.find(item => item.value === value)
+  const unset = !chosen || chosen.unset
   const labelElement = <label className={hideLabel ? 'sr-only' : 'ui-label'} htmlFor={controlId}>{label}</label>
   return <div className="ui-select-field">
     {!labelledElsewhere && (info && !hideLabel ? <div className="ui-select-head">{labelElement}{info}</div> : labelElement)}
     <BaseSelect.Root items={options} value={value} onValueChange={onValueChange} disabled={disabled}>
-      <BaseSelect.Trigger id={controlId} className="ui-select" aria-invalid={invalid || undefined} aria-describedby={descriptionId}>
+      <BaseSelect.Trigger id={controlId} className="ui-select" data-unset={unset || undefined} aria-invalid={invalid || undefined} aria-describedby={descriptionId}>
         <BaseSelect.Value>{shown}</BaseSelect.Value><BaseSelect.Icon className="ui-select-icon"><Icon name="chevronDown" /></BaseSelect.Icon>
       </BaseSelect.Trigger>
       <BaseSelect.Portal><BaseSelect.Positioner sideOffset={4} alignItemWithTrigger={false} className="ui-positioner"><BaseSelect.Popup className="ui-select-popup"><BaseSelect.List>

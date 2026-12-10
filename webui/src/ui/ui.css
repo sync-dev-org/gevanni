@@ -50,6 +50,9 @@ input::placeholder, textarea::placeholder { color: var(--text-subtle); opacity: 
 textarea.ui-input { resize: vertical; line-height: var(--leading-copy); }
 .ui-select { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); text-align: left; font-weight: var(--weight-normal); overflow-wrap: anywhere; }
 .ui-select > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* gevanni's own: a select that holds no value, showing Not set or Choose…, reads in an empty field's placeholder color,
+   apart from the chosen values and the field names in the body color. */
+.ui-select[data-unset] { color: var(--text-subtle); }
 .ui-select-icon { display: inline-flex; flex: none; color: var(--text-muted); }
 .ui-select[data-popup-open] .ui-select-icon { color: var(--aux); }
 .ui-select[data-disabled] { opacity: .5; cursor: not-allowed; }

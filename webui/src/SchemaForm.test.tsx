@@ -275,6 +275,51 @@ test('[SP-GEVANNI-88] a nullable Thinking Level const offers high and Not set in
   expect(JSON.parse(screen.getByTestId('parameters').textContent!).thinking_level).toBe('high')
 })
 
+// Whether a select marks the value it shows as unset, which its stylesheet draws in an empty field's placeholder color.
+const markedUnset = (select: HTMLElement) => select.hasAttribute('data-unset')
+
+test('[SP-GEVANNI-94] a nullable select marks its Not set as unset, and a chosen value is not marked', async () => {
+  render(<EditingForm schema={nullableParameters as RJSFSchema} initial={{ thinking_level: null }} />)
+  const select = screen.getByRole('combobox', { name: 'Thinking Level' })
+  expect(select.textContent).toContain('Not set')
+  expect(markedUnset(select)).toBe(true)
+  await userEvent.click(select)
+  await userEvent.click(await screen.findByRole('option', { name: 'high' }))
+  expect(markedUnset(select)).toBe(false)
+  await userEvent.click(select)
+  await userEvent.click(await screen.findByRole('option', { name: 'Not set' }))
+  expect(markedUnset(select)).toBe(true)
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).thinking_level).toBeNull()
+})
+
+test.each([
+  { name: 'Mixed format', chosen: 'Text', key: 'mixed', property: { title: 'Mixed', anyOf: [{ type: 'string', title: 'Text' }, { type: 'number', title: 'Number' }, { type: 'null' }], default: null } },
+  { name: 'destination_external', chosen: 'ExternalStorage', key: 'destination_external', property: { default: null, anyOf: [{ $ref: '#/$defs/ExternalStorage' }, { type: 'null' }] } },
+])('[SP-GEVANNI-94] the selector of a union with null, $name, marks its Not set choice as unset, and another choice is not marked', async ({ name, chosen, key, property }) => {
+  render(<EditingForm schema={{
+    type: 'object',
+    $defs: { ExternalStorage: { type: 'object', title: 'ExternalStorage', properties: { bucket: { type: 'string', title: 'Bucket' } } } },
+    properties: { [key]: property },
+  } as RJSFSchema} />)
+  const select = screen.getByRole('combobox', { name })
+  expect(select.textContent).toContain('Not set')
+  expect(markedUnset(select)).toBe(true)
+  await userEvent.click(select)
+  await userEvent.click(await screen.findByRole('option', { name: chosen }))
+  expect(markedUnset(screen.getByRole('combobox', { name }))).toBe(false)
+})
+
+test('[SP-GEVANNI-94] a select of choices without a value marks its Choose… as unset, and a chosen value is not marked', async () => {
+  render(<EditingForm schema={{ type: 'object', properties: { style: { type: 'string', title: 'Style', enum: ['vivid', 'natural'] } } }} />)
+  const select = screen.getByRole('combobox', { name: 'Style' })
+  expect(select.textContent).toContain('Choose…')
+  expect(markedUnset(select)).toBe(true)
+  await userEvent.click(select)
+  await userEvent.click(await screen.findByRole('option', { name: 'vivid' }))
+  expect(markedUnset(select)).toBe(false)
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toEqual({ style: 'vivid' })
+})
+
 test('[SP-GEVANNI-88] unions with multiple value types and oneOf keep their format selectors', async () => {
   render(<EditingForm schema={{ type: 'object', properties: {
     mixed: { title: 'Mixed', anyOf: [{ type: 'string', title: 'Text' }, { type: 'number', title: 'Number' }, { type: 'null' }], default: null },

@@ -5,9 +5,11 @@ import ui from './ui/ui.css?raw'
 
 // The declarations of the first rule whose selector list is exactly `selector`.
 function declarations(css: string, selector: string) {
-  const at = css.indexOf(`${selector} {`)
-  if (at === -1) throw new Error(`No rule for ${selector}`)
-  return css.slice(css.indexOf('{', at) + 1, css.indexOf('}', at))
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const match = new RegExp(`(?:^|[{}])\\s*${escaped}\\s*{`, 'm').exec(css)
+  if (!match) throw new Error(`No rule for ${selector}`)
+  const at = match.index + match[0].length
+  return css.slice(at, css.indexOf('}', at))
 }
 
 test('[SP-GEVANNI-90] Sent settings breaks a parameter’s name between its words, not inside a word', () => {
@@ -116,6 +118,55 @@ test('[SP-GEVANNI-128] the mark between the breadcrumb’s places is drawn in a 
   expect(mark.tokens.some(name => name.startsWith('--text'))).toBe(true)
   expect(mark.stage).toBeGreaterThanOrEqual(4.5)
   expect(mark.panel).toBeGreaterThanOrEqual(4.5)
+})
+
+// The value a rule declares for `property`, as written.
+function declared(css: string, selector: string, property: string) {
+  const value = new RegExp(`(?:^|;)\\s*${property}:\\s*([^;]+);`).exec(declarations(css, selector))?.[1].trim()
+  if (value === undefined) throw new Error(`${selector} declares no ${property}`)
+  return value
+}
+
+test('[SP-GEVANNI-94] the form’s section headings, such as Parameters and Run, read at 13 to 14 px in the semibold weight and the body color, heavier than the field names, from the existing tokens', () => {
+  const properties = rootProperties(tokens)
+  const heading = '.editor-section > h3'
+  const size = declared(playground, heading, 'font-size')
+  expect(size).toMatch(/^var\(--text-(sm|base)\)$/)
+  expect(parseFloat(resolve(size, properties))).toBeGreaterThanOrEqual(13)
+  expect(parseFloat(resolve(size, properties))).toBeLessThanOrEqual(14)
+  expect(declared(playground, heading, 'font-weight')).toBe('var(--weight-semibold)')
+  expect(resolve('var(--weight-semibold)', properties)).toBe('600')
+  expect(declared(playground, heading, 'color')).toBe('var(--text)')
+  const weight = (css: string, selector: string) => Number(resolve(declared(css, selector, 'font-weight'), properties))
+  expect(weight(playground, heading)).toBeGreaterThan(weight(ui, '.ui-label'))
+})
+
+test('[SP-GEVANNI-94] the Additional Settings heading is set in the semibold weight of the form’s section headings, and its field count stays in the normal weight', () => {
+  expect(declared(playground, '.schema-more-trigger', 'font-weight')).toBe('var(--weight-semibold)')
+  expect(declared(playground, '.schema-more-count', 'font-weight')).toBe('var(--weight-normal)')
+})
+
+test('[SP-GEVANNI-94] the text around the results stays small and muted: the breadcrumb, a job’s date and model line, a task’s caption and the form’s provider line', () => {
+  const properties = rootProperties(tokens)
+  const muted = resolve('var(--text-muted)', properties)
+  for (const selector of ['.crumbs ol', '.trial-date', '.trial-meta', '.task-caption', '.editor-provider']) {
+    expect(parseFloat(resolve(declared(playground, selector, 'font-size'), properties)), selector).toBeLessThanOrEqual(13)
+    expect(resolve(declared(playground, selector, 'color'), properties), selector).toBe(muted)
+  }
+})
+
+test('[SP-GEVANNI-94] a field’s name and the value chosen in it are drawn in the body color, and a select marked unset draws its value in an empty field’s placeholder color, at 4.5:1 or more on the Stage and the Panel', () => {
+  const properties = rootProperties(tokens)
+  const body = resolve('var(--text)', properties)
+  expect(resolve(declared(ui, '.ui-label', 'color'), properties)).toBe(body)
+  expect(resolve(declared(ui, '.ui-input, .ui-select', 'color'), properties)).toBe(body)
+  const placeholder = resolve(declared(ui, 'input::placeholder, textarea::placeholder', 'color'), properties)
+  expect(placeholder).not.toBe(body)
+  expect(resolve(declared(ui, '.ui-select[data-unset]', 'color'), properties)).toBe(placeholder)
+  const unset = textColor(ui, '.ui-select[data-unset]')
+  expect(unset.tokens.filter(name => BORDER_TOKENS.includes(name))).toEqual([])
+  expect(unset.stage).toBeGreaterThanOrEqual(4.5)
+  expect(unset.panel).toBeGreaterThanOrEqual(4.5)
 })
 
 test('[SP-GEVANNI-128] a job’s slate draws its heading, the prompt, larger than the small line that names the model', () => {

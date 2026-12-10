@@ -60,8 +60,8 @@ function allowsNull(schema: RJSFSchema) {
 }
 
 // The uiSchema the form's schema implies: a field that takes a stored input (SP-GEVANNI-106) gets the descriptor field,
-// and a union names its null choice `unset`. A union of one object and null is a choice of that object or none, which the
-// selector names after the field alone.
+// and a union names its null choice `unset` and tells its selector which choice that is (`unsetChoice`). A union of one
+// object and null is a choice of that object or none, which the selector names after the field alone.
 function inputFields(schema: RJSFSchema, unset: string, root = schema): UiSchema {
   const resolved = schema.$ref ? findSchemaDefinition(schema.$ref, root) : schema
   if (resolved.anyOf?.some(option => typeof option === 'object' && option.properties?.digest && option.properties?.filename && option.properties?.mime_type)) {
@@ -70,10 +70,12 @@ function inputFields(schema: RJSFSchema, unset: string, root = schema): UiSchema
   const key = resolved.anyOf ? 'anyOf' : resolved.oneOf ? 'oneOf' : null
   const choices = key ? resolved[key] as (RJSFSchema | boolean)[] : []
   const isNull = (option: RJSFSchema | boolean) => typeof option === 'object' && option.type === 'null'
+  const unsetChoice = choices.findIndex(isNull)
+  const optionalChoice = choices.length === 2 && unsetChoice !== -1 && choices.some(option => typeof option === 'object' && (option.$ref || option.type === 'object'))
   return {
     ...(key ? {
       [key]: choices.map(option => typeof option === 'boolean' ? {} : isNull(option) ? { 'ui:title': unset } : inputFields(option, unset, root)),
-      ...(choices.length === 2 && choices.some(isNull) && choices.some(option => typeof option === 'object' && (option.$ref || option.type === 'object')) ? { 'ui:options': { optionalChoice: true } } : {}),
+      ...(unsetChoice !== -1 ? { 'ui:options': { unsetChoice, ...(optionalChoice ? { optionalChoice: true } : {}) } } : {}),
     } : {}),
     ...Object.fromEntries(Object.entries(resolved.properties ?? {}).map(([name, child]) => [name, typeof child === 'boolean' ? {} : inputFields(child, unset, root)])),
     ...(resolved.items && !Array.isArray(resolved.items) && typeof resolved.items === 'object' ? { items: inputFields(resolved.items, unset, root) } : {}),
@@ -227,7 +229,7 @@ function SelectWidget({ id, label, options, value, onChange, disabled, readonly,
   const selected = choices.findIndex(option => option.value === (nullable && value === undefined ? null : value))
   const union = unionSelector.test(id)
   const field = id.replace(unionSelector, '')
-  return <Select id={id} label={union && !options.optionalChoice ? t('format', { label }) : label} labelledElsewhere={!union} info={union ? unionInfo : undefined} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? t('unset') : option.label }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${field}-help ${field}-error`} />
+  return <Select id={id} label={union && !options.optionalChoice ? t('format', { label }) : label} labelledElsewhere={!union} info={union ? unionInfo : undefined} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? t('unset') : option.label, unset: (nullable && option.value === null) || (union && option.value === options.unsetChoice) }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${field}-help ${field}-error`} />
 }
 
 function CheckboxWidget(props: WidgetProps) {

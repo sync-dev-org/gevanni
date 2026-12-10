@@ -170,7 +170,9 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .editor-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: 0 var(--space-6) var(--space-6); scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .editor-section { display: grid; gap: var(--space-4); padding: var(--space-5) 0; border-top: 1px solid var(--border); }
 .editor-section:first-child { padding-top: var(--space-1); border-top: 0; }
-.editor-section > h3 { margin: 0; color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); }
+/* A section's heading leads its fields: the body color in the semibold weight, a step above the fields' medium names, so
+   the sections of a long form are found at a glance. */
+.editor-section > h3 { margin: 0; color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
 .field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 .matrix-input { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 .editor-actions { flex: none; display: grid; gap: var(--space-3); padding: var(--space-4) var(--space-6); border-top: 1px solid var(--border); background: var(--panel); }
@@ -337,7 +339,7 @@ h1, h2, h3 { line-height: var(--leading-tight); }
    settings fold. The heading counts the folded fields, and under it the selection line counts those changed from the
    defaults, so a changed value stays in sight while folded. The fields keep the form's own spacing when opened. */
 .schema-more { min-width: 0; border-top: 1px solid var(--border); }
-.schema-more-trigger { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); width: 100%; min-height: var(--target); padding: var(--space-2) 0; border: 0; border-radius: 0; background: none; color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: left; }
+.schema-more-trigger { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); width: 100%; min-height: var(--target); padding: var(--space-2) 0; border: 0; border-radius: 0; background: none; color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-semibold); text-align: left; }
 .schema-more-count { color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-normal); font-variant-numeric: tabular-nums; }
 .schema-more-trigger svg { order: 2; flex: none; width: var(--space-4); height: var(--space-4); margin-left: auto; color: var(--text-muted); transition: transform var(--duration-panel) var(--ease-out); }
 .schema-more-trigger[data-panel-open] svg { transform: rotate(180deg); }
