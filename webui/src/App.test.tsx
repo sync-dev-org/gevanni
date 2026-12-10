@@ -179,7 +179,8 @@ test('[SP-GEVANNI-90] status polling stops on interruption and explicit fetch re
   await act(async () => { renderAt(imageModelPath) })
   expect(polls).toBe(1)
   await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
-  expect(screen.getByText('Interrupted', { exact: true })).toBeTruthy()
+  // The job and its task, last recorded as processing, both read Interrupted.
+  expect(screen.getAllByText('Interrupted', { exact: true })).toHaveLength(2)
   expect(polls).toBe(2)
   await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
   expect(polls).toBe(2)

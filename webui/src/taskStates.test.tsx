@@ -9,14 +9,19 @@ afterEach(() => { vi.useRealTimers() })
 
 // When the service began generating a processing task: its attempt's `started_at` (SP-GEVANNI-90).
 const started = '2026-11-30T01:02:00Z'
-// A job the service is working on, with at most `limit` tasks at a time and one task in each given state.
-function running(limit: number, ...states: string[]): Trial {
-  const item = trial('active', 'running')
-  item.job!.max_concurrency = limit
+// A job in the given state, with one task in each given task state as the service last recorded it.
+function job(status: string, ...states: string[]): Trial {
+  const item = trial('active', status)
   item.tasks = states.map((status, index) => ({
     number: index + 1, label: null, status, error: null, artifacts: [], provider_result: null,
     attempts: status === 'waiting' || status === 'not_submitted' ? [] : [{ started_at: started }],
   }))
+  return item
+}
+// A job the service is working on, with at most `limit` tasks at a time and one task in each given state.
+function running(limit: number, ...states: string[]): Trial {
+  const item = job('running', ...states)
+  item.job!.max_concurrency = limit
   return item
 }
 function show(item: Trial) {
@@ -54,4 +59,31 @@ test('[SP-GEVANNI-90] processing, waiting and never-sent tasks carry three diffe
   expect(new Set(tones).size).toBe(3)
   const job = screen.getAllByText('Processing').find(element => element.classList.contains('ui-status'))!
   expect(job.classList.contains(`ui-status-${tones[0]}`)).toBe(true)
+})
+
+// The state each task shows beside its number.
+const taskStatus = (number: number) => task(number).querySelector('.task-status')!
+
+test('[SP-GEVANNI-90] once the service no longer processes an interrupted job, its tasks last recorded as processing or waiting read Interrupted in the interrupted job’s tone', () => {
+  show(job('interrupted', 'running', 'in_progress', 'waiting', 'completed'))
+  const badge = screen.getAllByText('Interrupted').find(element => element.classList.contains('ui-status'))!
+  for (const number of [1, 2, 3]) {
+    expect(taskStatus(number).textContent).toBe('Interrupted')
+    expect(badge.classList.contains(`ui-status-${taskStatus(number).getAttribute('data-tone')}`)).toBe(true)
+  }
+  expect(taskStatus(4).textContent).toBe('Completed')
+  expect(screen.queryByText('Processing')).toBeNull()
+  expect(screen.queryByText('Waiting')).toBeNull()
+  expect(screen.queryByRole('progressbar')).toBeNull()
+})
+
+test('[SP-GEVANNI-90] a task left processing in a partly failed job the service no longer processes reads Interrupted', () => {
+  show(job('partial_failure', 'completed', 'failed', 'in_progress'))
+  expect(taskStatus(3).textContent).toBe('Interrupted')
+  expect(taskStatus(2).textContent).toBe('Failed')
+})
+
+test('[SP-GEVANNI-90] while the service processes a job, its processing and waiting tasks keep reading Processing and Waiting', () => {
+  show(running(3, 'running', 'in_progress', 'waiting'))
+  expect([1, 2, 3].map(number => taskStatus(number).textContent)).toEqual(['Processing', 'Processing', 'Waiting'])
 })
