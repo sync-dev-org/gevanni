@@ -13,6 +13,7 @@ import { Select } from './ui/Controls'
 import { Icon } from './ui/Icon'
 import { InfoPopover } from './ui/InfoPopover'
 import { rangeOf, RangeWidget } from './RangeField'
+import { isSeed, SeedWidget } from './SeedField'
 import type { InputDescriptor } from './types'
 import type { UiSchema } from '@rjsf/utils'
 import type { TFunction } from 'i18next'
@@ -210,8 +211,10 @@ function TextWidget(props: WidgetProps) {
   </>
 }
 
-// A number with a range takes a slider beside its number field; every other value keeps its text or number field.
+// The model's seed takes its own number field with New seed; a number with a range takes a slider beside its number
+// field; every other value keeps its text or number field.
 function ValueWidget(props: WidgetProps) {
+  if (isSeed(props.schema)) return <SeedWidget {...props} />
   const range = rangeOf(props.schema)
   const { description } = props.schema
   return range ? <RangeWidget {...props} range={range} info={description ? <FieldInfo label={props.label} text={description} /> : null} /> : <TextWidget {...props} />

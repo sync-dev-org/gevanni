@@ -384,6 +384,11 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .range-field:has(.ui-slider[data-disabled]) .range-scale { opacity: .5; }
 .range-field:has(.ui-slider[data-disabled]) .ui-slider-control { cursor: not-allowed; }
 
+/* The model's seed (SP-GEVANNI-167): its number field, which says Random while empty, and New seed at its right, as
+   the slider's number field sits beside its slider. */
+.seed-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.seed-number { font-variant-numeric: tabular-nums; }
+
 @media (prefers-reduced-motion: reduce) {
   .trial[data-status=running]::before { animation: none; background: var(--progress); }
   .schema-more-trigger svg, .range-reset, .range-field .ui-slider-thumb { transition: none; }

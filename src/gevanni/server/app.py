@@ -21,6 +21,7 @@ from gevanni.core import (
     APIError,
     GevanniError,
     JobValidationError,
+    Model,
     Provider,
     ProviderRegistry,
     TransportError,
@@ -72,6 +73,19 @@ def json_response(app: FastAPI, payload: Any, *, status_code: int = 200) -> JSON
         return value
 
     return JSONResponse(clean(payload), status_code=status_code)
+
+
+def _parameter_schema(model: type[Model]) -> dict[str, Any]:
+    """The model's parameter schema, with the field it declares as its seed marked `ui.seed`.
+
+    The mark only tells the WebUI which field is the seed: validation and the values sent stay
+    as the model defines them.
+    """
+    schema = model.model_json_schema()
+    if model.seed_field is not None:
+        field = schema["properties"][model.seed_field]
+        field["ui"] = {**field.get("ui", {}), "seed": True}
+    return schema
 
 
 class _OriginMiddleware:
@@ -282,7 +296,7 @@ def create_app(
         provider_type = get_provider(provider)
         if model not in provider_type.models:
             raise HTTPException(404, "Model not found")
-        return json_response(app, provider_type.model_for(model).model_json_schema())
+        return json_response(app, _parameter_schema(provider_type.model_for(model)))
 
     @app.post("/api/providers/{provider}/jobs/validate")
     async def validate(provider: str, payload: Annotated[dict[str, Any], Body()]):

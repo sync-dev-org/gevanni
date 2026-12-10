@@ -5,6 +5,7 @@ import { Input } from '@base-ui/react/input'
 import { Slider } from '@base-ui/react/slider'
 import { Switch } from '@base-ui/react/switch'
 import { getInputProps, getSchemaType, type RJSFSchema, type WidgetProps } from '@rjsf/utils'
+import { isSeed } from './SeedField'
 
 // A numeric parameter the form sets with a slider beside its number field (issue #56, the slider-shape ruling): one with
 // both bounds and at most 1000 steps between them, which for an integer also has more than 8 values. The schema alone
@@ -40,7 +41,8 @@ const onGrid = (value: number, step: number) => Number((Math.round(value / step)
 
 export function rangeOf(schema: RJSFSchema): Range | null {
   const type = getSchemaType(schema)
-  if ((type !== 'number' && type !== 'integer') || schema.enum || schema.const !== undefined) return null
+  // A seed's values have no order a slider could show: the model's seed keeps its number field (SeedWidget).
+  if ((type !== 'number' && type !== 'integer') || schema.enum || schema.const !== undefined || isSeed(schema)) return null
   const lower = schema.minimum ?? schema.exclusiveMinimum
   const upper = schema.maximum ?? schema.exclusiveMaximum
   if (typeof lower !== 'number' || typeof upper !== 'number' || upper <= lower) return null

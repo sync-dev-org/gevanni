@@ -30,6 +30,9 @@
   "aboveBound": "> {{value}}",
   "belowBound": "< {{value}}",
   "descriptionFor": "{{label}} description",
+  "random": "Random",
+  "newSeed": "New seed",
+  "newSeedFor": "New seed for {{label}}",
   "rjsf": {
     "ArrayItemTitle": "Item",
     "MissingItems": "Missing items definition",
