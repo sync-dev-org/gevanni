@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { retrieveSchema, type ErrorSchema, type RJSFSchema } from '@rjsf/utils'
 import validator from '@rjsf/validator-ajv8'
@@ -6,6 +6,7 @@ import { ApiError, errorMessage, post, request, schemaUrl } from './api'
 import { useCatalog } from './catalog'
 import { DEFAULT_ITERATIONS, DEFAULT_MAX_CONCURRENCY } from './jobDefaults'
 import { axesOf, fieldsOf, incomplete, matrixOf, type Axis } from './matrix'
+import { parameterChoices } from './SchemaForm'
 import type { Issue, Job } from './types'
 
 // The job's own fields, which the form's Run section shows and shows a validation failure beside. A failure of the
@@ -92,7 +93,8 @@ export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOpti
   const busy = sending || uploadingId !== null
   // A matrix of a shape the form cannot show stays as it is until the person varies a field (axesOf).
   const axes = axesOf(job.matrix_axes)
-  const waiting = incomplete(axes ?? [])
+  const choices = useMemo(() => schema ? parameterChoices(schema) : () => null, [schema])
+  const waiting = incomplete(axes ?? [], choices)
   // The form sends a job only once the REST API has listed the provider without reporting that the service lacks its
   // credentials (SP-GEVANNI-138): not while the provider list is on its way or could not be read.
   const { credentials: credentialsOf, reloadProviders } = useCatalog()
@@ -153,7 +155,7 @@ export function useJobDraft({ provider, model, initial, onSubmitted }: DraftOpti
 
   return {
     provider, model, job, submission, schema, issues, error, sending, uploadingId, notice, axes, busy, credentials, reloadProviders,
-    // A value of a varied field that waits to be entered keeps the job from being sent or exported.
+    // A value of a varied field that waits to be entered or chosen keeps the job from being sent or exported.
     blocked: !schema || busy || waiting,
     updateJob, updateMatrix, restore, generate, setUploadingId, jobFieldError, unplaced,
   }

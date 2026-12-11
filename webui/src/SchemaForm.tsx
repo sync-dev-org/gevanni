@@ -14,9 +14,9 @@ import { Icon } from './ui/Icon'
 import { InfoPopover } from './ui/InfoPopover'
 import { rangeOf, RangeWidget } from './RangeField'
 import { isSeed, SeedWidget } from './SeedField'
-import { MatrixValues, toggleVary, VaryButton, type MatrixState, type ValueEditor } from './MatrixFields'
+import { choicesOf, MatrixValues, toggleVary, VaryButton, type MatrixState, type ValueEditor } from './MatrixFields'
 import { fieldTitle } from './TrialSettings'
-import { indexOfField, type Axis } from './matrix'
+import { indexOfField, type Axis, type ChoicesOf } from './matrix'
 import type { InputDescriptor } from './types'
 import type { UiSchema } from '@rjsf/utils'
 import type { TFunction } from 'i18next'
@@ -64,6 +64,16 @@ function nullableFields(schema: RJSFSchema, root = schema): RJSFSchema {
   if (choices) normalized.enum = [null, ...choices.filter(value => value !== null)]
   return normalized
 }
+
+// The choices of each parameter of the form's schema as the form shows the field (choicesOf), or null for a field the
+// person types in.
+const fieldChoices = (formSchema: RJSFSchema): ChoicesOf => field => {
+  const property = formSchema.properties?.[field]
+  return property && typeof property === 'object' ? choicesOf(property, formSchema) : null
+}
+// The choices of each of a model's parameters, from the model's schema as the REST API gives it: a varied field with
+// choices waits for any other value (SP-GEVANNI-166).
+export const parameterChoices = (schema: RJSFSchema) => fieldChoices(nullableFields(schema))
 
 function allowsNull(schema: RJSFSchema) {
   return Array.isArray(schema.type) && schema.type.includes('null')
@@ -280,7 +290,7 @@ function FieldTemplate(props: FieldTemplateProps) {
   const name = props.fieldPathId.path[0]
   const parameter = !within && props.fieldPathId.path.length === 1 && typeof name === 'string' && matrix ? name : null
   const varied = parameter !== null && indexOfField(matrix!.axes, parameter) !== -1
-  const vary = parameter !== null ? <VaryButton title={label} pressed={varied} disabled={props.disabled || props.readonly} onPressedChange={on => toggleVary(matrix!, parameter, registry.rootSchema, on)} /> : null
+  const vary = parameter !== null ? <VaryButton title={label} pressed={varied} disabled={props.disabled || props.readonly} onPressedChange={on => toggleVary(matrix!, parameter, on)} /> : null
   const type = getSchemaType(schema)
   const container = type === 'object' || type === 'array'
   const union = Boolean((schema.oneOf || schema.anyOf) && !uiSchema?.['ui:field'])
@@ -300,7 +310,7 @@ function FieldTemplate(props: FieldTemplateProps) {
   if (varied) return <AdditionalTemplate {...props}><div className="schema-field" data-varied="">
     <div className="field-head"><span className="ui-label">{label}</span>{schema.description ? <FieldInfo label={label} text={schema.description} /> : null}{vary}</div>
     {helpText(id, schema.description)}
-    <MatrixValues state={matrix!} field={parameter} root={registry.rootSchema} editor={valueEditor(registry, props.disabled || props.readonly)} disabled={props.disabled || props.readonly} />
+    <MatrixValues state={matrix!} field={parameter} editor={valueEditor(registry, props.disabled || props.readonly)} disabled={props.disabled || props.readonly} />
   </div></AdditionalTemplate>
   const heading = named && !ranged
   return <AdditionalTemplate {...props}><Field.Root name={id} className="schema-field" invalid={Boolean(rawErrors?.length)}>
@@ -495,6 +505,7 @@ export function SchemaForm({ schema, value, onChange, errors, disabled, uploadin
     ...matrix, parameters: value, order,
     titleOf: field => fieldTitle(formSchema, field),
     schemaOf: field => { const property = formSchema.properties?.[field]; return property && typeof property === 'object' ? property : {} },
+    choicesOf: fieldChoices(formSchema),
   }
   return <Form schema={formSchema} uiSchema={uiSchema} formData={value} validator={validator} widgets={widgets} fields={fields} templates={templates} experimental_defaultFormStateBehavior={defaultFormStateBehavior} formContext={{ uploadingId, onUploadStateChange, matrix: matrixState }} translateString={translateString} tagName="div" idPrefix="parameters" noValidate noHtml5Validate extraErrors={errors} showErrorList={false} disabled={disabled} onChange={event => onChange(event.formData ?? {})}>
     <span />

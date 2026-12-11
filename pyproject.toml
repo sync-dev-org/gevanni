@@ -72,6 +72,8 @@ include = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# The knowledge base keeps fetched pages and notes as they were written, code blocks included.
+extend-exclude = [".nf"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]

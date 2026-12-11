@@ -1,6 +1,7 @@
 // A job's matrix (SP-GEVANNI-44) as the form writes it (SP-GEVANNI-166): axes of one field and its values, or of several
 // fields and their value sets. A value of null keeps the field at the job's value. A value the person has yet to enter
-// is undefined while the form holds it, and the form sends no job until each one is entered or removed.
+// is undefined while the form holds it, and so is, for a field with choices, any value other than its choices. The form
+// sends no job until each one is entered or removed.
 export type FieldAxis = { field: string; values: unknown[] }
 export type GroupAxis = { fields: string[]; value_set: unknown[][] }
 export type Axis = FieldAxis | GroupAxis
@@ -70,8 +71,15 @@ export function ungroup(axes: Axis[], index: number): Axis[] {
 
 export const replaceAxis = (axes: Axis[], index: number, axis: Axis) => axes.map((item, at) => at === index ? axis : item)
 
-// Whether a value waits to be entered, or an axis has no value yet.
-export const incomplete = (axes: Axis[]) => axes.some(axis => sizeOf(axis) === 0 || rowsOf(axis).some(set => set.some(value => value === undefined)))
+// The choices a field's values are chosen from, or null for a field whose values are typed.
+export type ChoicesOf = (field: string) => unknown[] | null
+
+// Whether a value waits for the person: one yet to be entered, or, in a field with choices, one other than its choices,
+// such as a job put back into the form can hold. A value of null keeps the job's value and waits for nothing.
+export const waits = (value: unknown, choices: unknown[] | null) => value === undefined || (value !== null && choices !== null && !choices.includes(value))
+
+// Whether a value waits for the person, or an axis has no value yet.
+export const incomplete = (axes: Axis[], choicesOf: ChoicesOf) => axes.some(axis => sizeOf(axis) === 0 || rowsOf(axis).some(set => set.some((value, column) => waits(value, choicesOf(fieldsOf(axis)[column])))))
 
 // How many tasks the job makes: the product of the axes' sizes, or its iterations without a matrix (SP-GEVANNI-42).
 export function taskCount(axes: Axis[], iterations: number) {

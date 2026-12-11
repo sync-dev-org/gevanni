@@ -25,14 +25,18 @@ CASES = json.loads(
 @pytest.mark.req("SP-GEVANNI-43")
 @pytest.mark.parametrize("app_id", CASES)
 def test_endpoints_preserve_parameters_defaults_and_seed_declarations(app_id):
-    """Each endpoint exposes falx's parameters and defaults, including aliases and seeds."""
+    """Each endpoint retains falx's fields and defaults, with declared seeds left unset."""
     case = CASES[app_id]
     assert app_id in FalProvider.models
     model = FalProvider.model_for(app_id)
     assert model is FalProvider.model_for(case["canonical_app_id"])
     assert model.seed_field == case["seed_field"]
     parameters = FalProvider.validate(Job(app_id=app_id, parameters=case["parameters"]))
-    assert parameters.model_dump() == case["expected"]
+    expected = dict(case["expected"])
+    if model.seed_field is not None:
+        # SP-GEVANNI-59 leaves declared seeds unset even when falx supplies a default.
+        expected[model.seed_field] = None
+    assert parameters.model_dump() == expected
     schema = model.model_json_schema()
     assert set(schema["properties"]) == set(case["expected"])
     assert "app_id" not in schema.get("required", [])

@@ -38,6 +38,23 @@ def seed_marks(schema):
     }
 
 
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-64")
+@pytest.mark.parametrize("provider", PROVIDERS, ids=lambda provider: provider.name)
+def test_declared_seeds_are_optional_without_a_fixed_default(schema_service, provider):
+    """Every declared seed can be omitted and advertises no fixed value in the REST schema."""
+    mismatches = {}
+    for model in provider.models:
+        declared = provider.model_for(model)
+        if declared.seed_field is None:
+            continue
+        schema = rest_schema(schema_service, provider.name, model)
+        field = schema["properties"][declared.seed_field]
+        if field.get("default") is not None or declared.seed_field in schema.get("required", []):
+            mismatches[model] = field
+    assert mismatches == {}
+
+
 @pytest.mark.req("SP-GEVANNI-167")
 @pytest.mark.parametrize("provider", PROVIDERS, ids=lambda provider: provider.name)
 def test_only_the_field_a_model_declares_as_its_seed_carries_ui_seed(schema_service, provider):

@@ -223,6 +223,84 @@ test('[SP-GEVANNI-166] [SP-GEVANNI-92] [SP-GEVANNI-128] a job with a matrix, a t
   expect(sent(api)).toEqual({ validated: original, submitted: original })
 })
 
+test('[SP-GEVANNI-166] [SP-GEVANNI-44] a field with choices takes each cell of its table in a select of its choices, and a row added to an empty table or a cell taken back from the job’s value waits to be chosen, in the table and in the list ungrouping gives, keeping the job from being sent until it is chosen', async () => {
+  const api = mockApi([], url => url.includes('/schema?') ? json(nullableParameters) : undefined)
+  const user = userEvent.setup()
+  renderAt(imageModelPath)
+  await user.type(await screen.findByRole('textbox', { name: /^Prompt/ }), 'Bird')
+  await user.click(screen.getByRole('button', { name: 'Vary Prompt' }))
+  await user.click(screen.getByRole('button', { name: 'Vary Aspect Ratio' }))
+  await choose(screen.getByRole('group', { name: 'Aspect Ratio values' }), 'Aspect Ratio value 1', '16:9')
+  await groupWith(screen.getByRole('group', { name: 'Prompt values' }), 'Aspect Ratio')
+  const block = screen.getByRole('group', { name: 'Prompt, Aspect Ratio values' })
+  const table = within(block).getByRole('table', { name: 'Prompt, Aspect Ratio values' })
+  const cell = () => within(table).getByRole('combobox', { name: 'Aspect Ratio in row 1' })
+  expect(cell().textContent).toBe('16:9')
+
+  // A row added to a table without rows starts from each field's job's value. Aspect Ratio has none, so it waits.
+  await user.click(within(table).getByRole('button', { name: 'Remove row 1' }))
+  await user.click(within(block).getByRole('button', { name: 'Add row' }))
+  expect(valueOf(within(table).getByRole('textbox', { name: 'Prompt in row 1' }))).toBe('Bird')
+  expect(cell().textContent).toBe('Choose…')
+  expect(within(table).getByText('Choose a value, or remove it.')).toBeTruthy()
+  expect(generate().disabled).toBe(true)
+  await choose(table, 'Aspect Ratio in row 1', '1:1')
+  expect(within(table).queryByText('Choose a value, or remove it.')).toBeNull()
+  expect(generate().disabled).toBe(false)
+
+  // A cell taken back from the job's value starts from the job's value again, which Aspect Ratio lacks.
+  await user.click(within(table).getByRole('button', { name: 'Use job’s value for Aspect Ratio in row 1' }))
+  expect(within(table).getByText('Job’s value')).toBeTruthy()
+  await user.click(within(table).getByRole('button', { name: 'Use job’s value for Aspect Ratio in row 1' }))
+  expect(cell().textContent).toBe('Choose…')
+  expect(within(table).getByText('Choose a value, or remove it.')).toBeTruthy()
+  expect(generate().disabled).toBe(true)
+
+  await user.click(within(block).getByRole('button', { name: 'Ungroup' }))
+  const ratios = screen.getByRole('group', { name: 'Aspect Ratio values' })
+  expect(within(ratios).getByRole('combobox', { name: 'Aspect Ratio value 1' }).textContent).toBe('Choose…')
+  expect(within(ratios).getByText('Choose a value, or remove it.')).toBeTruthy()
+  expect(generate().disabled).toBe(true)
+  await choose(ratios, 'Aspect Ratio value 1', '16:9')
+  await user.click(generate())
+  await screen.findByRole('article', { name: / submitted$/ })
+  expect(sent(api).submitted.matrix_axes).toEqual({ mode: 'cartesian', axes: [{ field: 'prompt', values: ['Bird'] }, { field: 'aspect_ratio', values: ['16:9'] }] })
+})
+
+test('[SP-GEVANNI-166] [SP-GEVANNI-128] a job whose matrix holds a value other than a field’s choices, put back into the form, shows that value waiting to be chosen in the list and in the table, a field of true and false included, a new value copies the last chosen one, and the job is not sent until each is chosen', async () => {
+  const stored = trial('stored')
+  stored.job = { app_id: imageModel, parameters: { prompt: 'Bird' }, iterations: 1, max_concurrency: 8, matrix_axes: { mode: 'cartesian', axes: [
+    { field: 'aspect_ratio', values: ['1:1', '4:3', null] },
+    { fields: ['prompt', 'use_cache'], value_set: [['Bird', 'yes'], ['Heron', true]] },
+  ] } }
+  const api = mockApi([stored], url => url.includes('/schema?') ? json(nullableParameters) : undefined)
+  const user = userEvent.setup()
+  renderAt('/jobs/stored')
+  const table = await screen.findByRole('table', { name: 'Prompt, Use Cache values' })
+  const ratios = screen.getByRole('group', { name: 'Aspect Ratio values' })
+  expect(choicesShown(ratios)).toEqual(['1:1', 'Choose…', 'job'])
+  expect(within(ratios).getAllByText('Choose a value, or remove it.')).toHaveLength(1)
+  await user.click(within(ratios).getByRole('button', { name: 'Add value' }))
+  expect(choicesShown(ratios)).toEqual(['1:1', 'Choose…', 'job', '1:1'])
+  expect(within(table).getByRole('combobox', { name: 'Use Cache in row 1' }).textContent).toBe('Choose…')
+  expect(within(table).getByRole('combobox', { name: 'Use Cache in row 2' }).textContent).toBe('true')
+  expect(within(table).getAllByText('Choose a value, or remove it.')).toHaveLength(1)
+  const editor = screen.getByRole('form', { name: 'Job editor' })
+  expect((within(editor).getByRole('button', { name: 'Export form JSON' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(generate().disabled).toBe(true)
+
+  await choose(ratios, 'Aspect Ratio value 2', '16:9')
+  expect(generate().disabled).toBe(true)
+  await choose(table, 'Use Cache in row 1', 'false')
+  expect(generate().disabled).toBe(false)
+  await user.click(generate())
+  await waitFor(() => expect(window.location.pathname).toBe('/jobs/submitted'))
+  expect(sent(api).submitted.matrix_axes).toEqual({ mode: 'cartesian', axes: [
+    { field: 'aspect_ratio', values: ['1:1', '16:9', null, '1:1'] },
+    { fields: ['prompt', 'use_cache'], value_set: [['Bird', false], ['Heron', true]] },
+  ] })
+})
+
 test('[SP-GEVANNI-166] a varied value left empty keeps the job from being sent or exported until it is filled in', async () => {
   const api = mockApi([])
   const user = userEvent.setup()

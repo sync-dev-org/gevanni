@@ -37,7 +37,7 @@ export function fieldTitle(schema: RJSFSchema | undefined, key: string) {
 function matrixLines(matrix: unknown, name: (key: string) => string, t: TFunction<'playground'>): string[] | null {
   const axes = matrix && typeof matrix === 'object' ? (matrix as { axes?: unknown }).axes : undefined
   if (!Array.isArray(axes)) return null
-  const jobValue = t('settings.jobValue')
+  const jobValue = t('matrix.jobValue', { ns: 'schemaForm' })
   const list = (values: unknown[]) => values.map(value => formatValue(value, jobValue)).join(t('settings.valueSeparator'))
   const lines: string[] = []
   for (const axis of axes) {

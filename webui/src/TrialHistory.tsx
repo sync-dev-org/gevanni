@@ -146,7 +146,7 @@ function TaskResult({ task, schema, pending, waitReason }: { task: Task; schema?
   return <section className="task" aria-label={t('trial.task', { number: task.number })}>
     <div className="task-caption">
       <span className="task-name">{t('trial.task', { number: task.number })}</span>
-      {task.label && Object.entries(task.label).map(([key, value]) => <span key={key} className="task-label">{fieldTitle(schema, key)}: {formatValue(value, t('settings.jobValue'))}</span>)}
+      {task.label && Object.entries(task.label).map(([key, value]) => <span key={key} className="task-label">{fieldTitle(schema, key)}: {formatValue(value, t('matrix.jobValue', { ns: 'schemaForm' }))}</span>)}
       <span className="task-status" data-tone={statusTone(status)}>{statusLabel(status)}</span>
     </div>
     {generating && <TaskProgress startedAt={task.attempts?.at(-1)?.started_at} />}

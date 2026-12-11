@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 from typing import Any
 
+import httpx
 import pytest
 from pydantic import ValidationError
 
+from gevanni.core import FalConfig, Session
+from gevanni.core import Job as CoreJob
 from gevanni.core.providers.fal import FalProvider
 from gevanni.server import Job
 
@@ -73,7 +78,7 @@ def validate(app_id: str, **parameters: Any) -> Any:
                 "vgl": None,
                 "mask_url": None,
                 "aspect_ratio": None,
-                "seed": 5555,
+                "seed": None,
                 "sync_mode": False,
             },
         ),
@@ -86,7 +91,7 @@ def validate(app_id: str, **parameters: Any) -> Any:
                 "style": None,
                 "resolution": None,
                 "aspect_ratio": "1:1",
-                "seed": 5555,
+                "seed": None,
                 "sync_mode": False,
             },
         ),
@@ -120,8 +125,50 @@ def validate(app_id: str, **parameters: Any) -> Any:
     ],
 )
 def test_bria_image_defaults_follow_the_input_schema(app_id: str, expected: dict[str, Any]) -> None:
-    """Bria image defaults follow the input schema."""
+    """Bria image defaults follow the input schema and leave an omitted seed unset."""
     assert validate(app_id).model_dump(exclude={*()}) == expected
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize("app_id", [EDIT, GENERATE])
+def test_fibo_accepts_an_empty_seed(app_id: str) -> None:
+    """Fibo accepts an explicit null seed as an unset value."""
+    assert validate(app_id, seed=None).seed is None
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize("app_id", [EDIT, GENERATE])
+@pytest.mark.parametrize("seed", [None, 0, 2147483647], ids=["omitted", "minimum", "maximum"])
+def test_fibo_core_sends_only_a_written_seed(app_id: str, seed: int | None) -> None:
+    """A direct core request omits an unwritten seed and sends a written seed unchanged."""
+    parameters = {**MINIMAL[app_id]}
+    if seed is not None:
+        parameters["seed"] = seed
+    expected = {**parameters, "sync_mode": False}
+    if app_id == GENERATE:
+        expected["aspect_ratio"] = "1:1"
+    sent = []
+
+    def respond(request):
+        assert request.url.host == "queue.test"
+        if request.method == "POST":
+            assert request.url.path == "/" + app_id
+            sent.append(json.loads(request.content))
+            return httpx.Response(200, json={"request_id": "generated", "status": "COMPLETED"})
+        return httpx.Response(200, json={"images": [{"url": "data:image/png,result"}]})
+
+    async def exercise():
+        async with Session(
+            "fal",
+            config=FalConfig(api_key="test-key", base_url="https://queue.test"),
+            transport=httpx.MockTransport(respond),
+        ) as session:
+            result = await session.run(CoreJob(app_id=app_id, parameters=parameters))
+        assert sent == [expected]
+        assert result.status == "completed"
+        assert result.artifacts[0].data == b"result"
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.req("SP-GEVANNI-59")

@@ -1,4 +1,5 @@
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from typing import ClassVar
@@ -106,3 +107,54 @@ async def until(client, url, predicate):
             if predicate(body):
                 return body
             await asyncio.sleep(0.01)
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-43")
+def test_fibo_iterations_send_and_record_distinct_automatic_seeds(tmp_path, monkeypatch):
+    """A Fibo job without a seed sends and records a distinct seed for each of three tasks."""
+    monkeypatch.setenv("FAL_KEY", "test-key")
+    monkeypatch.setenv("FAL_QUEUE_RUN_HOST", "queue.test")
+    sent = []
+
+    def respond(request):
+        assert request.url.host == "queue.test"
+        if request.method == "POST":
+            assert request.url.path == "/bria/fibo-2/generate"
+            sent.append(json.loads(request.content))
+            return httpx.Response(200, json={"request_id": str(len(sent)), "status": "COMPLETED"})
+        return httpx.Response(200, json={"images": [{"url": "data:image/png,result"}]})
+
+    async def exercise():
+        app = create_app(tmp_path, transport=httpx.MockTransport(respond))
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://service.test"
+            ) as client,
+        ):
+            response = await client.post(
+                "/api/providers/fal/jobs",
+                json={
+                    "app_id": "bria/fibo-2/generate",
+                    "parameters": {"prompt": "A vase"},
+                    "iterations": 3,
+                },
+            )
+            assert response.status_code == 202, response.text
+            record = await until(
+                client,
+                response.json()["status_url"],
+                lambda body: all(
+                    task["status"] in {"completed", "failed"} for task in body["tasks"]
+                ),
+            )
+        assert len(sent) == len(record["tasks"]) == 3
+        assert all(task["status"] == "completed" for task in record["tasks"]), record
+        seeds = {item["seed"] for item in sent}
+        assert len(seeds) == 3
+        assert all(0 <= seed <= 2147483647 for seed in seeds)
+        assert {task["parameters"]["seed"] for task in record["tasks"]} == seeds
+        assert record["job"]["parameters"] == {"prompt": "A vase"}
+
+    asyncio.run(exercise())

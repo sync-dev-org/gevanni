@@ -322,9 +322,10 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .schema-object > legend.field-head, .schema-array > legend.field-head { width: 100%; }
 .field-check-row > .ui-check-field { min-width: 0; }
 .rjsf > div > .schema-field > .schema-object > legend { display: none; }
-/* The parameters' fieldset ends with the empty element that holds its id. As one more row of the grid it would add a
-   gap under the last field or Additional Settings, so Parameters would close lower than the form's other sections. */
-.rjsf > div > .schema-field > .schema-object > span:last-child:empty { display: none; }
+/* An object's fieldset ends with the empty element that holds its id, which stays in the document. As one more row of
+   the grid it would add a gap under the last field: Parameters would close lower than the form's other sections, and the
+   line beside an object within the parameters would run on past its last field. */
+.schema-object > span:last-child:empty { display: none; }
 .schema-object .schema-object { margin-top: var(--space-1); padding-left: var(--space-3); border-left: 1px solid var(--border); }
 .schema-array-item { min-width: 0; padding-left: var(--space-3); border-left: 1px solid var(--border); }
 .schema-array-content { min-width: 0; }

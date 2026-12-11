@@ -236,8 +236,8 @@ class BriaFibo2VglEdit(BriaFibo2Vgl):
 class BriaFibo2BaseConfig(FalModel):
     seed_field: ClassVar[str | None] = "seed"
 
-    seed: int = Field(
-        default=5555,
+    seed: int | None = Field(
+        default=None,
         le=2147483647,
         ge=0,
         description="Random seed for reproducibility, 0 to 2147483647.",
