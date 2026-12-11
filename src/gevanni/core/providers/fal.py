@@ -23,7 +23,7 @@ from gevanni.core.errors import (
     HTTPErrorDetails,
     public_error,
 )
-from gevanni.core.http import RestClient
+from gevanni.core.http import BaseURL, RestClient
 from gevanni.core.inputs import InputFile, input_mime
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
@@ -465,6 +465,19 @@ class _CDNToken:
         return {"Authorization": f"{self.token_type} {self.token}"}
 
 
+def _queue_base_url_from_env() -> BaseURL:
+    run_url = BaseURL.from_env("FAL_RUN_HOST", "https://fal.run")
+    if "FAL_QUEUE_RUN_HOST" in os.environ:
+        return BaseURL.from_env("FAL_QUEUE_RUN_HOST")
+    try:
+        return run_url.with_host_prefix("queue.")
+    except (ValueError, httpx.InvalidURL):
+        raise ValueError(
+            "Cannot derive a queue host from FAL_RUN_HOST. "
+            "Set FAL_QUEUE_RUN_HOST to an http:// or https:// URL with a host."
+        ) from None
+
+
 @dataclass(frozen=True)
 class FalConfig:
     api_key: str | None = field(default=None, repr=False)
@@ -481,13 +494,11 @@ class FalConfig:
             raise ValueError("output_expiration_seconds must be a positive integer")
         base_url = self.base_url
         if base_url is None:
-            run_host = os.environ.get("FAL_RUN_HOST", "fal.run")
-            queue_host = os.environ.get("FAL_QUEUE_RUN_HOST", f"queue.{run_host}")
-            base_url = f"https://{queue_host}"
+            base_url = _queue_base_url_from_env()
         return replace(
             self,
             api_key=key,
-            base_url=base_url.rstrip("/") + "/",
+            base_url=BaseURL.from_env("FAL_QUEUE_RUN_HOST", override=base_url),
             upload_base_url=self.upload_base_url.rstrip("/") + "/",
         )
 
@@ -925,7 +936,13 @@ class FalProvider(Provider):
 
     @classmethod
     def credentials_configured(cls) -> bool:
-        return bool(cls.known_secrets())
+        if not cls.known_secrets():
+            return False
+        try:
+            _queue_base_url_from_env()
+        except ValueError:
+            return False
+        return True
 
     @classmethod
     def config_secrets(cls, config: Any) -> set[str]:

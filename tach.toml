@@ -340,11 +340,12 @@ depends_on = [
 
 [[modules]]
 path = "gevanni.core.providers.gemini"
-depends_on = ["gevanni.core.inputs", "gevanni.core.parameters", "gevanni.core.providers._google"]
+depends_on = ["gevanni.core.http", "gevanni.core.inputs", "gevanni.core.parameters", "gevanni.core.providers._google"]
 
 [[modules]]
 path = "gevanni.core.providers.litellm"
 depends_on = [
+    "gevanni.core.http",
     "gevanni.core.inputs",
     "gevanni.core.jobs",
     "gevanni.core.media",
@@ -360,6 +361,7 @@ depends_on = [
 path = "gevanni.core.providers.openai"
 depends_on = [
     "gevanni.core.errors",
+    "gevanni.core.http",
     "gevanni.core.inputs",
     "gevanni.core.jobs",
     "gevanni.core.media",
@@ -373,6 +375,7 @@ depends_on = [
 path = "gevanni.core.providers.topaz"
 depends_on = [
     "gevanni.core.errors",
+    "gevanni.core.http",
     "gevanni.core.inputs",
     "gevanni.core.jobs",
     "gevanni.core.media",

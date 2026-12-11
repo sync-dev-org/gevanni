@@ -9,6 +9,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
+from gevanni.core.http import BaseURL
 from gevanni.core.inputs import LocalFile
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
@@ -118,12 +119,10 @@ class LiteLLMConfig:
         key = self.api_key if self.api_key is not None else os.environ.get("LITELLM_API_KEY", "")
         if not key.strip():
             raise ValueError("LITELLM_API_KEY is required")
-        base_url = (
-            self.base_url if self.base_url is not None else os.environ.get("LITELLM_BASE_URL", "")
-        )
-        if not base_url.strip():
+        if self.base_url is not None and not self.base_url.strip():
             raise ValueError("LITELLM_BASE_URL is required")
-        return LiteLLMConfig(api_key=key, base_url=base_url.rstrip("/") + "/")
+        base_url = BaseURL.from_env("LITELLM_BASE_URL", override=self.base_url)
+        return LiteLLMConfig(api_key=key, base_url=base_url)
 
 
 # Omni through litellm waits for the video in the creating request. A litellm proxy before
@@ -172,7 +171,11 @@ class LiteLLMProvider(GoogleInteractionsProvider):
 
     @classmethod
     def credentials_configured(cls) -> bool:
-        return bool(cls.known_secrets()) and bool(os.environ.get("LITELLM_BASE_URL", ""))
+        return (
+            bool(cls.known_secrets())
+            and bool(os.environ.get("LITELLM_BASE_URL", ""))
+            and BaseURL.environment_valid("LITELLM_BASE_URL")
+        )
 
     @classmethod
     def config_secrets(cls, config: Any) -> set[str]:

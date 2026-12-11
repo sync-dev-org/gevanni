@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 from gevanni.core.errors import AcceptedInteractionError, HTTPErrorDetails
+from gevanni.core.http import BaseURL
 from gevanni.core.inputs import InputFile, input_mime, materialize
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media, mime_for_filename
@@ -53,12 +54,10 @@ class TopazConfig:
         key = self.api_key if self.api_key is not None else os.environ.get("TOPAZ_API_KEY", "")
         if not key:
             raise ValueError("TOPAZ_API_KEY is required")
-        base = (
-            self.base_url
-            if self.base_url is not None
-            else os.environ.get("TOPAZ_BASE_URL", "https://api.topazlabs.com")
+        base = BaseURL.from_env(
+            "TOPAZ_BASE_URL", "https://api.topazlabs.com", override=self.base_url
         )
-        return TopazConfig(key, base.rstrip("/") + "/")
+        return TopazConfig(key, base)
 
 
 class TopazProvider(Provider):
@@ -121,7 +120,7 @@ class TopazProvider(Provider):
 
     @classmethod
     def credentials_configured(cls) -> bool:
-        return bool(cls.known_secrets())
+        return bool(cls.known_secrets()) and BaseURL.environment_valid("TOPAZ_BASE_URL")
 
     @classmethod
     def config_secrets(cls, config: Any) -> set[str]:

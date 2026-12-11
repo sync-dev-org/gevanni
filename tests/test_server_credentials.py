@@ -115,3 +115,39 @@ def test_provider_list_uses_its_configured_registry(tmp_path, monkeypatch):
         "providers": ["openai", "gemini"],
         "credentials": {"openai": {"configured": True}, "gemini": {"configured": False}},
     }
+
+
+@pytest.mark.req("SP-GEVANNI-168")
+@pytest.mark.req("SP-GEVANNI-137")
+@pytest.mark.req("SP-GEVANNI-147")
+@pytest.mark.parametrize(
+    ("provider", "variable"),
+    [
+        ("gemini", "GOOGLE_GEMINI_BASE_URL"),
+        ("vertex-ai", "GOOGLE_VERTEX_BASE_URL"),
+        ("fal", "FAL_RUN_HOST"),
+        ("fal", "FAL_QUEUE_RUN_HOST"),
+        ("topaz", "TOPAZ_BASE_URL"),
+        ("openai", "OPENAI_BASE_URL"),
+        ("litellm", "LITELLM_BASE_URL"),
+    ],
+)
+@pytest.mark.parametrize(
+    "endpoint", ["http://?token=private-endpoint-value", "ftp://private-endpoint-value@host.test"]
+)
+def test_provider_list_marks_invalid_endpoints_unconfigured(
+    credential_service, monkeypatch, provider, variable, endpoint
+):
+    """The REST provider list disables invalid endpoints and returns only boolean availability."""
+    client, adc = credential_service
+    adc.write_text("File presence is enough", encoding="utf-8")
+    for name in VARIABLES:
+        monkeypatch.setenv(name, "synthetic-private-key")
+    monkeypatch.setenv("LITELLM_BASE_URL", "https://litellm.test")
+    monkeypatch.setenv(variable, endpoint)
+    response = client.get("/api/providers")
+    assert response.status_code == 200
+    expected = {p.name: {"configured": p.name != provider} for p in default_registry().all()}
+    assert response.json()["credentials"] == expected
+    assert "private-endpoint-value" not in response.text
+    assert "synthetic-private-key" not in response.text

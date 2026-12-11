@@ -6,6 +6,7 @@ from typing import Any, ClassVar
 
 from pydantic import Field
 
+from gevanni.core.http import BaseURL
 from gevanni.core.inputs import LocalFile
 from gevanni.core.parameters import (
     Flash25ImageParameters,
@@ -31,14 +32,12 @@ class GeminiConfig:
         key = self.api_key if self.api_key is not None else os.environ.get("GEMINI_API_KEY", "")
         if not key.strip():
             raise ValueError("GEMINI_API_KEY is required")
-        base_url = (
-            self.base_url
-            if self.base_url is not None
-            else os.environ.get(
-                "GOOGLE_GEMINI_BASE_URL", "https://generativelanguage.googleapis.com"
-            )
+        base_url = BaseURL.from_env(
+            "GOOGLE_GEMINI_BASE_URL",
+            "https://generativelanguage.googleapis.com",
+            override=self.base_url,
         )
-        return GeminiConfig(api_key=key, base_url=base_url.rstrip("/") + "/")
+        return GeminiConfig(api_key=key, base_url=base_url)
 
 
 class FlashImage(FlashImageParameters, NanoBanana):
@@ -118,7 +117,7 @@ class GeminiProvider(GoogleInteractionsProvider):
 
     @classmethod
     def credentials_configured(cls) -> bool:
-        return bool(cls.known_secrets())
+        return bool(cls.known_secrets()) and BaseURL.environment_valid("GOOGLE_GEMINI_BASE_URL")
 
     @classmethod
     def connection(cls) -> tuple[str, dict[str, str]]:

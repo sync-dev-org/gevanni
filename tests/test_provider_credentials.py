@@ -135,3 +135,33 @@ def test_provider_credentials_are_exported_from_the_core_root():
     """Python callers can discover credential availability through the public core interface."""
     assert "provider_credentials" in core.__all__
     assert callable(core.provider_credentials)
+
+
+@pytest.mark.req("SP-GEVANNI-168")
+@pytest.mark.req("SP-GEVANNI-137")
+@pytest.mark.req("SP-GEVANNI-147")
+@pytest.mark.parametrize(
+    ("provider", "variable"),
+    [
+        ("gemini", "GOOGLE_GEMINI_BASE_URL"),
+        ("vertex-ai", "GOOGLE_VERTEX_BASE_URL"),
+        ("fal", "FAL_RUN_HOST"),
+        ("fal", "FAL_QUEUE_RUN_HOST"),
+        ("topaz", "TOPAZ_BASE_URL"),
+        ("openai", "OPENAI_BASE_URL"),
+        ("litellm", "LITELLM_BASE_URL"),
+    ],
+)
+@pytest.mark.parametrize("endpoint", ["gateway.test:8080/proxy", "http://", "ftp://private.test"])
+def test_endpoint_validity_participates_in_local_credential_availability(
+    isolated_credentials, monkeypatch, provider, variable, endpoint
+):
+    """A malformed endpoint disables only its provider without authenticating or exposing values."""
+    for name in (*API_KEYS.values(), LITELLM[0]):
+        monkeypatch.setenv(name, "synthetic-private-key")
+    monkeypatch.setenv("LITELLM_BASE_URL", "https://litellm.test")
+    isolated_credentials.write_text("File presence is enough", encoding="utf-8")
+    monkeypatch.setenv(variable, endpoint)
+    expected = dict.fromkeys((p.name for p in core.default_registry().all()), True)
+    expected[provider] = endpoint == "gateway.test:8080/proxy"
+    assert core.provider_credentials() == expected

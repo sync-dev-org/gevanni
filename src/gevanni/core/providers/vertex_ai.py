@@ -18,7 +18,7 @@ from google.auth.transport.requests import Request
 from pydantic import Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.http import RestClient
+from gevanni.core.http import BaseURL, RestClient
 from gevanni.core.inputs import input_mime
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
@@ -57,15 +57,13 @@ class VertexAIConfig:
         )
         if not location.strip():
             raise ValueError("GOOGLE_CLOUD_LOCATION must not be empty")
-        base_url = (
-            self.base_url
-            if self.base_url is not None
-            else os.environ.get("GOOGLE_VERTEX_BASE_URL", "https://aiplatform.googleapis.com")
+        base_url = BaseURL.from_env(
+            "GOOGLE_VERTEX_BASE_URL", "https://aiplatform.googleapis.com", override=self.base_url
         )
         return VertexAIConfig(
             project=project.strip(),
             location=location.strip(),
-            base_url=base_url.rstrip("/") + "/",
+            base_url=base_url,
             credentials=self.credentials,
         )
 
@@ -449,6 +447,8 @@ class VertexAIProvider(GoogleInteractionsProvider):
 
     @classmethod
     def credentials_configured(cls) -> bool:
+        if not BaseURL.environment_valid("GOOGLE_VERTEX_BASE_URL"):
+            return False
         explicit = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "")
         return (bool(explicit) and Path(explicit).is_file()) or Path(
             _cloud_sdk.get_application_default_credentials_path()
@@ -456,8 +456,7 @@ class VertexAIProvider(GoogleInteractionsProvider):
 
     @classmethod
     def connection(cls) -> tuple[str, dict[str, str]]:
-        base_url = os.environ.get("GOOGLE_VERTEX_BASE_URL", "https://aiplatform.googleapis.com")
-        return base_url.rstrip("/") + "/", {}
+        return BaseURL.from_env("GOOGLE_VERTEX_BASE_URL", "https://aiplatform.googleapis.com"), {}
 
     def _authentication_headers(self, method: str, url: str) -> dict[str, str]:
         # The worker thread retains this lock even if its awaiting task is cancelled.

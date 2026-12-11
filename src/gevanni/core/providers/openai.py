@@ -16,6 +16,7 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from gevanni.core.errors import FieldRuleError, HTTPErrorDetails, reject_repeats
+from gevanni.core.http import BaseURL
 from gevanni.core.inputs import InputFile, LocalFile
 from gevanni.core.jobs import Job
 from gevanni.core.media import extension_for_mime
@@ -49,12 +50,10 @@ class OpenAIConfig:
         key = self.api_key if self.api_key is not None else os.environ.get("OPENAI_API_KEY", "")
         if not key.strip():
             raise ValueError("OPENAI_API_KEY is required")
-        url = (
-            self.base_url
-            if self.base_url is not None
-            else os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1")
+        url = BaseURL.from_env(
+            "OPENAI_BASE_URL", "https://api.openai.com/v1", override=self.base_url
         )
-        return OpenAIConfig(key, url.rstrip("/") + "/")
+        return OpenAIConfig(key, url)
 
 
 class ResponsesModel(Model):
@@ -293,7 +292,7 @@ class OpenAIProvider(Provider):
 
     @classmethod
     def credentials_configured(cls) -> bool:
-        return bool(cls.known_secrets())
+        return bool(cls.known_secrets()) and BaseURL.environment_valid("OPENAI_BASE_URL")
 
     @classmethod
     def config_secrets(cls, config: Any) -> set[str]:

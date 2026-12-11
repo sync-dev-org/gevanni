@@ -2,7 +2,9 @@
 
 import asyncio
 import math
+import os
 import random
+import re
 import ssl
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
@@ -11,12 +13,72 @@ from dataclasses import dataclass
 from datetime import UTC
 from email.utils import parsedate_to_datetime
 from typing import Any, Self
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
 import truststore
 
 from gevanni.core.errors import HTTPErrorDetails, _HTTPStatusError, default_error_parser
+
+
+class BaseURL(str):
+    """A provider base URL retaining the environment variable whose scheme was inferred."""
+
+    def __new__(cls, value: str, inferred_scheme_variable: str | None = None) -> Self:
+        instance = super().__new__(cls, value.rstrip("/") + "/")
+        instance.inferred_scheme_variable = inferred_scheme_variable
+        return instance
+
+    @classmethod
+    def from_env(cls, name: str, default: str = "", *, override: str | None = None) -> Self:
+        # Explicit caller settings keep their existing semantics. Preserve provenance
+        # when an already resolved config is resolved again by an adapter.
+        value = override if override is not None else os.environ.get(name, default)
+        if isinstance(value, cls):
+            return value
+        if override is not None:
+            return cls(value)
+        fix = f"Set {name} to an http:// or https:// URL with a host."
+        if not value.strip():
+            raise ValueError(f"{name} is required. {fix}")
+        try:
+            scheme = urlsplit(value).scheme
+            # A bare host:port is an authority, although urlsplit reads the host as a scheme.
+            host_port = re.match(r"^[^/?#:@]+:[0-9]+(?:[/?#]|$)", value)
+            inferred = not scheme or bool(host_port)
+            url = "https://" + value if inferred else value
+            parsed = urlsplit(url)
+            valid = (
+                parsed.scheme in {"http", "https"}
+                and bool(parsed.hostname)
+                and not any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value)
+                and "\\" not in value
+            )
+            # These parsers reject malformed IPv6, invalid ports and invalid URL encodings.
+            _ = parsed.port
+            httpx.URL(url)
+        except (ValueError, httpx.InvalidURL):
+            valid = False
+        if not valid:
+            # Never interpolate an endpoint: it can contain passwords or query credentials.
+            raise ValueError(f"{name} must be a valid HTTP or HTTPS URL. {fix}") from None
+        return cls(url, name if inferred else None)
+
+    @classmethod
+    def environment_valid(cls, *names: str) -> bool:
+        """Validate present endpoint variables without credentials, file I/O or requests."""
+        try:
+            for name in names:
+                if name in os.environ:
+                    cls.from_env(name)
+        except ValueError:
+            return False
+        return True
+
+    def with_host_prefix(self, prefix: str) -> Self:
+        url = httpx.URL(self)
+        return type(self)(str(url.copy_with(host=prefix + url.host)), self.inferred_scheme_variable)
 
 
 @dataclass(frozen=True)
@@ -65,6 +127,9 @@ class RestClient:
         self._random = random
         self._clock = clock
         self._wall_clock = wall_clock
+        self._inferred_scheme_variable = (
+            base_url.inferred_scheme_variable if isinstance(base_url, BaseURL) else None
+        )
         # Corporate networks often re-sign TLS with a root that only the OS store trusts.
         self._client = httpx.AsyncClient(
             base_url=base_url,
@@ -239,6 +304,14 @@ class RestClient:
                     await request.aread()
                     await response.aclose()
                 yield response
+        except (httpx.ConnectError, httpx.ConnectTimeout) as error:
+            if self._inferred_scheme_variable and self._provider_origin(request.url):
+                raise type(error)(
+                    f"{error} If this endpoint uses HTTP, set "
+                    f"{self._inferred_scheme_variable} to a URL starting with http://.",
+                    request=error.request,
+                ) from None
+            raise
         except TimeoutError:
             if not timeout.expired():
                 raise
