@@ -419,6 +419,69 @@ test('[SP-GEVANNI-166] [SP-GEVANNI-89] a varied value of a field that takes one 
   expect(inSight(nameOf(within(screen.getByRole('table')).getByRole('combobox', { name: 'Image in row 1 format' })))).toBe(false)
 })
 
+test('[SP-GEVANNI-88] [SP-GEVANNI-166] outside a varied field, the controls of a type without a title of its own go by the name the type select shows for that type, in sight, as a type with a title goes by its title and as the varied field’s list and table name them', async () => {
+  // Image Size's preset names: the type select shows the type as Image Size option 1, and the preset select under it
+  // goes by that name, never by the field's key.
+  const sizes = render(<SchemaForm schema={imageSizes} value={{ prompt: 'Bird' }} onChange={vi.fn()} />)
+  await openAdditionalSettings()
+  expect(screen.getByRole('combobox', { name: 'Image Size format' }).textContent).toBe('Image Size option 1')
+  const preset = screen.getByRole('combobox', { name: 'Image Size option 1' })
+  expect(preset.textContent).toBe('landscape_4_3')
+  expect(inSight(document.querySelector(`label[for="${CSS.escape(preset.id)}"]`)!)).toBe(true)
+  expect(screen.queryByText('image_size')).toBeNull()
+  sizes.unmount()
+  // A text type and a number type without titles of their own are named the same way.
+  render(<EditingForm schema={{ type: 'object', properties: { amount: { title: 'Amount', anyOf: [{ type: 'string' }, { type: 'integer' }], default: 'all' } } }} />)
+  expect((screen.getByRole('textbox', { name: 'Amount option 1' }) as HTMLInputElement).value).toBe('all')
+  await userEvent.click(screen.getByRole('combobox', { name: 'Amount format' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Amount option 2' }))
+  await userEvent.type(screen.getByRole('spinbutton', { name: 'Amount option 2' }), '3')
+  expect(screen.queryByText('amount')).toBeNull()
+  expect(JSON.parse(screen.getByTestId('parameters').textContent!).amount).toBe(3)
+})
+
+test('[SP-GEVANNI-89] outside a varied field, the File and Files select of a field that takes one stored input or a list of them goes by its own name, the field’s title and format, apart from the field’s input, which the field’s name labels', () => {
+  const schema: RJSFSchema = { type: 'object', required: ['prompt', 'image'], properties: {
+    prompt: { type: 'string', title: 'Prompt' },
+    image: storedInput('Image', { anyOf: [...storedInputOptions, { type: 'array', items: { anyOf: storedInputOptions } }] }),
+  } }
+  const one = render(<SchemaForm schema={schema} value={{ prompt: 'Bird' }} onChange={vi.fn()} />)
+  const select = screen.getByRole('combobox', { name: 'Image format' })
+  expect(select.textContent).toBe('File')
+  const input = screen.getByRole('textbox', { name: 'Image' })
+  expect((screen.getByText('Image', { selector: 'label' }) as HTMLLabelElement).htmlFor).toBe(input.id)
+  expect(input.id).not.toBe(select.id)
+  expect(document.querySelectorAll(`#${CSS.escape(input.id)}`)).toHaveLength(1)
+  one.unmount()
+  render(<SchemaForm schema={schema} value={{ prompt: 'Bird', image: [uploadedInput] }} onChange={vi.fn()} />)
+  expect(screen.getByRole('combobox', { name: 'Image format' }).textContent).toBe('Files')
+})
+
+test('[SP-GEVANNI-89] [SP-GEVANNI-166] a field that takes one stored input or a list of them lays out its File and Files select and the chosen form’s controls as rows of one grid, as a field of several types does, outside and in a varied field’s list and table', () => {
+  const schema: RJSFSchema = { type: 'object', required: ['prompt', 'image'], properties: {
+    prompt: { type: 'string', title: 'Prompt' },
+    image: storedInput('Image', { anyOf: [...storedInputOptions, { type: 'array', items: { anyOf: storedInputOptions } }] }),
+  } }
+  // The select's row, then one row holding the file's input or the uploaded file with its Upload.
+  const rows = (select: HTMLElement) => {
+    const union = select.closest('.schema-union')!
+    expect(union.closest('.schema-field')).toBe(select.closest('.schema-field'))
+    expect(union.children).toHaveLength(2)
+    expect(union.children[0].contains(select)).toBe(true)
+    return union.children[1] as HTMLElement
+  }
+  const outside = render(<SchemaForm schema={schema} value={{ prompt: 'Bird' }} onChange={vi.fn()} />)
+  const control = rows(document.getElementById('parameters_image_format')!)
+  expect(within(control).getByRole('textbox', { name: 'Image' })).toBeTruthy()
+  expect(within(control).getByLabelText('Upload file for Image')).toBeTruthy()
+  outside.unmount()
+  const listed = render(<SchemaForm schema={schema} value={{ prompt: 'Bird' }} onChange={vi.fn()} matrix={{ axes: [{ field: 'image', values: [uploadedInput] }], onChange: vi.fn() }} />)
+  expect(within(rows(screen.getByRole('combobox', { name: 'Image value 1 format' }))).getByRole('group', { name: 'Image value 1' })).toBeTruthy()
+  listed.unmount()
+  render(<SchemaForm schema={schema} value={{ prompt: 'Bird' }} onChange={vi.fn()} matrix={{ axes: [{ fields: ['prompt', 'image'], value_set: [['Bird', uploadedInput]] }], onChange: vi.fn() }} />)
+  expect(within(rows(screen.getByRole('combobox', { name: 'Image in row 1 format' }))).getByRole('group', { name: 'Image in row 1' })).toBeTruthy()
+})
+
 test('[SP-GEVANNI-88] nullable questions stay null until an item is added and return to null after its removal', async () => {
   render(<EditingForm schema={openaiDecisions as RJSFSchema} />)
   expect(JSON.parse(screen.getByTestId('parameters').textContent!).questions).toBeNull()

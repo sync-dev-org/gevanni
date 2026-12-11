@@ -44,13 +44,24 @@ test('[SP-GEVANNI-166] in a table cell of a field of several types, the type sel
   expect(declarations(playground, '.matrix-table-scroll')).toMatch(/overflow-x:\s*auto/)
 })
 
+// The gap of the first rule whose selector list is exactly `selector`, in playground.css.
+const gap = (selector: string) => /(?:^|;)\s*gap:\s*([^;]+?)\s*(?:;|$)/.exec(declarations(playground, selector))?.[1]
+
 test('[SP-GEVANNI-88] [SP-GEVANNI-166] a field of several types sets its type select and the chosen type’s controls apart by the space between the form’s fields, outside and in a varied value, and in a table cell keeps the width its selects need to show the chosen type and value whole', () => {
-  const gap = (selector: string) => /(?:^|;)\s*gap:\s*([^;]+?)\s*(?:;|$)/.exec(declarations(playground, selector))?.[1]
   const union = declarations(playground, '.schema-union')
   expect(union).toMatch(/display:\s*grid/)
   expect(gap('.schema-union')).toBe(gap('.schema-object, .schema-array'))
   // A minimum width of 0 would let the table narrow the cell below the selects' max-content width.
   expect(union).not.toMatch(/min-width:/)
+})
+
+test('[SP-GEVANNI-89] [SP-GEVANNI-166] the controls of one stored input under the File and Files select, its file’s input or uploaded file, its Upload and its failures, stay as close together as a field’s name and its control, and in a table cell keep the width the Upload needs', () => {
+  const controls = declarations(playground, '.stored-input-controls')
+  expect(controls).toMatch(/display:\s*grid/)
+  expect(gap('.stored-input-controls')).toBe(gap('.schema-field'))
+  // A minimum width of 0 would let the table narrow the cell below the Upload's width, so the input and the Upload would
+  // stand out of the cell.
+  expect(controls).not.toMatch(/min-width:/)
 })
 
 const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')

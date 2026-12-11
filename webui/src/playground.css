@@ -336,6 +336,11 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .schema-array-content .schema-object { padding: 0; border: 0; }
 .schema-array-actions, .schema-property-actions { display: flex; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-2); }
 .ui-add-item { justify-self: start; border-style: dashed; }
+/* The controls of one stored input under a field's File and Files select: the file's input or the uploaded file, its
+   Upload and its failures, as close together as a field's name and its control. The File and Files select stands apart
+   from them by the space between the form's fields (.schema-union). Its minimum width is its content's, so that in a
+   table the cell keeps the width the Upload needs. */
+.stored-input-controls { display: grid; gap: var(--space-2); }
 /* A stored input the field holds: a small picture when the browser still holds the chosen image, the file's
    name over its type and short digest, and Clear at the right. */
 .stored-input { display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: var(--target); padding: var(--space-2) var(--space-1) var(--space-2) var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface-1); }

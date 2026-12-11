@@ -79,10 +79,19 @@ function allowsNull(schema: RJSFSchema) {
   return Array.isArray(schema.type) && schema.type.includes('null')
 }
 
+// The names the form gives the parts of a field of several types: `unset` for its null choice, and `typeName` for a type
+// without a title of its own, from the title the field goes by (if any) and the type's place among the field's types.
+type TypeNames = { unset: string; typeName: (title: string | undefined, index: number) => string }
+
+// A type's own title, or its definition's.
+const ownTitle = (option: RJSFSchema, root: RJSFSchema) => option.title ?? (option.$ref ? findSchemaDefinition(option.$ref, root).title : undefined)
+
 // The uiSchema the form's schema implies: a field that takes a stored input (SP-GEVANNI-106) gets the descriptor field,
 // and a union names its null choice `unset` and tells its selector which choice that is (`unsetChoice`). A union of one
-// object and null is a choice of that object or none, which the selector names after the field alone.
-function inputFields(schema: RJSFSchema, unset: string, root = schema): UiSchema {
+// object and null is a choice of that object or none, which the selector names after the field alone. A type without a
+// title of its own goes by the name the field's select gives it, `Image Size option 1`, so that its controls are named
+// after it rather than after the field's key. `title` is the name the field goes by, when its parent gives it one.
+function inputFields(schema: RJSFSchema, names: TypeNames, root = schema, title?: string): UiSchema {
   const resolved = schema.$ref ? findSchemaDefinition(schema.$ref, root) : schema
   if (resolved.anyOf?.some(option => typeof option === 'object' && option.properties?.digest && option.properties?.filename && option.properties?.mime_type)) {
     return { 'ui:field': DescriptorField, 'ui:fieldReplacesAnyOrOneOf': true }
@@ -92,13 +101,18 @@ function inputFields(schema: RJSFSchema, unset: string, root = schema): UiSchema
   const isNull = (option: RJSFSchema | boolean) => typeof option === 'object' && option.type === 'null'
   const unsetChoice = choices.findIndex(isNull)
   const optionalChoice = choices.length === 2 && unsetChoice !== -1 && choices.some(option => typeof option === 'object' && (option.$ref || option.type === 'object'))
+  const fieldTitle = title ?? schema.title ?? resolved.title
+  const choiceFields = (option: RJSFSchema, index: number): UiSchema => {
+    const typeTitle = ownTitle(option, root) ? undefined : names.typeName(fieldTitle, index)
+    return { ...inputFields(option, names, root, typeTitle), ...(typeTitle ? { 'ui:title': typeTitle } : {}) }
+  }
   return {
     ...(key ? {
-      [key]: choices.map(option => typeof option === 'boolean' ? {} : isNull(option) ? { 'ui:title': unset } : inputFields(option, unset, root)),
+      [key]: choices.map((option, index) => typeof option === 'boolean' ? {} : isNull(option) ? { 'ui:title': names.unset } : choiceFields(option, index)),
       ...(unsetChoice !== -1 ? { 'ui:options': { unsetChoice, ...(optionalChoice ? { optionalChoice: true } : {}) } } : {}),
     } : {}),
-    ...Object.fromEntries(Object.entries(resolved.properties ?? {}).map(([name, child]) => [name, typeof child === 'boolean' ? {} : inputFields(child, unset, root)])),
-    ...(resolved.items && !Array.isArray(resolved.items) && typeof resolved.items === 'object' ? { items: inputFields(resolved.items, unset, root) } : {}),
+    ...Object.fromEntries(Object.entries(resolved.properties ?? {}).map(([name, child]) => [name, typeof child === 'boolean' ? {} : inputFields(child, names, root)])),
+    ...(resolved.items && !Array.isArray(resolved.items) && typeof resolved.items === 'object' ? { items: inputFields(resolved.items, names, root) } : {}),
   }
 }
 
@@ -169,20 +183,29 @@ function StoredInput({ id, label, descriptor, preview, disabled, onClear }: { id
 
 function DescriptorField(props: FieldProps) {
   const { t } = useTranslation('schemaForm')
+  const typeNames = useTypeNames()
   const { schema, formData, fieldPathId, onChange, registry, name } = props
   const label = itemName(schema.title ?? props.title ?? name, fieldPathId.path, t)
   const array = schema.anyOf?.find(option => typeof option === 'object' && option.type === 'array') as RJSFSchema | undefined
   const many = Array.isArray(formData)
   const nullable = schema.anyOf?.some(option => typeof option === 'object' && option.type === 'null')
   const nestedErrors = Object.entries(props.errorSchema ?? {}).flatMap(([key, value]) => key === '__errors' ? [] : messages(value))
+  const single = <>
+    <TextWidget id={fieldPathId.$id} name={name} label={label} value={formData} required={props.required} disabled={props.disabled} readonly={props.readonly} autofocus={props.autofocus} schema={{ type: nullable ? ['string', 'null'] : 'string' }} options={{ storedInput: true }} registry={registry} onChange={next => onChange(next, fieldPathId.path)} onBlur={props.onBlur} onFocus={props.onFocus} rawErrors={[...(props.rawErrors ?? []), ...nestedErrors]} />
+    {!many && nestedErrors.map((message, index) => <p className="ui-error" role="alert" key={index}>{message}</p>)}
+  </>
+  if (!array) return single
   // A varied value's File and Files select is named by the value's place for assistive technology alone, as the value's
   // type select is (SelectWidget): the list or the table already shows the field's name.
   const variedValue = fieldPathId.$id === contextOf(registry).rootId
-  return <>
-    {array && <Select id={`${fieldPathId.$id}_format`} label={t('format', { label: schema.title ?? name })} hideLabel={variedValue} value={many ? 'many' : 'single'} options={[{ value: 'single', label: t('file') }, { value: 'many', label: t('files') }]} onValueChange={next => onChange(next === 'many' ? [] : undefined, fieldPathId.path)} disabled={props.disabled || props.readonly} descriptionId={`${fieldPathId.$id}-help`} />}
-    {many && array ? <DefaultArrayField {...props} schema={array} uiSchema={inputFields(array, t('unset'), registry.rootSchema)} /> : <TextWidget id={fieldPathId.$id} name={name} label={label} value={formData} required={props.required} disabled={props.disabled} readonly={props.readonly} autofocus={props.autofocus} schema={{ type: nullable ? ['string', 'null'] : 'string' }} options={{ storedInput: true }} registry={registry} onChange={next => onChange(next, fieldPathId.path)} onBlur={props.onBlur} onFocus={props.onFocus} rawErrors={[...(props.rawErrors ?? []), ...nestedErrors]} />}
-    {!many && nestedErrors.map((message, index) => <p className="ui-error" role="alert" key={index}>{message}</p>)}
-  </>
+  // The File and Files select chooses between the field's two forms, as a field of several types chooses its type
+  // (UnionTemplate): the select, then the chosen form's controls. The select is a field of its own, so that its own label
+  // names it: within the field's Field, Base UI would name it by the field's name and give the field's input the select's
+  // id.
+  return <div className="schema-union">
+    <Field.Root><Select id={`${fieldPathId.$id}_format`} label={t('format', { label: schema.title ?? name })} hideLabel={variedValue} value={many ? 'many' : 'single'} options={[{ value: 'single', label: t('file') }, { value: 'many', label: t('files') }]} onValueChange={next => onChange(next === 'many' ? [] : undefined, fieldPathId.path)} disabled={props.disabled || props.readonly} descriptionId={`${fieldPathId.$id}-help`} /></Field.Root>
+    {many ? <DefaultArrayField {...props} schema={array} uiSchema={inputFields(array, typeNames, registry.rootSchema)} /> : <div className="stored-input-controls">{single}</div>}
+  </div>
 }
 
 const DefaultArrayField = getDefaultRegistry().fields.ArrayField
@@ -468,6 +491,19 @@ function useTranslateString() {
   }, [t])
 }
 
+// The names of a union's parts in the form's language (TypeNames): Not set, and the name rjsf's select gives a type
+// without a title of its own, after the field's title and the type's place, or after the place alone.
+function useTypeNames(): TypeNames {
+  const { t } = useTranslation('schemaForm')
+  const translateString = useTranslateString()
+  return useMemo(() => ({
+    unset: t('unset'),
+    typeName: (title, index) => title
+      ? translateString(TranslatableString.TitleOptionPrefix, [title, String(index + 1)])
+      : translateString(TranslatableString.OptionPrefix, [String(index + 1)]),
+  }), [t, translateString])
+}
+
 // One value of a varied field (SP-GEVANNI-166) is a value of the field's schema, other than null, which keeps the job's
 // value. The field's default is left out, so that a value yet to be entered stays empty instead of taking it. The value
 // goes by `title`, its place in the list or the table, while each type of a field of several types keeps the name the
@@ -480,9 +516,8 @@ function valueSchema(field: RJSFSchema, root: RJSFSchema, title: string, typeNam
   }
   if (Array.isArray(schema.enum)) schema.enum = schema.enum.filter(choice => choice !== null)
   // A type keeps its own title or its definition's, and a type without one takes the name the field's select gives it.
-  const ownTitle = (option: RJSFSchema) => option.title ?? (option.$ref ? findSchemaDefinition(option.$ref, root).title : undefined)
   const asValueType = (option: RJSFSchema | boolean, index: number): (RJSFSchema | boolean)[] =>
-    typeof option !== 'object' ? [option] : option.type === 'null' ? [] : [ownTitle(option) ? option : { ...option, title: typeName(index) }]
+    typeof option !== 'object' ? [option] : option.type === 'null' ? [] : [ownTitle(option, root) ? option : { ...option, title: typeName(index) }]
   let result: RJSFSchema = schema
   for (const key of ['anyOf', 'oneOf'] as const) {
     const options = schema[key]?.flatMap(asValueType)
@@ -499,13 +534,11 @@ type ValueFormProps = { id: string; label: string; schema: RJSFSchema; root: RJS
 
 // The editor of one value of a varied field: the field's own control, as the form draws it, without its name row.
 function ValueForm({ id, label, schema, root, value, onChange, disabled, uploadingId, onUploadStateChange }: ValueFormProps) {
-  const { t } = useTranslation('schemaForm')
   const translateString = useTranslateString()
-  // rjsf names a type without a title of its own after the field's title and the type's place, as the field shows it.
-  const formSchema = useMemo(() => valueSchema(schema, root, label, index => schema.title
-    ? translateString(TranslatableString.TitleOptionPrefix, [schema.title, String(index + 1)])
-    : translateString(TranslatableString.OptionPrefix, [String(index + 1)])), [schema, root, label, translateString])
-  const uiSchema = useMemo(() => inputFields(formSchema, t('unset')), [formSchema, t])
+  const typeNames = useTypeNames()
+  // A type without a title of its own goes by the field's title and the type's place, as the field shows it.
+  const formSchema = useMemo(() => valueSchema(schema, root, label, index => typeNames.typeName(schema.title, index)), [schema, root, label, typeNames])
+  const uiSchema = useMemo(() => inputFields(formSchema, typeNames), [formSchema, typeNames])
   return <Form schema={formSchema} uiSchema={uiSchema} formData={value} validator={validator} widgets={widgets} fields={fields} templates={templates} experimental_defaultFormStateBehavior={defaultFormStateBehavior} formContext={{ uploadingId, onUploadStateChange, compact: true, rootId: id }} translateString={translateString} tagName="div" idPrefix={id} noValidate noHtml5Validate showErrorList={false} disabled={disabled} onChange={event => onChange(event.formData)}>
     <span />
   </Form>
@@ -517,10 +550,10 @@ function valueEditor(registry: FieldTemplateProps['registry'], disabled: boolean
 }
 
 export function SchemaForm({ schema, value, onChange, errors, disabled, uploadingId, onUploadStateChange, matrix }: SchemaFormProps) {
-  const { t } = useTranslation('schemaForm')
   const translateString = useTranslateString()
+  const typeNames = useTypeNames()
   const formSchema = useMemo(() => nullableFields(schema), [schema])
-  const uiSchema = useMemo(() => inputFields(formSchema, t('unset')), [formSchema, t])
+  const uiSchema = useMemo(() => inputFields(formSchema, typeNames), [formSchema, typeNames])
   // The fields in the order the form shows them: those shown first, then those under Additional Settings (ParameterFields).
   const order = useMemo(() => {
     const names = Object.keys(formSchema.properties ?? {})
