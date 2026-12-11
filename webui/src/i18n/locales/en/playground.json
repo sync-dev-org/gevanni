@@ -202,7 +202,6 @@
     "changes_one": "{{count}} change from this model’s previous job",
     "changes_other": "{{count}} changes from this model’s previous job",
     "changed": "(changed)",
-    "unset": "Not set",
     "iterations": "Iterations",
     "maxConcurrency": "Max concurrency",
     "matrixAxes": "Matrix axes",

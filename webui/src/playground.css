@@ -372,6 +372,13 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .matrix-table td { min-width: calc(var(--form-control-narrow) * 1.5); padding: var(--space-1); vertical-align: top; }
 /* A column of text is wide enough to read a line of it; a wider table scrolls sideways within the form. */
 .matrix-table td:has(textarea) { min-width: calc(var(--form-control-narrow) * 2.25); }
+/* A column of a field with choices is as wide as its select needs to show the chosen value or Choose… whole: the text
+   with the select's own padding, gap and chevron, at the size the pointer gives the select's text. */
+.matrix-table .matrix-cell-value:has(> .ui-select-field) { min-width: max-content; }
+/* A cell the field's own form draws, such as a field of several types with its type select over the type's controls,
+   has each of its selects as wide as it needs to show the chosen type or value whole: the text with the select's own
+   padding, gap and chevron. A wider table scrolls sideways within the form. */
+.matrix-table .schema-field .ui-select-field { min-width: max-content; }
 .matrix-table tbody tr + tr > * { border-top: 1px solid var(--border); }
 .matrix-table .matrix-row-number { width: 1%; padding-left: 0; font-variant-numeric: tabular-nums; vertical-align: top; line-height: var(--target); }
 .matrix-table thead .matrix-row-number { line-height: var(--leading-ui); }

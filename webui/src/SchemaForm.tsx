@@ -252,7 +252,7 @@ function ValueWidget(props: WidgetProps) {
 // and by the validation failure shown at the field (FieldTemplate's `<field id>-help` and `<field id>-error`).
 const unionSelector = /__(anyof|oneof)_select$/
 
-function SelectWidget({ id, label, options, value, onChange, disabled, readonly, rawErrors, schema }: WidgetProps) {
+function SelectWidget({ id, label, options, value, onChange, disabled, readonly, rawErrors, schema, registry }: WidgetProps) {
   const { t } = useTranslation('schemaForm')
   const unionInfo = useContext(UnionInfo)
   const vary = useContext(VaryHere)
@@ -261,7 +261,10 @@ function SelectWidget({ id, label, options, value, onChange, disabled, readonly,
   const selected = choices.findIndex(option => option.value === (nullable && value === undefined ? null : value))
   const union = unionSelector.test(id)
   const field = id.replace(unionSelector, '')
-  return <Select id={id} label={union && !options.optionalChoice ? t('format', { label }) : label} labelledElsewhere={!union} info={union && (unionInfo || vary) ? <>{unionInfo}{vary}</> : undefined} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? t('unset') : option.label, unset: (nullable && option.value === null) || (union && option.value === options.unsetChoice) }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${field}-help ${field}-error`} />
+  // A varied value's type select is its control's first part: the list or the table already shows the field's name, so
+  // the name that says the value's place is for assistive technology alone, as with the value's other controls.
+  const valueTypeSelect = union && field === contextOf(registry).rootId
+  return <Select id={id} label={union && !options.optionalChoice ? t('format', { label }) : label} hideLabel={valueTypeSelect} labelledElsewhere={!union} info={union && (unionInfo || vary) ? <>{unionInfo}{vary}</> : undefined} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? t('unset') : option.label, unset: (nullable && option.value === null) || (union && option.value === options.unsetChoice) }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${field}-help ${field}-error`} />
 }
 
 function CheckboxWidget(props: WidgetProps) {
@@ -453,17 +456,23 @@ function useTranslateString() {
 }
 
 // One value of a varied field (SP-GEVANNI-166) is a value of the field's schema, other than null, which keeps the job's
-// value. The field's default is left out, so that a value yet to be entered stays empty instead of taking it.
-function valueSchema(field: RJSFSchema, root: RJSFSchema, title: string): RJSFSchema {
+// value. The field's default is left out, so that a value yet to be entered stays empty instead of taking it. The value
+// goes by `title`, its place in the list or the table, while each type of a field of several types keeps the name the
+// field's own select gives it (`typeName`, from the type's place among the field's types).
+function valueSchema(field: RJSFSchema, root: RJSFSchema, title: string, typeName: (index: number) => string): RJSFSchema {
   const { default: _default, ...schema } = field
   if (Array.isArray(schema.type)) {
     const types = schema.type.filter(type => type !== 'null')
     schema.type = types.length === 1 ? types[0] : types
   }
   if (Array.isArray(schema.enum)) schema.enum = schema.enum.filter(choice => choice !== null)
+  // A type keeps its own title or its definition's, and a type without one takes the name the field's select gives it.
+  const ownTitle = (option: RJSFSchema) => option.title ?? (option.$ref ? findSchemaDefinition(option.$ref, root).title : undefined)
+  const asValueType = (option: RJSFSchema | boolean, index: number): (RJSFSchema | boolean)[] =>
+    typeof option !== 'object' ? [option] : option.type === 'null' ? [] : [ownTitle(option) ? option : { ...option, title: typeName(index) }]
   let result: RJSFSchema = schema
   for (const key of ['anyOf', 'oneOf'] as const) {
-    const options = schema[key]?.filter(option => !(typeof option === 'object' && option.type === 'null'))
+    const options = schema[key]?.flatMap(asValueType)
     if (!options) continue
     if (options.length === 1 && typeof options[0] === 'object') {
       const { [key]: _options, ...rest } = result
@@ -479,7 +488,10 @@ type ValueFormProps = { id: string; label: string; schema: RJSFSchema; root: RJS
 function ValueForm({ id, label, schema, root, value, onChange, disabled, uploadingId, onUploadStateChange }: ValueFormProps) {
   const { t } = useTranslation('schemaForm')
   const translateString = useTranslateString()
-  const formSchema = useMemo(() => valueSchema(schema, root, label), [schema, root, label])
+  // rjsf names a type without a title of its own after the field's title and the type's place, as the field shows it.
+  const formSchema = useMemo(() => valueSchema(schema, root, label, index => schema.title
+    ? translateString(TranslatableString.TitleOptionPrefix, [schema.title, String(index + 1)])
+    : translateString(TranslatableString.OptionPrefix, [String(index + 1)])), [schema, root, label, translateString])
   const uiSchema = useMemo(() => inputFields(formSchema, t('unset')), [formSchema, t])
   return <Form schema={formSchema} uiSchema={uiSchema} formData={value} validator={validator} widgets={widgets} fields={fields} templates={templates} experimental_defaultFormStateBehavior={defaultFormStateBehavior} formContext={{ uploadingId, onUploadStateChange, compact: true, rootId: id }} translateString={translateString} tagName="div" idPrefix={id} noValidate noHtml5Validate showErrorList={false} disabled={disabled} onChange={event => onChange(event.formData)}>
     <span />

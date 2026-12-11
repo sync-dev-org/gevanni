@@ -93,7 +93,7 @@ export function TrialSettings({ job, schema, previous, open, onOpenChange }: Pro
     <Collapsible.Panel>
       <dl className="settings-list">
         {shown.map(row => {
-          const text = row.lines ? row.lines.join('\n') : formatValue(row.value, t('settings.unset'))
+          const text = row.lines ? row.lines.join('\n') : formatValue(row.value, t('unset', { ns: 'schemaForm' }))
           // Prose such as a prompt, and a matrix's lines, take the full width of the list instead of the value column.
           return <div key={row.key} className="settings-row" data-changed={changed.has(row.key) || undefined} data-long={text.length > 32 || text.includes('\n') || undefined}>
             <dt>{row.label}</dt>

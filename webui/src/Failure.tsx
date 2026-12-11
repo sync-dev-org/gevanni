@@ -57,7 +57,7 @@ function FailureDetails({ error }: { error: Failure }) {
     if (key === 'status' && typeof value === 'string') return statusLabel(value)
     if (key === 'retryable' && typeof value === 'boolean') return t(value ? 'failure.yes' : 'failure.no')
     if (key === 'retry_after' && typeof value === 'number') return t('failure.seconds', { seconds: value })
-    return formatValue(value, t('settings.unset'))
+    return formatValue(value, t('unset', { ns: 'schemaForm' }))
   }
   return <>
     <p className="failure-summary">{summary}</p>

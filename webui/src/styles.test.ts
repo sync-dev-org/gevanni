@@ -34,6 +34,16 @@ test('[SP-GEVANNI-42] [SP-GEVANNI-166] the two Run fields sit at the top of thei
   expect(declarations(playground, '.field-pair')).toMatch(/align-items:\s*start/)
 })
 
+test('[SP-GEVANNI-166] a table cell of a field with choices is as wide as its select needs to show the chosen value or Choose… whole, and a table wider than the form scrolls sideways', () => {
+  expect(declarations(playground, '.matrix-table .matrix-cell-value:has(> .ui-select-field)')).toMatch(/min-width:\s*max-content/)
+  expect(declarations(playground, '.matrix-table-scroll')).toMatch(/overflow-x:\s*auto/)
+})
+
+test('[SP-GEVANNI-166] in a table cell of a field of several types, the type select and the selects within the type are as wide as they need to show the chosen type and value whole, and a table wider than the form scrolls sideways', () => {
+  expect(declarations(playground, '.matrix-table .schema-field .ui-select-field')).toMatch(/min-width:\s*max-content/)
+  expect(declarations(playground, '.matrix-table-scroll')).toMatch(/overflow-x:\s*auto/)
+})
+
 const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 // The custom properties the `:root` rules of `css` declare, a later declaration of a name taking its place.
 function rootProperties(css: string) {

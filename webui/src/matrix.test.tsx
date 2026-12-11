@@ -33,6 +33,13 @@ async function choose(group: HTMLElement, name: string, option: string) {
   const item = await screen.findByRole('option', { name: option })
   await act(async () => { fireEvent.pointerDown(item, { pointerType: 'mouse' }); fireEvent.click(item) })
 }
+// The names of a select's options, read from the select opened and closed again.
+async function optionsOf(select: HTMLElement) {
+  await act(async () => { fireEvent.click(select) })
+  const names = screen.getAllByRole('option').map(option => option.textContent)
+  await act(async () => { fireEvent.keyDown(select, { key: 'Escape' }) })
+  return names
+}
 // Groups a varied field's values with another field's into one table, from the field's Group with… menu.
 async function groupWith(values: HTMLElement, other: string) {
   await act(async () => { fireEvent.click(within(values).getByRole('button', { name: 'Group with…' })) })
@@ -171,6 +178,36 @@ test('[SP-GEVANNI-166] two varied fields grouped in the form become one table wh
     { fields: ['prompt', 'num_images'], value_set: [['Bird', 1], ['Heron', 2], ['Egret', null]] },
   ] } })
   expect(sent(api)).toEqual({ validated: job, submitted: job })
+})
+
+test('[SP-GEVANNI-166] [SP-GEVANNI-88] a field of several types names its types in each value of its list and in each cell of its table as the field names them outside, and a cell names its type select for assistive technology alone, under the column that names the field', async () => {
+  mockApi([])
+  const user = userEvent.setup()
+  renderAt(imageModelPath)
+  await user.type(await screen.findByRole('textbox', { name: /^Prompt/ }), 'Bird')
+  await user.click(screen.getByRole('button', { name: /^Additional Settings/ }))
+  // Image Size is a preset name or a width and height. Outside, its type select names the first type after the field.
+  const outside = screen.getByRole('combobox', { name: 'Image Size format' })
+  const types = await optionsOf(outside)
+  expect(types).toEqual(['Image Size option 1', 'ImageSize'])
+  expect(outside.textContent).toBe('Image Size option 1')
+
+  await user.click(screen.getByRole('button', { name: 'Vary Image Size' }))
+  const listed = within(screen.getByRole('group', { name: 'Image Size values' })).getByRole('combobox', { name: 'Image Size value 1 format' })
+  expect(listed.textContent).toBe('Image Size option 1')
+  expect(await optionsOf(listed)).toEqual(types)
+
+  await user.click(screen.getByRole('button', { name: 'Vary Prompt' }))
+  await groupWith(screen.getByRole('group', { name: 'Prompt values' }), 'Image Size')
+  const table = screen.getByRole('table')
+  const cell = () => within(table).getByRole('combobox', { name: 'Image Size in row 1 format' })
+  expect(cell().textContent).toBe('Image Size option 1')
+  expect(await optionsOf(cell())).toEqual(types)
+  expect(within(cell().closest('td')!).getAllByRole('combobox')[1].textContent).toBe('square_hd')
+  // The column's header names the field; the cell's name, which says the row, is for assistive technology alone.
+  expect(document.querySelector(`label[for="${CSS.escape(cell().id)}"]`)!.classList.contains('sr-only')).toBe(true)
+  await choose(table, 'Image Size in row 1 format', 'ImageSize')
+  expect(cell().textContent).toBe('ImageSize')
 })
 
 test('[SP-GEVANNI-166] ungrouping a table gives each field its own axis again, with the table’s column as its values', async () => {

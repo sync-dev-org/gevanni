@@ -334,6 +334,26 @@ test('[SP-GEVANNI-88] unions with multiple value types and oneOf keep their form
   expect(JSON.parse(screen.getByTestId('parameters').textContent!)).toEqual({ mixed: 12, exclusive: 'Hello' })
 })
 
+test('[SP-GEVANNI-166] [SP-GEVANNI-88] a varied value of a field whose null type comes first numbers its other types as the field does, without the null type, since a value of null keeps the job’s value', async () => {
+  const shapes: RJSFSchema = { type: 'object', properties: {
+    shape: { title: 'Shape', anyOf: [{ type: 'null' }, { type: 'string', enum: ['round', 'square'] }, { type: 'integer' }], default: null },
+  } }
+  const optionNames = async (select: HTMLElement) => {
+    await userEvent.click(select)
+    const names = (await screen.findAllByRole('option')).map(option => option.textContent)
+    await userEvent.keyboard('{Escape}')
+    return names
+  }
+  const outside = render(<SchemaForm schema={shapes} value={{}} onChange={vi.fn()} />)
+  const types = await optionNames(screen.getByRole('combobox', { name: 'Shape format' }))
+  expect(types).toEqual(['Not set', 'Shape option 2', 'Shape option 3'])
+  outside.unmount()
+  render(<SchemaForm schema={shapes} value={{}} onChange={vi.fn()} matrix={{ axes: [{ field: 'shape', values: ['round'] }], onChange: vi.fn() }} />)
+  const value = screen.getByRole('combobox', { name: 'Shape value 1 format' })
+  expect(value.textContent).toBe('Shape option 2')
+  expect(await optionNames(value)).toEqual(types.slice(1))
+})
+
 test('[SP-GEVANNI-88] nullable questions stay null until an item is added and return to null after its removal', async () => {
   render(<EditingForm schema={openaiDecisions as RJSFSchema} />)
   expect(JSON.parse(screen.getByTestId('parameters').textContent!).questions).toBeNull()
