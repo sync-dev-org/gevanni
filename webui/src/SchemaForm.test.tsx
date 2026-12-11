@@ -354,6 +354,71 @@ test('[SP-GEVANNI-166] [SP-GEVANNI-88] a varied value of a field whose null type
   expect(await optionNames(value)).toEqual(types.slice(1))
 })
 
+// fal's openai/gpt-image-2.5/flare/text-to-image Image Size, as the REST API gives it: a preset name, or a width and a
+// height whose bounds give each a slider outside a varied field.
+const imageSizes: RJSFSchema = { type: 'object', required: ['prompt'], properties: {
+  prompt: { type: 'string', title: 'Prompt' },
+  image_size: { title: 'Image Size', anyOf: [{ type: 'string', enum: ['square_hd', 'square', 'landscape_4_3', 'auto'] }, { $ref: '#/$defs/ImageSize' }], default: 'landscape_4_3', description: 'The size of the generated image.' },
+}, $defs: { ImageSize: { title: 'ImageSize', type: 'object', additionalProperties: false, properties: {
+  width: { title: 'Width', type: 'integer', default: 1024, exclusiveMinimum: 0, maximum: 3840, multipleOf: 16, description: 'The width of the generated image.' },
+  height: { title: 'Height', type: 'integer', default: 1024, exclusiveMinimum: 0, maximum: 3840, multipleOf: 16, description: 'The height of the generated image.' },
+} } } }
+// Whether a field's name is in sight: drawn, rather than kept for assistive technology alone.
+const inSight = (name: Element) => !name.closest('.sr-only, [hidden]')
+
+test('[SP-GEVANNI-166] [SP-GEVANNI-88] in a varied field’s list and in its table, the select within a value’s type is named after the type for assistive technology, as the type’s other controls are, and the fields within an object type show their names and (i) as they do outside', () => {
+  const check = (preset: HTMLElement, size: HTMLElement) => {
+    // The type select shows the type's name in sight, so the select within the type keeps that name for assistive
+    // technology alone, as the type's text and number fields do.
+    const select = within(preset).getByRole('combobox', { name: 'Image Size option 1' })
+    expect(select.textContent).toBe('square')
+    expect(inSight(document.querySelector(`label[for="${CSS.escape(select.id)}"]`)!)).toBe(false)
+    for (const title of ['Width', 'Height']) {
+      const field = within(size).getByRole('spinbutton', { name: title })
+      const name = within(size).getByText(title, { selector: 'label' }) as HTMLLabelElement
+      expect([name.htmlFor, inSight(name)]).toEqual([field.id, true])
+      expect(within(size).getByRole('button', { name: `${title} description` })).toBeTruthy()
+    }
+  }
+  const listed = render(<SchemaForm schema={imageSizes} value={{ prompt: 'Bird' }} onChange={vi.fn()} matrix={{ axes: [{ field: 'image_size', values: ['square', { width: 512, height: 768 }] }], onChange: vi.fn() }} />)
+  const items = within(screen.getByRole('group', { name: 'Image Size values' })).getAllByRole('listitem')
+  check(items[0], items[1])
+  listed.unmount()
+  render(<SchemaForm schema={imageSizes} value={{ prompt: 'Bird' }} onChange={vi.fn()} matrix={{ axes: [{ fields: ['prompt', 'image_size'], value_set: [['Bird', 'square'], ['Heron', { width: 512, height: 768 }]] }], onChange: vi.fn() }} />)
+  const cell = (row: number) => within(screen.getByRole('table')).getAllByRole('row')[row].querySelectorAll('td')[1] as HTMLElement
+  check(cell(1), cell(2))
+})
+
+test('[SP-GEVANNI-88] [SP-GEVANNI-166] a field of several types lays out its type select and the chosen type’s controls as rows of one grid, outside and in a varied value', async () => {
+  const rowsOf = (select: HTMLElement) => {
+    const union = select.closest('.ui-select-field')!.parentElement!
+    expect(union.classList.contains('schema-union')).toBe(true)
+    return union.children.length
+  }
+  const outside = render(<SchemaForm schema={imageSizes} value={{ prompt: 'Bird', image_size: { width: 512, height: 768 } }} onChange={vi.fn()} />)
+  await openAdditionalSettings()
+  expect(rowsOf(screen.getByRole('combobox', { name: 'Image Size format' }))).toBe(2)
+  outside.unmount()
+  render(<SchemaForm schema={imageSizes} value={{ prompt: 'Bird' }} onChange={vi.fn()} matrix={{ axes: [{ field: 'image_size', values: ['square'] }], onChange: vi.fn() }} />)
+  expect(rowsOf(screen.getByRole('combobox', { name: 'Image Size value 1 format' }))).toBe(2)
+})
+
+test('[SP-GEVANNI-166] [SP-GEVANNI-89] a varied value of a field that takes one stored input or a list of them names its File and Files select by the value’s place for assistive technology alone, as the value’s type select is named, while outside the varied field the select’s name is in sight', () => {
+  const schema: RJSFSchema = { type: 'object', required: ['prompt', 'image'], properties: {
+    prompt: { type: 'string', title: 'Prompt' },
+    image: storedInput('Image', { anyOf: [...storedInputOptions, { type: 'array', items: { anyOf: storedInputOptions } }] }),
+  } }
+  const nameOf = (select: HTMLElement) => document.querySelector(`label[for="${CSS.escape(select.id)}"]`)!
+  const outside = render(<SchemaForm schema={schema} value={{ prompt: 'Bird' }} onChange={vi.fn()} />)
+  expect(inSight(screen.getByText('Image format', { selector: 'label' }))).toBe(true)
+  outside.unmount()
+  const listed = render(<SchemaForm schema={schema} value={{ prompt: 'Bird' }} onChange={vi.fn()} matrix={{ axes: [{ field: 'image', values: [uploadedInput] }], onChange: vi.fn() }} />)
+  expect(inSight(nameOf(screen.getByRole('combobox', { name: 'Image value 1 format' })))).toBe(false)
+  listed.unmount()
+  render(<SchemaForm schema={schema} value={{ prompt: 'Bird' }} onChange={vi.fn()} matrix={{ axes: [{ fields: ['prompt', 'image'], value_set: [['Bird', uploadedInput]] }], onChange: vi.fn() }} />)
+  expect(inSight(nameOf(within(screen.getByRole('table')).getByRole('combobox', { name: 'Image in row 1 format' })))).toBe(false)
+})
+
 test('[SP-GEVANNI-88] nullable questions stay null until an item is added and return to null after its removal', async () => {
   render(<EditingForm schema={openaiDecisions as RJSFSchema} />)
   expect(JSON.parse(screen.getByTestId('parameters').textContent!).questions).toBeNull()

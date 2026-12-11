@@ -44,6 +44,15 @@ test('[SP-GEVANNI-166] in a table cell of a field of several types, the type sel
   expect(declarations(playground, '.matrix-table-scroll')).toMatch(/overflow-x:\s*auto/)
 })
 
+test('[SP-GEVANNI-88] [SP-GEVANNI-166] a field of several types sets its type select and the chosen type’s controls apart by the space between the form’s fields, outside and in a varied value, and in a table cell keeps the width its selects need to show the chosen type and value whole', () => {
+  const gap = (selector: string) => /(?:^|;)\s*gap:\s*([^;]+?)\s*(?:;|$)/.exec(declarations(playground, selector))?.[1]
+  const union = declarations(playground, '.schema-union')
+  expect(union).toMatch(/display:\s*grid/)
+  expect(gap('.schema-union')).toBe(gap('.schema-object, .schema-array'))
+  // A minimum width of 0 would let the table narrow the cell below the selects' max-content width.
+  expect(union).not.toMatch(/min-width:/)
+})
+
 const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 // The custom properties the `:root` rules of `css` declare, a later declaration of a name taking its place.
 function rootProperties(css: string) {

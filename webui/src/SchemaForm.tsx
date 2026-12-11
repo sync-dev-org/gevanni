@@ -4,7 +4,7 @@ import { Input } from '@base-ui/react/input'
 import { Checkbox } from '@base-ui/react/checkbox'
 import { Collapsible } from '@base-ui/react/collapsible'
 import { Field } from '@base-ui/react/field'
-import { getInputProps, getSchemaType, findSchemaDefinition, canExpand, replaceStringParameters, ADDITIONAL_PROPERTY_FLAG, TranslatableString, type FieldPathList, type RJSFSchema, type WidgetProps, type FieldProps, type FieldTemplateProps, type ObjectFieldTemplateProps, type ObjectFieldTemplatePropertyType, type ArrayFieldTemplateProps, type ArrayFieldItemTemplateProps, type ErrorSchema, type WrapIfAdditionalTemplateProps, type Experimental_DefaultFormStateBehavior } from '@rjsf/utils'
+import { getInputProps, getSchemaType, findSchemaDefinition, canExpand, replaceStringParameters, ADDITIONAL_PROPERTY_FLAG, TranslatableString, type FieldPathList, type RJSFSchema, type WidgetProps, type FieldProps, type FieldTemplateProps, type ObjectFieldTemplateProps, type ObjectFieldTemplatePropertyType, type ArrayFieldTemplateProps, type ArrayFieldItemTemplateProps, type ErrorSchema, type WrapIfAdditionalTemplateProps, type MultiSchemaFieldTemplateProps, type Experimental_DefaultFormStateBehavior } from '@rjsf/utils'
 import Form, { getDefaultRegistry } from '@rjsf/core'
 import validator from '@rjsf/validator-ajv8'
 import { request, errorMessage } from './api'
@@ -175,8 +175,11 @@ function DescriptorField(props: FieldProps) {
   const many = Array.isArray(formData)
   const nullable = schema.anyOf?.some(option => typeof option === 'object' && option.type === 'null')
   const nestedErrors = Object.entries(props.errorSchema ?? {}).flatMap(([key, value]) => key === '__errors' ? [] : messages(value))
+  // A varied value's File and Files select is named by the value's place for assistive technology alone, as the value's
+  // type select is (SelectWidget): the list or the table already shows the field's name.
+  const variedValue = fieldPathId.$id === contextOf(registry).rootId
   return <>
-    {array && <Select id={`${fieldPathId.$id}_format`} label={t('format', { label: schema.title ?? name })} value={many ? 'many' : 'single'} options={[{ value: 'single', label: t('file') }, { value: 'many', label: t('files') }]} onValueChange={next => onChange(next === 'many' ? [] : undefined, fieldPathId.path)} disabled={props.disabled || props.readonly} descriptionId={`${fieldPathId.$id}-help`} />}
+    {array && <Select id={`${fieldPathId.$id}_format`} label={t('format', { label: schema.title ?? name })} hideLabel={variedValue} value={many ? 'many' : 'single'} options={[{ value: 'single', label: t('file') }, { value: 'many', label: t('files') }]} onValueChange={next => onChange(next === 'many' ? [] : undefined, fieldPathId.path)} disabled={props.disabled || props.readonly} descriptionId={`${fieldPathId.$id}-help`} />}
     {many && array ? <DefaultArrayField {...props} schema={array} uiSchema={inputFields(array, t('unset'), registry.rootSchema)} /> : <TextWidget id={fieldPathId.$id} name={name} label={label} value={formData} required={props.required} disabled={props.disabled} readonly={props.readonly} autofocus={props.autofocus} schema={{ type: nullable ? ['string', 'null'] : 'string' }} options={{ storedInput: true }} registry={registry} onChange={next => onChange(next, fieldPathId.path)} onBlur={props.onBlur} onFocus={props.onFocus} rawErrors={[...(props.rawErrors ?? []), ...nestedErrors]} />}
     {!many && nestedErrors.map((message, index) => <p className="ui-error" role="alert" key={index}>{message}</p>)}
   </>
@@ -262,9 +265,13 @@ function SelectWidget({ id, label, options, value, onChange, disabled, readonly,
   const union = unionSelector.test(id)
   const field = id.replace(unionSelector, '')
   // A varied value's type select is its control's first part: the list or the table already shows the field's name, so
-  // the name that says the value's place is for assistive technology alone, as with the value's other controls.
-  const valueTypeSelect = union && field === contextOf(registry).rootId
-  return <Select id={id} label={union && !options.optionalChoice ? t('format', { label }) : label} hideLabel={valueTypeSelect} labelledElsewhere={!union} info={union && (unionInfo || vary) ? <>{unionInfo}{vary}</> : undefined} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? t('unset') : option.label, unset: (nullable && option.value === null) || (union && option.value === options.unsetChoice) }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${field}-help ${field}-error`} />
+  // the name that says the value's place is for assistive technology alone, as with the value's other controls. The
+  // select of the chosen type at the value's root goes by the type's name, as the type's text and number fields do
+  // (TextWidget), also for assistive technology alone: the type select above it shows that name.
+  const { rootId } = contextOf(registry)
+  const valueTypeSelect = union && field === rootId
+  const typeValueSelect = !union && id === rootId
+  return <Select id={id} label={union && !options.optionalChoice ? t('format', { label }) : label} hideLabel={valueTypeSelect || typeValueSelect} labelledElsewhere={!union && !typeValueSelect} info={union && (unionInfo || vary) ? <>{unionInfo}{vary}</> : undefined} options={choices.map((option, index) => ({ value: String(index), label: nullable && option.value === null ? t('unset') : option.label, unset: (nullable && option.value === null) || (union && option.value === options.unsetChoice) }))} value={selected === -1 ? null : String(selected)} onValueChange={next => onChange(next === null ? undefined : choices[Number(next)].value)} disabled={disabled || readonly} invalid={Boolean(rawErrors?.length)} descriptionId={`${field}-help ${field}-error`} />
 }
 
 function CheckboxWidget(props: WidgetProps) {
@@ -304,8 +311,9 @@ function FieldTemplate(props: FieldTemplateProps) {
   // The (i) of the field's description follows the field's name. A slider field draws its own name, in a row with its
   // Reset and switch (RangeWidget); a checkbox field names itself with the words right of the checkbox (CheckboxWidget);
   // a field of several types goes by its selector's name (SelectWidget); a list or a group of fields by its legend
-  // (ArrayTemplate, ObjectTemplate).
-  const ranged = named && rangeOf(schema) !== null
+  // (ArrayTemplate, ObjectTemplate). A varied value has no slider (ValueWidget), so a number field with a range within
+  // it, such as the width of an object type, takes its name row here.
+  const ranged = named && !compact && rangeOf(schema) !== null
   const text = container ? undefined : schema.description
   const info = text ? <FieldInfo label={label} text={text} /> : null
   // A varied parameter shows its values in its place, under its name, its (i) and its Vary switch. Its own control
@@ -324,6 +332,11 @@ function FieldTemplate(props: FieldTemplateProps) {
     </VaryHere.Provider></WithinParameter.Provider>
     {errors}{help}
   </Field.Root></AdditionalTemplate>
+}
+
+// A field of several types: its type select, then the chosen type's controls, set apart as the form's fields are.
+function UnionTemplate({ selector, optionSchemaField }: MultiSchemaFieldTemplateProps) {
+  return <div className="schema-union">{selector}{optionSchemaField}</div>
 }
 
 // The legend of a list or a group of fields: its title, then the (i) of its description. With an (i), the title alone
@@ -442,7 +455,7 @@ function AdditionalTemplate({ children, schema, label, onKeyRename, onRemoveProp
 
 const widgets = { TextWidget: ValueWidget, URLWidget: TextWidget, EmailWidget: TextWidget, UpDownWidget: ValueWidget, TextareaWidget: TextWidget, SelectWidget, CheckboxWidget }
 const fields = { ArrayField: NullableArrayField }
-const templates = { FieldTemplate, ObjectFieldTemplate: ObjectTemplate, ArrayFieldTemplate: ArrayTemplate, ArrayFieldItemTemplate: ArrayItemTemplate, WrapIfAdditionalTemplate: AdditionalTemplate }
+const templates = { FieldTemplate, ObjectFieldTemplate: ObjectTemplate, ArrayFieldTemplate: ArrayTemplate, ArrayFieldItemTemplate: ArrayItemTemplate, WrapIfAdditionalTemplate: AdditionalTemplate, MultiSchemaFieldTemplate: UnionTemplate }
 
 // rjsf's own words, such as the "Option 1" names of union choices, come from the dictionary under their rjsf names.
 const rjsfNames = new Map(Object.entries(TranslatableString).map(([name, text]) => [text, name as keyof typeof TranslatableString]))

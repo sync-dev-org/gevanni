@@ -313,6 +313,10 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 /* Fields generated from the model's parameter schema */
 .schema-field { display: grid; gap: var(--space-2); min-width: 0; }
 .schema-object, .schema-array { display: grid; gap: var(--space-4); min-width: 0; margin: 0; padding: 0; border: 0; }
+/* A field of several types: its type select, then the chosen type's controls, set apart by the space between the
+   form's fields, outside a varied field and in its list and table alike. Its minimum width is its content's, so that in
+   a table each of its selects keeps the width that shows the chosen type or value whole. */
+.schema-union { display: grid; gap: var(--space-4); }
 .schema-object > legend, .schema-array > legend { padding: 0 0 var(--space-2); color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 /* A field's name row (SP-GEVANNI-163): the name, then the (i) that opens the field's description. The row spans the
    field, so the description opens as wide as the field. A checkbox's row holds the checkbox and its words before the (i),
