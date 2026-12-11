@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { editModelPath, imageModel, imageModelPath, json, mockApi, renderAt, trial, uploadedInput } from './testApi'
 import type { Job } from './types'
 import falImage from './fixtures/fal-image.json'
+import nullableParameters from './fixtures/nullable-parameters.json'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
@@ -22,8 +23,16 @@ function sent(api: ReturnType<typeof mockApi>) {
   }
 }
 const generate = () => screen.getByRole('button', { name: 'Generate' }) as HTMLButtonElement
-const checked = (group: HTMLElement, name: string) => within(group).getByRole('checkbox', { name }).getAttribute('aria-checked')
 const valueOf = (element: HTMLElement) => (element as HTMLInputElement).value
+// The values a varied field with choices shows, in order: each value's select reads its choice, and a value that keeps
+// the job's value reads so.
+const choicesShown = (group: HTMLElement) => within(group).getAllByRole('listitem').map(item => within(item).queryByRole('combobox')?.textContent ?? (within(item).queryByText('Job’s value') ? 'job' : null))
+// Chooses an option in the select a varied field's value is chosen in.
+async function choose(group: HTMLElement, name: string, option: string) {
+  await act(async () => { fireEvent.click(within(group).getByRole('combobox', { name })) })
+  const item = await screen.findByRole('option', { name: option })
+  await act(async () => { fireEvent.pointerDown(item, { pointerType: 'mouse' }); fireEvent.click(item) })
+}
 // Groups a varied field's values with another field's into one table, from the field's Group with… menu.
 async function groupWith(values: HTMLElement, other: string) {
   await act(async () => { fireEvent.click(within(values).getByRole('button', { name: 'Group with…' })) })
@@ -43,7 +52,7 @@ test('[SP-GEVANNI-166] the form has no field to write the matrix as JSON, and ev
   expect(screen.getAllByRole('button', { name: /^Vary / }).every(button => button.getAttribute('aria-pressed') === 'false')).toBe(true)
 })
 
-test('[SP-GEVANNI-166] [SP-GEVANNI-88] fields varied in the form are sent as one axis each, with a value list, a multiple choice and the job’s value, as the same job the matrix written in JSON makes', async () => {
+test('[SP-GEVANNI-166] [SP-GEVANNI-44] [SP-GEVANNI-88] fields varied in the form are sent as one axis each, with a value list, a list of choices that holds one choice twice, and the job’s value, as the same job the matrix written in JSON makes', async () => {
   const api = mockApi([])
   const user = userEvent.setup()
   renderAt(imageModelPath)
@@ -62,22 +71,60 @@ test('[SP-GEVANNI-166] [SP-GEVANNI-88] fields varied in the form are sent as one
   expect(within(prompts).getByText('Job’s value')).toBeTruthy()
   expect(screen.getByText('3 tasks')).toBeTruthy()
 
-  // A field with choices takes several of them; Output Format is folded under Additional Settings.
+  // A field with choices takes a list of values too, each chosen in a select of the choices, so that a choice can come
+  // more than once and in any order. Output Format is folded under Additional Settings.
   await user.click(screen.getByRole('button', { name: /^Additional Settings/ }))
   await user.click(screen.getByRole('button', { name: 'Vary Output Format' }))
   const formats = screen.getByRole('group', { name: 'Output Format values' })
-  expect(['jpeg', 'png', 'webp', 'Job’s value'].map(name => checked(formats, name))).toEqual(['false', 'true', 'false', 'false'])
-  await user.click(within(formats).getByRole('checkbox', { name: 'webp' }))
-  expect(screen.getByText('3 × 2 = 6 tasks')).toBeTruthy()
-  expect(generate().getAttribute('aria-describedby')).toBe(screen.getByText('3 × 2 = 6 tasks').id)
+  expect(within(formats).queryAllByRole('checkbox')).toEqual([])
+  expect(choicesShown(formats)).toEqual(['png'])
+  await user.click(within(formats).getByRole('button', { name: 'Add value' }))
+  await user.click(within(formats).getByRole('button', { name: 'Add value' }))
+  expect(choicesShown(formats)).toEqual(['png', 'png', 'png'])
+  await choose(formats, 'Output Format value 2', 'webp')
+  expect(choicesShown(formats)).toEqual(['png', 'webp', 'png'])
+  expect(screen.getByText('3 × 3 = 9 tasks')).toBeTruthy()
+  expect(generate().getAttribute('aria-describedby')).toBe(screen.getByText('3 × 3 = 9 tasks').id)
 
   await user.click(generate())
   await screen.findByRole('article', { name: / submitted$/ })
   const job = written({ app_id: imageModel, parameters: { prompt: 'Bird' }, iterations: 1, max_concurrency: 8, matrix_axes: { mode: 'cartesian', axes: [
     { field: 'prompt', values: ['Bird', 'Heron', null] },
-    { field: 'output_format', values: ['png', 'webp'] },
+    { field: 'output_format', values: ['png', 'webp', 'png'] },
   ] } })
   expect(sent(api)).toEqual({ validated: job, submitted: job })
+})
+
+test('[SP-GEVANNI-166] [SP-GEVANNI-44] a field with choices, or of true and false, without a value starts with one value to choose, which keeps the job from being sent until it is chosen, and takes each value in its own select, a choice as often as wanted', async () => {
+  const api = mockApi([], url => url.includes('/schema?') ? json(nullableParameters) : undefined)
+  const user = userEvent.setup()
+  renderAt(imageModelPath)
+  await user.type(await screen.findByRole('textbox', { name: /^Prompt/ }), 'Bird')
+  await user.click(screen.getByRole('button', { name: 'Vary Aspect Ratio' }))
+  const ratios = screen.getByRole('group', { name: 'Aspect Ratio values' })
+  expect(within(ratios).getByRole('combobox', { name: 'Aspect Ratio value 1' }).textContent).toBe('Choose…')
+  expect(within(ratios).getByText('Choose a value, or remove it.')).toBeTruthy()
+  expect(generate().disabled).toBe(true)
+  await choose(ratios, 'Aspect Ratio value 1', '16:9')
+  expect(within(ratios).queryByText('Choose a value, or remove it.')).toBeNull()
+  await user.click(within(ratios).getByRole('button', { name: 'Add value' }))
+  await user.click(within(ratios).getByRole('button', { name: 'Add value' }))
+  await choose(ratios, 'Aspect Ratio value 3', '1:1')
+  expect(choicesShown(ratios)).toEqual(['16:9', '16:9', '1:1'])
+
+  await user.click(screen.getByRole('button', { name: 'Vary Use Cache' }))
+  const caches = screen.getByRole('group', { name: 'Use Cache values' })
+  expect(generate().disabled).toBe(true)
+  await choose(caches, 'Use Cache value 1', 'true')
+  await user.click(within(caches).getByRole('button', { name: 'Add value' }))
+  expect(choicesShown(caches)).toEqual(['true', 'true'])
+  expect(screen.getByText('3 × 2 = 6 tasks')).toBeTruthy()
+
+  await user.click(generate())
+  await screen.findByRole('article', { name: / submitted$/ })
+  const { validated, submitted } = sent(api)
+  expect(submitted.matrix_axes).toEqual({ mode: 'cartesian', axes: [{ field: 'aspect_ratio', values: ['16:9', '16:9', '1:1'] }, { field: 'use_cache', values: [true, true] }] })
+  expect(validated).toEqual(submitted)
 })
 
 test('[SP-GEVANNI-166] two varied fields grouped in the form become one table whose rows are the value sets, sent as one axis of fields and value sets', async () => {
@@ -144,7 +191,7 @@ test('[SP-GEVANNI-166] ungrouping a table gives each field its own axis again, w
   expect(sent(api).submitted.matrix_axes).toEqual({ mode: 'cartesian', axes: [{ field: 'prompt', values: ['Bird', 'Heron'] }, { field: 'num_images', values: [1, 2] }] })
 })
 
-test('[SP-GEVANNI-166] [SP-GEVANNI-92] [SP-GEVANNI-128] a job with a matrix, a table included, put back into the form shows the same matrix, and exports and sends it unchanged', async () => {
+test('[SP-GEVANNI-166] [SP-GEVANNI-92] [SP-GEVANNI-128] a job with a matrix, a table and a choice that comes twice included, put back into the form shows the same matrix in the same order, and exports and sends it unchanged', async () => {
   const blobs: Blob[] = []
   vi.stubGlobal('URL', class extends URL {
     static createObjectURL(blob: Blob) { blobs.push(blob); return 'blob:job' }
@@ -153,7 +200,7 @@ test('[SP-GEVANNI-166] [SP-GEVANNI-92] [SP-GEVANNI-128] a job with a matrix, a t
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   const stored = trial('stored')
   stored.job = written({ app_id: imageModel, parameters: { prompt: 'Bird', num_images: 1 }, iterations: 1, max_concurrency: 8, matrix_axes: { mode: 'cartesian', axes: [
-    { field: 'output_format', values: ['webp', 'png'] },
+    { field: 'output_format', values: ['webp', 'png', 'webp', null] },
     { fields: ['prompt', 'num_images'], value_set: [['Bird', 2], [null, 3], ['Egret', null]] },
   ] } })
   const original = structuredClone(stored.job)
@@ -166,9 +213,8 @@ test('[SP-GEVANNI-166] [SP-GEVANNI-92] [SP-GEVANNI-128] a job with a matrix, a t
     ['Bird', '2'], ['3', 'job'], ['Egret', 'job'],
   ])
   expect(screen.getByRole('button', { name: 'Vary Output Format' }).getAttribute('aria-pressed')).toBe('true')
-  const formats = screen.getByRole('group', { name: 'Output Format values' })
-  expect(['jpeg', 'png', 'webp', 'Job’s value'].map(name => checked(formats, name))).toEqual(['false', 'true', 'true', 'false'])
-  expect(screen.getByText('2 × 3 = 6 tasks')).toBeTruthy()
+  expect(choicesShown(screen.getByRole('group', { name: 'Output Format values' }))).toEqual(['webp', 'png', 'webp', 'job'])
+  expect(screen.getByText('4 × 3 = 12 tasks')).toBeTruthy()
 
   await user.click(within(screen.getByRole('form', { name: 'Job editor' })).getByRole('button', { name: 'Export form JSON' }))
   expect(JSON.parse(await blobs[0].text())).toEqual(original)

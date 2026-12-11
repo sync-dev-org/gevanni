@@ -274,7 +274,7 @@ const screens: [string, () => Promise<void>][] = [
     await userEvent.click(screen.getByRole('button', { name: '⟦Reuse settings⟧' }))
     await screen.findByText('⟦Loaded the job’s settings into the form.⟧')
   }],
-  ['a model page whose form varies fields as a list, a multiple choice and a table, with values still to enter', async () => {
+  ['a model page whose form varies fields as a list, a list of choices and a table, with values still to enter', async () => {
     serve(); renderAt(`/models/fal/${imageModel}`)
     await screen.findByLabelText('Prompt')
     await userEvent.click(screen.getByRole('button', { name: '⟦Vary Prompt⟧' }))
@@ -283,8 +283,7 @@ const screens: [string, () => Promise<void>][] = [
     await userEvent.click(screen.getByRole('button', { name: '⟦Vary Seed⟧' }))
     await screen.findByText('⟦Enter a value, or remove it.⟧')
     await userEvent.click(screen.getByRole('button', { name: '⟦Vary Output Format⟧' }))
-    await userEvent.click(screen.getByRole('checkbox', { name: 'png' }))
-    await screen.findByText('⟦Choose a value, or turn Vary off.⟧')
+    await screen.findByRole('combobox', { name: '⟦Output Format value 1⟧' })
     await userEvent.click(screen.getByRole('button', { name: '⟦Vary Negative Prompt⟧' }))
     await userEvent.click(screen.getByRole('button', { name: '⟦Remove Negative Prompt value 1⟧' }))
     await screen.findByText('⟦Add a value, or turn Vary off.⟧')

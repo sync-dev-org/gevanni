@@ -344,8 +344,8 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .stored-input-digest { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); }
 .stored-input > .ui-button { flex: none; }
 /* A parameter's Vary switch (SP-GEVANNI-166), at the end of its name row. A varied parameter carries the selection line
-   down its side, as a changed setting does, and holds its values in its place: a list, the choices, or the table of the
-   fields grouped with it. A value of null keeps the job's value and reads so, in a dashed box. */
+   down its side, as a changed setting does, and holds its values in its place: a list, or the table of the fields
+   grouped with it. A value of null keeps the job's value and reads so, in a dashed box. */
 .vary-toggle { flex: none; margin-left: auto; min-height: var(--target-small); padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-pill); background: none; color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); transition: color var(--duration-fast), border-color var(--duration-fast), background var(--duration-fast); }
 .vary-toggle:hover:not(:disabled) { color: var(--text); border-color: var(--border-strong); }
 .vary-toggle[aria-pressed=true] { border-color: var(--selection); background: color-mix(in srgb, var(--selection) 14%, transparent); color: var(--text); }
@@ -362,9 +362,6 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .matrix-job-value { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-width: 0; min-height: var(--target); padding: var(--space-1) var(--space-3); border: 1px dashed var(--border-strong); border-radius: var(--radius-control); }
 .matrix-job-label { flex: none; color: var(--text); font-size: var(--text-sm); white-space: nowrap; }
 .matrix-job-base { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--text-xs); }
-.matrix-choices { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
-.matrix-choice { display: inline-flex; }
-.matrix-choices .matrix-job-label { color: var(--text-muted); }
 .matrix-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .matrix-actions:empty { display: none; }
 .matrix-note { margin: 0; }
