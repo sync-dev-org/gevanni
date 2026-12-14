@@ -1,37 +1,40 @@
-"""Application validation and core execution through public provider operations."""
+"""Resolve settings once for each provider operation."""
 
-from gevanni.core import Job as CoreJob
-from gevanni.core import Session as CoreSession
-from gevanni.core import ValidationResult, validation_error
-from gevanni.server.units import GenerationPlan, prepare_unit
+from inspect import isawaitable
+
+from gevanni.core import Provider, Session, credentials_configured, resolve_provider_config
+from gevanni.server.contracts import ProviderConfigRequest, ProviderConfigSource
+from gevanni.server.failures import ProviderConfigurationError
 
 
-class Session(CoreSession):
-    def expand(self, job):
+class ProviderSettings:
+    def __init__(self, source: ProviderConfigSource | None):
+        self.source = source
+
+    async def _supplied(self, request: ProviderConfigRequest):
+        if self.source is None:
+            return None
         try:
-            plan = GenerationPlan(self.provider_type, job, secrets=self.secrets, store=self.store)
-        except ValueError as error:
-            raise validation_error(error, self.secrets) from None
-        self.register_secrets(plan.secrets)
-        return plan
+            value = self.source(request)
+            return await value if isawaitable(value) else value
+        except Exception:
+            raise ProviderConfigurationError(
+                "source_failed", "The provider configuration source failed"
+            ) from None
 
-    async def run_unit(self, unit, *, on_event=None):
-        """Execute a settled task's provider step, retaining explicit execution secrets."""
-        self.register_secrets(unit.secrets)
+    async def configured(self, provider: type[Provider], request: ProviderConfigRequest) -> bool:
+        return credentials_configured(provider, await self._supplied(request))
+
+    async def open_session(
+        self, provider: type[Provider], request: ProviderConfigRequest
+    ) -> Session:
+        supplied = await self._supplied(request)
+        if not credentials_configured(provider, supplied):
+            raise ProviderConfigurationError("unconfigured", "Provider credentials are unavailable")
         try:
-            unit = prepare_unit(unit, self.provider_type, store=self.store)
-        except ValueError as error:
-            raise validation_error(error, self.secrets) from None
-        job = CoreJob.from_mapping(
-            {"app_id": unit.job.app_id, "parameters": unit.job.parameters},
-            base_dir=unit.job.base_dir,
-        )
-        return await self.run(job, parameters=unit.parameters, on_event=on_event)
-
-    def validate(self, job):
-        self.expand(job)
-        return ValidationResult(app_id=job.app_id)
-
-    def __init__(self, provider, *, store=None, **options):
-        super().__init__(provider, store=store, **options)
-        self.store = store
+            resolved = resolve_provider_config(provider, supplied)
+            return Session(provider, config=resolved)
+        except ValueError:
+            raise ProviderConfigurationError(
+                "invalid", "The provider configuration is invalid"
+            ) from None

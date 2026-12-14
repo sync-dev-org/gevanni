@@ -13,7 +13,6 @@ from gevanni.core import ProviderRegistry
 @pytest.fixture
 def origin_service(cli_service, monkeypatch, tmp_path):
     monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
-    monkeypatch.setattr("gevanni.server.app.WEBUI_DIR", tmp_path / "missing-webui")
     registry = ProviderRegistry()
     registry.register(ServiceProvider)
     calls = []
@@ -50,8 +49,7 @@ def test_only_local_origins_can_change_jobs_and_uploads(
     client = origin_service.client
     url = completed_job(client)
     before = client.get(url).json()
-    history = client.get("/api/jobs").json()
-    files = sorted((tmp_path / "store").rglob("*"))
+    files = sorted((tmp_path / "cache").rglob("*"))
     calls = len(origin_service.provider_calls)
     content = b"uploaded input"
 
@@ -71,21 +69,20 @@ def test_only_local_origins_can_change_jobs_and_uploads(
     assert rejected.json()["error"]["type"] == "http_error"
     assert rejected.json()["error"]["message"]
     assert client.get(url).json() == before
-    assert client.get("/api/jobs").json() == history
-    assert sorted((tmp_path / "store").rglob("*")) == files
+    assert sorted((tmp_path / "cache").rglob("*")) == files
     assert len(origin_service.provider_calls) == calls
 
-    (tmp_path / "preview.png").write_bytes(b"preview")
-    downloaded = client.get("/api/files/preview.png", headers={"Origin": origin})
+    artifact = before["tasks"][0]["artifacts"][0]
+    downloaded = client.get(artifact["url"], headers={"Origin": origin})
     assert downloaded.status_code == 200
-    assert downloaded.content == b"preview"
+    assert downloaded.content
 
     for headers in ({}, {"Origin": origin_service.url}):
         target = completed_job(client) if operation == "delete" else url
         accepted = change(headers, target)
         assert (
             accepted.status_code
-            == {"submit": 202, "upload": 201, "cancel": 200, "delete": 204}[operation]
+            == {"submit": 202, "upload": 201, "cancel": 200, "delete": 200}[operation]
         ), accepted.text
         if operation == "submit":
             assert accepted.json()["id"] != before["id"]
@@ -95,9 +92,10 @@ def test_only_local_origins_can_change_jobs_and_uploads(
                 == f"sha256:{hashlib.sha256(content).hexdigest()}"
             )
         elif operation == "cancel":
-            assert client.get(target).json()["cancel_requested"] is True
+            assert accepted.json()["status"] == "completed"
         else:
-            assert client.get(target).status_code == 404
+            assert accepted.json() == {"deleted": False}
+            assert client.get(target).status_code == 200
 
 
 @pytest.mark.req("SP-GEVANNI-120")

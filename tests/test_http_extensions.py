@@ -132,7 +132,8 @@ def test_signed_uploads_and_redirects_keep_supplied_headers_and_exclude_provider
                         assert await response.aread() == b"media"
                 else:
                     assert (await client.request("PUT", path, **kwargs)).content == b"media"
-            assert await client.download("https://storage.test/download") == b"media"
+            chunks = client.download_chunks("https://storage.test/download")
+            assert b"".join([chunk async for chunk in chunks]) == b"media"
 
     asyncio.run(exercise())
     assert auth_calls == [("PUT", "https://api.test/redirect")]
@@ -284,8 +285,8 @@ def test_retry_after_http_date_and_body_wait_use_the_larger_lower_bound(body_wai
 
 
 @pytest.mark.req("SP-GEVANNI-53")
-def test_download_retries_a_failure_while_reading_the_response_body():
-    """A download retries a broken body read and returns only the complete replacement."""
+def test_buffered_get_retries_a_failure_while_reading_the_response_body():
+    """A buffered GET retries a broken body read and returns only the complete replacement."""
     attempts, waits = [], []
 
     class BrokenBody(httpx.AsyncByteStream):
@@ -308,7 +309,10 @@ def test_download_retries_a_failure_while_reading_the_response_body():
         async with RestClient(
             "https://api.test/", transport=httpx.MockTransport(respond), sleep=sleep
         ) as client:
-            assert await client.download("https://storage.test/media") == b"complete"
+            response = await client.request(
+                "GET", "https://storage.test/media", retry=True, authenticated=False
+            )
+            assert response.content == b"complete"
 
     asyncio.run(exercise())
     assert len(attempts) == 2

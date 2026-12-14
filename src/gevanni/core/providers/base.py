@@ -15,7 +15,7 @@ from gevanni.core.errors import (
     default_error_parser,
 )
 from gevanni.core.http import RestClient
-from gevanni.core.inputs import InputFile, resolved_inputs
+from gevanni.core.inputs import InputFile, InputResolver, resolved_inputs
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
@@ -101,9 +101,12 @@ class Provider(ABC):
         return set()
 
     @classmethod
-    def credentials_configured(cls) -> bool:
+    def credentials_configured(cls, config: Any = None) -> bool:
         """Report local credential presence without loading credentials or connecting."""
-        return False
+        try:
+            return cls.resolve_config(config) is not None
+        except ValueError:
+            return False
 
     @classmethod
     def model_for(cls, app_id: str) -> type[Model]:
@@ -113,13 +116,18 @@ class Provider(ABC):
             raise ValueError(f"Unknown model for {cls.name}: {app_id}") from None
 
     @classmethod
-    def validate(cls, job: Job, *, store=None) -> Model:
+    def validate(cls, job: Job, *, input_resolver: InputResolver | None = None) -> Model:
+        """Validate provider inputs, resolving persistent descriptors with the supplied callable."""
         model = cls.model_for(job.app_id)
         parameters = model.model_validate(
-            job.parameters, context={"base_dir": job.base_dir, "store": store}
+            job.parameters, context={"base_dir": job.base_dir, "input_resolver": input_resolver}
+        )
+        local_paths = {str(path) for path in cls.local_inputs(parameters) if isinstance(path, Path)}
+        string_locations = (
+            set(model.inputs_requiring_upload(job.parameters)) if local_paths else set()
         )
         job._resolved_inputs = resolved_inputs(
-            parameters, job.parameters, cls.local_inputs(parameters)
+            parameters, job.parameters, local_paths, string_locations
         )
         return parameters
 

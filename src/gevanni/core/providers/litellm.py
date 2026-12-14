@@ -170,14 +170,6 @@ class LiteLLMProvider(GoogleInteractionsProvider):
         return {key} if key else set()
 
     @classmethod
-    def credentials_configured(cls) -> bool:
-        return (
-            bool(cls.known_secrets())
-            and bool(os.environ.get("LITELLM_BASE_URL", ""))
-            and BaseURL.environment_valid("LITELLM_BASE_URL")
-        )
-
-    @classmethod
     def config_secrets(cls, config: Any) -> set[str]:
         return {config.api_key} if isinstance(config, LiteLLMConfig) and config.api_key else set()
 
@@ -193,6 +185,8 @@ class LiteLLMProvider(GoogleInteractionsProvider):
 
     @staticmethod
     def _operation_model(reference: InteractionReference) -> str:
+        if reference.deployment_id:
+            return reference.deployment_id
         for url in (reference.status_url, reference.cancel_url):
             if url and (model := httpx.URL(url).params.get("model")):
                 return model
@@ -203,19 +197,19 @@ class LiteLLMProvider(GoogleInteractionsProvider):
         return str(httpx.URL(url).copy_merge_params({"model": self._operation_model(reference)}))
 
     @classmethod
-    def _interpret(cls, response: httpx.Response, *, model: str | None = None) -> Interaction:
-        interaction = super()._interpret(response, model=model)
-        reference = replace(interaction.reference, model=model or interaction.reference.model)
+    def _response_reference(cls, response, request_id, model, reported_model):
+        reference = InteractionReference(request_id, model=model or reported_model)
         if deployment := response.headers.get("x-litellm-model-id"):
             path = f"{cls.interactions_path}/{quote(reference.request_id, safe='')}"
             reference = replace(
                 reference,
+                deployment_id=deployment,
                 status_url=str(httpx.URL(path).copy_merge_params({"model": deployment})),
                 cancel_url=str(
                     httpx.URL(path + "/cancel").copy_merge_params({"model": deployment})
                 ),
             )
-        return replace(interaction, reference=reference)
+        return reference
 
     async def create(self, job: Job, parameters: Model) -> Interaction:
         if isinstance(parameters, GeminiImage):

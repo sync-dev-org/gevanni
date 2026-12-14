@@ -9,8 +9,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from task_support import run_iterations, run_task
-from typer.testing import CliRunner
+from task_support import artifact_bytes, run_iterations, run_task
 
 from gevanni.core import FalConfig, JobValidationError, Session
 from gevanni.core.providers.fal import FalProvider
@@ -19,6 +18,21 @@ from gevanni.server import Job
 CASES = json.loads(
     (Path(__file__).parent / "fixtures/fal/media-models.json").read_text(encoding="utf-8")
 )
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize("app_id", CASES)
+def test_media_model_validation_without_credentials(app_id, monkeypatch):
+    """Local validation identifies unsupported parameters without sending a request."""
+    monkeypatch.delenv("FAL_KEY", raising=False)
+    transport = httpx.MockTransport(lambda request: pytest.fail("Validation sent a request"))
+    parameters = dict(CASES[app_id]["parameters"])
+    session = Session("fal", transport=transport)
+    assert session.validate(Job(app_id=app_id, parameters=parameters)).app_id == app_id
+    parameters["unsupported_option"] = True
+    with pytest.raises(JobValidationError) as failure:
+        session.validate(Job(app_id=app_id, parameters=parameters))
+    assert any("unsupported_option" in issue.location for issue in failure.value.issues)
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -40,38 +54,6 @@ def test_endpoints_preserve_parameters_defaults_and_seed_declarations(app_id):
     schema = model.model_json_schema()
     assert set(schema["properties"]) == set(case["expected"])
     assert "app_id" not in schema.get("required", [])
-
-
-@pytest.mark.req("SP-GEVANNI-100")
-@pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize("app_id", CASES)
-def test_library_and_cli_validate_endpoints_without_credentials(
-    tmp_path, monkeypatch, app_id, create_cli
-):
-    """Service validation rejects unsupported fields before provider HTTP for every endpoint."""
-    monkeypatch.delenv("FAL_KEY", raising=False)
-
-    def unexpected(request):
-        pytest.fail(f"Validation sent {request.method} {request.url}")
-
-    transport = httpx.MockTransport(unexpected)
-    parameters = dict(CASES[app_id]["parameters"])
-    session = Session("fal", transport=transport)
-    assert session.validate(Job(app_id=app_id, parameters=parameters)).app_id == app_id
-    path = tmp_path / "job.json"
-    app = create_cli(transport=transport)
-    for invalid in (False, True):
-        if invalid:
-            parameters["unsupported_option"] = True
-            with pytest.raises(JobValidationError) as failure:
-                session.validate(Job(app_id=app_id, parameters=parameters))
-            assert any("unsupported_option" in issue.location for issue in failure.value.issues)
-        with path.open("w", encoding="utf-8") as stream:
-            json.dump({"app_id": app_id, "parameters": parameters}, stream, indent=2)
-        result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
-        assert result.exit_code == int(invalid), result.output
-        if invalid:
-            assert "unsupported_option" in result.output
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -122,24 +104,24 @@ def test_representative_outputs_use_job_endpoint_and_shared_storage(
             results = await run_iterations(
                 session, Job(app_id=app_id, parameters=parameters, iterations=2)
             )
-        assert len(results) == len(submissions) == 2
-        expected = {key: value for key, value in case["expected"].items() if value is not None}
-        if "num_images" in expected:
-            expected["num_images"] = 2
-        if case["seed_field"]:
-            seeds = [item[case["seed_field"]] for item in submissions]
-            assert len(set(seeds)) == 2
-            assert [result.metadata[case["seed_field"]] for result in results] == seeds
-            expected.pop(case["seed_field"], None)
-        for submission in submissions:
-            sent = dict(submission)
+            assert len(results) == len(submissions) == 2
+            expected = {key: value for key, value in case["expected"].items() if value is not None}
+            if "num_images" in expected:
+                expected["num_images"] = 2
             if case["seed_field"]:
-                sent.pop(case["seed_field"])
-            assert sent == expected
-        for _take, result in enumerate(results, 1):
-            assert len(result.artifacts) == 2
-            for _batch, artifact in enumerate(result.artifacts, 1):
-                assert artifact.data == b"result"
+                seeds = [item[case["seed_field"]] for item in submissions]
+                assert len(set(seeds)) == 2
+                assert [result.metadata[case["seed_field"]] for result in results] == seeds
+                expected.pop(case["seed_field"], None)
+            for submission in submissions:
+                sent = dict(submission)
+                if case["seed_field"]:
+                    sent.pop(case["seed_field"])
+                assert sent == expected
+            for _take, result in enumerate(results, 1):
+                assert len(result.artifacts) == 2
+                for _batch, artifact in enumerate(result.artifacts, 1):
+                    assert await artifact_bytes(artifact) == b"result"
 
     asyncio.run(exercise())
 
@@ -169,7 +151,7 @@ def test_guided_background_removal_preserves_inline_images_and_rejects_bare_base
             assert "public http or https URL" in failure.value.issues[0].message
             assert submissions == []
             result = await run_task(session, Job(app_id=app_id, parameters={"image_url": image}))
-        assert result.artifacts[0].data == b"result"
+            assert await artifact_bytes(result.artifacts[0]) == b"result"
         assert submissions == [{"image_url": image, "autocrop": False, "sync_mode": False}]
 
     asyncio.run(exercise())

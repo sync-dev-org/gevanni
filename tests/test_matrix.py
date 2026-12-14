@@ -1,8 +1,9 @@
 from pathlib import Path
 
 import pytest
-from provider_example import ExampleModel, ExampleProvider
+from provider_example import ExampleModel
 from pydantic import Field, ValidationInfo, field_validator
+from test_provider_declarations import ExampleProvider
 
 from gevanni.core import JobValidationError
 from gevanni.core.parameters import MediaParameters

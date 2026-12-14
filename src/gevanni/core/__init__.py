@@ -13,7 +13,7 @@ from gevanni.core.errors import (
     validation_error,
 )
 from gevanni.core.events import GenerationEvent, GenerationObserver
-from gevanni.core.inputs import InputFile, LocalFile, input_mime
+from gevanni.core.inputs import InputFile, InputResolver, LocalFile, input_mime
 from gevanni.core.jobs import Job, JobFields, ModelJobFields, parameter_secrets
 from gevanni.core.media import Media
 from gevanni.core.models import Model
@@ -25,7 +25,13 @@ from gevanni.core.providers.openai import OpenAIConfig
 from gevanni.core.providers.topaz import TopazConfig
 from gevanni.core.providers.vertex_ai import VertexAIConfig
 from gevanni.core.redaction import redact
-from gevanni.core.registry import ProviderRegistry, default_registry, provider_credentials
+from gevanni.core.registry import (
+    ProviderRegistry,
+    credentials_configured,
+    default_registry,
+    provider_credentials,
+    resolve_provider_config,
+)
 from gevanni.core.results import (
     Artifact,
     ExternalReceipt,
@@ -49,6 +55,7 @@ __all__ = [
     "GenerationObserver",
     "GevanniError",
     "InputFile",
+    "InputResolver",
     "InteractionReference",
     "InteractionReferenceRequiredError",
     "Job",
@@ -70,10 +77,12 @@ __all__ = [
     "ValidationIssue",
     "ValidationResult",
     "VertexAIConfig",
+    "credentials_configured",
     "default_registry",
     "input_mime",
     "parameter_secrets",
     "provider_credentials",
+    "resolve_provider_config",
     "public_error",
     "validation_error",
     "redact",

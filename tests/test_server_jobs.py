@@ -6,15 +6,15 @@ from typing import ClassVar
 
 import httpx
 import pytest
-from provider_example import ExampleProvider
 from test_iterations import image_payload as image_payload
 from test_matrix import MatrixModel
+from test_provider_declarations import ExampleProvider
 
 from gevanni.core import InteractionReference, ProviderRegistry
 from gevanni.server import ExternalReceipt
 
 pytest.importorskip("fastapi")
-from gevanni.server import create_app
+from server_fixtures import standard_app
 
 
 class ServiceModel(MatrixModel):
@@ -80,7 +80,7 @@ def job(**updates):
 async def service(root, respond, provider=ServiceProvider):
     registry = ProviderRegistry()
     registry.register(provider)
-    app = create_app(root, registry=registry, transport=httpx.MockTransport(respond))
+    app = standard_app(root, registry=registry, transport=httpx.MockTransport(respond))
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(
@@ -126,7 +126,7 @@ def test_fibo_iterations_send_and_record_distinct_automatic_seeds(tmp_path, monk
         return httpx.Response(200, json={"images": [{"url": "data:image/png,result"}]})
 
     async def exercise():
-        app = create_app(tmp_path, transport=httpx.MockTransport(respond))
+        app = standard_app(tmp_path, transport=httpx.MockTransport(respond))
         async with (
             app.router.lifespan_context(app),
             httpx.AsyncClient(

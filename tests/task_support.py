@@ -2,32 +2,47 @@
 
 import asyncio
 
-from gevanni.server import GenerationPlan, Job
+from gevanni.core import Job, ProviderRegistry
+from gevanni.server import JobService
+
+
+async def reject_delivery(_):
+    raise AssertionError("Validation must not deliver results")
 
 
 async def run_iterations(session, job, **options):
-    plan = GenerationPlan(session.provider_type, job, secrets=session.secrets)
+    registry = ProviderRegistry()
+    registry.register(session.provider_type)
+    service = JobService(result_sink=reject_delivery, registry=registry)
+    tasks = service.validate_job(session.provider_type.name, job)
     slots = asyncio.Semaphore(job.max_concurrency)
+    seed_field = session.provider_type.model_for(job.app_id).seed_field
 
-    async def run(unit):
+    async def run(task):
+        parameters = job.parameters.copy()
+        if seed_field is not None:
+            parameters[seed_field] = task.seed
         async with slots:
-            return await session.run(unit.job, parameters=unit.parameters, **options)
+            child = Job.from_mapping(
+                {"app_id": job.app_id, "parameters": parameters}, base_dir=job.base_dir
+            )
+            return await session.run(child, **options)
 
-    return tuple(await asyncio.gather(*(run(unit) for unit in plan.units)))
+    return tuple(await asyncio.gather(*(run(task) for task in tasks)))
 
 
 async def run_task(session, job, **options):
-    from gevanni.core import validation_error
-
     if not isinstance(job, Job):
-        job = Job.from_mapping(job.model_dump(mode="json"), base_dir=job.base_dir)
-    try:
-        plan = GenerationPlan(session.provider_type, job, secrets=session.secrets)
-    except ValueError as error:
-        raise validation_error(error, session.secrets) from None
-    session.register_secrets(plan.secrets)
-    unit = plan.units[0]
-    return await session.run(unit.job, parameters=unit.parameters, **options)
+        job = Job.from_mapping(
+            {"app_id": job.app_id, "parameters": job.parameters}, base_dir=job.base_dir
+        )
+    return await session.run(job, **options)
+
+
+async def artifact_bytes(artifact):
+    """Collect a core artifact while its source is still available."""
+    async with artifact.open() as chunks:
+        return b"".join([chunk async for chunk in chunks])
 
 
 def artifact_files(result, create_cli):
@@ -40,7 +55,7 @@ def artifact_files(result, create_cli):
         return result.artifact_files
     payload = json.loads(result.stdout)
     service = create_cli.service()
-    directory = Path(tempfile.mkdtemp(prefix="downloads-", dir=service.app.state.root))
+    directory = Path(tempfile.mkdtemp(prefix="downloads-", dir=service.root))
     paths = []
     for artifact in payload["tasks"][0]["artifacts"]:
         response = service.client.get(artifact["url"])

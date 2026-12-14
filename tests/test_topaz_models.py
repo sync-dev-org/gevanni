@@ -5,7 +5,7 @@ import sys
 import pytest
 from pydantic import ValidationError
 
-from gevanni.core import Session
+from gevanni.core import InputFile, Session
 from gevanni.core.providers.topaz import TopazProvider
 from gevanni.core.providers.topaz.models import Bloom2, Proteus
 from gevanni.server import Job
@@ -63,6 +63,20 @@ def test_bloom_rejects_ambiguous_sources_and_invalid_parameters(parameters):
     """Bloom rejects missing or duplicate sources and values outside its model limits."""
     with pytest.raises(ValidationError):
         Bloom2(**parameters)
+
+
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.parametrize("model", ["topaz/proteus", "topaz/proteus/express"])
+def test_uploaded_video_container_uses_original_filename(tmp_path, model):
+    """Both video endpoints infer MP4 from the upload when the stored file has no suffix."""
+    path = tmp_path / "opaque"
+    path.write_bytes(b"video")
+    source = InputFile(path, "input.mp4", "video/mp4")
+    parameters = video_parameters(source_path=source)
+    del parameters["source_container"]
+    validated = TopazProvider.validate(Job(app_id=model, parameters=parameters))
+    assert validated.source_container == "mp4"
 
 
 @pytest.mark.req("SP-GEVANNI-25")

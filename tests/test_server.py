@@ -1,15 +1,7 @@
-import json
-import os
-import sqlite3
-from contextlib import closing
-from urllib.parse import quote
-
 import httpx
 import pytest
-from digestore import Store
 
 from gevanni.core import default_registry
-from gevanni.server import Job, Session
 
 TestClient = pytest.importorskip("fastapi.testclient").TestClient
 pytest.importorskip("python_multipart")
@@ -22,7 +14,7 @@ def job(**updates):
 
 @pytest.fixture
 def service(tmp_path, monkeypatch):
-    from gevanni.server import create_app
+    from server_fixtures import standard_app
 
     for key in ("GEMINI_API_KEY", "FAL_KEY", "TOPAZ_API_KEY", "GOOGLE_CLOUD_PROJECT"):
         monkeypatch.delenv(key, raising=False)
@@ -30,69 +22,8 @@ def service(tmp_path, monkeypatch):
     def no_requests(request):
         raise AssertionError(f"Validation must not call a provider: {request.method}")
 
-    with TestClient(create_app(tmp_path, transport=httpx.MockTransport(no_requests))) as client:
+    with TestClient(standard_app(tmp_path, transport=httpx.MockTransport(no_requests))) as client:
         yield client
-
-
-@pytest.mark.req("SP-GEVANNI-133")
-@pytest.mark.parametrize("existing", [False, True], ids=["new-root", "existing-rollback-database"])
-def test_job_database_uses_wal_for_new_and_existing_roots(tmp_path, existing):
-    """New and existing job databases use WAL on every connection without losing history."""
-    from gevanni.server.store import JobStore
-
-    record = {"id": "saved", "accepted_at": "2026-12-04T00:00:00+09:00", "tasks": []}
-    if existing:
-        store = JobStore(tmp_path)
-        store.write(record)
-        with closing(sqlite3.connect(store.path)) as db:
-            assert db.execute("PRAGMA journal_mode = DELETE").fetchone() == ("delete",)
-
-    store = JobStore(tmp_path)
-    with store.connection() as db:
-        assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
-    with closing(sqlite3.connect(store.path)) as db:
-        assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
-        assert db.execute("PRAGMA journal_mode = DELETE").fetchone() == ("delete",)
-    with store.connection() as db:
-        assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
-    assert JobStore(tmp_path).records == ({"saved": record} if existing else {})
-
-
-@pytest.mark.req("SP-GEVANNI-133")
-def test_each_job_database_connection_waits_thirty_seconds_for_a_lock(tmp_path):
-    """Every new job database connection has a thirty-second lock wait."""
-    from gevanni.server.store import JobStore
-
-    store = JobStore(tmp_path)
-    with store.connection() as db:
-        assert db.execute("PRAGMA busy_timeout").fetchone() == (30_000,)
-        db.execute("PRAGMA busy_timeout = 1")
-    with store.connection() as db:
-        assert db.execute("PRAGMA busy_timeout").fetchone() == (30_000,)
-
-
-@pytest.mark.req("SP-GEVANNI-87")
-@pytest.mark.req("SP-GEVANNI-133")
-def test_wal_files_stay_beside_database_while_readers_keep_committed_history(tmp_path):
-    """WAL files stay under root, and readers see committed history during a job write."""
-    from gevanni.server.store import JobStore
-
-    store = JobStore(tmp_path)
-    before = {"id": "saved", "accepted_at": "2026-12-04T00:00:00+09:00", "tasks": []}
-    after = {**before, "cancel_requested": True}
-    store.write(before)
-    with store.connection() as writer:
-        store.write_record(writer, after)
-        assert sorted(p.name for p in store.path.parent.iterdir()) == [
-            "jobs.sqlite3",
-            "jobs.sqlite3-shm",
-            "jobs.sqlite3-wal",
-        ]
-        with store.connection() as reader:
-            assert [json.loads(row[0]) for row in reader.execute("SELECT record FROM jobs")] == [
-                {key: value for key, value in before.items() if key != "tasks"}
-            ]
-    assert JobStore(tmp_path).records == {"saved": after}
 
 
 @pytest.mark.req("SP-GEVANNI-64")
@@ -115,95 +46,69 @@ def test_lists_and_schemas_use_registered_models_without_credentials(service):
     )
 
 
-@pytest.mark.req("SP-GEVANNI-130")
-@pytest.mark.parametrize(
-    "params,expected_ids",
-    [
-        ({}, ["other-model", "recent-fal", "gemini", "similar-model", "old-fal"]),
-        ({"provider": "fal"}, ["other-model", "recent-fal", "similar-model", "old-fal"]),
-        (
-            {"provider": "fal", "model": "owner/model.v1"},
-            ["recent-fal", "old-fal"],
-        ),
-        ({"provider": "gemini", "model": "owner/model.v1"}, ["gemini"]),
-        ({"provider": "missing"}, []),
-        ({"provider": "fal", "model": "missing/model"}, []),
-    ],
-)
-def test_history_filters_persisted_jobs_without_changing_order_or_details(
-    tmp_path, params, expected_ids
-):
-    """Provider and model select exact recorded jobs, preserving newest-first rows and tasks."""
-    from gevanni.server import create_app
-    from gevanni.server.store import JobStore
-
-    store = JobStore(tmp_path)
-    for identifier, provider, model, second in [
-        ("recent-fal", "fal", "owner/model.v1", 4),
-        ("old-fal", "fal", "owner/model.v1", 1),
-        ("gemini", "gemini", "owner/model.v1", 3),
-        ("other-model", "fal", "other-model", 5),
-        ("similar-model", "fal", "owner/model.v1/extra", 2),
-    ]:
-        store.change(
-            identifier,
-            operation="create",
-            value={
-                "id": identifier,
-                "provider": provider,
-                "job": {"app_id": model, "parameters": {"prompt": identifier}},
-                "accepted_at": f"2026-12-01T00:00:0{second}+00:00",
-                "cancel_requested": False,
-                "tasks": [
-                    {
-                        "number": 1,
-                        "label": None,
-                        "parameters": {"prompt": identifier},
-                        "status": "completed",
-                        "attempts": [],
-                        "provider_result": None,
-                        "artifacts": [],
-                        "error": None,
-                        "cancellation": None,
-                        "helper_warnings": [],
-                    }
-                ],
-            },
-        )
-
-    def no_requests(request):
-        pytest.fail("Reading recorded history must not call a provider")
-
-    with TestClient(create_app(tmp_path, transport=httpx.MockTransport(no_requests))) as client:
-        history = client.get("/api/jobs").json()["jobs"]
-        assert [row["id"] for row in history] == [
-            "other-model",
-            "recent-fal",
-            "gemini",
-            "similar-model",
-            "old-fal",
-        ]
-        response = client.get("/api/jobs", params=params)
-        assert response.status_code == 200
-        rows = response.json()["jobs"]
-        assert [row["id"] for row in rows] == expected_ids
-        assert rows == [row for row in history if row["id"] in expected_ids]
-
-
 @pytest.mark.req("SP-GEVANNI-65")
-def test_validation_uses_root_without_creating_outputs(service, tmp_path, monkeypatch):
-    """A saved JSON job resolves inputs against root and never creates output or sends requests."""
-    image = tmp_path / "reference.png"
-    image.write_bytes(b"image")
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    monkeypatch.chdir(elsewhere)
-    payload = job(parameters={"prompt": "A bird", "images": [image.name]})
-    response = service.post("/api/providers/gemini/jobs/validate", json=payload)
-    assert response.status_code == 200
-    assert response.json() == {"status": "valid", "app_id": MODEL}
-    assert not (tmp_path / "output").exists()
-    assert not (elsewhere / "output").exists()
+@pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.req("SP-GEVANNI-44")
+@pytest.mark.parametrize("operation", ["validate", "submit"])
+@pytest.mark.parametrize(
+    "case",
+    ["absolute", "relative", "symlink", "overridden", "overridden_group", "axis", "group"],
+)
+def test_standard_jobs_require_uploads_before_matrix_expansion(
+    tmp_path, monkeypatch, operation, case
+):
+    """Even a fully replaced local input blocks the whole job before any provider request."""
+    from server_fixtures import standard_app
+
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic")
+    source = tmp_path / "source.png"
+    source.write_bytes(b"source")
+    link = tmp_path / "alias.png"
+    link.symlink_to(source)
+    sent = []
+
+    def respond(request):
+        sent.append(request)
+        return httpx.Response(400)
+
+    with TestClient(standard_app(tmp_path, transport=httpx.MockTransport(respond))) as client:
+        ref = client.post(
+            "/api/uploads", files={"file": ("alternate.png", b"alternate", "image/png")}
+        ).json()["input"]
+        local = str(source) if case in {"absolute", "overridden"} else source.name
+        if case == "symlink":
+            local = link.name
+        payload = job(parameters={"prompt": "Bird", "images": [local]})
+        if case in {"overridden", "overridden_group", "axis", "group"}:
+            replacement = ref
+            if case in {"axis", "group"}:
+                payload["parameters"]["images"] = [ref]
+                replacement = local
+            if case in {"overridden_group", "group"}:
+                axis = {"fields": ["prompt", "images"], "value_set": [["Nest", [replacement]]]}
+            else:
+                axis = {"field": "images", "values": [[replacement]]}
+            if case == "axis":
+                axis["values"].insert(0, None)
+            payload["matrix_axes"] = {"mode": "cartesian", "axes": [axis]}
+
+        route = "/api/providers/gemini/jobs"
+        response = client.post(
+            f"{route}/validate" if operation == "validate" else route, json=payload
+        )
+        assert response.status_code == 422, response.text
+        error = response.json()["error"]
+        assert error["type"] == "job_validation"
+        issue = error["issues"][0]
+        expected = {
+            "axis": ["matrix_axes", "axes", 0, "values", 1, 0],
+            "group": ["matrix_axes", "axes", 0, "value_set", 0, 1, 0],
+        }
+        assert issue["location"] == expected.get(case, ["images", 0])
+        assert "POST /api/uploads" in issue["message"] and "input" in issue["message"]
+        assert local not in response.text
+        assert not (tmp_path / "output").exists()
+    assert sent == []
 
 
 @pytest.mark.req("SP-GEVANNI-65")
@@ -233,44 +138,12 @@ def test_invalid_jobs_report_library_validation_issues(service, payload, locatio
     assert location in [issue["location"] for issue in response.json()["error"]["issues"]]
 
 
-@pytest.mark.req("SP-GEVANNI-70")
-@pytest.mark.parametrize("kind", ["relative", "absolute", "symlink", "matrix"])
-def test_rejects_local_inputs_and_destinations_outside_root(service, tmp_path, kind):
-    """Root confines inputs, matrix replacements and outputs after resolving symlinks."""
-    outside = tmp_path.parent / f"{tmp_path.name}-outside"
-    outside.mkdir()
-    image = outside / "outside.png"
-    image.write_bytes(b"private")
-    payload = job()
-    if kind == "relative":
-        payload["parameters"]["images"] = [os.path.relpath(image, tmp_path)]
-    elif kind == "absolute":
-        payload["parameters"]["images"] = [str(image)]
-    elif kind == "symlink":
-        (tmp_path / "link.png").symlink_to(image)
-        payload["parameters"]["images"] = ["link.png"]
-    elif kind == "matrix":
-        (tmp_path / "inside.png").write_bytes(b"image")
-        payload["parameters"]["images"] = ["inside.png"]
-        payload["matrix_axes"] = {
-            "mode": "cartesian",
-            "axes": [{"field": "images", "values": [None, [str(image)]]}],
-        }
-    elif kind == "output":
-        payload["output_dir"] = str(outside / "new-output")
-    else:
-        (tmp_path / "output").symlink_to(outside, target_is_directory=True)
-    response = service.post("/api/providers/gemini/jobs/validate", json=payload)
-    assert response.status_code == 422
-    assert response.json()["error"]["type"] == "job_validation"
-    assert "root" in response.text
-    assert image.read_bytes() == b"private"
-
-
-@pytest.mark.req("SP-GEVANNI-70")
+@pytest.mark.req("SP-GEVANNI-187")
 @pytest.mark.parametrize("provider", ["fal", "topaz"])
-def test_string_input_paths_obey_root_including_nested_fal_media(service, tmp_path, provider):
-    """Topaz sources and fal nested inputs reject external files and accept public URLs."""
+def test_standard_inputs_accept_urls_and_reject_paths_including_nested_fal_media(
+    service, tmp_path, provider
+):
+    """Topaz sources and fal nested inputs reject paths and accept public URLs."""
     outside = tmp_path.parent / f"{tmp_path.name}-outside.mp4"
     outside.write_bytes(b"private video")
     if provider == "fal":
@@ -282,7 +155,7 @@ def test_string_input_paths_obey_root_including_nested_fal_media(service, tmp_pa
         payload = job(app_id="topaz/bloom-2", parameters={"source_path": str(outside)})
     response = service.post(f"/api/providers/{provider}/jobs/validate", json=payload)
     assert response.status_code == 422
-    assert "root" in response.text
+    assert "POST /api/uploads" in response.text
     if provider == "fal":
         payload["parameters"]["elements"][0]["video_url"] = "https://input.test/video.mp4"
     else:
@@ -310,8 +183,8 @@ def test_uploads_return_reusable_descriptors_and_preserve_file_bytes(service, tm
         assert ref["filename"] == filename
         assert ref["mime_type"] == mime
         assert response.json()["size_bytes"] == len(content)
-        with Store(tmp_path / "store").open(ref["digest"][7:]) as stored:
-            assert stored.read() == content
+        key = ref["cache_id"]
+        assert (tmp_path / "cache" / key / key).read_bytes() == content
         inputs.setdefault(field, []).append(ref)
     assert len(set(digests)) == 4
     response = service.post(
@@ -327,48 +200,19 @@ def test_upload_filename_cannot_choose_a_destination(service, tmp_path, filename
     response = service.post("/api/uploads", files={"file": (filename, b"upload", "image/png")})
     assert response.status_code == 201
     ref = response.json()["input"]
-    with Store(tmp_path / "store").open(ref["digest"][7:]) as stored:
-        assert stored.read() == b"upload"
+    key = ref["cache_id"]
+    assert (tmp_path / "cache" / key / key).read_bytes() == b"upload"
     assert not (tmp_path / "escaped.png").exists()
-
-
-@pytest.mark.req("SP-GEVANNI-70")
-@pytest.mark.parametrize(
-    "filename,mime", [("image.webp", "image/webp"), ("image.png", "image/png")]
-)
-def test_file_download_mime_is_independent_of_host_associations(
-    service, tmp_path, host_mime_types, filename, mime
-):
-    """Local image downloads return their portable MIME and original bytes on every host."""
-    (tmp_path / filename).write_bytes(b"original-file")
-    response = service.get(f"/api/files/{filename}")
-    assert response.status_code == 200
-    assert response.headers["content-type"] == mime
-    assert response.content == b"original-file"
-
-
-@pytest.mark.req("SP-GEVANNI-70")
-def test_file_download_refuses_symlinks_and_encoded_traversal(service, tmp_path):
-    """File delivery rejects escaped paths and missing files."""
-    outside = tmp_path.parent / f"{tmp_path.name}-private.txt"
-    outside.write_text("private", encoding="utf-8")
-    (tmp_path / "escape").symlink_to(outside)
-    assert service.get("/api/files/escape").status_code == 403
-    traversal = quote(f"../{outside.name}", safe="")
-    assert service.get(f"/api/files/{traversal}").status_code == 403
-    assert service.get(f"/api/files/{quote(str(outside), safe='')}").status_code == 403
-    assert service.get("/api/files/missing.png").status_code == 404
-    assert service.get("/api/files/.").status_code == 404
 
 
 @pytest.mark.req("SP-GEVANNI-74")
 def test_errors_and_success_json_never_echo_known_secrets(tmp_path, monkeypatch):
     """Body, query, multipart, model errors and successful upload paths redact known credentials."""
-    from gevanni.server import create_app
+    from server_fixtures import standard_app
 
     secret = 'synthetic-credential-"\\-value'
     monkeypatch.setenv("GEMINI_API_KEY", secret)
-    with TestClient(create_app(tmp_path)) as client:
+    with TestClient(standard_app(tmp_path)) as client:
         responses = [
             client.post("/api/providers/gemini/jobs/validate", json={secret: secret}),
             client.post("/api/providers/gemini/jobs/validate", json=[secret]),
@@ -403,39 +247,77 @@ def test_errors_and_success_json_never_echo_known_secrets(tmp_path, monkeypatch)
         assert "input" not in str(request_error)
 
 
-@pytest.mark.req("SP-GEVANNI-72")
-def test_lifespan_closes_the_sessions_transport(tmp_path, raw_response, monkeypatch):
-    """Exiting the HTTP app closes a provider client opened during its lifespan."""
-    from gevanni.server import create_app
+@pytest.mark.req("SP-GEVANNI-174")
+@pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.parametrize("operation", ["validate", "submit", "estimate"])
+@pytest.mark.parametrize("local", ["base", "axis"])
+def test_topaz_requires_uploaded_sources_before_contacting_provider(
+    tmp_path, monkeypatch, operation, local
+):
+    """Topaz jobs and estimates reject local source paths, including axis replacements."""
+    from PIL import Image
+    from server_fixtures import standard_app
 
-    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-test-key")
+    monkeypatch.setenv("TOPAZ_API_KEY", "synthetic")
+    source = tmp_path / "source.png"
+    Image.new("RGB", (4, 4)).save(source)
+    calls = []
 
-    class Transport(httpx.AsyncBaseTransport):
-        closed = False
+    def respond(request):
+        calls.append(request)
+        return httpx.Response(400)
 
-        async def handle_async_request(self, request):
-            return httpx.Response(200, json=raw_response("image_create"))
+    with TestClient(standard_app(tmp_path, transport=httpx.MockTransport(respond))) as client:
+        ref = client.post(
+            "/api/uploads", files={"file": (source.name, source.read_bytes(), "image/png")}
+        ).json()["input"]
+        payload = job(app_id="topaz/bloom-2", parameters={"source_path": source.name})
+        if local == "axis":
+            payload["parameters"]["source_path"] = ref
+            payload["matrix_axes"] = {
+                "mode": "cartesian",
+                "axes": [{"field": "source_path", "values": [str(source)]}],
+            }
+        suffix = "" if operation == "submit" else f"/{operation}"
+        response = client.post(f"/api/providers/topaz/jobs{suffix}", json=payload)
+        assert response.status_code == 422, response.text
+        assert "POST /api/uploads" in response.text
+        assert ("source_path" if local == "base" else "values") in response.text
+    assert calls == []
 
-        async def aclose(self):
-            self.closed = True
 
-    transport = Transport()
-    app = create_app(tmp_path, transport=transport)
-    with TestClient(app) as client:
-        session = app.state.sessions["gemini"]
-        result = client.portal.call(session.run, Job(app_id=MODEL, parameters={"prompt": "Bird"}))
-        assert result.status == "completed"
-        assert not transport.closed
-    assert transport.closed
+@pytest.mark.req("SP-GEVANNI-191")
+@pytest.mark.req("SP-GEVANNI-195")
+def test_embedded_application_can_resolve_its_own_local_inputs(tmp_path):
+    """Embedded operations choose the directory used for relative paths during validation."""
+    from contextlib import nullcontext
 
-
-@pytest.mark.req("SP-GEVANNI-70")
-def test_library_validation_keeps_inputs_outside_service_root(tmp_path):
-    """The REST restriction does not narrow ordinary library validation paths."""
-    image = tmp_path / "outside.png"
-    image.write_bytes(b"image")
-    payload = Job.from_mapping(
-        {"app_id": MODEL, "parameters": {"prompt": "Bird", "images": [str(image)]}},
-        base_dir=tmp_path / "unrelated",
+    from gevanni.server import (
+        JobService,
+        RestInputs,
+        create_app,
+        standard_authenticate,
+        standard_authorize,
     )
-    assert Session("gemini").validate(payload).status == "valid"
+
+    class LocalInputs:
+        def prepare_inputs(self, payload, *, principal):
+            return nullcontext(RestInputs(payload, base_dir=tmp_path))
+
+    async def receive(delivery):
+        pytest.fail("Validation should not produce results")
+
+    app = create_app(
+        job_service=JobService(result_sink=receive),
+        operations=LocalInputs(),
+        authenticate=standard_authenticate,
+        authorize=standard_authorize,
+    )
+    source = tmp_path / "local.png"
+    source.write_bytes(b"image")
+    payload = job(parameters={"prompt": "Bird", "images": [source.name]})
+    with TestClient(app) as client:
+        route = "/api/providers/gemini/jobs/validate"
+        assert client.post(route, json=payload).status_code == 200
+        payload["parameters"]["images"] = ["unknown.png"]
+        assert client.post(route, json=payload).status_code == 422

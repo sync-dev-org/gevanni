@@ -33,7 +33,7 @@ from gevanni.core.parameters import (
     TTSParameters,
 )
 from gevanni.core.providers._google import GeminiModel, GoogleInteractionsProvider, OmniFlash
-from gevanni.core.providers.base import Interaction
+from gevanni.core.providers.base import NO_VALUE, Interaction
 from gevanni.core.sse import json_events
 
 
@@ -48,8 +48,6 @@ class VertexAIConfig:
         project = (
             self.project if self.project is not None else os.environ.get("GOOGLE_CLOUD_PROJECT", "")
         )
-        if not project.strip():
-            raise ValueError("GOOGLE_CLOUD_PROJECT is required")
         location = (
             self.location
             if self.location is not None
@@ -161,9 +159,11 @@ class VertexAIProvider(GoogleInteractionsProvider):
     }
 
     def __init__(self, client: RestClient, *, config: VertexAIConfig | None = None) -> None:
-        config = (config or VertexAIConfig()).resolved()
-        super().__init__(client, config=config)
+        config = (config if config is not None else VertexAIConfig()).resolved()
         project, location = config.project, config.location
+        if not project:
+            raise ValueError("GOOGLE_CLOUD_PROJECT is required")
+        super().__init__(client, config=config)
         self._location = location
         self._location_path = (
             f"v1/projects/{quote(project, safe='')}/locations/{quote(location, safe='')}"
@@ -275,9 +275,11 @@ class VertexAIProvider(GoogleInteractionsProvider):
         if not isinstance(payload, dict):
             raise ValueError("Agent Platform response must be a generateContent object")
         media = []
+        has_value = False
         for candidate in payload.get("candidates", []):
             for part in candidate.get("content", {}).get("parts", []):
                 if "inlineData" not in part:
+                    has_value = has_value or bool(part)
                     continue
                 inline = part["inlineData"]
                 media.append(
@@ -290,6 +292,7 @@ class VertexAIProvider(GoogleInteractionsProvider):
             request_id=None,
             status="completed",
             media=tuple(media),
+            value=payload if has_value and not media else NO_VALUE,
             metadata={key: value for key, value in payload.items() if key != "candidates"},
         )
 
@@ -418,6 +421,7 @@ class VertexAIProvider(GoogleInteractionsProvider):
                 f"{quote(parameters.app_id, safe='')}:generateContent",
                 json=self._generate_content_body(parameters),
                 create=True,
+                generation=True,
             )
             return self._interpret_generate_content(response.json())
         if parameters.generation_api == "predict":
@@ -427,6 +431,7 @@ class VertexAIProvider(GoogleInteractionsProvider):
                 f"{quote(parameters.app_id, safe='')}:predict",
                 json=self._predict_body(parameters),
                 create=True,
+                generation=True,
             )
             return self._interpret_predict(response.json())
         if parameters.generation_api == "interactions_stream":
@@ -437,6 +442,7 @@ class VertexAIProvider(GoogleInteractionsProvider):
                 f"{self.interactions_path}?alt=sse",
                 json=self._music_body(parameters),
                 create=True,
+                generation=True,
             ) as response:
                 return await self._interpret_music_stream(response)
         return await super().create(job, parameters)
@@ -446,9 +452,13 @@ class VertexAIProvider(GoogleInteractionsProvider):
         return set()
 
     @classmethod
-    def credentials_configured(cls) -> bool:
-        if not BaseURL.environment_valid("GOOGLE_VERTEX_BASE_URL"):
+    def credentials_configured(cls, config: VertexAIConfig | None = None) -> bool:
+        try:
+            resolved = cls.resolve_config(config)
+        except ValueError:
             return False
+        if resolved.credentials is not None:
+            return True
         explicit = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "")
         return (bool(explicit) and Path(explicit).is_file()) or Path(
             _cloud_sdk.get_application_default_credentials_path()

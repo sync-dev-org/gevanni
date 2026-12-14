@@ -1,12 +1,10 @@
 import asyncio
 import hashlib
 import json
-from pathlib import Path
 
 import httpx
 import pytest
-from task_support import run_task
-from typer.testing import CliRunner
+from task_support import artifact_bytes, run_task
 
 from gevanni.core import (
     AcceptedInteractionError,
@@ -150,7 +148,7 @@ def test_representative_models_submit_poll_retrieve_and_save(
             assert result.metadata["metrics"] == {"inference_time": 1.2}
             artifact = result.artifacts[0]
             assert artifact.mime_type == mime
-            assert artifact.data == b"generated media"
+            assert await artifact_bytes(artifact) == b"generated media"
 
     asyncio.run(exercise())
     assert [r.method for r in requests] == ["POST", "GET", "GET", "GET", "GET"]
@@ -250,64 +248,6 @@ def test_result_failure_retains_the_accepted_reference_and_completed_state():
             assert error.cause.code == "content_policy_violation"
 
     asyncio.run(exercise())
-
-
-@pytest.mark.req("SP-GEVANNI-51")
-@pytest.mark.req("SP-GEVANNI-70")
-@pytest.mark.parametrize(
-    ("content_type", "filename", "data", "expected_mime", "suffix"),
-    [
-        ("audio/wav", "speech.wav", b"WAV", "audio/wav", ".wav"),
-        ("model/gltf-binary", "scene.glb", b"GLB", "model/gltf-binary", ".glb"),
-        ("application/octet-stream", "scene.glb", b"GLB", None, ".glb"),
-        (None, "scene.glb", b"GLB", None, ".glb"),
-    ],
-)
-def test_outputs_keep_provider_mime_and_download_and_export_extensions(
-    tmp_path, monkeypatch, create_cli, content_type, filename, data, expected_mime, suffix
-):
-    """fal outputs retain specific MIME types and use the media format for delivery filenames."""
-    file = {"url": "https://cdn.test/download", "file_name": filename}
-    if content_type is not None:
-        file["content_type"] = content_type
-
-    def respond(request):
-        if request.url.host == "cdn.test":
-            return httpx.Response(200, content=data)
-        if request.url.path.endswith("/status"):
-            return httpx.Response(200, json={"status": "COMPLETED"})
-        return httpx.Response(200, json={"outputs": {"media": file}})
-
-    async def exercise():
-        async with Session(
-            "fal", config=FalConfig(api_key="test-key"), transport=httpx.MockTransport(respond)
-        ) as session:
-            result = await session.fetch(InteractionReference("stored", model=TEXT))
-            artifact = result.artifacts[0]
-            assert artifact.mime_type == expected_mime
-            assert artifact.extension_hint == suffix
-            assert artifact.data == data
-
-    asyncio.run(exercise())
-
-    monkeypatch.setenv("FAL_KEY", "test-key")
-    cli = create_cli(transport=httpx.MockTransport(respond))
-    identifier = create_cli.recover("fal", {"app_id": TEXT, "parameters": {}}, "stored")
-    fetched = CliRunner().invoke(cli, ["fal", "fetch", "--job-id", identifier])
-    assert fetched.exit_code == 0, fetched.output
-    artifact = json.loads(fetched.stdout)["tasks"][0]["artifacts"][0]
-    assert artifact["mime_type"] == expected_mime
-    assert artifact["filename"].endswith(suffix)
-    delivered = create_cli.service().client.get(artifact["url"])
-    assert delivered.headers["content-type"] == (expected_mime or "application/octet-stream")
-    assert artifact["filename"] in delivered.headers["content-disposition"]
-    assert delivered.content == data
-    exported = CliRunner().invoke(
-        cli, ["fal", "export", "--job-id", identifier, "--directory", "exported"]
-    )
-    assert exported.exit_code == 0, exported.output
-    exported_path = tmp_path / "exported" / identifier / f"1-1{suffix}"
-    assert exported_path.read_bytes() == data
 
 
 @pytest.mark.req("SP-GEVANNI-38")
@@ -449,7 +389,7 @@ def test_local_job_input_uses_a_cdn_token_and_submits_the_uploaded_url(tmp_path)
             )
             result = await run_task(session, job)
             assert result.status == "completed"
-            assert result.artifacts[0].data == b"PNG"
+            assert await artifact_bytes(result.artifacts[0]) == b"PNG"
 
     asyncio.run(exercise())
     assert [request.method for request in requests] == ["POST", "POST", "POST", "GET"]
@@ -605,115 +545,6 @@ def test_cdn_failures_fall_back_once_and_retry_only_the_presigned_put(tmp_path, 
     asyncio.run(exercise())
     assert [request.method for request in requests] == ["POST", "POST", "POST", "PUT", "PUT"]
     assert sleeps == [2.0]
-
-
-@pytest.mark.req("SP-GEVANNI-100")
-@pytest.mark.req("SP-GEVANNI-6")
-@pytest.mark.req("SP-GEVANNI-26")
-@pytest.mark.req("SP-GEVANNI-52")
-@pytest.mark.req("SP-GEVANNI-53")
-@pytest.mark.parametrize("interface", ["library", "cli"])
-def test_both_upload_failures_are_readable_and_redact_keys_and_cdn_tokens(
-    tmp_path, monkeypatch, interface, create_cli
-):
-    """Both failed backends remain visible without credentials or repeated creation requests."""
-    path = tmp_path / "sample.png"
-    path.write_bytes(b"PNG")
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        if request.url.path == "/storage/auth/token":
-            return httpx.Response(
-                200,
-                json={
-                    "token": "synthetic-cdn-token",
-                    "token_type": "Bearer",
-                    "base_url": "https://multipart.test",
-                    "expires_at": "9999-01-01T00:00:00+00:00",
-                },
-            )
-        if request.url.host == "v3.fal.media":
-            return httpx.Response(503, json={"detail": "CDN busy synthetic-cdn-token"})
-        assert request.url.path == "/storage/upload/initiate"
-        return httpx.Response(
-            400,
-            json={"detail": "Invalid storage type test-key", "type": "invalid_storage"},
-            headers={"X-Fal-Request-Id": "fallback-request"},
-        )
-
-    async def exercise():
-        async with Session(
-            "fal", config=FalConfig(api_key="test-key"), transport=httpx.MockTransport(respond)
-        ) as session:
-            with pytest.raises(APIError) as caught:
-                await run_task(
-                    session,
-                    Job(app_id=EDIT, parameters={"prompt": "Edit", "image_urls": [str(path)]}),
-                )
-            assert caught.value.status_code == 400
-            assert caught.value.code == "invalid_storage"
-            assert caught.value.request_id == "fallback-request"
-            assert caught.value.retryable is False
-            return caught.value.message
-
-    if interface == "library":
-        message = asyncio.run(exercise())
-    else:
-        monkeypatch.setenv("FAL_KEY", "test-key")
-        outcome = CliRunner().invoke(
-            create_cli(transport=httpx.MockTransport(respond)), ["fal", "upload", str(path)]
-        )
-        assert outcome.exit_code == 1
-        assert outcome.stdout == ""
-        message = outcome.stderr
-    assert "fal_v3" in message
-    assert "CDN busy" in message
-    assert "Invalid storage type" in message
-    assert "test-key" not in message
-    assert "synthetic-cdn-token" not in message
-    assert "[REDACTED]" in message
-    assert [request.method for request in requests] == ["POST", "POST", "POST"]
-
-
-@pytest.mark.req("SP-GEVANNI-100")
-@pytest.mark.req("SP-GEVANNI-6")
-@pytest.mark.req("SP-GEVANNI-52")
-def test_upload_cli_redacts_temporary_tokens_when_multipart_fails(
-    tmp_path, monkeypatch, create_cli
-):
-    """Multipart failures on the CLI redact temporary tokens acquired after the command starts."""
-    monkeypatch.setenv("FAL_KEY", "test-key")
-    path = tmp_path / "large.bin"
-    with path.open("wb") as file:
-        file.truncate(100 * 1024 * 1024 + 1)
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        if request.url.path == "/storage/auth/token":
-            return httpx.Response(
-                200,
-                json={
-                    "token": "synthetic-cdn-token",
-                    "token_type": "Bearer",
-                    "base_url": "https://multipart.test",
-                    "expires_at": "9999-01-01T00:00:00+00:00",
-                },
-            )
-        assert str(request.url) == "https://multipart.test/files/upload/multipart"
-        return httpx.Response(503, json={"detail": "Unavailable synthetic-cdn-token test-key"})
-
-    outcome = CliRunner().invoke(
-        create_cli(transport=httpx.MockTransport(respond)), ["fal", "upload", str(path)]
-    )
-    assert outcome.exit_code == 1
-    assert outcome.stdout == ""
-    assert "Unavailable" in outcome.stderr
-    assert "test-key" not in outcome.stderr
-    assert "synthetic-cdn-token" not in outcome.stderr
-    assert "[REDACTED]" in outcome.stderr
-    assert len(requests) == 2
 
 
 @pytest.mark.req("SP-GEVANNI-6")
@@ -986,79 +817,6 @@ def test_validation_and_api_failures_redact_explicit_and_environment_keys(monkey
     asyncio.run(exercise())
 
 
-@pytest.mark.req("SP-GEVANNI-100")
-@pytest.mark.req("SP-GEVANNI-23")
-@pytest.mark.req("SP-GEVANNI-26")
-def test_upload_cli_continues_after_a_failed_file_and_prints_successful_tsv(
-    tmp_path, monkeypatch, create_cli
-):
-    """Upload returns URLs for successful files while reporting individual failures and exit 1."""
-    monkeypatch.setenv("FAL_KEY", "test-key")
-    good = tmp_path / "sample.png"
-    good.write_bytes(b"PNG")
-    missing = tmp_path / "missing.png"
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        if request.url.path == "/storage/auth/token":
-            assert request.headers["Authorization"] == "Key test-key"
-            return httpx.Response(
-                200,
-                json={
-                    "token": "cdn-token",
-                    "token_type": "Bearer",
-                    "base_url": "https://multipart.test",
-                    "expires_at": "9999-01-01T00:00:00+00:00",
-                },
-            )
-        assert str(request.url) == "https://v3.fal.media/files/upload"
-        assert request.method == "POST"
-        assert request.headers["Authorization"] == "Bearer cdn-token"
-        assert request.headers["Content-Type"] == "image/png"
-        assert request.headers["X-Fal-File-Name"] == good.name
-        assert request.content == b"PNG"
-        return httpx.Response(200, json={"access_url": "https://cdn.test/a.png"})
-
-    result = CliRunner().invoke(
-        create_cli(transport=httpx.MockTransport(respond)),
-        ["fal", "upload", str(missing), str(good)],
-    )
-    assert result.exit_code == 1, result.output
-    assert result.stdout == f"{good}\thttps://cdn.test/a.png\n"
-    assert str(missing) in result.stderr
-    assert "test-key" not in result.output
-    assert len(requests) == 2
-
-
-@pytest.mark.req("SP-GEVANNI-23")
-@pytest.mark.req("SP-GEVANNI-47")
-def test_cli_fetch_and_cancel_route_from_a_job_without_generation_parameters(
-    tmp_path, monkeypatch, create_cli
-):
-    """Recovery commands read only the retained model and do not require the original inputs."""
-    monkeypatch.setenv("FAL_KEY", "test-key")
-    job = tmp_path / "job.json"
-    job.write_text(json.dumps({"app_id": TEXT}), encoding="utf-8")
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        assert request.url.path.startswith("/alibaba/qwen-image-3/requests/stored/")
-        return httpx.Response(200, json={"status": "IN_QUEUE" if request.method == "GET" else "OK"})
-
-    app = create_cli(transport=httpx.MockTransport(respond))
-    for command in ("fetch", "cancel"):
-        outcome = CliRunner().invoke(
-            app, ["fal", command, "--job-id", create_cli.recover("fal", job, "stored")]
-        )
-        assert outcome.exit_code == (0 if command == "fetch" else 2), outcome.output
-        payload = json.loads(outcome.stdout)
-        assert payload["tasks"][0]["provider_result"]["request_id"] == "stored"
-        assert payload["tasks"][0]["provider_result"]["status"] == "in_progress"
-    assert [r.method for r in requests] == ["GET", "PUT", "GET"]
-
-
 @pytest.mark.req("SP-GEVANNI-2")
 def test_sync_mode_output_decodes_inline_media_without_a_download():
     """Qwen's synchronous-media option can return data URIs inside the queue result."""
@@ -1078,9 +836,9 @@ def test_sync_mode_output_decodes_inline_media_without_a_download():
             "fal", config=FalConfig(api_key="test-key"), transport=httpx.MockTransport(respond)
         ) as session:
             result = await session.fetch(InteractionReference("stored", model=TEXT))
-            assert [(item.mime_type, item.data) for item in result.artifacts] == [
-                ("image/png", b"PNG")
-            ]
+            [artifact] = result.artifacts
+            assert artifact.mime_type == "image/png"
+            assert await artifact_bytes(artifact) == b"PNG"
 
     asyncio.run(exercise())
     assert len(requests) == 2
@@ -1111,65 +869,6 @@ def test_invalid_acceptance_status_keeps_the_new_request_reference():
             assert caught.value.reference.status_url == "https://queue.fal.run/retained/status"
 
     asyncio.run(exercise())
-
-
-@pytest.mark.req("SP-GEVANNI-51")
-def test_generic_binary_mime_with_parameters_preserves_the_output_suffix(
-    tmp_path, monkeypatch, create_cli
-):
-    """MIME parameters do not make a generic binary response lose its useful file extension."""
-
-    def respond(request):
-        if request.url.host == "cdn.test":
-            return httpx.Response(200, content=b"GLB")
-        if request.url.path.endswith("/status"):
-            return httpx.Response(200, json={"status": "COMPLETED"})
-        return httpx.Response(
-            200,
-            json={
-                "mesh": {
-                    "url": "https://cdn.test/mesh.glb",
-                    "content_type": "application/octet-stream; charset=binary",
-                }
-            },
-        )
-
-    async def exercise():
-        async with Session(
-            "fal", config=FalConfig(api_key="test-key"), transport=httpx.MockTransport(respond)
-        ) as session:
-            await session.fetch(InteractionReference("stored", model=TEXT))
-
-    asyncio.run(exercise())
-
-    monkeypatch.setenv("FAL_KEY", "test-key")
-    cli = create_cli(transport=httpx.MockTransport(respond))
-    identifier = create_cli.recover("fal", {"app_id": TEXT, "parameters": {}}, "stored")
-    fetched = CliRunner().invoke(cli, ["fal", "fetch", "--job-id", identifier])
-    assert fetched.exit_code == 0, fetched.output
-    artifact = json.loads(fetched.stdout)["tasks"][0]["artifacts"][0]
-    assert artifact["filename"].endswith(".glb")
-    assert create_cli.service().client.get(artifact["url"]).content == b"GLB"
-
-
-@pytest.mark.req("SP-GEVANNI-100")
-@pytest.mark.req("SP-GEVANNI-2")
-@pytest.mark.req("SP-GEVANNI-6")
-@pytest.mark.req("SP-GEVANNI-23")
-@pytest.mark.parametrize("name", ["qwen-text", "qwen-edit", "kling-video"])
-def test_example_jobs_validate_without_credentials_or_network(monkeypatch, name, create_cli):
-    """The service validates the image and video examples without loading a provider API key."""
-    monkeypatch.delenv("FAL_KEY", raising=False)
-
-    def respond(request):
-        raise AssertionError("Validation must not access the API")
-
-    path = Path(__file__).parent / "fixtures" / "fal" / f"{name}.json"
-    result = CliRunner().invoke(
-        create_cli(transport=httpx.MockTransport(respond)), ["fal", "validate", "-c", str(path)]
-    )
-    assert result.exit_code == 0, result.output
-    assert "valid:" in result.stdout
 
 
 @pytest.mark.req("SP-GEVANNI-39")
@@ -1369,3 +1068,69 @@ def test_unconfirmed_cancellation_with_invalid_json_retains_the_http_failure(ope
             assert error.cause.code is None
 
     asyncio.run(exercise())
+
+
+def failing_upload(tmp_path):
+    """Both upload endpoints report a failure and echo synthetic credentials."""
+    path = tmp_path / "sample.png"
+    path.write_bytes(b"PNG")
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        if request.url.path == "/storage/auth/token":
+            return httpx.Response(
+                200,
+                json={
+                    "token": "synthetic-cdn-token",
+                    "token_type": "Bearer",
+                    "base_url": "https://multipart.test",
+                    "expires_at": "9999-01-01T00:00:00+00:00",
+                },
+            )
+        if request.url.host == "v3.fal.media":
+            return httpx.Response(503, json={"detail": "CDN busy synthetic-cdn-token"})
+        assert request.url.path == "/storage/upload/initiate"
+        return httpx.Response(
+            400,
+            json={"detail": "Invalid storage type test-key", "type": "invalid_storage"},
+            headers={"X-Fal-Request-Id": "fallback-request"},
+        )
+
+    return path, requests, httpx.MockTransport(respond)
+
+
+def assert_upload_failures(message, requests):
+    assert "fal_v3" in message
+    assert "CDN busy" in message
+    assert "Invalid storage type" in message
+    assert "test-key" not in message
+    assert "synthetic-cdn-token" not in message
+    assert "[REDACTED]" in message
+    assert [request.method for request in requests] == ["POST", "POST", "POST"]
+
+
+@pytest.mark.req("SP-GEVANNI-6")
+@pytest.mark.req("SP-GEVANNI-26")
+@pytest.mark.req("SP-GEVANNI-52")
+@pytest.mark.req("SP-GEVANNI-53")
+def test_library_reports_both_upload_failures_without_credentials(tmp_path):
+    """The library reports the fallback failure with the request ID and hides both keys."""
+    path, requests, transport = failing_upload(tmp_path)
+
+    async def exercise():
+        async with Session(
+            "fal", config=FalConfig(api_key="test-key"), transport=transport
+        ) as session:
+            with pytest.raises(APIError) as caught:
+                await run_task(
+                    session,
+                    Job(app_id=EDIT, parameters={"prompt": "Edit", "image_urls": [str(path)]}),
+                )
+            assert caught.value.status_code == 400
+            assert caught.value.code == "invalid_storage"
+            assert caught.value.request_id == "fallback-request"
+            assert caught.value.retryable is False
+            return caught.value.message
+
+    assert_upload_failures(asyncio.run(exercise()), requests)

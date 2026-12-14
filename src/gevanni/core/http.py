@@ -8,7 +8,8 @@ import re
 import ssl
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC
 from email.utils import parsedate_to_datetime
@@ -22,6 +23,35 @@ import truststore
 from gevanni.core.errors import HTTPErrorDetails, _HTTPStatusError, default_error_parser
 
 
+class _GenerationStopped(BaseException):
+    """Return to the runner through provider upload retries and error translation."""
+
+
+@dataclass
+class _Submission:
+    stop: asyncio.Event
+    started: bool = False
+
+    def before_request(self, *, generation: bool) -> None:
+        if not self.started:
+            if self.stop.is_set():
+                raise _GenerationStopped
+            self.started = generation
+
+
+_submission: ContextVar[_Submission | None] = ContextVar("generation_submission", default=None)
+
+
+@contextmanager
+def generation_submission(stop: asyncio.Event | None):
+    # Core sessions may execute more than one generation concurrently.
+    token = _submission.set(_Submission(stop) if stop is not None else None)
+    try:
+        yield
+    finally:
+        _submission.reset(token)
+
+
 class BaseURL(str):
     """A provider base URL retaining the environment variable whose scheme was inferred."""
 
@@ -32,13 +62,10 @@ class BaseURL(str):
 
     @classmethod
     def from_env(cls, name: str, default: str = "", *, override: str | None = None) -> Self:
-        # Explicit caller settings keep their existing semantics. Preserve provenance
-        # when an already resolved config is resolved again by an adapter.
+        # Preserve provenance when an already resolved setting is passed to another operation.
         value = override if override is not None else os.environ.get(name, default)
         if isinstance(value, cls):
             return value
-        if override is not None:
-            return cls(value)
         fix = f"Set {name} to an http:// or https:// URL with a host."
         if not value.strip():
             raise ValueError(f"{name} is required. {fix}")
@@ -65,17 +92,6 @@ class BaseURL(str):
             raise ValueError(f"{name} must be a valid HTTP or HTTPS URL. {fix}") from None
         return cls(url, name if inferred else None)
 
-    @classmethod
-    def environment_valid(cls, *names: str) -> bool:
-        """Validate present endpoint variables without credentials, file I/O or requests."""
-        try:
-            for name in names:
-                if name in os.environ:
-                    cls.from_env(name)
-        except ValueError:
-            return False
-        return True
-
     def with_host_prefix(self, prefix: str) -> Self:
         url = httpx.URL(self)
         return type(self)(str(url.copy_with(host=prefix + url.host)), self.inferred_scheme_variable)
@@ -97,6 +113,93 @@ class RetryPolicy:
             or self.jitter < 0
         ):
             raise ValueError("Retry attempts and deadline must be positive; delays nonnegative")
+
+
+@dataclass
+class _DownloadBudget:
+    deadline: float
+    remaining: int
+
+
+def _strong_etag(headers: httpx.Headers) -> bytes | None:
+    # RFC 9110 §8.8.3: a comma can be part of the opaque tag. Check field lines
+    # before HTTPX joins them, and preserve the original octets for If-Range.
+    tags = [v.strip(b" \t") for k, v in headers.raw if k.lower() == b"etag"]
+    if len(tags) == 1 and re.fullmatch(rb'"[\x21\x23-\x7e\x80-\xff]*"', tags[0]):
+        return tags[0]
+    return None
+
+
+@dataclass
+class _Download:
+    """The representation and prefix already delivered during one artifact read."""
+
+    url: str
+    sent: int = 0
+    size: int | None = None
+    etag: bytes | None = None
+
+    def request_headers(self) -> dict[bytes, bytes] | None:
+        headers = {b"Accept-Encoding": b"identity"}
+        if self.sent:
+            if self.etag is None or (self.size is not None and self.sent >= self.size):
+                return None
+            headers[b"Range"] = f"bytes={self.sent}-".encode("ascii")
+            headers[b"If-Range"] = self.etag
+        return headers
+
+    def accept(self, response: httpx.Response) -> Self:
+        """Check the response before reading any of its body (RFC 9110 §15.3.7.3)."""
+        headers = response.headers
+        url = str(response.url)
+        identity = headers.get("Content-Encoding", "identity").strip(" \t").lower() == "identity"
+        etag = _strong_etag(headers) if identity else None
+        length = headers.get("Content-Length", "").strip(" \t")
+        try:
+            count = int(length) if identity and length.isascii() and length.isdecimal() else None
+        except ValueError:
+            raise httpx.ReadError("Invalid artifact length", request=response.request) from None
+
+        if not self.sent and response.status_code == 200:
+            # Before delivery even the length and tag may change on a full retry.
+            return type(self)(url, size=count, etag=etag)
+
+        if (
+            self.sent
+            and response.status_code == 206
+            and url == self.url
+            and etag is not None
+            and etag == self.etag
+            and not any(
+                value.partition(";")[0].strip().lower() == "multipart/byteranges"
+                for value in headers.get_list("Content-Type")
+            )
+        ):
+            first, last, size = _content_range(response)
+            if (
+                first == self.sent < size == last + 1
+                and self.size in (None, size)
+                and ("Content-Length" not in headers or count == size - first)
+            ):
+                return type(self)(url, self.sent, size, etag)
+        raise httpx.ReadError("Unexpected artifact response", request=response.request)
+
+
+def _content_range(response: httpx.Response) -> tuple[int, int, int]:
+    # A second field joins with a comma and cannot match the single byte range.
+    bounds = re.fullmatch(
+        r"bytes ([0-9]+)-([0-9]+)/([0-9]+)",
+        response.headers.get("Content-Range", "").strip(" \t"),
+        re.IGNORECASE | re.ASCII,
+    )
+    if bounds:
+        try:
+            first, last, size = map(int, bounds.groups())
+            return first, last, size
+        except ValueError:
+            # A decimal field may exceed Python's integer conversion limit.
+            pass
+    raise httpx.ReadError("Invalid artifact range", request=response.request)
 
 
 class RestClient:
@@ -172,6 +275,32 @@ class RestClient:
                 return 0.0
         return max(0.0, seconds) if math.isfinite(seconds) else 0.0
 
+    def _retry_delay(self, error: Exception, attempt: int) -> float:
+        lower_bound = self._retry_policy.delay * 2**attempt
+        if isinstance(error, _HTTPStatusError):
+            lower_bound = max(lower_bound, self._retry_after(error.response))
+            retry_after = error.details.retry_after
+            if retry_after is not None and math.isfinite(retry_after):
+                lower_bound = max(lower_bound, retry_after)
+        return lower_bound + self._random() * self._retry_policy.jitter
+
+    async def _wait_for_retry(
+        self,
+        failure: Exception,
+        deadline: float,
+        *,
+        budget: _DownloadBudget | None,
+        attempt: int = 0,
+    ) -> None:
+        if budget is not None:
+            if not budget.remaining:
+                raise failure
+            attempt = self._retry_policy.attempts - budget.remaining - 1
+        delay = self._retry_delay(failure, attempt)
+        if delay >= deadline - self._clock():
+            raise failure
+        await self._sleep(delay)
+
     async def _send_with_retries(
         self,
         template: httpx.Request,
@@ -180,12 +309,18 @@ class RestClient:
         authenticated: bool,
         streaming: bool,
         deadline: float,
+        budget: _DownloadBudget | None,
+        generation: bool,
     ) -> httpx.Response:
         attempts = self._retry_policy.attempts if retry else 1
         for attempt in range(attempts):
             remaining = deadline - self._clock()
             if remaining <= 0:
                 raise httpx.TimeoutException("HTTP request deadline exceeded", request=template)
+            if budget is not None:
+                if budget.remaining == 0:
+                    raise httpx.RequestError("Artifact request limit exceeded", request=template)
+                budget.remaining -= 1
             request = httpx.Request(
                 template.method,
                 template.url,
@@ -201,8 +336,9 @@ class RestClient:
                     injected.add(name.lower())
             failure = None
             response = None
-            lower_bound = self._retry_policy.delay * 2**attempt
             try:
+                if submission := _submission.get():
+                    submission.before_request(generation=generation)
                 response = await self._client.send(
                     request, stream=streaming, follow_redirects=False
                 )
@@ -225,9 +361,6 @@ class RestClient:
                 failure = _HTTPStatusError(response, details)
                 if not details.retryable:
                     raise failure
-                lower_bound = max(lower_bound, self._retry_after(response))
-                if details.retry_after is not None and math.isfinite(details.retry_after):
-                    lower_bound = max(lower_bound, details.retry_after)
             except httpx.TransportError as error:
                 failure = error
             finally:
@@ -235,10 +368,7 @@ class RestClient:
                     await response.aclose()
             if attempt + 1 == attempts:
                 raise failure
-            delay = lower_bound + self._random() * self._retry_policy.jitter
-            if delay >= deadline - self._clock():
-                raise failure
-            await self._sleep(delay)
+            await self._wait_for_retry(failure, deadline, budget=budget, attempt=attempt)
         raise AssertionError("Unreachable retry state")
 
     @asynccontextmanager
@@ -251,9 +381,11 @@ class RestClient:
         retry: bool,
         authenticated: bool,
         create: bool,
+        generation: bool = False,
+        budget: _DownloadBudget | None = None,
         **kwargs: Any,
     ) -> AsyncIterator[httpx.Response]:
-        deadline = self._clock() + self._retry_policy.deadline
+        deadline = budget.deadline if budget else self._clock() + self._retry_policy.deadline
         response = None
         request = self._client.build_request(method, path, **kwargs)
         can_create_retry = create and self._idempotency_header is not None
@@ -261,7 +393,7 @@ class RestClient:
             request.headers[self._idempotency_header] = str(uuid4())
         # Encode once, including the multipart boundary and file contents. Retries
         # replay these bytes rather than consuming an input file a second time.
-        timeout = asyncio.timeout(self._retry_policy.deadline)
+        timeout = asyncio.timeout(max(0, deadline - self._clock()))
         try:
             async with timeout:
                 await request.aread()
@@ -278,6 +410,8 @@ class RestClient:
                         authenticated=authenticated,
                         streaming=streaming,
                         deadline=deadline,
+                        budget=budget,
+                        generation=generation,
                     )
                     response.history = list(history)
                     if response.next_request is None:
@@ -303,6 +437,9 @@ class RestClient:
                     request = next_request
                     await request.aread()
                     await response.aclose()
+                if budget is not None:
+                    # The download times individual reads. A yielded chunk belongs to the caller.
+                    timeout.reschedule(None)
                 yield response
         except (httpx.ConnectError, httpx.ConnectTimeout) as error:
             if self._inferred_scheme_variable and self._provider_origin(request.url):
@@ -336,6 +473,7 @@ class RestClient:
         retry: bool = False,
         authenticated: bool = True,
         create: bool = False,
+        generation: bool = False,
     ) -> httpx.Response:
         async with self._response(
             method,
@@ -350,6 +488,7 @@ class RestClient:
             retry=retry,
             authenticated=authenticated,
             create=create,
+            generation=generation,
         ) as response:
             return response
 
@@ -368,6 +507,7 @@ class RestClient:
         retry: bool = False,
         authenticated: bool = True,
         create: bool = False,
+        generation: bool = False,
     ) -> AsyncIterator[httpx.Response]:
         """Retry before yielding a response; never restart a consumed stream."""
         async with self._response(
@@ -383,9 +523,76 @@ class RestClient:
             retry=retry,
             authenticated=authenticated,
             create=create,
+            generation=generation,
         ) as response:
             yield response
 
-    async def download(self, url: str) -> bytes:
-        response = await self.request("GET", url, retry=True, authenticated=False)
-        return response.content
+    async def _read_chunk(
+        self, chunks: AsyncIterator[bytes], response: httpx.Response, deadline: float
+    ) -> bytes | None:
+        remaining = deadline - self._clock()
+        try:
+            if remaining <= 0:
+                raise TimeoutError
+            async with asyncio.timeout(remaining):
+                return await anext(chunks, None)
+        except TimeoutError:
+            raise httpx.ReadTimeout(
+                "Artifact read deadline exceeded", request=response.request
+            ) from None
+
+    async def download_chunks(
+        self, url: str, *, authenticated: bool = False
+    ) -> AsyncIterator[bytes]:
+        """Read one output, resuming a partial body only with a matching strong validator."""
+        download = _Download(url)
+        headers = download.request_headers()
+        budget = _DownloadBudget(
+            self._clock() + self._retry_policy.deadline, self._retry_policy.attempts
+        )
+        while True:
+            async with self._response(
+                "GET",
+                download.url,
+                headers=headers,
+                streaming=True,
+                retry=True,
+                authenticated=authenticated,
+                create=False,
+                budget=budget,
+            ) as response:
+                download = download.accept(response)
+                chunks = response.aiter_bytes()
+                while True:
+                    try:
+                        chunk = await self._read_chunk(chunks, response, budget.deadline)
+                        if chunk is None:
+                            if download.size in (None, download.sent):
+                                return
+                            raise httpx.ReadError(
+                                "Incomplete artifact response", request=response.request
+                            )
+                        end = download.sent + len(chunk)
+                        # A declared range does not frame the body. Verify EOF before
+                        # handing over the last chunk, while we can still retry it.
+                        final = end == download.size
+                        if final:
+                            excess = (
+                                await self._read_chunk(chunks, response, budget.deadline)
+                                is not None
+                            )
+                        else:
+                            excess = download.size is not None and end > download.size
+                    except httpx.TransportError as error:
+                        headers = download.request_headers()
+                        if headers is None:
+                            raise
+                        failure = error
+                        break
+                    if excess:
+                        raise httpx.ReadError("Excess artifact data", request=response.request)
+                    download.sent = end
+                    yield chunk
+                    if final:
+                        return
+            await self._wait_for_retry(failure, budget.deadline, budget=budget)

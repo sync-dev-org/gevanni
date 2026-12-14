@@ -2,42 +2,44 @@
 
 import asyncio
 from collections.abc import Iterable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Self
 
 import httpx
-from digestore import Store
 
 from gevanni.core.errors import public_error, validation_error
 from gevanni.core.events import GenerationObserver
 from gevanni.core.http import RestClient
+from gevanni.core.inputs import InputResolver
 from gevanni.core.jobs import Job, parameter_secrets
 from gevanni.core.models import Model
 from gevanni.core.providers.base import Provider
 from gevanni.core.redaction import redact
-from gevanni.core.registry import default_registry
+from gevanni.core.registry import provider_type, resolve_provider_config
 from gevanni.core.results import InteractionReference, Result, ValidationResult, redact_value
 from gevanni.core.runner import Runner
 
 
 class Session:
+    """Run provider operations with caller-owned inputs and resolved provider settings.
+
+    Pass an input resolver to map each persistent input descriptor to a readable InputFile.
+    The caller is responsible for keeping any paths supplied directly or by the resolver valid.
+    """
+
     def __init__(
         self,
         provider: str | type[Provider],
         *,
         config: Any = None,
-        store: Store | None = None,
+        input_resolver: InputResolver | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         poll_interval: float | None = None,
         poll_timeout: float | None = None,
     ) -> None:
-        if isinstance(provider, str):
-            providers = {item.name: item for item in default_registry().all()}
-            if provider not in providers:
-                raise ValueError(f"Unknown provider: {provider}")
-            provider = providers[provider]
-        self._provider_type = provider
-        self._store = store
+        self._provider_type = provider_type(provider)
+        self._input_resolver = input_resolver
         self._config = config
         self._transport = transport
         self._poll_interval = poll_interval
@@ -48,8 +50,8 @@ class Session:
         self._setup_lock = asyncio.Lock()
         self._active = False
         self._secrets: set[str] = set()
-        self.register_secrets(provider.known_secrets())
-        self.register_secrets(provider.config_secrets(config))
+        self.register_secrets(self._provider_type.known_secrets())
+        self.register_secrets(self._provider_type.config_secrets(config))
 
     def register_secrets(self, values: Iterable[str]) -> None:
         """Register known credentials for every provider result, notice and exception."""
@@ -80,7 +82,7 @@ class Session:
             if self._runner is not None:
                 return self._runner
             provider_type = self._provider_type
-            config = provider_type.resolve_config(self._config)
+            config = resolve_provider_config(provider_type, self._config)
             self.register_secrets(provider_type.config_secrets(config))
             if config is not None:
                 base_url = config.base_url
@@ -108,7 +110,6 @@ class Session:
                 provider,
                 poll_interval=self._poll_interval,
                 poll_timeout=self._poll_timeout,
-                store=self._store,
             )
             return self._runner
 
@@ -128,7 +129,7 @@ class Session:
 
     def validate(self, job: Job) -> ValidationResult:
         try:
-            self._provider_type.validate(job, store=self._store)
+            self._provider_type.validate(job, input_resolver=self._input_resolver)
             return ValidationResult(app_id=job.app_id)
         except ValueError as error:
             raise validation_error(error, self.secrets) from None
@@ -146,11 +147,25 @@ class Session:
         try:
             try:
                 if parameters is None:
-                    parameters = self._provider_type.validate(job, store=self._store)
+                    parameters = self._provider_type.validate(
+                        job, input_resolver=self._input_resolver
+                    )
                 elif not isinstance(parameters, self._provider_type.model_for(job.app_id)):
                     raise ValueError("Parameters do not match the job's provider model")
                 self.register_secrets(parameter_secrets(parameters))
-                prepared = await asyncio.to_thread(self._provider_type.prepare_estimate, parameters)
+                preparation = asyncio.create_task(
+                    asyncio.to_thread(self._provider_type.prepare_estimate, parameters)
+                )
+                try:
+                    prepared = await asyncio.shield(preparation)
+                except asyncio.CancelledError:
+                    # Cancelling the wait must never release the caller's path mid-read.
+                    while not preparation.done():
+                        with suppress(asyncio.CancelledError):
+                            await asyncio.wait({preparation})
+                    if not preparation.cancelled():
+                        preparation.exception()  # Keep the original cancellation.
+                    raise
             except ValueError as error:
                 raise validation_error(error, self.secrets) from None
             runner = await self._get_runner()
@@ -172,18 +187,22 @@ class Session:
         *,
         parameters: Model | None = None,
         on_event: GenerationObserver | None = None,
+        stop: asyncio.Event | None = None,
     ) -> Result:
+        """Run one generation. Stop is observed until the first generation request begins."""
         try:
             try:
                 if parameters is None:
-                    parameters = self._provider_type.validate(job, store=self._store)
+                    parameters = self._provider_type.validate(
+                        job, input_resolver=self._input_resolver
+                    )
                 elif not isinstance(parameters, self._provider_type.model_for(job.app_id)):
                     raise ValueError("Parameters do not match the job's provider model")
             except ValueError as error:
                 raise validation_error(error, self.secrets) from None
             self.register_secrets(parameter_secrets(parameters))
             runner = await self._get_runner()
-            return await runner.run(job, parameters, on_event=on_event)
+            return await runner.run(job, parameters, on_event=on_event, stop=stop)
         except Exception as error:
             raise public_error(error, self.secrets) from None
 

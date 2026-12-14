@@ -9,7 +9,7 @@ import pytest
 from gevanni.server import serve
 
 
-def _run_service_lifespan(tmp_path, monkeypatch, open_browser, check):
+def _run_service_lifespan(tmp_path, monkeypatch, check):
     import uvicorn
 
     async def run(app):
@@ -27,8 +27,7 @@ def _run_service_lifespan(tmp_path, monkeypatch, open_browser, check):
             loop.set_exception_handler(None)
 
     monkeypatch.setattr(uvicorn, "run", lambda app, **options: asyncio.run(run(app)))
-    monkeypatch.setattr(uvicorn.Server, "run", lambda server: asyncio.run(run(server.config.app)))
-    serve(tmp_path, open_browser=open_browser)
+    serve(tmp_path)
 
 
 class _Protocol(asyncio.Protocol):
@@ -45,11 +44,8 @@ class _ResetOnShutdownSocket(socket.socket):
 
 
 @pytest.mark.req("SP-GEVANNI-72")
-@pytest.mark.parametrize("open_browser", [False, True])
-def test_serve_finishes_disconnect_cleanup_without_console_exception(
-    tmp_path, monkeypatch, caplog, open_browser
-):
-    """Both service modes close reset sockets and release servers without logging tracebacks."""
+def test_serve_finishes_disconnect_cleanup_without_console_exception(tmp_path, monkeypatch, caplog):
+    """The service closes reset sockets and release servers without logging tracebacks."""
 
     async def check(loop):
         server = await loop.create_server(asyncio.Protocol, "127.0.0.1", 0)
@@ -80,15 +76,12 @@ def test_serve_finishes_disconnect_cleanup_without_console_exception(
             server.close()
             await server.wait_closed()
 
-    _run_service_lifespan(tmp_path, monkeypatch, open_browser, check)
+    _run_service_lifespan(tmp_path, monkeypatch, check)
 
 
 @pytest.mark.req("SP-GEVANNI-72")
-@pytest.mark.parametrize("open_browser", [False, True])
 @pytest.mark.parametrize("failure", ["other_error", "other_callback", "same_name", "no_handle"])
-def test_serve_passes_other_failures_to_default_exception_handler(
-    tmp_path, monkeypatch, open_browser, failure
-):
+def test_serve_passes_other_failures_to_default_exception_handler(tmp_path, monkeypatch, failure):
     """Other exceptions and reset errors outside the Proactor disconnect callback remain visible."""
 
     async def check(loop):
@@ -121,4 +114,4 @@ def test_serve_passes_other_failures_to_default_exception_handler(
             await asyncio.sleep(0)
             peer.close()
 
-    _run_service_lifespan(tmp_path, monkeypatch, open_browser, check)
+    _run_service_lifespan(tmp_path, monkeypatch, check)

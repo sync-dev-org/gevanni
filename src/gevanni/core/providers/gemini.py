@@ -77,6 +77,7 @@ class Lyria35(Lyria3Pro):
 class GeminiProvider(GoogleInteractionsProvider):
     name = "gemini"
     config_type = GeminiConfig
+    _video_delivery_uri = True
     models = {
         model.app_id: model
         for model in (
@@ -95,13 +96,6 @@ class GeminiProvider(GoogleInteractionsProvider):
     }
 
     @classmethod
-    def resolve_config(cls, config: Any = None) -> GeminiConfig | None:
-        # Keep connection() overrides usable when callers supply no settings.
-        if config is None:
-            return None
-        return super().resolve_config(config)
-
-    @classmethod
     def config_secrets(cls, config: Any) -> set[str]:
         return {config.api_key} if isinstance(config, GeminiConfig) and config.api_key else set()
 
@@ -114,10 +108,6 @@ class GeminiProvider(GoogleInteractionsProvider):
     def known_secrets(cls) -> set[str]:
         key = os.environ.get("GEMINI_API_KEY", "")
         return {key} if key else set()
-
-    @classmethod
-    def credentials_configured(cls) -> bool:
-        return bool(cls.known_secrets()) and BaseURL.environment_valid("GOOGLE_GEMINI_BASE_URL")
 
     @classmethod
     def connection(cls) -> tuple[str, dict[str, str]]:

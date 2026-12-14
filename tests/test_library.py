@@ -12,7 +12,7 @@ import google.auth
 import httpx
 import pytest
 from google.auth.credentials import Credentials
-from task_support import run_task
+from task_support import artifact_bytes, run_task
 
 
 class LocalCredentials(Credentials):
@@ -160,10 +160,10 @@ def test_generation_poll_fetch_and_cancel_return_typed_results(tmp_path, credent
         ) as session:
             generated = await run_task(session, job)
             assert isinstance(generated, Result)
-            assert generated.artifacts[0].data == b"generated image"
+            assert await artifact_bytes(generated.artifacts[0]) == b"generated image"
             reference.unlink()
             retrieved = await session.fetch("video-001")
-            assert retrieved.artifacts[0].data == b"generated image"
+            assert await artifact_bytes(retrieved.artifacts[0]) == b"generated image"
             cancelled = await session.cancel("video-001")
             assert (cancelled.request_id, cancelled.status, cancelled.artifacts) == (
                 "video-001",
@@ -238,17 +238,14 @@ def test_generation_returns_ordered_bytes_without_destination_or_take(tmp_path, 
         from gevanni.core.providers.gemini import GeminiProvider
 
         class DownloadProvider(GeminiProvider):
-            @classmethod
-            def connection(cls):
-                return ("https://provider.test/", {})
-
             async def create(self, job, parameters):
                 response = await self.client.request("POST", "generate")
                 return Interaction(
                     "remote-001", "completed", (Media("image/png", url=response.json()["asset"]),)
                 )
 
-        provider, config = (DownloadProvider, None)
+        provider = DownloadProvider
+        config = GeminiConfig(api_key="synthetic-key", base_url="https://provider.test")
     app_id = (
         "lyria-3-pro-preview"
         if kind == "stream"
@@ -265,13 +262,17 @@ def test_generation_returns_ordered_bytes_without_destination_or_take(tmp_path, 
             provider, config=config, transport=httpx.MockTransport(respond)
         ) as session:
             result = await run_task(session, job)
+            outputs = [
+                (artifact.mime_type, await artifact_bytes(artifact))
+                for artifact in result.artifacts
+            ]
         assert result.status == "completed"
         assert result.request_id == (
             "image-001" if kind == "music" else "remote-001" if kind == "url" else None
         )
         assert not hasattr(result, "take")
         assert all(not hasattr(item, "file_path") for item in result.artifacts)
-        assert [(item.mime_type, item.data) for item in result.artifacts] == (
+        assert outputs == (
             [("text/plain", b"A song\n"), ("audio/mpeg", b"MP3")]
             if kind in {"stream", "music"}
             else [("image/png", b"downloaded image" if kind == "url" else b"PNG")]
@@ -309,8 +310,9 @@ def test_concurrent_requests_keep_distinct_ids_and_save_distinct_takes(tmp_path)
             transport=httpx.MockTransport(respond),
         ) as session:
             results = await asyncio.gather(run_task(session, job), run_task(session, job))
-        assert {result.request_id for result in results} == {"id-1", "id-2"}
-        assert {result.artifacts[0].data for result in results} == {b"image 1", b"image 2"}
+            assert {result.request_id for result in results} == {"id-1", "id-2"}
+            outputs = {await artifact_bytes(result.artifacts[0]) for result in results}
+        assert outputs == {b"image 1", b"image 2"}
         assert len(calls) == 2
 
     asyncio.run(exercise())
@@ -594,7 +596,7 @@ def test_null_id_storage_failure_and_refresh_failure_are_safe(tmp_path):
             )
             assert result.request_id is None
             assert result.status == "completed"
-            assert result.artifacts[0].data == b"PNG"
+            assert await artifact_bytes(result.artifacts[0]) == b"PNG"
 
     asyncio.run(exercise())
     assert (tmp_path / "output").read_bytes() == b"blocked"

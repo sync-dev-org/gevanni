@@ -193,7 +193,7 @@ async def send_request(
 ) -> httpx.Response:
     """Post JSON, or the body as multipart form fields beside the named local file parts."""
     if not files:
-        return await client.request("POST", path, json=body, create=True)
+        return await client.request("POST", path, json=body, create=True, generation=True)
     with ExitStack() as stack:
         parts = [
             (
@@ -212,6 +212,7 @@ async def send_request(
             data={key: str(value) for key, value in body.items()},
             files=parts,
             create=True,
+            generation=True,
         )
 
 

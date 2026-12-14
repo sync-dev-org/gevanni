@@ -1,39 +1,56 @@
-"""Stable task values and JSON input spelling, independent of saved folders."""
-
-import json
+"""Validate and expand whole jobs through the public server library."""
 
 import pytest
-from test_task_queue import TaskProvider, job
+from task_support import reject_delivery
 
 from gevanni.core import JobValidationError
-from gevanni.server import GenerationUnit, Job, Session
+from gevanni.server import JobService
+
+MODEL = "alibaba/qwen-image-3/text-to-image"
 
 
-@pytest.mark.req("SP-GEVANNI-102")
-@pytest.mark.req("SP-GEVANNI-74")
-def test_task_json_can_restore_explicit_execution_context_without_persisting_secret(tmp_path):
-    """The caller may supply a missing secret; serialization never makes it persistent."""
-    unit = Session(TaskProvider).expand(Job.from_mapping(job(), base_dir=tmp_path)).units[0]
-    content = unit.to_json(secrets={"Bird"})
-    with pytest.raises(JobValidationError):
-        GenerationUnit.from_json(content, base_dir=tmp_path)
-    restored = GenerationUnit.from_json(
-        content, base_dir=tmp_path, context={"parameters": {"prompt": "Bird"}}
-    )
-    assert restored.job.parameters == unit.job.parameters
-    assert restored.number == 1
-    assert "Bird" not in restored.to_json()
-
-
-@pytest.mark.req("SP-GEVANNI-102")
+@pytest.mark.req("SP-GEVANNI-42")
 @pytest.mark.req("SP-GEVANNI-43")
-def test_json_round_trip_reuses_fixed_parameters_and_seeds(tmp_path):
-    """Restoring a task never expands it or draws a new automatic seed."""
-    units = (
-        Session(TaskProvider).expand(Job.from_mapping(job(iterations=3), base_dir=tmp_path)).units
+@pytest.mark.req("SP-GEVANNI-44")
+def test_grouped_axis_and_single_axis_form_the_cartesian_product():
+    """Grouped replacements, nulls and a fixed seed survive expansion in task order."""
+    tasks = JobService(result_sink=reject_delivery).validate_job(
+        "fal",
+        {
+            "app_id": MODEL,
+            "parameters": {
+                "prompt": "original",
+                "negative_prompt": "",
+                "num_images": 1,
+                "seed": 57,
+            },
+            "iterations": 5,
+            "matrix_axes": {
+                "mode": "cartesian",
+                "axes": [
+                    {
+                        "fields": ["prompt", "negative_prompt"],
+                        "value_set": [["bird", "clouds"], [None, "rain"]],
+                    },
+                    {"field": "num_images", "values": [1, 2, 3]},
+                ],
+            },
+        },
     )
-    restored = [GenerationUnit.from_json(u.to_json(), base_dir=tmp_path) for u in units]
-    assert [u.job.parameters for u in restored] == [u.job.parameters for u in units]
-    assert [u.number for u in restored] == [1, 2, 3]
-    assert len({u.job.parameters["seed"] for u in restored}) == 3
-    assert all("output" not in json.loads(u.to_json()) for u in restored)
+    assert [task.number for task in tasks] == list(range(1, 7))
+    assert [task.parameters["prompt"] for task in tasks] == ["bird"] * 3 + ["original"] * 3
+    assert [task.parameters["negative_prompt"] for task in tasks] == ["clouds"] * 3 + ["rain"] * 3
+    assert [task.parameters["num_images"] for task in tasks] == [1, 2, 3] * 2
+    assert [task.seed for task in tasks] == [57] * 6
+    assert tasks[-1].label == {"prompt": None, "negative_prompt": "rain", "num_images": 3}
+
+
+@pytest.mark.req("SP-GEVANNI-197")
+@pytest.mark.parametrize("metadata", [None, [], "value", {"score": [float("nan")]}])
+def test_job_rejects_metadata_that_cannot_be_forwarded_as_a_json_object(metadata):
+    """Only a JSON object can be passed to the result destination as client metadata."""
+    with pytest.raises(JobValidationError) as error:
+        JobService(result_sink=reject_delivery).validate_job(
+            "fal", {"app_id": MODEL, "parameters": {"prompt": "bird"}, "client_metadata": metadata}
+        )
+    assert error.value.issues[0].location[0] == "client_metadata"

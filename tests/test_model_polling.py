@@ -3,7 +3,8 @@ from typing import ClassVar
 
 import httpx
 import pytest
-from provider_example import ExampleConfig, ExampleModel, ExampleProvider
+from provider_example import ExampleConfig, ExampleModel
+from test_provider_declarations import ExampleProvider
 
 from gevanni.core import AcceptedInteractionError, InteractionReference, Session
 from gevanni.server import Job

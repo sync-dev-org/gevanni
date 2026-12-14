@@ -3,8 +3,9 @@ from typing import ClassVar
 
 import httpx
 import pytest
-from provider_example import ExampleConfig, ExampleModel, ExampleProvider
+from provider_example import ExampleConfig, ExampleModel
 from pydantic import Field
+from test_provider_declarations import ExampleProvider
 
 from gevanni.core import JobValidationError, Session
 from gevanni.server import Job

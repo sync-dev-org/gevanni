@@ -9,8 +9,7 @@ import httpx
 import pytest
 from fal_ui_support import fal_multi_line
 from input_schema import STORED_INPUT_SCHEMA
-from task_support import run_task
-from typer.testing import CliRunner
+from task_support import artifact_bytes, run_task
 
 from gevanni.core import FalConfig, Session
 from gevanni.core.errors import JobValidationError
@@ -159,13 +158,12 @@ def test_value_models_send_their_parameters_and_return_complete_json(tmp_path, c
             result = await run_task(
                 session, Job(app_id=case["app_id"], parameters=case["populated"])
             )
-        assert sent == [("/" + case["app_id"], case["populated_payload"])]
-        assert result.status == "completed"
-        assert len(result.artifacts) == 1
-        artifact = result.artifacts[0]
-        assert artifact.mime_type == "application/json"
-        content = artifact.data
-        assert artifact.data is not None
+            assert sent == [("/" + case["app_id"], case["populated_payload"])]
+            assert result.status == "completed"
+            assert len(result.artifacts) == 1
+            artifact = result.artifacts[0]
+            assert artifact.mime_type == "application/json"
+            content = await artifact_bytes(artifact)
         assert list(tmp_path.iterdir()) == []
         assert json.loads(content) == {**value, "metadata": {"credential": "[REDACTED]"}}
         assert b"synthetic-private-key" not in content
@@ -194,8 +192,8 @@ def test_vggt_without_exports_returns_values_as_json():
                     },
                 ),
             )
-        assert result.status == "completed"
-        assert json.loads(result.artifacts[0].data) == value
+            assert result.status == "completed"
+            assert json.loads(await artifact_bytes(result.artifacts[0])) == value
         assert result.artifacts[0].mime_type == "application/json"
         for field in ("export_prediction_data", "export_depth_maps", "export_point_cloud"):
             assert sent[0][1][field] is False
@@ -222,9 +220,9 @@ def test_fal_fetch_preserves_a_text_only_completion_as_json():
             result = await session.fetch(
                 InteractionReference("accepted", model=KOTOBA, status_url="/status")
             )
-        assert result.status == "completed"
-        assert result.request_id == "accepted"
-        assert json.loads(result.artifacts[0].data) == "答え\n[REDACTED]"
+            assert result.status == "completed"
+            assert result.request_id == "accepted"
+            assert json.loads(await artifact_bytes(result.artifacts[0])) == "答え\n[REDACTED]"
         assert result.artifacts[0].mime_type == "application/json"
         assert seen == ["/status", "/result"]
 
@@ -241,33 +239,9 @@ def test_video_rle_file_response_keeps_the_file_artifact():
             result = await run_task(
                 session, Job(app_id=VIDEO_RLE, parameters=BY_APP[VIDEO_RLE]["parameters"])
             )
-        assert [(item.mime_type, item.data) for item in result.artifacts] == [
-            ("application/zip", b"archive")
-        ]
+            [artifact] = result.artifacts
+            assert artifact.mime_type == "application/zip"
+            assert await artifact_bytes(artifact) == b"archive"
         assert result.metadata["rle"] == ["0 4"]
 
     asyncio.run(exercise())
-
-
-@pytest.mark.req("SP-GEVANNI-75")
-@pytest.mark.req("SP-GEVANNI-71")
-def test_service_stores_value_json_without_writing_a_result_file(tmp_path, monkeypatch, create_cli):
-    """The service stores a value-only result as JSON and writes no separate result file."""
-    monkeypatch.setenv("FAL_KEY", "synthetic-private-key")
-    monkeypatch.setenv("FAL_QUEUE_RUN_HOST", "queue.test")
-    path = tmp_path / "job.json"
-    path.write_text(
-        json.dumps({"app_id": KOTOBA, "parameters": BY_APP[KOTOBA]["parameters"]}, indent=2),
-        encoding="utf-8",
-    )
-    value = {"text": "transcript"}
-    result = CliRunner().invoke(
-        create_cli(transport=value_transport(value, [])), ["fal", "run", "-c", str(path)]
-    )
-    assert result.exit_code == 0, result.output
-    payload = json.loads(result.stdout)
-    assert payload["status"] == "completed"
-    artifact = payload["tasks"][0]["artifacts"][0]
-    assert artifact["mime_type"] == "application/json"
-    assert create_cli.service().client.get(artifact["url"]).json() == value
-    assert not (tmp_path / "out").exists()

@@ -4,8 +4,7 @@ from dataclasses import asdict
 
 import httpx
 import pytest
-from task_support import run_task
-from typer.testing import CliRunner
+from task_support import artifact_bytes, run_task
 
 from gevanni.core import (
     AcceptedInteractionError,
@@ -142,8 +141,7 @@ def test_background_response_polls_then_preserves_the_complete_answer(tmp_path, 
     ]
     (artifact,) = result.artifacts
     assert artifact.mime_type == "application/json"
-    assert artifact.data is not None
-    assert json.loads(artifact.data) == payloads[-1]
+    assert json.loads(asyncio.run(artifact_bytes(artifact))) == payloads[-1]
     assert not (tmp_path / "output").exists()
 
 
@@ -434,7 +432,7 @@ def test_credentials_are_removed_from_results_exceptions_and_saved_files(tmp_pat
                 assert "[REDACTED]" in repr(result.metadata)
                 assert all(secret not in repr(asdict(result)) for secret in secrets)
                 for artifact in result.artifacts:
-                    data = artifact.data.decode()
+                    data = (await artifact_bytes(artifact)).decode()
                     assert all(secret not in data for secret in secrets)
                     assert "[REDACTED]" in data
                 return
@@ -456,38 +454,11 @@ def test_credentials_are_removed_from_results_exceptions_and_saved_files(tmp_pat
     asyncio.run(exercise())
 
 
-@pytest.mark.req("SP-GEVANNI-23")
-@pytest.mark.req("SP-GEVANNI-77")
-def test_openai_cli_runs_through_the_default_registry(write_job, tmp_path, create_cli):
-    """The registered openai subcommand validates and generates a saved answer through the CLI."""
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        return httpx.Response(200, json=response())
-
-    path = write_job(MODELS[0], {"input": "Question"})
-    app = create_cli(transport=httpx.MockTransport(respond))
-    cli = CliRunner()
-    assert "openai" in cli.invoke(app, ["--help"]).output
-    valid = cli.invoke(app, ["openai", "validate", "--config", str(path)])
-    assert valid.exit_code == 0, valid.output
-    assert requests == []
-    result = cli.invoke(app, ["openai", "run", "--config", str(path)])
-    assert result.exit_code == 0, result.output
-    assert len(requests) == 1
-    artifact = json.loads(result.stdout)["tasks"][0]["artifacts"][0]
-    delivered = create_cli.service().client.get(artifact["url"])
-    assert delivered.json() == response()
-    assert artifact["mime_type"] == "application/json"
-    assert "openai-test-secret" not in result.output
-
-
 @pytest.mark.req("SP-GEVANNI-64")
 def test_rest_discovery_exposes_openai_models_and_parameter_schemas(tmp_path, monkeypatch):
     """REST lists all OpenAI models and their validated input schema without authentication."""
     TestClient = pytest.importorskip("fastapi.testclient").TestClient
-    from gevanni.server import create_app as create_server
+    from server_fixtures import standard_app as create_server
 
     monkeypatch.delenv("OPENAI_API_KEY")
     with TestClient(create_server(tmp_path)) as client:

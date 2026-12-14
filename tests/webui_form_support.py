@@ -6,9 +6,8 @@ from pathlib import Path
 
 import httpx
 from fastapi.testclient import TestClient
+from server_fixtures import standard_app, upload_input
 from test_provider_schema_defaults import required_value
-
-from gevanni.server import create_app
 
 # Conditional requirements do not appear in JSON Schema's required list. Each row supplies
 # one minimal alternative and explains why it is needed; form defaults still come from rjsf.
@@ -174,6 +173,14 @@ def export_cases(client, root):
     audio.write_bytes(b"RIFF-audio")
     (root / "input.mp4").write_bytes(b"video")
     (root / "input.png").write_bytes(b"\x89PNG\r\n\x1a\nimage")
+    uploads = {
+        field: upload_input(client, root / name)
+        for field, name in (
+            ("source_path", "input.mp4"),
+            ("image", "input.png"),
+            ("file", "input.wav"),
+        )
+    }
     cases = []
     for provider in client.get("/api/providers").json()["providers"]:
         response = client.get(f"/api/providers/{provider}/models")
@@ -186,6 +193,9 @@ def export_cases(client, root):
             for providers, models, values, _reason in INPUT_EXAMPLES:
                 if provider in providers and model in models:
                     inputs.update(values)
+            for name, descriptor in uploads.items():
+                if name in inputs:
+                    inputs[name] = descriptor
             cases.append({"provider": provider, "model": model, "schema": schema, "inputs": inputs})
     return cases
 
@@ -209,7 +219,9 @@ def validate_cases(client, rows):
 if __name__ == "__main__":
     mode, directory = sys.argv[1:]
     root = Path(directory)
-    with TestClient(create_app(root, transport=httpx.MockTransport(no_provider_request))) as client:
+    with TestClient(
+        standard_app(root, transport=httpx.MockTransport(no_provider_request))
+    ) as client:
         if mode == "export":
             result = export_cases(client, root)
         elif mode == "validate":

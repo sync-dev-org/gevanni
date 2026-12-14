@@ -26,6 +26,7 @@ class Media:
     data: bytes | None = None
     url: str | None = None
     extension_hint: str | None = None
+    _authenticated_download: bool = False
 
     def __post_init__(self) -> None:
         if (self.data is None) == (self.url is None):

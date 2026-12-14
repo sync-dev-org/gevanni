@@ -5,7 +5,7 @@ from dataclasses import asdict, replace
 
 import httpx
 import pytest
-from task_support import run_task
+from task_support import artifact_bytes, run_task
 from typer.testing import CliRunner
 
 from gevanni.core import GeminiConfig, Media, Session
@@ -73,6 +73,10 @@ class ContractProvider(Provider):
             message=detail.get("message"),
             retryable=status_code == 429 or 500 <= status_code < 600,
         )
+
+    @classmethod
+    def credentials_configured(cls, config=None):
+        return True
 
     @classmethod
     def connection(cls):
@@ -227,8 +231,8 @@ def test_reference_retains_model_and_urls_across_polls_and_other_sessions():
             ContractProvider, transport=httpx.MockTransport(respond), poll_interval=0
         ) as first:
             result = await first.run(Job(app_id=TestModel.app_id, parameters={}))
-        assert result.reference == reference
-        assert result.artifacts[0].data == b"image"
+            assert result.reference == reference
+            assert await artifact_bytes(result.artifacts[0]) == b"image"
         assert all(
             isinstance(value, str | bool) or value is None
             for value in asdict(result.reference).values()
@@ -298,48 +302,6 @@ def test_submission_failure_preserves_acceptance_only_after_an_id_is_obtained(ac
     assert len(requests) == (2 if accepted else 1)
 
 
-@pytest.mark.req("SP-GEVANNI-47")
-def test_provider_requires_reference_for_bare_id_but_cli_uses_job_model(tmp_path, create_cli):
-    """Model-dependent operations reject bare IDs and accept the CLI job's model."""
-    from gevanni.core import InteractionReferenceRequiredError, ProviderRegistry
-
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        return httpx.Response(
-            200,
-            json=completed()
-            if request.method == "GET"
-            else {"id": "accepted-1", "status": "cancelled"},
-        )
-
-    async def exercise():
-        async with Session(ContractProvider, transport=httpx.MockTransport(respond)) as session:
-            for operation in (session.fetch, session.cancel):
-                with pytest.raises(InteractionReferenceRequiredError) as caught:
-                    await operation("accepted-1")
-                assert caught.value.request_id == "accepted-1"
-        assert requests == []
-
-    asyncio.run(exercise())
-    path = tmp_path / "job.json"
-    path.write_text(
-        '{\n  "app_id": "test-model",\n  "output_dir": "output",\n  "slug": "output"\n}\n',
-        encoding="utf-8",
-    )
-    registry = ProviderRegistry()
-    registry.register(ContractProvider)
-    app = create_cli(registry=registry, transport=httpx.MockTransport(respond))
-    for operation in ("fetch", "cancel"):
-        result = CliRunner().invoke(
-            app,
-            ["contract", operation, "--job-id", create_cli.recover("contract", path, "accepted-1")],
-        )
-        assert result.exit_code == 0, result.output
-    assert [request.url.path for request in requests] == ["/test-model/get", "/test-model/cancel"]
-
-
 @pytest.mark.req("SP-GEVANNI-48")
 def test_synchronous_reference_disallows_both_operations_without_connecting():
     """Synchronous completion returns bytes once and its reference rejects fetch and cancel."""
@@ -357,7 +319,7 @@ def test_synchronous_reference_disallows_both_operations_without_connecting():
             assert result.request_id is None
             assert result.reference.model == TestModel.app_id
             assert not result.reference.can_fetch and (not result.reference.can_cancel)
-            assert result.artifacts[0].data == b"image"
+            assert await artifact_bytes(result.artifacts[0]) == b"image"
         async with Session(ContractProvider, transport=httpx.MockTransport(respond)) as session:
             for name in ("fetch", "cancel"):
                 with pytest.raises(OperationNotSupportedError) as caught:
@@ -567,12 +529,11 @@ def test_value_only_completion_returns_lossless_redacted_json(tmp_path, stored, 
             ),
         ) as session:
             result = await run_task(session, Job(app_id=TestModel.app_id, parameters={}))
-        assert result.status == "completed"
-        assert len(result.artifacts) == 1
-        artifact = result.artifacts[0]
-        assert artifact.mime_type == "application/json"
-        content = artifact.data
-        assert artifact.data is not None
+            assert result.status == "completed"
+            assert len(result.artifacts) == 1
+            artifact = result.artifacts[0]
+            assert artifact.mime_type == "application/json"
+            content = await artifact_bytes(artifact)
         assert list(tmp_path.iterdir()) == []
         assert json.loads(content) == expected
         assert b"synthetic-private-key" not in content
@@ -596,17 +557,17 @@ def test_values_do_not_replace_files_receipts_or_unfinished_states(kind):
             transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload)),
         ) as session:
             result = await run_task(session, Job(app_id=TestModel.app_id, parameters={}))
-        if kind == "file":
-            assert [(item.mime_type, item.data) for item in result.artifacts] == [
-                ("image/png", b"image")
-            ]
-        else:
-            assert result.artifacts == ()
-            assert (
-                result.receipt is not None
-                if kind == "receipt"
-                else result.status == "requires_action"
-            )
+            if kind == "file":
+                [artifact] = result.artifacts
+                assert artifact.mime_type == "image/png"
+                assert await artifact_bytes(artifact) == b"image"
+            else:
+                assert result.artifacts == ()
+                assert (
+                    result.receipt is not None
+                    if kind == "receipt"
+                    else result.status == "requires_action"
+                )
 
     asyncio.run(exercise())
 
@@ -687,50 +648,11 @@ def test_google_results_preserve_response_metadata_without_media_payloads(api):
             provider, config=config, transport=httpx.MockTransport(respond)
         ) as session:
             result = await run_task(session, Job(app_id=model, parameters={"prompt": "Create"}))
-        assert {key: result.metadata[key] for key in metadata} == metadata
-        assert result.reference.model == model
-        assert result.artifacts[0].data in (b"audio", b"image")
+            assert {key: result.metadata[key] for key in metadata} == metadata
+            assert result.reference.model == model
+            assert await artifact_bytes(result.artifacts[0]) in (b"audio", b"image")
 
     asyncio.run(exercise())
-
-
-@pytest.mark.req("SP-GEVANNI-49")
-@pytest.mark.req("SP-GEVANNI-50")
-def test_cli_returns_receipts_and_preserves_the_output_without_result_metadata(
-    tmp_path, create_cli
-):
-    """The CLI adds an external receipt and keeps result metadata in the library only."""
-    from gevanni.core import ProviderRegistry
-
-    registry = ProviderRegistry()
-    registry.register(ContractProvider)
-    path = tmp_path / "job.json"
-    path.write_text(json.dumps({"app_id": "test-model", "parameters": {}}), encoding="utf-8")
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(
-            200,
-            json=completed(
-                media=[],
-                metadata={"seed": 42, "credential": "synthetic-private-key"},
-                receipt={"destination": "s3://bucket/output", "metadata": {"etag": "etag-1"}},
-            ),
-        )
-    )
-    result = CliRunner().invoke(
-        create_cli(registry=registry, transport=transport), ["contract", "run", "-c", str(path)]
-    )
-    assert result.exit_code == 0, result.output
-    payload = json.loads(result.stdout)
-    assert payload["status"] == "completed"
-    assert "metadata" not in payload
-    assert payload["tasks"][0]["artifacts"] == [
-        {
-            "number": 1,
-            "receipt": {"destination": "s3://bucket/output", "metadata": {"etag": "etag-1"}},
-        }
-    ]
-    assert payload["tasks"][0]["provider_result"]["metadata"]["seed"] == 42
-    assert "synthetic-private-key" not in result.stdout
 
 
 @pytest.mark.req("SP-GEVANNI-47")
@@ -895,3 +817,82 @@ def test_result_keeps_the_accepted_id_when_the_provider_response_id_changes(oper
         assert result.request_id == result.reference.request_id == "accepted-1"
 
     asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-47")
+def test_provider_requires_reference_for_bare_id_but_rest_uses_typed_model(cli_service):
+    """Model-dependent operations reject bare IDs and accept a typed REST reference."""
+    from gevanni.core import InteractionReferenceRequiredError, ProviderRegistry
+
+    requests = []
+
+    def respond(request):
+        if request.url.path == "/create":
+            return httpx.Response(200, json={"id": "accepted-1", "status": "requires_action"})
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json=completed()
+            if request.method == "GET"
+            else {"id": "accepted-1", "status": "cancelled"},
+        )
+
+    async def exercise():
+        async with Session(ContractProvider, transport=httpx.MockTransport(respond)) as session:
+            for operation in (session.fetch, session.cancel):
+                with pytest.raises(InteractionReferenceRequiredError) as caught:
+                    await operation("accepted-1")
+                assert caught.value.request_id == "accepted-1"
+        assert requests == []
+
+    asyncio.run(exercise())
+    registry = ProviderRegistry()
+    registry.register(ContractProvider)
+    service = cli_service(registry=registry, transport=httpx.MockTransport(respond))
+    for operation in ("recover", "cancel"):
+        result = service.client.post(
+            f"/api/providers/contract/{operation}",
+            json={"reference": {"request_id": "accepted-1", "model": "test-model"}},
+        )
+        assert result.status_code == 200, result.text
+        assert result.json()["result"]["request_id"] == "accepted-1"
+    assert [request.url.path for request in requests] == ["/test-model/get", "/test-model/cancel"]
+
+
+@pytest.mark.req("SP-GEVANNI-49")
+@pytest.mark.req("SP-GEVANNI-50")
+def test_cli_returns_receipts_and_preserves_the_output_without_result_metadata(
+    tmp_path, create_cli
+):
+    """The CLI adds an external receipt and keeps result metadata in the library only."""
+    from gevanni.core import ProviderRegistry
+
+    registry = ProviderRegistry()
+    registry.register(ContractProvider)
+    path = tmp_path / "job.json"
+    path.write_text(json.dumps({"app_id": "test-model", "parameters": {}}), encoding="utf-8")
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200,
+            json=completed(
+                media=[],
+                metadata={"seed": 42, "credential": "synthetic-private-key"},
+                receipt={"destination": "s3://bucket/output", "metadata": {"etag": "etag-1"}},
+            ),
+        )
+    )
+    result = CliRunner().invoke(
+        create_cli(registry=registry, transport=transport), ["contract", "run", "-c", str(path)]
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "completed"
+    assert "metadata" not in payload
+    assert payload["tasks"][0]["artifacts"] == [
+        {
+            "number": 1,
+            "receipt": {"destination": "s3://bucket/output", "metadata": {"etag": "etag-1"}},
+        }
+    ]
+    assert payload["tasks"][0]["provider_result"]["metadata"]["seed"] == 42
+    assert "synthetic-private-key" not in result.stdout

@@ -1,5 +1,8 @@
 """Provider registration without changes to existing provider implementations."""
 
+from collections.abc import Mapping
+from typing import Any
+
 from gevanni.core.providers.base import Provider
 from gevanni.core.providers.fal import FalProvider
 from gevanni.core.providers.gemini import GeminiProvider
@@ -33,9 +36,34 @@ def default_registry() -> ProviderRegistry:
     return registry
 
 
-def provider_credentials(registry: ProviderRegistry | None = None) -> dict[str, bool]:
-    """Report each registered provider's current local credential presence without connecting."""
+def provider_type(provider: str | type[Provider]) -> type[Provider]:
+    if isinstance(provider, str):
+        for registered in default_registry().all():
+            if registered.name == provider:
+                return registered
+        raise ValueError(f"Unknown provider: {provider}")
+    return provider
+
+
+def resolve_provider_config(provider: str | type[Provider], config: Any = None) -> Any:
+    """Resolve the provider's settings for execution, preferring supplied fields."""
+    return provider_type(provider).resolve_config(config)
+
+
+def credentials_configured(provider: str | type[Provider], config: Any = None) -> bool:
+    """Determine whether the provider has local credentials for the supplied settings."""
+    selected = provider_type(provider)
+    if config is None:
+        return selected.credentials_configured()
+    return selected.credentials_configured(config)
+
+
+def provider_credentials(
+    registry: ProviderRegistry | None = None, *, configs: Mapping[str, Any] | None = None
+) -> dict[str, bool]:
+    """Report local credential availability per provider without connecting."""
+    supplied = configs if configs is not None else {}
     return {
-        provider.name: provider.credentials_configured()
+        provider.name: credentials_configured(provider, supplied.get(provider.name))
         for provider in (registry if registry is not None else default_registry()).all()
     }

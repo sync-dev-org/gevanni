@@ -7,6 +7,7 @@ from dataclasses import asdict
 import httpx
 import pytest
 from pydantic import ValidationError
+from task_support import artifact_bytes
 from test_topaz import video_parameters
 
 from gevanni.core import InteractionReference, Job, JobValidationError, Session, TopazConfig
@@ -147,15 +148,15 @@ def test_video_models_submit_to_their_endpoint_and_restore_references(tmp_path, 
             TopazProvider, config=config, transport=transport, poll_interval=0
         ) as first:
             result = await first.run(Job(app_id=app_id, parameters=video_parameters(source)))
-        assert result.status == "completed"
-        assert result.artifacts[0].data == b"enhanced-video"
+            assert result.status == "completed"
+            assert await artifact_bytes(result.artifacts[0]) == b"enhanced-video"
         reference = InteractionReference(**asdict(result.reference))
         assert reference.model == app_id
         source.unlink()
         async with Session(TopazProvider, config=config, transport=transport) as second:
             fetched = await second.fetch(reference)
             assert fetched.status == "completed"
-            assert fetched.artifacts[0].data == b"enhanced-video"
+            assert await artifact_bytes(fetched.artifacts[0]) == b"enhanced-video"
             assert (await second.cancel(reference)).status == "cancelled"
 
     asyncio.run(exercise())

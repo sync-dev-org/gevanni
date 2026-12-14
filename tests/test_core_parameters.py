@@ -5,7 +5,8 @@ import base64
 
 import httpx
 import pytest
-from provider_example import ExampleConfig, ExampleProvider
+from provider_example import ExampleConfig
+from test_provider_declarations import ExampleProvider
 
 from gevanni.core import Job, JobValidationError, Model, Session
 

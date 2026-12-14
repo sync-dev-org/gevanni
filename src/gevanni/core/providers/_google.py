@@ -2,13 +2,14 @@
 
 import base64
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any, ClassVar, Literal
 from urllib.parse import quote
 
 import httpx
 from pydantic import Field
 
-from gevanni.core.errors import HTTPErrorDetails
+from gevanni.core.errors import AcceptedInteractionError, HTTPErrorDetails
 from gevanni.core.inputs import input_mime
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
@@ -21,7 +22,7 @@ from gevanni.core.parameters import (
     ProImageParameters,
     TTSParameters,
 )
-from gevanni.core.providers.base import Interaction, Provider
+from gevanni.core.providers.base import NO_VALUE, Interaction, Provider
 from gevanni.core.results import InteractionReference
 
 
@@ -67,6 +68,7 @@ class GoogleInteractionsProvider(Provider):
 
     accepts_request_id = True
     interactions_path = "v1beta/interactions"
+    _video_delivery_uri = False
     status_map = {
         "in_progress": "in_progress",
         "queued": "in_progress",
@@ -177,6 +179,8 @@ class GoogleInteractionsProvider(Provider):
             return body
         fields = parameters.model_dump(exclude_none=True)
         output = {"type": parameters.output_type}
+        if parameters.output_type == "video" and self._video_delivery_uri:
+            output["delivery"] = "uri"
         output.update(
             {
                 key: fields[key]
@@ -206,7 +210,9 @@ class GoogleInteractionsProvider(Provider):
         return body
 
     @classmethod
-    def _interpret(cls, response: httpx.Response, *, model: str | None = None) -> Interaction:
+    def _interpret(
+        cls, response: httpx.Response, *, model: str | None = None, creating: bool = False
+    ) -> Interaction:
         payload = response.json()
         if not isinstance(payload, dict):
             raise ValueError("Gemini response must be an interaction object")
@@ -218,42 +224,11 @@ class GoogleInteractionsProvider(Provider):
             status = cls.normalize_status(status)
         except ValueError:
             raise ValueError("Gemini response has an unknown interaction status") from None
-        media = []
-        if status == "completed":
-            response_model = cls.models.get(payload.get("model"))
-            music = response_model is not None and issubclass(response_model, MusicParameters)
-            has_audio = False
-            for step in payload.get("steps", []):
-                if step.get("type") != "model_output":
-                    continue
-                for part in step.get("content", []):
-                    kind = part.get("type")
-                    if kind == "text" and music:
-                        text = part.get("text")
-                        if not isinstance(text, str):
-                            raise ValueError("Gemini returned music text without text data")
-                        media.append(Media(mime_type="text/plain", data=text.encode("utf-8")))
-                        continue
-                    if kind not in {"image", "video", "audio"}:
-                        continue
-                    if not isinstance(part.get("data"), str):
-                        raise ValueError("Gemini returned media without inline data")
-                    data = base64.b64decode(part["data"], validate=True)
-                    if kind == "audio":
-                        if not data:
-                            raise ValueError("Gemini returned empty audio output")
-                        has_audio = True
-                    media.append(Media(mime_type=part["mime_type"], data=data))
-            if music and not has_audio:
-                raise ValueError("Gemini music completed without audio output")
-        return Interaction(
+        reference = cls._response_reference(response, request_id, model, payload.get("model"))
+        interaction = Interaction(
             request_id=request_id,
             status=status,
-            media=tuple(media),
-            reference=InteractionReference(
-                request_id,
-                model=payload.get("model") or model,
-            ),
+            reference=reference,
             provider_status=provider_status,
             metadata={
                 key: value
@@ -269,12 +244,78 @@ class GoogleInteractionsProvider(Provider):
                 }
             },
         )
+        if status != "completed":
+            return interaction
+        try:
+            media, value = cls._outputs(payload)
+        except Exception as error:
+            if not creating:
+                raise
+            raise AcceptedInteractionError(
+                request_id,
+                status,
+                error,
+                reference=reference,
+                provider_status=provider_status,
+                metadata=interaction.metadata,
+            ) from None
+        return replace(interaction, media=media, value=value)
+
+    @classmethod
+    def _response_reference(cls, response, request_id, model, reported_model):
+        return InteractionReference(request_id, model=reported_model or model)
+
+    @classmethod
+    def _outputs(cls, payload):
+        response_model = cls.models.get(payload.get("model"))
+        music = response_model is not None and issubclass(response_model, MusicParameters)
+        media = []
+        has_audio = False
+        output_steps = [
+            step for step in payload.get("steps", []) if step.get("type") == "model_output"
+        ]
+        for step in output_steps:
+            for part in step.get("content", []):
+                kind = part.get("type")
+                if kind == "text" and music:
+                    text = part.get("text")
+                    if not isinstance(text, str):
+                        raise ValueError("Gemini returned music text without text data")
+                    media.append(Media(mime_type="text/plain", data=text.encode("utf-8")))
+                    continue
+                if kind not in {"image", "video", "audio"}:
+                    continue
+                uri = part.get("uri")
+                if kind == "video" and cls._video_delivery_uri and isinstance(uri, str) and uri:
+                    media.append(Media(part["mime_type"], url=uri, _authenticated_download=True))
+                    continue
+                if not isinstance(part.get("data"), str):
+                    raise ValueError("Gemini returned media without inline data")
+                data = base64.b64decode(part["data"], validate=True)
+                if kind == "audio":
+                    if not data:
+                        raise ValueError("Gemini returned empty audio output")
+                    has_audio = True
+                media.append(Media(mime_type=part["mime_type"], data=data))
+        if music and not has_audio:
+            if any(item.mime_type != "text/plain" for item in media):
+                raise ValueError("Gemini music completed without audio output")
+            media.clear()
+        if not media and any(
+            part.keys() - {"type"} for step in output_steps for part in step.get("content", [])
+        ):
+            return (), {"steps": output_steps}
+        return tuple(media), NO_VALUE
 
     async def create(self, job: Job, parameters: Model) -> Interaction:
         response = await self.client.request(
-            "POST", self.interactions_path, json=self._request_body(parameters), create=True
+            "POST",
+            self.interactions_path,
+            json=self._request_body(parameters),
+            create=True,
+            generation=True,
         )
-        return self._interpret(response, model=job.app_id)
+        return self._interpret(response, model=job.app_id, creating=True)
 
     async def fetch(self, request_id: InteractionReference | str) -> Interaction:
         reference = self.operation_reference(request_id, "fetch")

@@ -5,8 +5,7 @@ import json
 
 import httpx
 import pytest
-from task_support import run_iterations, run_task
-from typer.testing import CliRunner
+from task_support import artifact_bytes, run_iterations, run_task
 
 from gevanni.core import FalConfig, Session
 from gevanni.core.providers.fal import FalProvider
@@ -52,13 +51,10 @@ def parameters_for(app_id):
     return parameters
 
 
-@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize("app_id", APP_IDS)
-def test_bytedance_jobs_validate_in_session_and_cli_without_credentials(
-    app_id, tmp_path, monkeypatch, create_cli
-):
-    """The service validates every migrated endpoint and rejects unknown parameters."""
+def test_bytedance_model_schema_and_validation_without_credentials(app_id, monkeypatch):
+    """ByteDance endpoints validate without a key and omit app_id from the parameter schema."""
     monkeypatch.delenv("FAL_KEY", raising=False)
     assert app_id in FalProvider.models
     parameters = parameters_for(app_id)
@@ -66,18 +62,41 @@ def test_bytedance_jobs_validate_in_session_and_cli_without_credentials(
     assert validated.app_id == app_id
     assert "app_id" not in FalProvider.model_for(app_id).model_json_schema()["properties"]
 
-    def unexpected_request(request):
-        pytest.fail(f"Validation sent {request.method} {request.url}")
 
-    app = create_cli(transport=httpx.MockTransport(unexpected_request))
-    path = tmp_path / "job.json"
-    for extra, expected_code in [({}, 0), ({"unknown_parameter": True}, 1)]:
-        with path.open("w", encoding="utf-8") as stream:
-            json.dump({"app_id": app_id, "parameters": {**parameters, **extra}}, stream, indent=2)
-        result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
-        assert result.exit_code == expected_code, result.output
-        if expected_code:
-            assert "unknown_parameter" in result.output
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize("prefix", ["fal-ai/", ""])
+@pytest.mark.parametrize(
+    ("return_urls", "expected"),
+    [("true", True), ("false", False), ("1", True), ("0", False), (True, True), (False, False)],
+)
+def test_seedream_lite_preserves_boolean_url_preference(prefix, return_urls, expected):
+    """Boolean values and strings become the same preference in validation and requests."""
+    app_id = prefix + "bytedance/seedream/v5/lite/text-to-image"
+    parameters = {"prompt": "A crane.", "return_byteplus_urls": return_urls}
+    submissions = []
+
+    def respond(request):
+        if request.method == "POST":
+            assert request.url.path == "/" + app_id
+            submissions.append(json.loads(request.content))
+            return httpx.Response(200, json={"request_id": "lite", "status": "COMPLETED"})
+        return httpx.Response(200, json={"images": [{"url": "data:image/png,generated"}]})
+
+    job = Job(app_id=app_id, parameters=parameters)
+    assert Session("fal").validate(job).app_id == app_id
+    assert FalProvider.validate(job).return_byteplus_urls is expected
+
+    async def exercise():
+        async with Session(
+            "fal",
+            config=FalConfig(api_key="test-key", base_url="https://queue.test"),
+            transport=httpx.MockTransport(respond),
+        ) as session:
+            result = await run_task(session, job)
+            assert await artifact_bytes(result.artifacts[0]) == b"generated"
+        assert submissions[0]["return_byteplus_urls"] is expected
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -109,61 +128,14 @@ def test_bytedance_parameters_reach_the_requested_endpoint(app_id):
         ) as session:
             expected = FalProvider.validate(Job(app_id=app_id, parameters=parameters))
             result = await run_task(session, Job(app_id=app_id, parameters=parameters))
-        assert result.status == "completed"
-        assert result.reference.model == app_id
-        assert result.artifacts[0].data == b"generated"
+            assert result.status == "completed"
+            assert result.reference.model == app_id
+            assert await artifact_bytes(result.artifacts[0]) == b"generated"
         sent = submissions[0]
         assert "app_id" not in sent
         assert sent.items() >= expected.model_dump(exclude_none=True).items()
         if expected.seed_field is None:
             assert "seed" not in sent
-
-    asyncio.run(exercise())
-
-
-@pytest.mark.req("SP-GEVANNI-100")
-@pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize("prefix", ["fal-ai/", ""])
-@pytest.mark.parametrize(
-    ("return_urls", "expected"),
-    [("true", True), ("false", False), ("1", True), ("0", False), (True, True), (False, False)],
-)
-def test_seedream_lite_preserves_boolean_url_preference(
-    prefix, return_urls, expected, tmp_path, create_cli
-):
-    """Boolean values and strings become the same preference in validation and requests."""
-    app_id = prefix + "bytedance/seedream/v5/lite/text-to-image"
-    parameters = {"prompt": "A crane.", "return_byteplus_urls": return_urls}
-    submissions = []
-
-    def respond(request):
-        if request.method == "POST":
-            assert request.url.path == "/" + app_id
-            submissions.append(json.loads(request.content))
-            return httpx.Response(200, json={"request_id": "lite", "status": "COMPLETED"})
-        return httpx.Response(200, json={"images": [{"url": "data:image/png,generated"}]})
-
-    job = Job(app_id=app_id, parameters=parameters)
-    assert Session("fal").validate(job).app_id == app_id
-    assert FalProvider.validate(job).return_byteplus_urls is expected
-    path = tmp_path / "job.json"
-    with path.open("w", encoding="utf-8") as stream:
-        json.dump({"app_id": app_id, "parameters": parameters}, stream, indent=2)
-    result = CliRunner().invoke(
-        create_cli(transport=httpx.MockTransport(respond)), ["fal", "validate", "-c", str(path)]
-    )
-    assert result.exit_code == 0, result.output
-    assert submissions == []
-
-    async def exercise():
-        async with Session(
-            "fal",
-            config=FalConfig(api_key="test-key", base_url="https://queue.test"),
-            transport=httpx.MockTransport(respond),
-        ) as session:
-            result = await run_task(session, job)
-        assert result.artifacts[0].data == b"generated"
-        assert submissions[0]["return_byteplus_urls"] is expected
 
     asyncio.run(exercise())
 
@@ -206,16 +178,16 @@ def test_seedream_image_batches_and_iteration_seeds_are_saved(tmp_path, seed):
                     iterations=2,
                 ),
             )
-        assert len(results) == len(submissions) == 2
-        assert [sent["num_images"] for sent in submissions] == [2, 2]
-        seeds = [sent["seed"] for sent in submissions]
-        assert len(set(seeds)) == (2 if seed is None else 1)
-        if seed is not None:
-            assert seeds == [seed, seed]
-        assert [result.metadata["seed"] for result in results] == seeds
-        for take, result in enumerate(results, start=1):
-            assert len(result.artifacts) == 2
-            for batch, artifact in enumerate(result.artifacts, start=1):
-                assert artifact.data == f"take-{take}-image-{batch}".encode()
+            assert len(results) == len(submissions) == 2
+            assert [sent["num_images"] for sent in submissions] == [2, 2]
+            seeds = [sent["seed"] for sent in submissions]
+            assert len(set(seeds)) == (2 if seed is None else 1)
+            if seed is not None:
+                assert seeds == [seed, seed]
+            assert [result.metadata["seed"] for result in results] == seeds
+            for take, result in enumerate(results, start=1):
+                assert len(result.artifacts) == 2
+                for batch, artifact in enumerate(result.artifacts, start=1):
+                    assert await artifact_bytes(artifact) == f"take-{take}-image-{batch}".encode()
 
     asyncio.run(exercise())

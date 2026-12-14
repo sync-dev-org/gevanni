@@ -10,9 +10,8 @@ import sys
 from importlib.metadata import version
 
 import pytest
-from digestore import Store
 
-from gevanni.core import InteractionReference, Job, Result
+from gevanni.core import InputFile, InteractionReference, Job, Result
 
 
 def image_bytes(format="PNG", color=(10, 70, 120)):
@@ -85,6 +84,7 @@ def test_record_retains_task_inputs_and_accepts_recorded_hashes_without_reading_
     assert payload["results"] == [
         {
             "request_id": "accepted",
+            "status": "completed",
             "reference": {
                 "request_id": "accepted",
                 "model": "example-image",
@@ -93,6 +93,7 @@ def test_record_retains_task_inputs_and_accepts_recorded_hashes_without_reading_
                 "can_fetch": True,
                 "can_cancel": True,
                 "external_destination": None,
+                "deployment_id": None,
             },
             "seed": 19,
             "submitted_at": "sent",
@@ -116,16 +117,17 @@ def test_record_retains_task_inputs_and_accepts_recorded_hashes_without_reading_
 
 @pytest.mark.req("SP-GEVANNI-106")
 @pytest.mark.req("SP-GEVANNI-56")
-def test_record_hashes_local_inputs_and_retains_store_descriptors(tmp_path):
-    """Hashing preserves relative spelling and uses a stored input's digest as its sha256."""
+def test_record_uses_permanent_identifiers_for_local_and_borrowed_inputs(tmp_path):
+    """A record identifies both local and borrowed files by digest, original name and MIME."""
     from gevanni.helper import build_result_record
 
     source = tmp_path / "source.png"
     source.write_bytes(b"source")
-    store = Store(tmp_path / "store")
-    stored = store.put(io.BytesIO(b"stored"))
+    borrowed = tmp_path / "internal-borrow"
+    borrowed.write_bytes(b"stored")
+    stored_digest = hashlib.sha256(b"stored").hexdigest()
     descriptor = {
-        "digest": "sha256:" + stored.sha256,
+        "digest": "sha256:" + stored_digest,
         "filename": "written.png",
         "mime_type": "image/png",
     }
@@ -133,12 +135,26 @@ def test_record_hashes_local_inputs_and_retains_store_descriptors(tmp_path):
         {"app_id": "example", "parameters": {"images": ["./source.png", descriptor]}},
         base_dir=tmp_path,
     )
-    payload = build_result_record(job, Result("id", "completed"), provider="example", store=store)
-    assert payload["parameters"]["images"] == ["./source.png", descriptor]
+
+    def resolve_input(value):
+        assert value == descriptor
+        return InputFile(borrowed, value["filename"], value["mime_type"])
+
+    payload = build_result_record(
+        job, Result("id", "completed"), provider="example", input_resolver=resolve_input
+    )
+    local_digest = hashlib.sha256(b"source").hexdigest()
+    local_descriptor = {
+        "digest": f"sha256:{local_digest}",
+        "filename": "source.png",
+        "mime_type": "image/png",
+    }
+    assert payload["parameters"]["images"] == [local_descriptor, descriptor]
     assert payload["input_files"] == [
-        {"path": "./source.png", "sha256": hashlib.sha256(b"source").hexdigest()},
-        {"input": descriptor, "sha256": stored.sha256},
+        {"input": local_descriptor, "sha256": local_digest},
+        {"input": descriptor, "sha256": stored_digest},
     ]
+    assert str(borrowed) not in json.dumps(payload)
 
 
 @pytest.mark.req("SP-GEVANNI-97")
@@ -159,7 +175,7 @@ def test_embedding_bytes_keeps_compressed_data_and_only_one_task(tmp_path, forma
         embedded = json.loads(
             image.text["gevanni"] if format == "PNG" else image.getexif().get_ifd(34665)[37510][8:]
         )
-    assert embedded["schema"] == "gevanni.result" and embedded["schema_version"] == 3
+    assert embedded["schema"] == "gevanni.result" and embedded["schema_version"] == 4
     assert embedded["parameters"]["seed"] == 37
     assert len(embedded["results"]) == 1
     assert embedded["generator"]["provider"] == "example"
@@ -268,6 +284,7 @@ def test_previews_refuse_to_replace_the_read_path(tmp_path, operation):
 
 @pytest.mark.req("SP-GEVANNI-111")
 @pytest.mark.req("SP-GEVANNI-58")
+@pytest.mark.req("SP-GEVANNI-179")
 def test_helpers_work_while_service_cli_and_database_imports_are_blocked(tmp_path):
     """A Python app can build and write a result without any server or database modules."""
     script = (
@@ -276,7 +293,7 @@ def test_helpers_work_while_service_cli_and_database_imports_are_blocked(tmp_pat
         "import sys\n"
         "class DenyApplication(importlib.abc.MetaPathFinder):\n"
         "    def find_spec(self, fullname, *args):\n"
-        '        if fullname.split(".")[0] in {"sqlite3", "fastapi", '
+        '        if fullname.split(".")[0] in {"sqlite3", "digestore", "fastapi", '
         '"uvicorn"} or fullname.startswith(\n'
         '            ("gevanni.server", "gevanni.cli")\n'
         "        ):\n"
@@ -313,8 +330,11 @@ def test_helpers_work_while_service_cli_and_database_imports_are_blocked(tmp_pat
 @pytest.mark.req("SP-GEVANNI-71")
 @pytest.mark.req("SP-GEVANNI-97")
 @pytest.mark.req("SP-GEVANNI-111")
+@pytest.mark.req("SP-GEVANNI-57")
+@pytest.mark.req("SP-GEVANNI-71")
+@pytest.mark.parametrize("valid_image", [True, False])
 def test_service_embeds_before_publishing_and_creates_no_optional_helper_files(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, valid_image
 ):
     """The service publishes embedded image bytes and leaves preview / sidecar creation to apps."""
     import asyncio
@@ -323,7 +343,7 @@ def test_service_embeds_before_publishing_and_creates_no_optional_helper_files(
     from test_server_jobs import service, submit, until
 
     pytest.importorskip("cv2")
-    original = image_bytes()
+    original = image_bytes() if valid_image else b"corrupted image"
     captured = []
     monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
     payload = {
@@ -340,7 +360,19 @@ def test_service_embeds_before_publishing_and_creates_no_optional_helper_files(
             url = await submit(client)
             body = await until(client, url, lambda value: value["status"] == "completed")
             generation = body["tasks"][0]
-            assert generation["error"] is None and (not generation["helper_warnings"])
+            assert generation["error"] is None
+            warnings = generation["helper_warnings"]
+            if valid_image:
+                assert warnings == []
+            else:
+                assert len(warnings) == 2
+                assert all("image metadata" in warning["message"] for warning in warnings)
+                assert all(set(warning) == {"message"} for warning in warnings)
+                events = await client.get(f"{url}/events")
+                data = next(
+                    line[6:] for line in events.text.splitlines() if line.startswith("data: ")
+                )
+                assert json.loads(data)["tasks"][0]["helper_warnings"] == warnings
             assert len(generation["artifacts"]) == 2
             for artifact in generation["artifacts"]:
                 captured.append((await client.get(artifact["url"])).content)
@@ -348,10 +380,13 @@ def test_service_embeds_before_publishing_and_creates_no_optional_helper_files(
     asyncio.run(exercise())
     assert len(captured) == 2
     for data in captured:
+        if not valid_image:
+            assert data == original
+            continue
         with pytest.importorskip("PIL.Image").open(io.BytesIO(data)) as image:
             image.load()
             payload = json.loads(image.text["gevanni"])
-        assert payload["schema_version"] == 3
+        assert payload["schema_version"] == 4
         assert {"output_dir", "slug", "version"}.isdisjoint(payload)
     files = list((tmp_path / "output").rglob("*"))
     assert [file for file in files if file.is_file() and file.suffix != ".png"] == []

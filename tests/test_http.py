@@ -122,8 +122,10 @@ def test_create_is_not_resent_after_failure(failure):
 
 
 @pytest.mark.req("SP-GEVANNI-24")
-def test_download_does_not_send_provider_authentication():
-    """Media downloads use the common client without passing API credentials to the URL."""
+@pytest.mark.req("SP-GEVANNI-53")
+@pytest.mark.parametrize("temporary_failure", [False, True])
+def test_download_does_not_send_provider_authentication(temporary_failure):
+    """Media retries a redirected request at its destination without provider credentials."""
     from gevanni.core.http import RestClient
 
     requests = []
@@ -132,6 +134,8 @@ def test_download_does_not_send_provider_authentication():
         requests.append(request)
         if request.url.host == "cdn.test":
             return httpx.Response(302, headers={"location": "https://files.test/output.png"})
+        if temporary_failure and len(requests) == 2:
+            return httpx.Response(503)
         return httpx.Response(200, content=b"generated media")
 
     async def exercise():
@@ -140,10 +144,15 @@ def test_download_does_not_send_provider_authentication():
             headers={"x-goog-api-key": "example"},
             transport=httpx.MockTransport(respond),
         ) as client:
-            assert await client.download("https://cdn.test/media") == b"generated media"
+            chunks = client.download_chunks("https://cdn.test/media")
+            assert b"".join([chunk async for chunk in chunks]) == b"generated media"
 
     asyncio.run(exercise())
-    assert len(requests) == 2
+    assert [request.url.host for request in requests] == (
+        ["cdn.test", "files.test", "files.test"]
+        if temporary_failure
+        else ["cdn.test", "files.test"]
+    )
     assert all("x-goog-api-key" not in request.headers for request in requests)
 
 
@@ -172,7 +181,8 @@ def test_retry_obtains_fresh_headers_and_download_skips_provider_authentication(
             retry_policy=RetryPolicy(delay=0),
         ) as client:
             await client.request("GET", "interactions/id", retry=True)
-            assert await client.download("https://cdn.test/media") == b"media"
+            chunks = client.download_chunks("https://cdn.test/media")
+            assert b"".join([chunk async for chunk in chunks]) == b"media"
 
     asyncio.run(exercise())
     assert header_calls == [("GET", "https://provider.test/interactions/id")] * 2

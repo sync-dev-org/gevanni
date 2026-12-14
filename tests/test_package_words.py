@@ -158,6 +158,71 @@ def test_installer_bytes_are_checked_by_line(tmp_path):
 
 
 @pytest.mark.req("SP-GEVANNI-149")
+@pytest.mark.parametrize(
+    "text",
+    ["zqx!!", "Publisher: ZQX toolkit", "Publisher: ｚｑｘ toolkit", " \tzqx"],
+)
+def test_listed_word_in_readable_installer_text_is_reported(tmp_path, text):
+    """Readable installer text of five or more characters reveals even a short listed word."""
+    words = tmp_path / "words.txt"
+    words.write_text("zqx\n", encoding="utf-8")
+    installer = tmp_path / "gevanni-1.0.0-setup.exe"
+    installer.write_bytes(b"MZ\x00\n\xff\x80" + text.encode("utf-8") + b"\x00")
+    result = check("--words", words, installer)
+    assert result.returncode != 0
+    assert f"Forbidden word in {installer} at line 2." in result.stdout
+    assert "zqx" not in unicodedata.normalize("NFKC", result.stdout + result.stderr).casefold()
+
+
+@pytest.mark.req("SP-GEVANNI-149")
+@pytest.mark.parametrize("boundary", [b"\x00", b"\xff", b"\x80", b"\x1b", b"\x7f"])
+def test_short_word_in_non_text_installer_data_does_not_fail_the_check(tmp_path, boundary):
+    """Short byte coincidences in binary data do not block an otherwise clean installer."""
+    words = tmp_path / "words.txt"
+    words.write_text("zqx\n", encoding="utf-8")
+    installer = tmp_path / "gevanni-1.0.0-setup.exe"
+    installer.write_bytes(
+        b"MZ\x00The installer is ready.\n"
+        + boundary
+        + b"zqx"
+        + boundary
+        + b"zqx!"
+        + boundary
+        + b"Done."
+    )
+    result = check("--words", words, installer)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Forbidden word" not in result.stdout
+    assert "zqx" not in unicodedata.normalize("NFKC", result.stdout + result.stderr).casefold()
+
+
+@pytest.mark.req("SP-GEVANNI-149")
+@pytest.mark.parametrize("kind", ["wheel", "sdist"])
+def test_short_listed_word_in_package_content_is_reported(tmp_path, kind):
+    """Archive members still reveal listed words shorter than the installer text threshold."""
+    words = tmp_path / "words.txt"
+    words.write_text("zqx\n", encoding="utf-8")
+    archive = package(tmp_path, kind, {"NOTICE": b"zqx"})
+    result = check("--words", words, archive)
+    assert result.returncode != 0
+    assert f"Forbidden word in {archive} > NOTICE at line 1." in result.stdout
+    assert "zqx" not in unicodedata.normalize("NFKC", result.stdout + result.stderr).casefold()
+
+
+@pytest.mark.req("SP-GEVANNI-149")
+def test_short_listed_word_in_plain_text_is_reported(tmp_path):
+    """Text files checked before installer compilation still reveal a short word alone on a line."""
+    words = tmp_path / "words.txt"
+    words.write_text("zqx\n", encoding="utf-8")
+    source = tmp_path / "constraints.txt"
+    source.write_bytes("備考\t\r\nzqx\r\n".encode())
+    result = check("--words", words, source)
+    assert result.returncode != 0
+    assert f"Forbidden word in {source} at line 2." in result.stdout
+    assert "zqx" not in unicodedata.normalize("NFKC", result.stdout + result.stderr).casefold()
+
+
+@pytest.mark.req("SP-GEVANNI-149")
 def test_default_word_list_is_noren_words_at_repository_root(tmp_path):
     """Without --words, the list is read from the repository root, not the working directory."""
     repository = tmp_path / "repository"

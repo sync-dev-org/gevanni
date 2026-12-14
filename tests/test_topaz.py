@@ -6,8 +6,7 @@ from email.policy import default
 
 import httpx
 import pytest
-from task_support import run_task
-from typer.testing import CliRunner
+from task_support import artifact_bytes, run_task
 
 from gevanni.core import (
     AcceptedInteractionError,
@@ -15,7 +14,6 @@ from gevanni.core import (
     InteractionReference,
     Session,
     TopazConfig,
-    default_registry,
 )
 from gevanni.core.providers.topaz import TopazProvider
 from gevanni.server import Job
@@ -71,12 +69,13 @@ def test_image_download_mime_is_portable_for_urls_and_format_hints(
         async with Session(
             "topaz", config=config, transport=httpx.MockTransport(respond)
         ) as session:
-            return await session.fetch(InteractionReference("image-1", model="topaz/bloom-2"))
+            result = await session.fetch(InteractionReference("image-1", model="topaz/bloom-2"))
+            return result, await artifact_bytes(result.artifacts[0])
 
-    result = asyncio.run(exercise())
+    result, data = asyncio.run(exercise())
     assert result.status == "completed"
     [artifact] = result.artifacts
-    assert (artifact.mime_type, artifact.data) == ("image/webp", b"webp-output")
+    assert (artifact.mime_type, data) == ("image/webp", b"webp-output")
 
 
 @pytest.mark.req("SP-GEVANNI-6")
@@ -150,12 +149,12 @@ def test_bloom_multipart_poll_download_and_saved_output_use_shared_execution(tmp
                     parameters={"source_path": str(source), "output_format": "png"},
                 ),
             )
-        assert (result.status, result.provider_status) == ("completed", "Completed")
-        assert result.reference.model == "topaz/bloom-2"
-        assert result.metadata["source_id"] == "source-1"
-        assert result.metadata["eta"] == 7
-        assert result.metadata["download_expires_at"] == 9999999999
-        assert result.artifacts[0].data == b"enhanced-image"
+            assert (result.status, result.provider_status) == ("completed", "Completed")
+            assert result.reference.model == "topaz/bloom-2"
+            assert result.metadata["source_id"] == "source-1"
+            assert result.metadata["eta"] == 7
+            assert result.metadata["download_expires_at"] == 9999999999
+            assert await artifact_bytes(result.artifacts[0]) == b"enhanced-image"
 
     asyncio.run(exercise())
     assert [request.method for request in requests] == ["POST", "GET", "GET", "GET", "GET"]
@@ -224,7 +223,7 @@ def test_proteus_multipart_upload_etags_poll_and_download(tmp_path, config):
             result = await run_task(
                 session, Job(app_id="topaz/proteus", parameters=video_parameters(source))
             )
-        assert result.artifacts[0].data == b"enhanced-video"
+            assert await artifact_bytes(result.artifacts[0]) == b"enhanced-video"
         assert result.provider_status == "complete"
         assert result.metadata["estimates"] == {"cost": [1, 2]}
         assert result.metadata["download_expires_at"] == 9999999999999
@@ -447,47 +446,6 @@ def test_topaz_error_body_retains_details_and_distinguishes_recoverable_errors(
     asyncio.run(exercise())
 
 
-@pytest.mark.req("SP-GEVANNI-100")
-@pytest.mark.req("SP-GEVANNI-23")
-@pytest.mark.req("SP-GEVANNI-26")
-@pytest.mark.req("SP-GEVANNI-106")
-@pytest.mark.parametrize("stored", [False])
-def test_registration_adds_estimate_and_credits_commands_with_the_shared_transport(
-    tmp_path, monkeypatch, stored, create_cli
-):
-    """Topaz estimate and credits commands share configured authentication and return API values."""
-    monkeypatch.setenv("TOPAZ_API_KEY", "synthetic-key")
-    monkeypatch.setenv("TOPAZ_BASE_URL", "https://topaz.test")
-    source = tmp_path / "input.mp4"
-    source.write_bytes(b"video")
-    parameters = video_parameters(source)
-    job = tmp_path / "job.json"
-    job.write_text(
-        json.dumps({"app_id": "topaz/proteus", "parameters": parameters}, indent=2),
-        encoding="utf-8",
-    )
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        assert request.headers["X-API-Key"] == "synthetic-key"
-        return httpx.Response(
-            200,
-            json={"balance": 12} if request.method == "GET" else {"estimates": {"cost": [1, 2]}},
-        )
-
-    assert "topaz" in {provider.name for provider in default_registry().all()}
-    app = create_cli(transport=httpx.MockTransport(respond))
-    runner = CliRunner()
-    estimate = runner.invoke(app, ["topaz", "estimate", "-c", str(job)])
-    assert estimate.exit_code == 0, estimate.output
-    assert json.loads(estimate.stdout)["estimates"] == {"cost": [1, 2]}
-    credits = runner.invoke(app, ["topaz", "credits"])
-    assert credits.exit_code == 0, credits.output
-    assert json.loads(credits.stdout) == {"balance": 12}
-    assert [r.url.path for r in requests] == ["/video/", "/account/v1/credits/balance"]
-
-
 @pytest.mark.req("SP-GEVANNI-51")
 def test_video_with_an_opaque_download_url_uses_the_recorded_output_container(tmp_path, config):
     """An opaque video download is saved using the container in the request's destination record."""
@@ -509,44 +467,10 @@ def test_video_with_an_opaque_download_url_uses_the_recorded_output_container(tm
             TopazProvider, config=config, transport=httpx.MockTransport(respond)
         ) as session:
             result = await session.fetch(InteractionReference("video-1", model="topaz/proteus"))
-        assert result.artifacts[0].data == b"video"
+            assert await artifact_bytes(result.artifacts[0]) == b"video"
 
     asyncio.run(exercise())
     assert paths == ["/video/video-1/status", "/video/video-1", "/id"]
-
-
-@pytest.mark.req("SP-GEVANNI-100")
-@pytest.mark.req("SP-GEVANNI-23")
-def test_image_estimate_reads_local_dimensions_and_sends_form_fields(
-    tmp_path, monkeypatch, create_cli
-):
-    """Image estimates read a real local image and send dimensions with the model's form fields."""
-    from urllib.parse import parse_qs
-
-    pytest.importorskip("cv2")
-    monkeypatch.setenv("TOPAZ_API_KEY", "synthetic-key")
-    monkeypatch.setenv("TOPAZ_BASE_URL", "https://topaz.test")
-    source = tmp_path / "input.ppm"
-    source.write_bytes(b"P6\n3 2\n255\n" + bytes([20, 30, 40]) * 6)
-    job = tmp_path / "job.json"
-    job.write_text(
-        json.dumps(
-            {"app_id": "topaz/bloom-2", "parameters": {"source_path": "input.ppm"}}, indent=2
-        ),
-        encoding="utf-8",
-    )
-
-    def respond(request):
-        assert request.url.path == "/image/v1/estimate-gen"
-        form = parse_qs(request.content.decode())
-        assert (form["input_width"], form["input_height"]) == (["3"], ["2"])
-        assert form["seed"] == ["2"]
-        return httpx.Response(200, json={"credits": 2, "duration": 3})
-
-    app = create_cli(transport=httpx.MockTransport(respond))
-    result = CliRunner().invoke(app, ["topaz", "estimate", "-c", str(job)])
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout) == {"credits": 2, "duration": 3}
 
 
 @pytest.mark.req("SP-GEVANNI-2")
@@ -611,90 +535,11 @@ def test_express_video_uses_returned_uploads_or_external_input_without_accept(
             result = await run_task(
                 session, Job(app_id="topaz/proteus/express", parameters=parameters)
             )
-        assert result.artifacts[0].data == b"result"
+            assert await artifact_bytes(result.artifacts[0]) == b"result"
         assert result.metadata["estimates"] == {"cost": [1, 2]}
 
     asyncio.run(exercise())
     assert methods == (["POST", "GET", "GET"] if external else ["POST", "PUT", "GET", "GET"])
-
-
-@pytest.mark.req("SP-GEVANNI-47")
-@pytest.mark.req("SP-GEVANNI-50")
-@pytest.mark.parametrize("access_mode", ["presigned_url", "assume_role"])
-def test_cli_fetch_restores_external_delivery_without_local_video_or_opencv(
-    tmp_path, monkeypatch, access_mode, create_cli
-):
-    """Fetch recovers external receipts from JSON after source removal without decoding video."""
-    import builtins
-
-    monkeypatch.setenv("TOPAZ_API_KEY", "synthetic-key")
-    monkeypatch.setenv("TOPAZ_BASE_URL", "https://topaz.test")
-    original_import = builtins.__import__
-
-    def without_cv2(name, *args, **kwargs):
-        if name == "cv2":
-            raise ModuleNotFoundError("No module named 'cv2'", name="cv2")
-        return original_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", without_cv2)
-    external = (
-        {"presigned_url": "https://storage.test/output.mp4?signature=private-signature"}
-        if access_mode == "presigned_url"
-        else {
-            "bucket_name": "outputs",
-            "key": "output.mp4",
-            "aws_credentials": {"role_arn": "private-role", "external_id": "private-identity"},
-        }
-    )
-    destination = (
-        "https://storage.test/output.mp4"
-        if access_mode == "presigned_url"
-        else "s3://outputs/output.mp4"
-    )
-    job = tmp_path / "job.json"
-    job.write_text(
-        json.dumps(
-            {
-                "app_id": "topaz/proteus",
-                "parameters": {
-                    "source_path": "removed.mp4",
-                    "output_width": 64,
-                    "output_height": 48,
-                    "destination_external": external,
-                },
-            },
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        assert request.method == "GET"
-        assert request.url == "https://topaz.test/video/accepted-video/status"
-        assert request.headers["X-API-Key"] == "synthetic-key"
-        return httpx.Response(200, json={"status": "complete"})
-
-    result = CliRunner().invoke(
-        create_cli(transport=httpx.MockTransport(respond)),
-        ["topaz", "fetch", "--job-id", create_cli.recover("topaz", job, "accepted-video")],
-    )
-    assert result.exit_code == 0, result.output
-    payload = json.loads(result.stdout)
-    task = payload["tasks"][0]
-    assert (task["status"], task["provider_result"]["request_id"]) == (
-        "completed",
-        "accepted-video",
-    )
-    receipt = task["artifacts"][0]["receipt"]
-    assert receipt["destination"] == destination
-    assert receipt["metadata"]["access_mode"] == access_mode
-    assert "digest" not in task["artifacts"][0]
-    for secret in ("private-signature", "private-role", "private-identity", "synthetic-key"):
-        assert secret not in result.output
-    assert len(requests) == 1
-    assert not (tmp_path / "removed.mp4").exists()
 
 
 @pytest.mark.req("SP-GEVANNI-49")
@@ -736,3 +581,30 @@ def test_image_credits_survive_generation_and_later_fetch(config, operation):
         assert "never-export-this" not in repr(result)
 
     asyncio.run(exercise())
+
+
+EXTERNAL_DESTINATIONS = {
+    "presigned_url": (
+        {"presigned_url": "https://storage.test/output.mp4?signature=private-signature"},
+        "https://storage.test/output.mp4",
+    ),
+    "assume_role": (
+        {
+            "bucket_name": "outputs",
+            "key": "output.mp4",
+            "aws_credentials": {"role_arn": "private-role", "external_id": "private-identity"},
+        },
+        "s3://outputs/output.mp4",
+    ),
+}
+
+
+@pytest.mark.req("SP-GEVANNI-47")
+@pytest.mark.req("SP-GEVANNI-50")
+@pytest.mark.parametrize("access_mode", EXTERNAL_DESTINATIONS)
+def test_retained_video_parameters_identify_the_public_destination(access_mode):
+    """Retained parameters identify the external destination without opening the source video."""
+    external, destination = EXTERNAL_DESTINATIONS[access_mode]
+    model = TopazProvider.model_for("topaz/proteus")
+    parameters = model.model_construct(source_path="removed.mp4", destination_external=external)
+    assert parameters.external_destination() == destination

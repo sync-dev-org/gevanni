@@ -2,8 +2,10 @@ import asyncio
 
 import httpx
 import pytest
-from provider_example import ExampleConfig, ExampleProvider
+from provider_example import ExampleConfig
+from task_support import artifact_bytes
 from test_iterations import image_payload
+from test_provider_declarations import ExampleProvider
 from test_topaz import video_parameters
 
 from gevanni.core import AcceptedInteractionError, InteractionReference, Session, TopazConfig
@@ -121,9 +123,9 @@ def test_synchronous_submission_event_preserves_result_when_observer_fails(async
                 Job(app_id="example-image", parameters={"prompt": "Bird"}),
                 on_event=async_observe if asynchronous else observe,
             )
-        assert [e.kind for e in events] == ["submitted", "finished"]
-        assert events[0].result.request_id is None
-        assert result.artifacts[0].data == b"image 1"
+            assert [e.kind for e in events] == ["submitted", "finished"]
+            assert events[0].result.request_id is None
+            assert await artifact_bytes(result.artifacts[0]) == b"image 1"
 
     asyncio.run(exercise())
 

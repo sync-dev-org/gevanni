@@ -6,9 +6,9 @@ for both Kandinsky 6 Pro endpoints on 2026-12-10.
 
 import httpx
 import pytest
+from server_fixtures import standard_app
 
 from gevanni.core import Job, JobValidationError, Session, default_registry
-from gevanni.server import create_app
 
 TestClient = pytest.importorskip("fastapi.testclient").TestClient
 
@@ -28,7 +28,7 @@ def no_requests(request):
 @pytest.fixture
 def service(tmp_path, monkeypatch):
     monkeypatch.delenv("FAL_KEY", raising=False)
-    with TestClient(create_app(tmp_path, transport=httpx.MockTransport(no_requests))) as client:
+    with TestClient(standard_app(tmp_path, transport=httpx.MockTransport(no_requests))) as client:
         yield client
 
 

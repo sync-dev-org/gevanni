@@ -1,242 +1,221 @@
-"""Expand a validated job once, retaining settled values and written input spelling."""
+"""Build provider operations and their display values in one validation pass."""
 
-import copy
-import json
-import random
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from hashlib import file_digest
 from pathlib import Path
-from typing import Any
+from random import sample
 
 from pydantic import BaseModel
 
 from gevanni.core import (
     InputFile,
+    InputResolver,
+    Job,
+    JobValidationError,
     Model,
     Provider,
+    ValidationIssue,
+    input_mime,
     parameter_secrets,
     redact_value,
     validation_error,
 )
-from gevanni.server.matrix import validated_cells
-from gevanni.server.schema import Job
+from gevanni.server.contracts import TaskSpec
+from gevanni.server.matrix import cells
+from gevanni.server.schema import Job as WholeJob
 
-
-def _written_parameters(value, written, paths):
-    """Retain validated defaults while replacing resolved inputs by their written paths."""
-    if isinstance(value, InputFile):
-        return value.descriptor
-    if isinstance(value, BaseModel):
-        return {
-            name: _written_parameters(
-                getattr(value, name),
-                written.get(name) if isinstance(written, Mapping) else None,
-                paths,
-            )
-            for name in type(value).model_fields
-        }
-    if isinstance(value, Path) or (isinstance(value, str) and value in paths):
-        return str(written) if written is not None else str(value)
-    if isinstance(value, list | tuple):
-        return [
-            _written_parameters(
-                v,
-                written[i] if isinstance(written, list | tuple) and i < len(written) else None,
-                paths,
-            )
-            for i, v in enumerate(value)
-        ]
-    if isinstance(value, dict):
-        return {
-            k: _written_parameters(
-                v, written.get(k) if isinstance(written, Mapping) else None, paths
-            )
-            for k, v in value.items()
-        }
-    return value
+type _Location = tuple[str | int, ...]
+type _Descriptor = dict[str, str]
+type _InputPaths = dict[_Location, dict[str | InputFile, _Descriptor]]
 
 
 @dataclass(frozen=True)
 class GenerationUnit:
-    number: int
+    spec: TaskSpec
     job: Job
-    label: dict[str, Any] | None = None
-    parameters: Model | None = None
-    _secrets: frozenset[str] = field(default_factory=frozenset, repr=False)
-    explicit_fields: Any = None
+    parameters: Model
+    secrets: frozenset[str] = field(repr=False)
+    record_job: Job | None = None
+    record_inputs: tuple[dict, ...] | None = None
 
     @property
-    def secrets(self):
-        return self._secrets
-
-    def to_json(self, *, secrets=()) -> str:
-        return json.dumps(
-            redact_value(
-                {
-                    "number": self.number,
-                    "label": self.label,
-                    "job": self.job.model_dump(mode="json"),
-                    "explicit_fields": (
-                        _explicit_fields(self.parameters)
-                        if self.parameters is not None
-                        else self.explicit_fields
-                    ),
-                },
-                self._secrets.union(secrets),
-            ),
-            ensure_ascii=False,
-            allow_nan=False,
-        )
-
-    @classmethod
-    def from_json(cls, content: str, *, base_dir: Path, context=None):
-        value = json.loads(content)
-        secrets = set()
-
-        def restore(item, given):
-            if isinstance(item, str) and "[REDACTED]" in item:
-                if not isinstance(given, str):
-                    raise validation_error(
-                        ValueError(
-                            "Cannot recover task: job credentials are unavailable "
-                            "after service restart"
-                        )
-                    )
-                secrets.add(given)
-                return given
-            if isinstance(item, dict):
-                return {
-                    k: restore(v, given.get(k) if isinstance(given, dict) else None)
-                    for k, v in item.items()
-                }
-            if isinstance(item, list):
-                return [
-                    restore(v, given[i] if isinstance(given, list) and i < len(given) else None)
-                    for i, v in enumerate(item)
-                ]
-            return item
-
-        job = Job.from_mapping(restore(value["job"], context), base_dir=base_dir)
-        return cls(
-            value["number"],
-            job,
-            value["label"],
-            _secrets=frozenset(secrets),
-            explicit_fields=value.get("explicit_fields"),
+    def needs_input_hashes(self) -> bool:
+        return any(
+            isinstance(item.file, Path) or item.file.descriptor is None
+            for item in self.job.resolved_inputs or ()
         )
 
 
-def _explicit_fields(value):
-    """Record field names, including nested models, without duplicating parameter values."""
+def _portable(value, inputs: _InputPaths, location: _Location = ()):
     if isinstance(value, BaseModel):
         return {
-            "fields": sorted(value.model_fields_set),
-            "children": {
-                name: _explicit_fields(getattr(value, name)) for name in type(value).model_fields
-            },
+            name: _portable(getattr(value, name), inputs, (*location, name))
+            for name in type(value).model_fields
         }
     if isinstance(value, Mapping):
-        return {"items": {name: _explicit_fields(item) for name, item in value.items()}}
+        return {key: _portable(item, inputs, (*location, key)) for key, item in value.items()}
     if isinstance(value, list | tuple):
-        return [_explicit_fields(item) for item in value]
-    return None
-
-
-def _explicit_values(value, fields):
-    if fields is None:
-        return value
-    if isinstance(value, Mapping):
-        names = fields.get("fields", value.keys())
-        children = fields["children"] if "fields" in fields else fields["items"]
-        return {name: _explicit_values(value[name], children.get(name)) for name in names}
-    if isinstance(value, list | tuple):
-        return [_explicit_values(item, child) for item, child in zip(value, fields, strict=True)]
+        return [_portable(item, inputs, (*location, index)) for index, item in enumerate(value)]
+    if isinstance(value, InputFile):
+        return inputs.get(location, {}).get(value, value.descriptor or value.filename)
+    if isinstance(value, str | Path):
+        return inputs.get(location, {}).get(str(value), value)
     return value
 
 
-def prepare_unit(unit, provider, *, store=None, original_job=None):
-    """Validate written inputs once and replay the task's fixed values for both execution paths."""
-    if unit.parameters is not None:
-        return unit
-    if original_job is not None:
-        # A service task shares its parent's original job instead of storing a second copy.
-        unit = GenerationUnit.from_json(unit.to_json(), base_dir=unit.job.base_dir)
-        written = copy.deepcopy(original_job["parameters"])
-        for name, value in (unit.label or {}).items():
-            if value is not None:
-                written[name] = copy.deepcopy(value)
-        seed_field = provider.model_for(unit.job.app_id).seed_field
-        if seed_field:
-            written[seed_field] = unit.job.parameters[seed_field]
-    else:
-        written = _explicit_values(unit.job.parameters, unit.explicit_fields)
-    original = Job.from_mapping(
-        {"app_id": unit.job.app_id, "parameters": written}, base_dir=unit.job.base_dir
+def public_inputs(
+    units: tuple[GenerationUnit, ...],
+) -> tuple[tuple[GenerationUnit, ...], _InputPaths]:
+    """Describe each local input once for admission, task state and generation records."""
+    digests: dict[Path, str] = {}
+    job_inputs: _InputPaths = {}
+    public_units = []
+    for unit in units:
+        inputs = unit.job.resolved_inputs or ()
+        if not unit.needs_input_hashes:
+            public_units.append(unit)
+            continue
+
+        task_inputs: _InputPaths = {}
+        by_identity = {}
+        for item in inputs:
+            file = item.file
+            descriptor = file.descriptor if isinstance(file, InputFile) else None
+            if descriptor is None:
+                path = file.path if isinstance(file, InputFile) else file
+                digest = digests.get(path)
+                if digest is None:
+                    try:
+                        with file.open("rb") as contents:
+                            digest = file_digest(contents, "sha256").hexdigest()
+                    except OSError:
+                        raise validation_error(
+                            ValueError("Could not read a local input file")
+                        ) from None
+                    digests[path] = digest
+                filename = file.filename if isinstance(file, InputFile) else Path(item.written).name
+                descriptor = {
+                    "digest": f"sha256:{digest}",
+                    "filename": filename,
+                    "mime_type": input_mime(file) or "application/octet-stream",
+                }
+                # Each position belongs to one resolved file in this task. The
+                # original job can use other files at that position in other cells.
+                key = file if isinstance(file, InputFile) else item.written
+                task_inputs[item.location] = {key: descriptor, str(file): descriptor}
+                job_inputs.setdefault(item.location, {})[key] = descriptor
+            by_identity[
+                tuple(descriptor[field] for field in ("digest", "filename", "mime_type"))
+            ] = {
+                "input": descriptor,
+                "sha256": descriptor["digest"].removeprefix("sha256:"),
+            }
+
+        parameters = _portable(unit.job.parameters, task_inputs)
+        spec = replace(
+            unit.spec,
+            parameters=redact_value(_portable(unit.spec.parameters, task_inputs), unit.secrets),
+            label=redact_value(_portable(unit.spec.label, task_inputs), unit.secrets),
+        )
+        public_units.append(
+            replace(
+                unit,
+                spec=spec,
+                record_job=unit.job.model_copy(update={"parameters": parameters}),
+                record_inputs=tuple(by_identity.values()),
+            )
+        )
+    return tuple(public_units), job_inputs
+
+
+def public_job(job: WholeJob, inputs: _InputPaths) -> dict:
+    borrowed = {
+        file: descriptor
+        for entries in inputs.values()
+        for file, descriptor in entries.items()
+        if isinstance(file, InputFile)
+    }
+    written = job.model_dump(
+        mode="json",
+        exclude_unset=True,
+        exclude={"client_metadata"},
+        fallback=lambda value: (
+            borrowed.get(value, value.descriptor or value.filename)
+            if isinstance(value, InputFile)
+            else None
+        ),
     )
-    parameters = provider.validate(original, store=store)
-    local_paths = {str(path) for path in provider.local_inputs(parameters)}
-    parameters = replay_parameters(parameters, unit.job.parameters, local_paths)
-    return replace(unit, parameters=parameters)
+    if not inputs:
+        return written
+    written["parameters"] = _portable(written["parameters"], inputs)
+    if matrix := written.get("matrix_axes"):
+        for axis in matrix["axes"]:
+            if axis.get("field") is not None:
+                axis["values"] = [
+                    _portable(item, inputs, (axis["field"],)) for item in axis["values"]
+                ]
+            else:
+                axis["value_set"] = [
+                    [
+                        _portable(item, inputs, (name,))
+                        for name, item in zip(axis["fields"], row, strict=True)
+                    ]
+                    for row in axis["value_set"]
+                ]
+    return written
 
 
-class GenerationPlan:
-    def __init__(self, provider: type[Provider], job: Job, *, secrets=(), store=None):
-        cells = validated_cells(provider, job, store=store) if job.matrix_axes else None
-        pairs = (
-            [(c.job, c.parameters, c.label) for c in cells]
-            if cells
-            else [(job, provider.validate(job, store=store), None)] * job.iterations
+def expand(
+    provider: type[Provider],
+    job: WholeJob,
+    input_resolver: InputResolver | None,
+) -> tuple[GenerationUnit, ...]:
+    try:
+        seed_field = provider.model_for(job.app_id).seed_field
+    except ValueError as error:
+        raise validation_error(error) from None
+
+    candidates = tuple(cells(job))
+    seed_count = sum(
+        seed_field is not None and values.get(seed_field) is None for values, _ in candidates
+    )
+    seeds = iter(sample(range(2**31), seed_count))
+    issues = []
+    units = []
+    destinations = set()
+    for number, (values, label) in enumerate(candidates, 1):
+        if seed_field is not None and values.get(seed_field) is None:
+            values[seed_field] = next(seeds)
+        child = Job.from_mapping(
+            {"app_id": job.app_id, "parameters": values}, base_dir=job.base_dir
         )
-        destinations = [p.external_destination() for _, p, _ in pairs if p.external_destination()]
-        if len(destinations) != len(set(destinations)):
-            raise validation_error(
-                ValueError("Multiple tasks target the same external destination")
+        try:
+            parameters = provider.validate(child, input_resolver=input_resolver)
+        except ValueError as error:
+            failures = validation_error(error, provider.known_secrets()).issues
+            if job.matrix_axes is None:
+                raise JobValidationError(failures) from None
+            issues.extend(
+                ValidationIssue(("cells", number, *(issue.location or ())), issue.message)
+                for issue in failures
             )
-        automatic = [
-            p.seed_field is not None and j.parameters.get(p.seed_field) is None for j, p, _ in pairs
-        ]
-        seeds = iter(random.sample(range(2**31), sum(automatic)))
-        units = []
-        self.secrets = set(secrets)
-        for number, ((child, parameters, label), assign) in enumerate(
-            zip(pairs, automatic, strict=True), 1
-        ):
-            values = copy.deepcopy(child.parameters)
-            if assign:
-                values[parameters.seed_field] = next(seeds)
-                parameters = type(parameters).model_validate(
-                    values, context={"base_dir": child.base_dir, "store": store}
+            continue
+
+        if destination := parameters.external_destination():
+            if destination in destinations:
+                issues.append(
+                    ValidationIssue(
+                        ("parameters",), "Multiple tasks target the same external destination"
+                    )
                 )
-            paths = {str(p) for p in provider.local_inputs(parameters) if isinstance(p, Path)}
-            fixed = _written_parameters(parameters, child.parameters, paths)
-            self.secrets.update(parameter_secrets(parameters))
-            settled = child.model_copy(
-                update={"parameters": fixed, "iterations": 1, "matrix_axes": None}
-            )
-            units.append(
-                GenerationUnit(number, settled, label, parameters, frozenset(self.secrets))
-            )
-        self.units = tuple(units)
+            destinations.add(destination)
+        secrets = frozenset(parameter_secrets(parameters) | provider.known_secrets())
+        settled = child.model_copy(update={"parameters": _portable(parameters, {})})
+        display = redact_value(settled.model_dump(mode="json")["parameters"], secrets)
+        spec = TaskSpec(number, display, display.get(seed_field), redact_value(label, secrets))
+        units.append(GenerationUnit(spec, child, parameters, secrets))
 
-
-def replay_parameters(value, stored, local_paths):
-    """Reuse fixed values while keeping validated input objects and explicitly supplied fields."""
-    if isinstance(value, InputFile | Path) or isinstance(value, str) and value in local_paths:
-        return value
-    if isinstance(value, BaseModel):
-        return type(value).model_construct(
-            _fields_set=value.model_fields_set,
-            **{
-                name: replay_parameters(getattr(value, name), stored[name], local_paths)
-                for name in type(value).model_fields
-            },
-        )
-    if isinstance(value, list | tuple):
-        return type(value)(
-            replay_parameters(v, saved, local_paths) for v, saved in zip(value, stored, strict=True)
-        )
-    if isinstance(value, dict):
-        return {
-            key: replay_parameters(item, stored[key], local_paths) for key, item in value.items()
-        }
-    return stored
+    if issues:
+        raise JobValidationError(tuple(issues))
+    return tuple(units)

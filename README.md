@@ -1,7 +1,7 @@
 # gevanni
 
 gevanni provides a Python library for calling image, video, and other generation APIs
-from Python and JSON jobs, a REST API that saves generated artifacts to a store, the
+from Python and JSON jobs, a REST and SSE service with an expiring artifact cache, the
 `gev` CLI, and a WebUI. Each provider API has its own subcommand: `gev gemini` for the
 Gemini API, `gev vertex-ai` for Google Cloud Agent Platform (formerly Vertex AI),
 `gev topaz` for Topaz Labs image and video processing APIs, `gev fal` for fal.ai,
@@ -41,19 +41,19 @@ With pip, run the following in the Python environment you intend to use:
 pip install 'gevanni[server]'
 ```
 
-To install the CLI in an isolated environment, install it as a uv tool:
+Install `gev` as a separate uv tool:
 
 ```bash
-uv tool install 'gevanni[server]'
+uv tool install gevanni-cli
 uv tool update-shell
 ```
 
-After updating PATH, open a new terminal to use `gev`.
-To import the library from Python, install it with pip or another installer in the
-environment that runs your Python code. To use image helpers or read Topaz video
-metadata as well, replace the package name above with `gevanni[server,media]`.
-For just the Python library and the CLI that connects to a separate service,
-install `gevanni` without extras. PyPI distributes wheels.
+Open a new terminal after updating PATH. Set `GEVANNI_SERVER_URL` to the URL of
+your gevanni-webui backend. Use `gev --help` to see the available commands.
+
+To import the generation library from Python, install `gevanni` in the
+environment that runs your Python code. To use image helpers or read Topaz
+video metadata on the server, install `gevanni[server,media]`.
 
 ### Install a wheel from GitHub Releases
 
@@ -74,106 +74,18 @@ uv tool update-shell
 To include the `media` extra, replace `[server]` with `[server,media]`.
 Installing from a wheel still requires network access to download dependencies.
 
-### Install with the Windows installer
-
-On Windows, download and run `gevanni-X.Y.Z-setup.exe` for your chosen version from
-[GitHub Releases](https://github.com/sync-dev-org/gevanni/releases). Network access is
-required to install or update uv and download Python and dependencies.
-The installer bundles the gevanni wheel and dependency version constraints and uses
-uv to install `gevanni[server,media]` from that wheel.
-
-On every installation, setup runs the
-[official uv PowerShell installer](https://astral.sh/uv/install.ps1) to install or
-update uv to the latest version and add it to PATH. If the script is blocked, setup
-stops and shows instructions for installing uv manually.
-Choose the Python version for gevanni's isolated tool environment; the default is
-3.12. Only versions that have passed the project's full test suite are offered.
-The installer has no Authenticode signature.
-
-You can choose whether to save credentials for each provider in your Windows user
-environment variables. All providers start with saving disabled. If you enable a
-provider, all of its fields are required and replace any existing values. Variables
-for providers you leave disabled are preserved. API key fields are masked.
-
-| Provider | Environment variables |
-|---|---|
-| `gev gemini` | `GEMINI_API_KEY` |
-| `gev fal` | `FAL_KEY` |
-| `gev topaz` | `TOPAZ_API_KEY` |
-| `gev openai` | `OPENAI_API_KEY` |
-| `gev litellm` | `LITELLM_API_KEY`, `LITELLM_BASE_URL` |
-
-For providers with default endpoints, setup does not show endpoint override fields.
-`gev vertex-ai` uses Google ADC rather than an API key; prepare its credentials with
-`gcloud auth application-default login`, as explained by setup.
-Silent installation (`/S`) leaves environment variables unchanged.
-
-After installation, open a new terminal to use `gev`.
-Setup offers **Run gevanni in the background when I sign in**, initially unchecked.
-If selected, gevanni starts immediately and whenever you sign in, without a console
-or PowerShell window. It runs as your user without administrator privileges. The
-Start menu shortcut opens `http://127.0.0.1:8716/` in your default browser. Silent
-installation (`/S`) does not enable background mode.
-
-Without background mode, the Start menu shortcut starts `gev serve` in a console
-window and opens the WebUI. Closing that console stops the service. The service
-root is `%USERPROFILE%\.gevanni`, the same root that `gev serve` uses without `--root`.
-Provider credentials must be available
-in the service process's environment. If you set credentials in a terminal, start
-`gev serve` from that terminal. Sign out and back in after changing user environment
-variables so background mode receives the updated credentials.
-
-Background logs, including startup errors, are saved to
-`%USERPROFILE%\.gevanni\logs\serve.log`. Each file rotates at 10 MiB, keeping three
-older files (`serve.log.1` through `serve.log.3`). In Task Scheduler's Task Scheduler
-Library, the task is named `gevanni-<your Windows SID>` (run `whoami /user` to find
-your SID). It has no runtime limit and retries an abnormal exit up to three times,
-one minute apart. To stop it, **Disable** the task first, then choose **End**. To
-start it again, **Enable** it and choose **Run**. Ending the task forces the service
-to stop; interrupted jobs recover when the service starts again.
-
-To remove background mode, rerun setup with the option unchecked, or uninstall
-gevanni. Setup and uninstall stop and remove only the task recorded by setup before
-removing or replacing the tool environment.
-
-Before changing an existing installation, setup tests background task registration
-if you selected that option. A failed check stops setup without changing gevanni.
-If a later installation step fails, setup restores the previous tool environment,
-executables, selected environment variables, skill, shortcuts, installer files and
-registration, and background task. Rollback also applies to silent setup. Updated uv,
-downloaded Python installations, and uv's cache are kept. A skill installation error
-also stops setup and restores the previous installation. Resolve the reported error
-and retry, or clear **Install the gevanni skill for Claude Code** and run setup again.
-
-Failure and recovery details are saved to `%USERPROFILE%\.gevanni\logs\installer.log`;
-the preliminary task check uses `autostart-install.log` in the same directory.
-If recovery cannot finish, setup keeps the backups beside their original paths and a
-private recovery record under `%LOCALAPPDATA%\gevanni\installer-rollback`. The dialog
-and log show the affected paths and a command to retry recovery. If setup succeeds
-but cannot delete its backups, the installation stays successful and setup shows a
-command to retry that cleanup.
-
-Uninstalling removes gevanni's tool environment, its Start menu shortcut, its
-installer registration, and only the environment variables that setup recorded as
-having written. Generated artifacts and job records are kept by default.
-To remove `%USERPROFILE%\.gevanni` as well, select the option to delete generated
-artifacts and records, then confirm in the dialog. Stores in other directories
-selected through Settings are preserved. Silent uninstallation preserves artifacts
-and records. uv, Python installations managed by uv, and uv's cache are also kept.
+The Windows installer is developed and distributed separately in
+[gevanni-installer](https://github.com/sync-dev-org/gevanni-installer).
 
 ## Claude Code skill
 
-The package includes a `gevanni` skill that teaches Claude Code to choose models,
-write job JSON, submit jobs with `gev`, and retrieve generated files. On macOS and
-Linux, run this after installing gevanni and again after each update:
+`gevanni-cli` includes the `gevanni` skill for choosing models, writing job JSON,
+submitting jobs, and retrieving generated files. On macOS and Linux, run this
+command after installing or updating `gevanni-cli`:
 
 ```bash
 gev skill install
 ```
-
-On Windows, the installer offers to install the skill, with installation selected
-by default. Silent setup (`/S`) also installs it. You can run the same command
-manually if you skipped that step or installed gevanni another way.
 
 The destination is `~/.claude/skills/gevanni/`, or
 `<CLAUDE_CONFIG_DIR>/skills/gevanni/` when `CLAUDE_CONFIG_DIR` is set. Installation
@@ -191,50 +103,30 @@ gev skill uninstall
 ```
 
 Removal only deletes a skill carrying the `.gevanni-skill` marker. Running the
-command when no skill is installed succeeds. The Windows uninstaller removes the
-skill before removing the tool environment when setup recorded installing it,
-using the Claude Code configuration directory recorded at installation.
+command when no skill is installed succeeds.
 Use `gev skill --help`, `gev skill install --help`, and
 `gev skill uninstall --help` for examples and troubleshooting.
 
-## Jobs, tasks, artifacts, and the store
+## Jobs, tasks, and artifacts
 
-A job is one submission accepted by the REST API. Submitting the same content again
-creates a new job. The service expands `iterations` or a matrix into a sequence of
-tasks, each representing one generation. A task has a number within its job, resolved
-parameters and seed, a display label, submission attempts, and a provider reference.
-Each output returned by a generation is an artifact, identified by its position
-within the task. Two outputs remain separate artifacts even if their bytes match.
+Each REST submission creates a job. The service expands its iterations or matrix
+into numbered tasks with settled parameters, seeds, and labels. The provider may
+return several artifacts from one task. Each artifact has its own position and URL.
 
-The service stores artifact bytes in a digestore store keyed by sha256 and keeps
-job, task, and artifact records in `<root>/.gevanni/jobs.sqlite3`.
-Artifact records contain the digest, MIME type, byte count, and extension information
-provided by the provider. The store layout is `<first 2 characters>/<64-character sha256>`,
-and inputs use the same store. At startup, the service selects one store in this order:
-`--store-dir`, the saved setting, then `<root>/store`.
-Use `gev serve --store-dir /data/shared-store` to select a store outside the root or
-one shared with filmstrip.
+The standard service keeps job and task state in memory. It streams output files
+into a disk cache and marks a task complete when the cache accepts all its
+artifacts. Cache URLs remain valid for 24 hours after the files finish writing,
+including after a restart. The service reports storage failures separately from
+provider failures. A full cache refuses new files and preserves unexpired files.
 
-A task is complete only after the service has stored all artifacts from that
-generation and committed their list and task completion in SQLite. Provider
-completion, store write failures, and record commit failures are reported separately.
-A task remains incomplete if any artifact fails to save, and outputs from a new
-submission attempt are not mixed with outputs from an earlier attempt.
-Deleting a job or failing a generation does not remove bytes already in the store.
-
-A job has `app_id`, `parameters`, and optional `iterations`, `max_concurrency`, and
-`matrix_axes`. Generation jobs do not specify `output_dir`, `slug`, or an output
-`version`. Use the export operations below when you need files in a directory.
-
-There is no migration from roots using the old record format. Start with a new,
-empty directory passed to `--root`. If the selected root contains old records, the
-service explains why a new root is needed and stops startup without changing the
-existing records.
+A job has `app_id`, `parameters`, and optional `iterations`, `max_concurrency`,
+and `matrix_axes`. Use the client's export command to choose a destination
+for local files.
 
 ## Use from Python
 
 `gevanni.core` is the public entry point for calling providers. `gevanni.server`
-handles job expansion, store writes, and the job queue; `gevanni.helper` provides
+handles job expansion, execution, and delivery to a result sink; `gevanni.helper` provides
 optional file operations on files chosen by the caller. `gevanni.core` does not
 depend on helper, server, or CLI, and helper does not depend on server or the database.
 The package root, `gevanni`, exports no public names.
@@ -257,7 +149,9 @@ async def generate():
         validation = session.validate(job)  # No credentials or network access required
         result = await session.run(job)
         for artifact in result.artifacts:
-            print(artifact.mime_type, len(artifact.data))
+            async with artifact.open() as chunks:
+                data = b"".join([chunk async for chunk in chunks])
+            print(artifact.mime_type, len(data))
         return validation, result
 ```
 
@@ -276,7 +170,7 @@ and the client is closed when the session ends.
 Providers whose routing can be determined from an ID alone also accept an ID string
 instead of a reference. `Result` contains `status`, a nullable `request_id`, a
 reference, metadata, an external output receipt, and artifacts in generation order.
-Each artifact has `data` (bytes), a MIME type, and `extension_hint`.
+Each artifact provides a readable stream, a MIME type, and an extension hint.
 Core does not assign service job IDs, task numbers, or artifact positions.
 
 Lyrics and captions are included alongside audio as `text/plain` artifacts.
@@ -290,36 +184,11 @@ Pass explicit credentials and endpoints through configuration such as
 unspecified fields fall back to the environment. When Google credentials are not
 supplied, the standard ADC discovery process is used.
 
-Local inputs accept both path strings and objects referring to content in a store.
-Python callers pass the store containing that content as `Session(..., store=store)`.
-
-```python
-from pathlib import Path
-
-from digestore import Store
-from gevanni.core import Job, Session
-
-store = Store(Path("shared-inputs"))
-with Path("reference.png").open("rb") as source:
-    saved = store.put(source)
-reference = {
-    "digest": f"sha256:{saved.sha256}",
-    "filename": "reference.png",
-    "mime_type": "image/png",
-}
-job = Job.from_mapping(
-    {"app_id": "gemini-nano-banana-2.1", "parameters": {"prompt": "A bird", "images": [reference]}},
-    base_dir=Path.cwd(),
-)
-session = Session("gemini", store=store)
-session.validate(job)
-```
-
-Validation checks that a store was supplied, the content exists, the descriptor is
-valid, and the model accepts the MIME type. `Store.materialize` provides a temporary
-local path only while the input is being read and releases it afterward.
-Job and task records, result JSON, and embedded image metadata retain the original
-relative path or input object. Temporary materialized paths are not recorded.
+Local inputs accept paths or descriptors with a digest, original filename, and
+MIME type. A Python caller can pass an `input_resolver` to `Session` to lend a
+readable `gevanni.core.InputFile` for each descriptor. Keep the path readable
+for the duration of the operation. Generation records retain the permanent
+input identifiers.
 
 Inspect validation failures through `JobValidationError.issues`, HTTP failures
 through `APIError.status_code` and the provider's `code` and `message`, and transport
@@ -337,20 +206,15 @@ Callers can associate events with their own generation records through a closure
 `Session.register_secrets(values)` adds secrets to redact, and `Session.secrets`
 returns a copy of that set.
 
-Python applications that expand a job into tasks can use `gevanni.server.Job` and
-`gevanni.server.Session.expand(job)`. Each `GenerationUnit` in `plan.units` has a
-`number`, a `label`, and a `job` and `parameters` containing the resolved values.
-`await session.run_unit(unit)` runs that task's provider operation and returns bytes.
-Use `unit.to_json()` and
-`GenerationUnit.from_json(content, base_dir=..., context=...)` to serialize and reload
-a task with secrets redacted. Reloading preserves the seed and input representation.
-The service combines this expansion and provider access with concurrency limits,
-storage, and SQLite commits. Applications that need the job queue and storage can
-submit jobs through the REST API.
+Python applications can construct a `gevanni.server.JobService` with a result
+sink and an optional provider configuration source. Use `validate_job`,
+`submit`, `get_job`, and `cancel_job` to work with a whole job. The result sink
+reads each artifact stream and returns a `ResultAcknowledgement` after receiving
+the complete result.
 
 ## Optional helpers
 
-The service embeds JSON in image bytes before placing them in the store.
+The service embeds JSON in image bytes before placing them in the cache.
 Client applications create thumbnails, contact sheets, comparison images, and result
 JSON files when needed. Pass a source path for reading and a separate destination
 to the public operations in `gevanni.helper`.
@@ -360,7 +224,7 @@ to the public operations in `gevanni.helper`.
 | `write_contact_sheet(paths, path=..., mime_types=...)` | A JPEG arranging two or more still images at half their dimensions |
 | `write_thumbnail(source, path=..., mime_type=...)` | A JPEG with a maximum long edge of 1024px |
 | `write_comparison(source, output, path=..., source_mime=..., output_mime=...)` | A JPEG with centered square crops of the input and output side by side |
-| `build_result_record(job, result, provider=..., secrets=..., store=...)` | A record for reproducing one generation |
+| `build_result_record(job, result, provider=..., secrets=...)` | A record for reproducing one generation |
 | `write_result_json(record, path=..., secrets=...)` | A JSON file containing the supplied generation record |
 | `embed_result_metadata(data, record, secrets=...)` | PNG/JPEG bytes with the record embedded |
 
@@ -369,17 +233,16 @@ from pathlib import Path
 
 from gevanni.helper import write_thumbnail
 
-with store.materialize(saved.sha256, suffix=".png") as source:
-    report = write_thumbnail(source, path=Path("preview.jpg"))
+report = write_thumbnail(Path("artifact.png"), path=Path("preview.jpg"))
 ```
 
-Treat paths materialized from the store as read-only and choose a separate path
+Treat source paths as read-only and choose a separate path
 for helper output. Helpers that create files return `HelperReport.paths` and
 `warnings` without changing the original generation status.
 Image helpers use OpenCV from the `media` extra, and embedding uses Pillow.
 They return warnings when the extra is missing or an image cannot be processed.
 
-Embedded metadata uses `schema: "gevanni.result"` and `schema_version: 3`.
+Embedded metadata uses `schema: "gevanni.result"` and `schema_version: 4`.
 The record contains the job needed to reproduce the task that created the image,
 the seed, submission and completion times, input sha256 digests and descriptors,
 the provider reference and metadata, and `generator`.
@@ -387,8 +250,7 @@ the provider reference and metadata, and `generator`.
 ASCII JSON is stored in PNG iTXt under the keyword `gevanni`, or in JPEG Exif
 `UserComment`. Compressed image data is not re-encoded, and secrets and temporary
 materialized paths are excluded. If size or format prevents embedding, the original
-bytes and a warning are returned, and the service stores those bytes.
-The store key is the sha256 of the bytes after embedding.
+bytes and a warning are returned. The service caches the bytes after embedding.
 
 | Record format | `schema_version` | Main structure |
 |---|---|---|
@@ -399,219 +261,123 @@ The store key is the sha256 of the bytes after embedding.
 
 ## Use the REST API
 
-Install server dependencies with the optional `server` extra.
+Install the `server` extra and start the service in one process.
 
 ```bash
-gev serve --root ./workspace
+gevanni serve --root ./workspace
 ```
 
-`--root` defaults to `~/.gevanni` in your home directory, `--host` to `127.0.0.1`, and `--port`
-to `8716`. `--store-dir` selects the store for inputs and artifacts. If omitted, the
-saved setting is used, falling back to `<root>/store` when no setting exists.
-`--max-concurrency` limits the number of tasks running across the service and defaults
-to 8. The service enforces this limit together with each job's `max_concurrency` and
-holds a slot through provider submission, completion polling, image embedding,
-store writes, and the SQLite commit. Listing jobs, checking status, and cancellation
-remain available while waiting. Deleting a running job returns HTTP 409.
-The service runs in one process and stops active operations before closing sessions
-on shutdown. Exiting the process or pressing Ctrl-C in the CLI does not cancel
-generation at the provider.
+The default root is `~/.gevanni`, the default host is `127.0.0.1`, and the
+default port is `8716`. Use `--cache-dir` to change the cache directory from
+`<root>/cache`. Use `--cache-max-bytes` to change the 10 GiB capacity limit.
+`--max-concurrency` defaults to 8. A task holds a slot through provider work,
+image embedding, and delivery to the cache. Recovery shares the same limit.
 
-Set provider credentials in the environment of the process that starts the service.
-For example, set the Gemini API key before starting it:
-
-```bash
-export GEMINI_API_KEY='<your-api-key>'
-gev serve --root ./workspace
-```
-
-In PowerShell, use `$env:GEMINI_API_KEY = '<your-api-key>'` instead of `export`.
-The CLI does not read provider credentials. Listing models, retrieving schemas, and
-validating jobs require neither credentials nor provider endpoints.
-Core and the REST client CLI work without the `server` extra.
+Set provider credentials in the environment of the process that starts the
+service. For example, use `export GEMINI_API_KEY='<your-api-key>'` in a shell
+or `$env:GEMINI_API_KEY = '<your-api-key>'` in PowerShell before starting
+`gevanni serve`. Listing models, retrieving schemas, and validating jobs work
+before provider credentials are set.
 
 | Operation | HTTP | Response |
 |---|---|---|
-| Read settings | `GET /api/settings` | Display language, saved store location, active location, and selection source |
-| Save settings | `PUT /api/settings` | Updated settings, active store location, and selection source |
-| List providers | `GET /api/providers` | `{"providers": [...]}` |
-| List models | `GET /api/providers/{provider}/models` | `{"models": [...]}` |
-| Parameter schema | `GET /api/providers/{provider}/schema?model=<app_id>` | JSON Schema |
-| Validate a job | `POST /api/providers/{provider}/jobs/validate` | `{"status":"valid","app_id":"..."}` |
+| List providers | `GET /api/providers` | Provider names and credential availability |
+| List models | `GET /api/providers/{provider}/models` | Model IDs |
+| Read a parameter schema | `GET /api/providers/{provider}/schema?model=<app_id>` | JSON Schema |
+| Validate a job | `POST /api/providers/{provider}/jobs/validate` | Validation status and model ID |
 | Submit a job | `POST /api/providers/{provider}/jobs` | HTTP 202 with `id` and `status_url` |
-| List jobs | `GET /api/jobs` | `jobs`, newest first |
-| Status and artifacts | `GET /api/jobs/{id}` | Job and `tasks` in numeric order |
-| Cancel | `POST /api/jobs/{id}/cancel` | Updated status and results for each task |
-| Explicit fetch | `POST /api/jobs/{id}/fetch` | Fetch and storage results for incomplete tasks |
-| Retry incomplete tasks | `POST /api/jobs/{id}/retry` | HTTP 202 with the next action for each task |
-| Delete job records | `DELETE /api/jobs/{id}` | HTTP 204 |
-| Retrieve an artifact | `GET /api/jobs/{id}/tasks/{task}/artifacts/{number}` | Bytes with the recorded MIME type |
-| Export artifacts | `POST /api/jobs/{id}/export` | `id` and `files` with paths relative to the root |
-| Upload input | `POST /api/uploads` | HTTP 201 with `input` and `size_bytes` |
-| Retrieve a file under the root | `GET /api/files/{path}` | File bytes |
-| Upload to the fal CDN | `POST /api/providers/fal/uploads` | HTTP 201 with `url` |
+| Read a job | `GET /api/jobs/{id}` | The current job and ordered task snapshots |
+| Watch a job | `GET /api/jobs/{id}/events` | SSE snapshots with the same JSON as job lookup |
+| Cancel a job | `POST /api/jobs/{id}/cancel` | The current job and per-task cancellation results |
+| Recover accepted work | `POST /api/providers/{provider}/recover` | Provider result and ordered artifact URLs |
+| Cancel by provider reference | `POST /api/providers/{provider}/cancel` | Provider result |
+| Delete a job record | `DELETE /api/jobs/{id}` | `{"deleted": false}` on the standard service |
+| Download an artifact | `GET /api/artifacts/{id}` | Cached bytes and MIME type |
+| Download by task and artifact number | `GET /api/jobs/{id}/tasks/{task}/artifacts/{number}` | The same artifact while the job is available |
+| Upload an input | `POST /api/uploads` | HTTP 201 with `input` and `size_bytes` |
+| Upload to fal | `POST /api/providers/fal/uploads` | HTTP 201 with `url` |
 | Estimate Topaz costs | `POST /api/providers/topaz/jobs/estimate` | Provider JSON |
-| Topaz credit balance | `GET /api/providers/topaz/credits` | Provider JSON |
+| Read Topaz credits | `GET /api/providers/topaz/credits` | Provider JSON |
 
-Display language and store location settings are saved in the same SQLite database
-as job records. `PUT /api/settings` changes only the supplied keys, for example
-`{"language":"en","store_dir":"/data/shared-store"}`. A `null` value clears a setting.
-`language` accepts a nonempty string, and `store_dir` accepts an absolute path string.
-Invalid values return HTTP 422 without saving any changes. The store directory does
-not need to exist when the setting is saved.
+### Supply files to the standard service
 
-For example, GET and PUT return:
+Upload each file to the service that will validate or run the job. Put the
+entire `input` object from the response in the corresponding parameter. This
+also applies to Topaz estimates and to each replacement in `matrix_axes`.
+Even on localhost, the standard service returns HTTP 422 for a local file
+path, including a path under `--root` or a base value replaced in every
+matrix cell. Models that accept URLs continue to accept them.
 
-```json
-{
-  "language": "en",
-  "store_dir": {
-    "saved": "/data/shared-store",
-    "active": "/data/workspace/store",
-    "source": "default"
-  }
-}
-```
-
-`source` is `option` for `--store-dir`, `settings` for a saved setting, or `default`
-for the `store` directory under the root. Saving a store location takes effect at the
-next startup; the service continues to use its current store. It does not copy bytes
-from the previous store or read that store after switching. Artifacts and inputs
-found only in the previous store remain unavailable until you copy them to the new
-store. Saving settings does not change job records.
+This example uses `jq` to put the uploaded image in `parameters.images`
+and sends the resulting job for validation.
 
 ```bash
-curl --get http://127.0.0.1:8716/api/providers/fal/schema \
-  --data-urlencode 'model=alibaba/qwen-image-3/edit'
-curl http://127.0.0.1:8716/api/providers/gemini/jobs/validate \
+server=http://127.0.0.1:8716
+curl -fsS "$server/api/uploads" -F 'file=@reference.png' |
+  jq '{app_id:"gemini-nano-banana-2.1", parameters:{prompt:"A bird", images:[.input]}}' > job.json
+curl -fsS "$server/api/providers/gemini/jobs/validate" \
+  -H 'Content-Type: application/json' --data-binary @job.json
+```
+
+The returned `input` contains a temporary `cache_id` and the permanent
+`digest`, `filename`, and `mime_type`. The service validates all tasks before
+submission and keeps their uploaded bytes available while they wait or run.
+For new jobs the ID expires 24 hours after upload. Job snapshots and generation
+records keep only the permanent identity. To reuse an exported job, upload
+the original files again and replace each recorded input with the returned
+`input` object.
+
+### Track and recover jobs
+
+The acceptance ID identifies the job in the current server process. A job
+snapshot contains the status, ordered tasks, attempt events, provider
+references, failures, and artifact URLs. After an SSE connection drops, read
+the current state with `GET /api/jobs/{id}` before reconnecting. The stream has
+no event IDs or replay. A job or artifact that is unavailable returns HTTP 404.
+
+After restart, retrieve existing cache URLs directly until they expire. For
+an accepted generation with a typed provider reference, request recovery.
+Recovery checks provider status and retrieves completed results into the cache.
+
+```bash
+curl http://127.0.0.1:8716/api/providers/fal/recover \
   -H 'Content-Type: application/json' \
-  -d '{"app_id":"gemini-nano-banana-2.1","parameters":{"prompt":"A bird"}}'
+  -d '{"reference":{"request_id":"REQUEST_ID","model":"alibaba/qwen-image-3/edit"}}'
 ```
 
-The service validates every task before submission and resolves local input paths
-against the root. Inputs that resolve outside the root after following symlinks are
-rejected. Input objects are resolved in the configured store, even when that store
-is outside the root.
+To cancel by provider reference, send the same `reference` object to the
+provider's `/cancel` endpoint. For job cancellation, the service prevents
+queued tasks from sending, asks the provider to cancel accepted work when
+supported, and keeps completed artifacts available for their cache lifetime.
 
-The service's acceptance `id` is distinct from the provider's `request_id`.
-GET `status_url` to retrieve status and committed artifacts without waiting for other
-tasks to finish. Tasks have `number`, `label`, `parameters`, `status`, `attempts`,
-`provider_result`, `artifacts`, `error`, `cancellation`, and `helper_warnings`.
-Artifacts have `number`, `digest`, `mime_type`, `size_bytes`, `extension_hint`, `url`,
-and a download `filename`. External outputs have a `receipt` instead of bytes.
-File retrieval materializes a path from the store and holds it until the response
-has finished sending. Range requests use the same path.
-
-Job status is derived from its tasks: `running` while processing, `completed` when
-all tasks complete, `partial_failure` when completed tasks and failures coexist, and
-`failed` when failures occur with no completed tasks. When no operations are running
-but incomplete tasks remain, statuses such as `interrupted` are returned.
-A task whose provider operation completed but whose bytes could not be saved becomes
-`storage_failed`; a record commit failure becomes `record_failed`. The provider's
-status remains in `provider_result`.
-
-Retry processes only incomplete tasks in the same job without expanding parameters
-or seeds again. Tasks whose results can be fetched by reference continue fetching
-without starting a new generation. Tasks that submit a new generation record a new
-submission attempt. An explicit retry clears the job's cancellation request.
-Duplicate retries do not start the same task twice.
-Cancellation marks unsubmitted tasks as `not_submitted` and uses provider cancellation
-for accepted generations. Completed task results are preserved, and cancellation
-results and exceptions are returned for each task.
-
-Deletion removes job, task, and artifact records, ending retrieval, retry, and export
-for that ID. Deleted jobs stay deleted after restart; store bytes and other jobs
-are preserved. Deleting or explicitly fetching a running job returns HTTP 409.
-
-After restart, the service preserves completed tasks and automatically recovers
-incomplete ones. Tasks with acceptance references continue fetching. Tasks known
-not to have been sent, and tasks whose acceptance references could not be recorded,
-are submitted. In the latter case, an earlier acceptance by the provider can cause
-duplicate generation and charges.
-For an interrupted Topaz upload, the service checks status by reference. It continues
-fetching if processing has advanced; if the upload is still pending or the next step
-cannot be determined, it attempts cancellation before resubmitting.
-Recorded parameters, seeds, and input representations are preserved. If secrets
-needed for resubmission cannot be restored, the task is not sent and the reason is
-reported, while recovery continues for other tasks.
-
-```bash
-gev_job_id=... # Replace with the acceptance ID
-curl "http://127.0.0.1:8716/api/jobs/${gev_job_id}"
-curl -X POST "http://127.0.0.1:8716/api/jobs/${gev_job_id}/retry"
-curl -X POST "http://127.0.0.1:8716/api/jobs/${gev_job_id}/fetch"
-curl -X POST "http://127.0.0.1:8716/api/jobs/${gev_job_id}/cancel"
-curl -X DELETE "http://127.0.0.1:8716/api/jobs/${gev_job_id}"
-```
-
-Input upload accepts a multipart `file` field. The response's `input` is an object
-with `digest: "sha256:<hex>"`, the original `filename`, and `mime_type`.
-Pass this object in job fields such as `images`, `videos`, `documents`, OpenAI `image`,
-fal input URL fields, or Topaz `source_path`.
-The WebUI preserves the object through editing, restoring settings, and exporting
-job JSON.
-
-```bash
-curl http://127.0.0.1:8716/api/uploads -F 'file=@reference.png'
-```
-
-Missing jobs or artifacts return HTTP 404; retrieving a file outside the root
-returns HTTP 403. Job validation failures return HTTP 422 with
-`error.type: job_validation`, while invalid request structures return HTTP 422 with
-`error.type: request_validation`. Both report locations and reasons in `issues`.
-Responses and records redact known secrets. Open `/docs` for the OpenAPI UI.
-
-To create an app from Python, install the server extra and use
-`from gevanni.server import create_app` with `create_app(Path("workspace"))`.
+Open `/docs` for the OpenAPI descriptions. To embed the routes in Python, use
+`gevanni.server.create_app(job_service=..., operations=..., authenticate=...,
+authorize=...)`. To construct the standard configuration in Python, use
+`gevanni.server.create_standard_app(Path("workspace"))`.
 
 ## Export artifacts to a directory
 
-Specify a job to copy its committed artifact bytes to a directory under the service
-root.
+`gev <provider> export` saves the artifacts and `job.json` on the machine
+running the CLI.
 
 ```bash
-gev gemini export --job-id <service-job-id> --directory exports
-curl -X POST "http://127.0.0.1:8716/api/jobs/${gev_job_id}/export" \
-  -H 'Content-Type: application/json' -d '{"directory":"exports"}'
+gev gemini export --job-id JOB_ID --out ./generated
 ```
 
-`--directory` and the JSON `directory` field are relative paths resolved against the
-service root, not directories on the machine running the CLI. Exported files use
-`exports/<job ID>/<task number>-<artifact number>.<extension>`.
-Extensions use the same MIME and provider information as downloads.
-A successful response is
-`{"id":"<job ID>","files":["exports/<job ID>/1-1.png", ...]}`.
-`files` contains paths relative to the root in task and artifact order.
-Artifacts containing only external output receipts are excluded; `files` is empty
-when there are no applicable bytes.
+Files go under `generated/JOB_ID/`, using the ID returned by the backend.
+Artifact names follow `<task number>-<artifact number>.<extension>`. The
+`job.json` file records the generated files and their SHA-256 checksums.
+The command preserves existing files. When `--out` is omitted, export uses
+the current working directory.
 
-Export does not call providers or change task status or store bytes.
-If any destination file already exists, the operation returns HTTP 409 without
-writing any files. Choose another directory to export again.
-Destinations outside the root or using symlinks return HTTP 403.
-Existing files and the store are preserved even if an export fails partway through.
-
-Use `download` to save one artifact to a file on the CLI machine:
-
-```bash
-gev gemini download --job-id <service-job-id> --task 1 --artifact 1 --output image.png
-```
-
-`download --output` specifies a new file on the CLI machine and does not overwrite
-existing files. The WebUI's job JSON export prepares a new job with the same settings;
-it is separate from exporting artifact bytes.
+To save a single artifact, read its task and artifact numbers from the job
+and use `gev <provider> download --help` to see the available options.
 
 ## Use the WebUI
 
-Start `gev serve --root ./workspace` and open `http://127.0.0.1:8716/` in a browser
-to use Playground. The UI and REST API share the same address and port.
-Playground has a home page (`/`) with all job history and recently used models,
-a Models page (`/models`) for searching and selecting models, a page for each model
-(`/models/<provider>/<model>`), a result page for each job (`/jobs/<job ID>`), and
-a Settings page (`/settings`) for display language and store location.
-Use the menu on the left to open Home, Models, or Settings.
-The distribution includes a built WebUI, so only Python and the `server` extra are
-needed. You do not need Node.js, npm, or a separate WebUI build.
+The separate gevanni-webui backend provides the browser interface and manages
+durable job records. Configure its generation connection to use the standard
+service, then point `gev` at the backend when you want it to retain the results.
 
 ## Access from another machine on your tailnet
 
@@ -658,7 +424,7 @@ See [how grants work](https://tailscale.com/docs/features/access-control/grants/
 [grant syntax](https://tailscale.com/docs/reference/syntax/grants), and
 [policy tests](https://tailscale.com/docs/reference/syntax/policy-file#tests).
 
-Run the following on the host running `gev serve --root ./workspace`.
+Run the following on the host running `gevanni serve --root ./workspace`.
 If Tailscale prompts you to enable HTTPS, follow its instructions.
 
 ```bash
@@ -667,7 +433,7 @@ tailscale serve status
 ```
 
 Open the HTTPS URL shown by `serve status` in a browser on an authorized device.
-If you change the `gev serve` port, update Serve's forwarding destination as well.
+If you change the `gevanni serve` port, update Serve's forwarding destination as well.
 Serve with `--bg` resumes sharing after a host restart, but the gevanni process must
 be started separately.
 See [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) for command details.
@@ -691,94 +457,51 @@ reject a request whose `Origin` header has been stripped.
 
 ## Use the CLI
 
-Generation, validation, and provider operations are REST clients for an already
-running `gev serve`. The CLI process does not read provider credentials; the service
-uses them. If the service cannot be reached, the command fails and shows the endpoint
-and instructions for starting `gev serve`. Help, `gev --version`, and
-`gev <provider> models` work offline without credentials or a running service.
+Install `gevanni-cli` and set `GEVANNI_SERVER_URL` to the URL of your
+gevanni-webui backend. Pass `--server <URL>` on an operation to override that
+setting. Commands that need a connection fail with configuration instructions
+when both settings are missing. The server performing generation holds the
+provider credentials.
 
-Start with `gev --help` for JSON examples and troubleshooting. Each provider's help
-names the environment variables needed by the service and explains model selection.
-Each operation's help includes examples, option defaults, and related commands.
-The `models` command prints the app IDs registered in the installed CLI version;
-the running service's Playground Models page shows parameter fields and can export
-a JSON job.
+Start with `gev --help` and `gev <provider> --help`. The `models` command lists
+the models available through the configured backend. To find parameter fields,
+use the model's JSON Schema on the backend.
 
 ```bash
-gev --version
-gev litellm --help
-gev litellm models
-gev litellm run --help
+gev gemini models
+gev gemini validate -c job.json
+gev gemini run -c job.json --out ./generated
+gev gemini fetch --job-id JOB_ID
+gev gemini retry --job-record ./generated/JOB_ID/job.json
+gev gemini cancel --job-id JOB_ID
+gev gemini export --job-id JOB_ID --out ./exported
+gev gemini delete --job-id JOB_ID
 ```
 
-The service URL is selected in this order: `--server <URL>`, the
-`GEVANNI_SERVER_URL` environment variable, then `http://127.0.0.1:8716`.
-Supply jobs as JSON files, writing relative input paths against the service root.
-The CLI sends job paths unchanged; the service rejects paths outside the root.
-Place a job exported by the WebUI under the root and pass it to `run` to submit a new
-job with the same model, parameters, and inputs.
-`validate` uses the same service root and store to validate the entire job without
-calling a provider.
+`run` prints the job ID returned by the backend and waits for processing.
+`--iterations` and `--max-concurrency` override the values in the job JSON.
+Ctrl-C ends the wait. Use the returned job ID with `fetch` to check the job or
+with `cancel` to request cancellation. Use `retry` to recover output the
+provider already accepted. It accepts a saved `--job-record`, a live
+`--job-id`, or a typed JSON `--reference`. Use `gev PROVIDER retry --help`
+for examples and output locations.
 
-```bash
-gev serve --root ./workspace
-# Run these from another terminal
-gev gemini validate -c workspace/job.json
-gev gemini run -c workspace/job.json
-gev gemini fetch --job-id <service-job-id>
-gev gemini cancel --job-id <service-job-id>
-gev gemini retry --job-id <service-job-id>
-gev gemini export --job-id <service-job-id> --directory exports
-gev gemini delete --job-id <service-job-id>
-gev vertex-ai validate -c workspace/job.json
-gev vertex-ai run -c workspace/job.json --server http://127.0.0.1:8716
-gev vertex-ai fetch --job-id <service-job-id>
-gev vertex-ai cancel --job-id <service-job-id>
-```
+`delete --job-id` removes a job's history record. The original artifacts stay
+in storage. If the backend rejects deletion while the job is processing,
+cancel the job or wait for it to finish, then delete the record.
 
-`run` writes the acceptance ID to stderr and retrieves status until service processing
-finishes. CLI generations use the same acceptance records and concurrency limits as
-the WebUI. `--iterations` (`-n`) and `--max-concurrency` override the submitted job's
-values. Ctrl-C stops the CLI's wait, prints the acceptance ID, and exits.
-Explicitly cancel generation with `cancel --job-id`.
-`fetch` and `cancel` use the job and provider references recorded by the service.
-
-`delete --job-id` removes one job and its task and artifact records from the service's
-history, then prints the deleted job's ID. Files in the service store are preserved.
-If the service is still processing the job, deletion fails: use `cancel --job-id`
-first or wait for processing to finish, then delete the job. An unknown job ID fails
-with a not-found error. Use `gev <provider> delete --help` for examples.
-
-If the CLI cannot reach the service, start `gev serve` in another terminal and match `--server`
-or `GEVANNI_SERVER_URL` to its listening address and port. For missing credentials,
-set the variables listed by `gev <provider> --help` before starting the service.
-On Windows, open a new terminal after changing user environment variables, then
-start the service there. For corporate proxy TLS certificate errors, gevanni's
-provider connections use the OS certificate store; have your administrator install
-the corporate root certificate. For uv installation, use
-`uv --system-certs tool install 'gevanni[server,media]'`.
-If the current directory is not writable, omit `--root` to use `~/.gevanni`, or
-choose a writable root explicitly.
-
-`fetch` and `cancel` do not accept `--request-id`, `--config`, or `--store-dir`.
-`run`, `validate`, and `estimate` also do not accept `--store-dir`.
-`--job-id` is the service's acceptance ID, distinct from the provider's `request_id`
-in the result. For `run`, `fetch`, `cancel`, and `retry`, stdout contains one final JSON
-result with `id`, overall `status`, and the status and artifacts of each task.
-Artifact `url` values point to the service's
-retrieval endpoints; store file paths are not returned.
-Image metadata embedding warnings are written to CLI stderr.
-
-Example image job (include `images` when using reference images):
+Put a local file path in the model's input field. `gev validate` and `gev run`
+upload the file to the configured backend before sending the job. Relative
+paths start in the job JSON's directory, including in matrix values. To upload
+explicitly, run `gev gemini upload-input ./reference.png` and put the returned
+`input` object in the `images` array of a job for the same backend.
 
 ```json
 {
   "app_id": "gemini-nano-banana-2.1",
   "parameters": {
     "prompt": "A friendly robot in a sunlit workshop",
-    "images": [
-      "./reference.png"
-    ],
+    "images": ["reference.png"],
     "aspect_ratio": "16:9",
     "image_size": "2K"
   }
@@ -799,9 +522,8 @@ Example video job:
 }
 ```
 
-`images` and `videos` are arrays of local file paths or input descriptors, with their
-content sent as inline data. Relative generation input paths are resolved against
-the service root. For the Interactions API, `seed` is passed as
+`images` and `videos` are arrays of local paths or uploaded input objects. The service sends
+their content as inline data. For the Interactions API, `seed` is passed as
 `generation_config.seed` when supplied. Image models in `gev vertex-ai` do not support
 `seed`; supplying it causes a validation error before any API call.
 Image generation in `gev gemini` continues to accept `seed`.
@@ -936,35 +658,33 @@ Example Lyria 3 music job for either subcommand:
 {
   "app_id": "lyria-3-pro-preview",
   "parameters": {
-    "prompt": "A warm acoustic folk song at 100 BPM, about 60 seconds long, with gentle vocals.",
-    "images": [
-      "./reference.png"
-    ]
+    "prompt": "A warm acoustic folk song at 100 BPM, about 60 seconds long, with gentle vocals."
   }
 }
 ```
 
-`images` contains optional local reference images. Set `app_id` to
+For reference images, add an `images` array of local paths or uploaded input objects to
+`parameters` as in the image job above. Set `app_id` to
 `lyria-3-clip-preview` to use the model for shorter clips.
 `gev gemini` also accepts `app_id: lyria-3.5`, with up to 10 images.
 This image count limit does not apply to the other two Lyria models.
 `prompt` is required; describe BPM and duration in the prompt text.
-Relative image paths are resolved against the service root and sent as inline data.
+The service sends the uploaded images as inline data.
 The image input format follows
 [Google's Lyria 3 generation examples](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/music/generate-music).
 Both `gev vertex-ai` models use `GOOGLE_CLOUD_LOCATION=global`.
 `gev vertex-ai` calls the Interactions API with `stream: true` and `store: false`,
 consuming the SSE response to completion. `gev gemini` uses no streaming for Lyria
 and sends the prompt and optional images in `input`.
-Both save MP3 audio and UTF-8 lyrics and captions as artifacts in the store.
+Both return MP3 audio and UTF-8 lyrics and captions as artifacts.
 Each text content becomes one artifact; lyrics and captions arriving in the same
 content are not split or modified. Music responses without audio are errors.
 For `gev vertex-ai`, a stream ending before `interaction.complete` is also an error.
 
-`run` asks the service to handle generation through storage; `fetch` retrieves an
-accepted, incomplete generation once. An incomplete `fetch` creates no files and
-returns `status: in_progress`. `fetch` and `cancel` use service records and do not
-require a local job file.
+`run` submits the job and waits for its results. `fetch` reads the job and task
+states recorded by the backend. `retry` checks accepted provider generations
+and saves completed results. `fetch` and `cancel` use the job ID returned by
+the backend.
 `validate` checks job and model values through the service API without provider API
 calls or credentials. The service stores model outputs as artifacts. Client
 applications can optionally create helper images or result JSON files.
@@ -995,11 +715,9 @@ Example CLI result (some task details omitted):
       "artifacts": [
         {
           "number": 1,
-          "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
           "mime_type": "image/png",
-          "size_bytes": 12345,
-          "url": "/api/jobs/service-job-id/tasks/1/artifacts/1",
-          "filename": "service-job-id-1-1.png"
+          "extension_hint": ".png",
+          "url": "/api/artifacts/cache-id"
         }
       ]
     }
@@ -1007,9 +725,9 @@ Example CLI result (some task details omitted):
 }
 ```
 
-The CLI leaves job files unchanged; acceptance and provider references are recorded
-in the service's SQLite database. Save `id` for later `fetch --job-id` and
-`cancel --job-id` calls.
+The CLI leaves the input job file unchanged. Save the acceptance ID for
+`fetch --job-id` and `cancel --job-id` while the server process is running.
+Keep provider references and cache URLs for recovery after a restart.
 Even when generation or storage fails after acceptance, the result JSON includes
 `id`, any known provider `request_id`, task statuses, and committed artifacts.
 Check the exit code as well: the provider may report `completed` despite a storage
@@ -1040,7 +758,7 @@ Prepare ADC on a host with the Google Cloud CLI installed:
 gcloud auth application-default login --no-launch-browser
 gcloud auth application-default set-quota-project <project-id>
 export GOOGLE_CLOUD_PROJECT=<project-id>
-gev serve --root ./workspace
+gevanni serve --root ./workspace
 ```
 
 Your account needs permission to use the Agent Platform API in the target project.
@@ -1048,10 +766,10 @@ Credentials remain in files managed by gcloud; gevanni reads ADC through `google
 It refreshes access tokens before requests as needed, including during long generation
 waits. gevanni does not write credentials to files or a keychain.
 Set the Gemini generation API key in `GEMINI_API_KEY` in the environment of the process
-that starts `gev serve`. The service redacts API keys and access tokens from responses,
+that starts `gevanni serve`. The service redacts API keys and access tokens from responses,
 and the CLI displays those responses.
 `validate`, fal `upload`, and Topaz `estimate` and `credits` are also REST clients of
-the service. Pass fal and Topaz credentials to the `gev serve` process as well.
+the service. Pass fal and Topaz credentials to the `gevanni serve` process as well.
 
 ## Process images and videos with Topaz
 
@@ -1066,54 +784,46 @@ the service. Pass fal and Topaz credentials to the `gev serve` process as well.
 | Video (Starlight express) | `topaz/starlight-precise-2.5/express`, `topaz/starlight-precise-2.6/express`, `topaz/starlight-fast-2/express`, `topaz/starlight-hq/express`, `topaz/starlight-mini/express`, `topaz/starlight-sharp/express` |
 
 For image jobs, specify exactly one of `source_path`, `source_url`, or `source_id`.
+For a local file, put its path in `source_path`.
 The default `seed` is 2 for Bloom 2 and 1 for Bloom Creative and Bloom Realism.
 
-```json
-{
-  "app_id": "topaz/bloom-2",
-  "parameters": {
-    "source_path": "input.png",
-    "output_format": "png"
-  }
-}
+```bash
+jq -n '{app_id:"topaz/bloom-2", parameters:{source_path:"input.png", output_format:"png"}}' > job.json
 ```
 
-Regular video models submit to `video/`, then accept and upload the source.
-For these jobs, specify the local source and output dimensions as follows:
+For regular video models, the service submits to `video/` and then transfers
+the cached video to Topaz. Supply the video and output dimensions together.
 
-```json
-{
-  "app_id": "topaz/proteus",
-  "parameters": {
-    "source_path": "input.mp4",
-    "output_width": 1280,
-    "output_height": 720
-  }
-}
+```bash
+jq -n '{app_id:"topaz/proteus", parameters:{
+  source_path:"input.mp4", output_width:1280, output_height:720
+}}' > job.json
 ```
 
-Explicit input dimensions, frame rate, frame count, duration, file size, and container
-are preserved; missing values are read from the local video. Reading video metadata
+The service preserves explicit input dimensions, frame rate, frame count, duration,
+file size, and container. It fills in missing values from the uploaded video
+and its original filename. Reading video metadata
 and estimating image costs require the `media` extra.
 Without that extra, importing the library, retrieving model schemas, and validating
 jobs with all video metadata supplied still work.
 Install the `media` extra in the service environment for generation as well, using
 `pip install 'gevanni[server,media]'` or
 `uv tool install --reinstall 'gevanni[server,media]'`, then start
-`gev serve --root ./workspace`.
+`gevanni serve --root ./workspace`.
 
 ```bash
 gev topaz validate -c job.json
-gev topaz estimate -c job.json
+gev topaz estimate -c job-with-uploaded-input.json
 gev topaz credits
 gev topaz run -c job.json
 gev topaz fetch --job-id <service-job-id>
 gev topaz cancel --job-id <service-job-id>
 ```
 
-`gev topaz estimate` also accepts an input descriptor in `source_path`.
-Store and local inputs use the service's configuration. Image dimensions are read
-by the service, which needs the `media` extra for image estimates.
+`gev topaz estimate` accepts an uploaded `source_path` object. For
+`job-with-uploaded-input.json`, put the `input` object returned by
+`gev topaz upload-input FILE` in `source_path`.
+The service needs the `media` extra to read image dimensions for estimates.
 Non-express video estimates use Topaz `POST video/` and return response fields such
 as `requestId` and `estimates` unchanged.
 
@@ -1143,16 +853,17 @@ To use an S3 role, replace `presigned_url` with `bucket_name`, `key`, and
 `aws_credentials: {role_arn: ..., external_id: ...}`.
 When external delivery completes, gevanni returns `Result.receipt` without downloading
 the output; the receipt excludes signatures and credentials.
-The service records the external output receipt and task completion in SQLite.
+The service returns the external output receipt with the completed task.
 Artifacts containing only receipts are excluded from exported files.
 To fetch an external output later, pass its `Result.reference`, which retains the
 external destination, to `Session.fetch`.
-The CLI's `fetch` uses the provider reference recorded by the service, so it can save
-the receipt without OpenCV even after the original input video has been deleted.
-Image API `credits` consumption is retained in `Result.metadata` for `run` and `fetch`.
+The standard server's typed recovery route uses the saved provider reference.
+The service can save the receipt without OpenCV even after the original input
+video has been deleted. Image API `credits` consumption is retained in
+`Result.metadata` for generation and recovery.
 Each video model also has an express ID ending in `/express`, such as
 `topaz/proteus/express`, which always submits to `video/express`. Both kinds of model
-reject the `express` parameter. Express models accept a local `source_path` without
+reject the `express` parameter. Express models accept an uploaded `source_path` without
 decoding its metadata, or an S3 input in `source_external` with an explicit
 `source_container`. Only express models accept `source_external`;
 `destination_external` is available for both kinds of model. Check express costs in
@@ -1167,7 +878,7 @@ use the same parameter fields, defaults, and value ranges as `gev gemini` and
 fields accept the same values as the corresponding `gev gemini` model.
 `image_size` accepts `1K`, `2K`, or `4K` for Nano Banana and Pro Image, and only
 `1K` for Flash Lite Image. Its `/edit` models also require `image`, containing 1–16
-local PNG, JPEG, or WebP files. Supplied dimensions are sent as JSON fields for
+uploaded PNG, JPEG, or WebP files. Supplied dimensions are sent as JSON fields for
 generation and multipart fields for editing; omitted dimensions are left out.
 
 | Model | API used | Subcommand with the same definition |
@@ -1183,8 +894,8 @@ generation and multipart fields for editing; omitted dimensions are left out.
 Each image model also has an editing model with `/edit` appended to its ID, such as
 `gemini-nano-banana-2.1/edit` or `gpt-image-2/edit`. Generation models accept no source
 image fields and always use `images/generations`. Editing models require source
-images and always use `images/edits`. GPT Image editing accepts either local files
-in `image` or URL references in `images`, with exactly one of those fields supplied.
+images and always use `images/edits`. For GPT Image editing, use `image` for local
+paths or uploaded inputs, or `images` for URL references. Supply one of those fields.
 The same split applies to every GPT Image model in `gev openai`, including snapshots.
 The model name sent to the provider excludes the `/edit` suffix.
 
@@ -1241,10 +952,11 @@ gev fal upload reference.png reference.mp4
 ```
 
 In `parameters`, fields such as `image_urls`, `video_urls`, `start_image_url`, and
-URL fields inside `elements` accept public URLs, local file paths, or input descriptors.
-gevanni uploads local inputs to the CDN and submits the resulting URLs.
-Relative generation paths are resolved against the service root.
-The `upload` command sends bytes from CLI-local files to the service as multipart
+URL fields inside `elements` accept local paths, public URLs, or uploaded input
+objects. When the job runs, gevanni uploads the cached bytes to the CDN and
+submits the resulting URL. Run `gev fal upload-input reference.png` to prepare an
+`input` object explicitly.
+The separate `gev fal upload` command sends bytes from CLI-local files to the service as multipart
 data, and the service forwards them to fal. Uploaded files may be outside the service
 root. For each successful file, `upload` writes the original path and CDN URL to stdout,
 separated by a tab. Individual failures are reported on stderr; remaining files are

@@ -3,8 +3,7 @@ import json
 
 import httpx
 import pytest
-from task_support import run_iterations, run_task
-from typer.testing import CliRunner
+from task_support import artifact_bytes, run_iterations, run_task
 
 from gevanni.core import FalConfig, Session
 from gevanni.core.providers.fal import FalProvider
@@ -26,23 +25,11 @@ APP_IDS = [
 ]
 
 
-@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.req("SP-GEVANNI-2")
-@pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.parametrize("app_id", APP_IDS)
-def test_registered_schemas_and_cli_validate_without_credentials(
-    tmp_path, monkeypatch, app_id, create_cli
-):
-    """Every endpoint exposes image controls and validates jobs through the CLI and service."""
-    monkeypatch.delenv("FAL_KEY", raising=False)
-
-    def unexpected_request(request):
-        pytest.fail(f"Validation must not send {request.method} {request.url}")
-
-    parameters = {"prompt": "Draw a cat", "num_images": 4, "seed": -42}
-    if app_id.endswith("/edit"):
-        parameters["image_urls"] = ["https://input.test/cat.png"]
+def test_registered_schemas_expose_image_controls(app_id):
+    """All aliases advertise the supported image count and prompt length."""
     assert app_id in FalProvider.models
     schema = FalProvider.model_for(app_id).model_json_schema()
     assert schema["properties"]["num_images"] == {
@@ -56,17 +43,6 @@ def test_registered_schemas_and_cli_validate_without_credentials(
     assert schema["properties"]["prompt"]["minLength"] == 3
     assert schema["properties"]["prompt"]["maxLength"] == 50000
     assert "app_id" not in schema["properties"]
-    job = {"app_id": app_id, "parameters": parameters}
-    path = tmp_path / "job.json"
-    app = create_cli(transport=httpx.MockTransport(unexpected_request))
-    for count, expected_code in [(4, 0), (5, 1)]:
-        parameters["num_images"] = count
-        with path.open("w", encoding="utf-8") as stream:
-            json.dump(job, stream, indent=2)
-        result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
-        assert result.exit_code == expected_code, result.output
-        if expected_code:
-            assert "num_images" in result.output
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -108,19 +84,18 @@ def test_image_batches_preserve_each_result_and_iteration_seed(tmp_path, seed, s
             results = await run_iterations(
                 session, Job(app_id="google/nano-banana-2.1", iterations=2, parameters=parameters)
             )
-        assert len(results) == len(submissions) == 2
-        assert [item["num_images"] for item in submissions] == [2, 2]
-        seeds = [item["seed"] for item in submissions]
-        assert len(set(seeds)) == (2 if seed is None else 1)
-        if seed is not None:
-            assert seeds == [seed, seed]
-        assert [result.metadata["seed"] for result in results] == seeds
-        for take, result in enumerate(results, start=1):
-            assert len(result.artifacts) == 2
-            for batch, artifact in enumerate(result.artifacts, start=1):
-                expected = f"image-{take}-{batch}".encode()
-                assert artifact.data is not None
-                assert artifact.data == expected
+            assert len(results) == len(submissions) == 2
+            assert [item["num_images"] for item in submissions] == [2, 2]
+            seeds = [item["seed"] for item in submissions]
+            assert len(set(seeds)) == (2 if seed is None else 1)
+            if seed is not None:
+                assert seeds == [seed, seed]
+            assert [result.metadata["seed"] for result in results] == seeds
+            for take, result in enumerate(results, start=1):
+                assert len(result.artifacts) == 2
+                for batch, artifact in enumerate(result.artifacts, start=1):
+                    expected = f"image-{take}-{batch}".encode()
+                    assert await artifact_bytes(artifact) == expected
 
     asyncio.run(exercise())
 
@@ -170,7 +145,7 @@ def test_data_uris_and_native_signatures_reach_fal_without_uploads(app_id, extra
             result = await run_task(
                 session, Job(app_id=app_id, parameters={"prompt": "Draw", **extra})
             )
-        assert result.artifacts[0].data == b"result"
+            assert await artifact_bytes(result.artifacts[0]) == b"result"
         for name, value in extra.items():
             assert submissions[0][name] == value
 

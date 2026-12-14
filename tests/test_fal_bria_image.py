@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 import pytest
 from pydantic import ValidationError
+from task_support import artifact_bytes
 
 from gevanni.core import FalConfig, Session
 from gevanni.core import Job as CoreJob
@@ -164,9 +165,9 @@ def test_fibo_core_sends_only_a_written_seed(app_id: str, seed: int | None) -> N
             transport=httpx.MockTransport(respond),
         ) as session:
             result = await session.run(CoreJob(app_id=app_id, parameters=parameters))
-        assert sent == [expected]
-        assert result.status == "completed"
-        assert result.artifacts[0].data == b"result"
+            assert sent == [expected]
+            assert result.status == "completed"
+            assert await artifact_bytes(result.artifacts[0]) == b"result"
 
     asyncio.run(exercise())
 

@@ -3,9 +3,11 @@
 Usage: python scripts/check_package_words.py [--words FILE] PACKAGE...
 
 Wheels (.whl) and sdists (.tar.gz) are checked member by member: every name, and the
-content of every file, including the package metadata. Other files, such as the Windows
-installer, are checked as bytes. Words match like noren's check: NFKC, then case folding,
-anywhere in a line. The output names files and lines but never prints the words.
+content of every file, including the package metadata. Plain UTF-8 text files are checked
+in full as well. Binary files, such as the Windows installer, are checked for printable
+UTF-8 strings of at least five characters, with tabs allowed. Invalid UTF-8 and control
+characters end a string. Words match like noren's check: NFKC, then case folding,
+anywhere in a string. The output names files and lines but never prints the words.
 """
 
 import argparse
@@ -74,6 +76,25 @@ def members(path: Path) -> Iterator[tuple[str | None, bytes | None]]:
         yield None, path.read_bytes()
 
 
+def is_text(content: bytes) -> bool:
+    """Recognize UTF-8 text, including tabs and CR/LF line endings, without binary data."""
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return all(char.isprintable() or char in "\t\r\n" for char in text)
+
+
+def readable_strings(line: str) -> Iterator[str]:
+    """Keep printable runs; five characters exclude short coincidences in compressed data."""
+    text = "".join(
+        char if char != "\ufffd" and (char.isprintable() or char == "\t") else "\x00"
+        for char in line
+    )
+    for match in re.finditer(r"[^\x00]{5,}", text):
+        yield match.group()
+
+
 def check(path: Path, words: list[str]) -> list[str]:
     findings = []
     shown = hidden(str(path), words)
@@ -82,9 +103,11 @@ def check(path: Path, words: list[str]) -> list[str]:
         if name is not None and contains(name, words):
             findings.append(f"Forbidden word in the name {location}.")
         if content is not None:
-            text = normalized(content.decode("utf-8", errors="replace"))
+            binary = name is None and not is_text(content)
+            text = content.decode("utf-8", errors="replace")
             for number, line in enumerate(text.split("\n"), start=1):
-                if any(word in line for word in words):
+                strings = readable_strings(line) if binary else (line,)
+                if any(contains(string, words) for string in strings):
                     findings.append(f"Forbidden word in {location} at line {number}.")
     return findings
 

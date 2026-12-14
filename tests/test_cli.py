@@ -1,12 +1,65 @@
 import json
+import os
+import subprocess
+import threading
+from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 import pytest
+import typer
+from gevanni_cli.cli import main
 from typer.testing import CliRunner
+
+
+def cli_app():
+    app = typer.Typer(
+        add_completion=False,
+        context_settings={
+            "ignore_unknown_options": True,
+            "allow_extra_args": True,
+            "help_option_names": [],
+        },
+    )
+
+    @app.command()
+    def forward(context: typer.Context):
+        # Only the service thread should read provider credentials during a command.
+        cli_thread = threading.get_ident()
+        read = os.environ.get
+
+        def get(name, default=None):
+            if name in {"GEMINI_API_KEY", "FAL_KEY", "TOPAZ_API_KEY"}:
+                assert threading.get_ident() != cli_thread, "CLI read provider credentials"
+            return read(name, default)
+
+        with patch.object(os.environ, "get", get):
+            raise typer.Exit(main(context.args))
+
+    return app
 
 
 def json_output(result):
     return json.loads(result.stdout)
+
+
+@pytest.mark.req("SP-GEVANNI-122")
+@pytest.mark.req("SP-GEVANNI-126")
+def test_shared_cli_fixture_starts_the_public_command(create_cli, monkeypatch):
+    """Integration tests drive the installed gev command through its process entry point."""
+    calls = []
+    run = subprocess.run
+
+    def track(args, *options, **settings):
+        if Path(args[0]).stem == "gev":
+            calls.append(args[1:])
+        return run(args, *options, **settings)
+
+    monkeypatch.setattr(subprocess, "run", track)
+    result = CliRunner().invoke(create_cli(), ["providers"])
+    assert result.exit_code == 0, result.output
+    assert "gemini" in result.stdout.splitlines()
+    assert calls == [["providers"]]
 
 
 @pytest.mark.req("SP-GEVANNI-100")
@@ -41,29 +94,6 @@ def test_validate_checks_job_without_credentials_or_api_calls(
 
 @pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-6")
-@pytest.mark.req("SP-GEVANNI-26")
-def test_validate_redacts_api_key_in_missing_input_file_diagnostic(
-    write_job, monkeypatch, create_cli
-):
-    """Validation hides a known API key in an input filename before opening a connection."""
-    key = "synthetic-review-gemini-key"
-    monkeypatch.setenv("GEMINI_API_KEY", key)
-
-    def respond(request):
-        raise AssertionError("Validation must not call the API")
-
-    path = write_job(parameters={"prompt": "A robot", "images": [f"missing-{key}.png"]})
-    result = CliRunner().invoke(
-        create_cli(transport=httpx.MockTransport(respond)), ["gemini", "validate", "-c", str(path)]
-    )
-    assert result.exit_code == 1
-    assert "Local input file does not exist" in result.stderr
-    assert "missing-[REDACTED].png" in result.stderr
-    assert key not in result.stdout + result.stderr
-
-
-@pytest.mark.req("SP-GEVANNI-100")
-@pytest.mark.req("SP-GEVANNI-6")
 def test_validate_redacts_known_api_key_in_success_output(write_job, monkeypatch, create_cli):
     """Validation also hides a known API key when a successful confirmation contains it."""
     key = "gemini-nano-banana-2.1"
@@ -79,30 +109,6 @@ def test_validate_redacts_known_api_key_in_success_output(write_job, monkeypatch
     assert result.exit_code == 0, result.output
     assert "valid: [REDACTED]" in result.stdout
     assert key not in result.stdout + result.stderr
-
-
-@pytest.mark.req("SP-GEVANNI-6")
-@pytest.mark.parametrize("command", ["run", "fetch", "cancel"])
-def test_missing_service_api_key_fails_without_provider_access(
-    write_job, monkeypatch, command, create_cli
-):
-    """The service reports absent provider credentials without sending a provider request."""
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    calls = []
-
-    def respond(request):
-        calls.append(request)
-        return httpx.Response(500)
-
-    app = create_cli(transport=httpx.MockTransport(respond))
-    path = write_job()
-    args = ["gemini", command, "-c", str(path)]
-    if command != "run":
-        args = ["gemini", command, "--job-id", create_cli.recover("gemini", path, "image-001")]
-    result = CliRunner().invoke(app, args)
-    assert result.exit_code != 0
-    assert "GEMINI_API_KEY" in result.stderr
-    assert calls == []
 
 
 @pytest.mark.req("SP-GEVANNI-6")
@@ -136,60 +142,6 @@ def test_run_uses_environment_endpoint_and_emits_json(
     assert artifact["filename"].endswith(".png")
     assert "test-api-key-value" not in result.output
     assert "test-api-key-value" not in result.stderr
-
-
-@pytest.mark.req("SP-GEVANNI-3")
-@pytest.mark.req("SP-GEVANNI-5")
-@pytest.mark.parametrize("status", ["in_progress", "completed", "failed", "cancelled"])
-def test_fetch_retrieves_one_interaction_and_saves_only_completed_output(
-    tmp_path, write_job, raw_response, monkeypatch, status, create_cli
-):
-    """Fetch reports pending or terminal states and writes media only after completion."""
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    requests = []
-    payload = raw_response("image_create")
-    payload["status"] = status
-
-    def respond(request):
-        requests.append(request)
-        return httpx.Response(200, json=payload)
-
-    result = CliRunner().invoke(
-        create_cli(transport=httpx.MockTransport(respond)),
-        ["gemini", "fetch", "--job-id", create_cli.recover("gemini", write_job(), "image-001")],
-    )
-    assert (result.exit_code == 0) == (status in {"in_progress", "completed"})
-    assert json_output(result)["tasks"][0]["provider_result"]["status"] == status
-    assert len(requests) == 1
-    assert requests[0].method == "GET"
-    assert requests[0].url.path == "/v1beta/interactions/image-001"
-    task = json_output(result)["tasks"][0]
-    data = [
-        create_cli.service().client.get(artifact["url"]).content for artifact in task["artifacts"]
-    ]
-    assert data == ([b"generated image"] if status == "completed" else [])
-
-
-@pytest.mark.req("SP-GEVANNI-3")
-def test_cancel_posts_to_interaction_cancel_endpoint(write_job, monkeypatch, create_cli):
-    """Cancel reports the API's cancellation status without requesting or saving media."""
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        return httpx.Response(200, json={"id": "video-001", "status": "cancelled", "steps": []})
-
-    result = CliRunner().invoke(
-        create_cli(transport=httpx.MockTransport(respond)),
-        ["gemini", "cancel", "--job-id", create_cli.recover("gemini", write_job(), "video-001")],
-    )
-    assert result.exit_code == 0, result.output
-    assert json_output(result)["tasks"][0]["provider_result"]["request_id"] == "video-001"
-    assert json_output(result)["tasks"][0]["status"] == "cancelled"
-    assert len(requests) == 1
-    assert requests[0].method == "POST"
-    assert requests[0].url.path == "/v1beta/interactions/video-001/cancel"
 
 
 @pytest.mark.req("SP-GEVANNI-6")

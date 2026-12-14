@@ -1,12 +1,14 @@
-"""Known credentials follow provider operations through results, notices and restored units."""
+"""Provider operations hide known credentials in results, notices and JSON artifacts."""
 
 import asyncio
 import json
 
 import httpx
 import pytest
-from provider_example import ExampleConfig, ExampleProvider
+from provider_example import ExampleConfig
 from pydantic import BaseModel
+from task_support import artifact_bytes
+from test_provider_declarations import ExampleProvider
 
 from gevanni.core import AcceptedInteractionError, Job, Model, Session
 from gevanni.core.providers.base import Interaction
@@ -104,7 +106,7 @@ def test_parameter_credentials_are_removed_from_results_json_and_each_notice():
                     "refreshed": "[REDACTED]",
                 }
                 assert {key: result.metadata[key] for key in expected} == expected
-                payload = json.loads(result.artifacts[0].data)
+                payload = json.loads(await artifact_bytes(result.artifacts[0]))
                 assert payload == expected
                 assert [event.kind for event in events] == ["accepted", "submitted", "finished"]
                 for event in events:
@@ -157,30 +159,20 @@ def test_parameter_credentials_are_removed_from_failed_notices_and_exceptions():
 
 
 @pytest.mark.req("SP-GEVANNI-49")
-@pytest.mark.req("SP-GEVANNI-74")
-@pytest.mark.req("SP-GEVANNI-102")
-def test_restored_unit_credentials_are_removed_before_returning_provider_json(tmp_path):
-    """A credential restored from unit context stays hidden even without a model declaration."""
-    from gevanni.server import GenerationUnit
-    from gevanni.server import Job as ServerJob
-    from gevanni.server import Session as ServerSession
+def test_caller_registered_secret_is_redacted_from_metadata_and_json():
+    """The caller can protect a value that the model does not declare as a credential."""
 
     async def exercise():
-        values = parameters(restored_value="synthetic-unit-context-key")
-        job = ServerJob.from_mapping(
-            {"app_id": "secret-model", "parameters": values}, base_dir=tmp_path
-        )
-        async with ServerSession(EchoProvider, **session_options()) as session:
-            unit = session.expand(job).units[0]
-            content = unit.to_json(secrets={values["restored_value"]})
-            assert values["restored_value"] not in content
-            loaded = GenerationUnit.from_json(
-                content, base_dir=tmp_path, context={"parameters": values}
-            )
-            result = await session.run_unit(loaded)
-        assert result.metadata["restored"] == "[REDACTED]"
-        assert json.loads(result.artifacts[0].data)["restored"] == "[REDACTED]"
-        assert result.status == "completed"
-        assert loaded.number == 1
+        secret = "synthetic-caller-key"
+        job = Job(app_id="secret-model", parameters=parameters(restored_value=secret))
+        async with Session(EchoProvider, **session_options()) as session:
+            session.register_secrets({secret})
+            result = await session.run(job)
+            assert result.status == "completed"
+            payload = json.loads(await artifact_bytes(result.artifacts[0]))
+            for output in (result.metadata, payload):
+                assert output["restored"] == "[REDACTED]"
+                assert output["ordinary"] == 42
+                assert secret not in json.dumps(output)
 
     asyncio.run(exercise())

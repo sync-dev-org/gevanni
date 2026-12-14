@@ -149,12 +149,12 @@ def input_examples(provider, app_id, schema, audio_file):
 
 @pytest.fixture
 def schema_service(tmp_path):
-    from gevanni.server import create_app
+    from server_fixtures import standard_app
 
     def no_requests(request):
         pytest.fail("Schema discovery and job validation must not call a provider")
 
-    with TestClient(create_app(tmp_path, transport=httpx.MockTransport(no_requests))) as client:
+    with TestClient(standard_app(tmp_path, transport=httpx.MockTransport(no_requests))) as client:
         yield client
 
 

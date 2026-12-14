@@ -1,14 +1,17 @@
-"""One provider generation, notifications, polling and in-memory output."""
+"""One provider generation, notifications, polling and output streams."""
 
 import asyncio
 import inspect
 import json
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Iterable
+from contextlib import aclosing
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 
 from gevanni.core.errors import AcceptedInteractionError, public_error
 from gevanni.core.events import GenerationEvent, GenerationObserver
+from gevanni.core.http import _GenerationStopped, generation_submission
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
@@ -40,6 +43,8 @@ def _continue_interaction(
         cancel_url=current.cancel_url or (reference.cancel_url if reference is not None else None),
         external_destination=current.external_destination
         or (reference.external_destination if reference is not None else None),
+        deployment_id=(reference.deployment_id if reference is not None else None)
+        or current.deployment_id,
     )
     return replace(
         interaction,
@@ -91,14 +96,12 @@ class Runner:
         *,
         poll_interval: float | None = None,
         poll_timeout: float | None = None,
-        store=None,
     ) -> None:
         self.provider = provider
-        self.store = store
         self.poll_interval = poll_interval
         self.poll_timeout = poll_timeout
 
-    async def run(self, job: Job, parameters: Model, *, on_event=None) -> Result:
+    async def run(self, job: Job, parameters: Model, *, on_event=None, stop=None) -> Result:
         poll_interval = self.poll_interval
         if poll_interval is None:
             poll_interval = (
@@ -134,13 +137,14 @@ class Runner:
             )
 
         try:
-            created = (
-                await self.provider.create(job, parameters)
-                if on_event is None
-                else await self.provider.create_with_notifications(
-                    job, parameters, on_accepted=accepted
+            with generation_submission(stop):
+                created = (
+                    await self.provider.create(job, parameters)
+                    if on_event is None
+                    else await self.provider.create_with_notifications(
+                        job, parameters, on_accepted=accepted
+                    )
                 )
-            )
             interaction = _continue_interaction(
                 created,
                 previous=interaction,
@@ -168,9 +172,17 @@ class Runner:
             interaction = await self._wait(
                 interaction, poll_interval, poll_timeout, refresh=refresh
             )
-            result = await self._result(interaction)
+            result = self._result(interaction)
             if result.status == "completed":
                 result = replace(result, metadata={**result.metadata, "submitted_at": submitted_at})
+            await _notify(
+                on_event,
+                GenerationEvent("finished", event_job, result=result),
+                self.provider.secrets,
+            )
+            return result
+        except _GenerationStopped:
+            result = Result(None, "not_submitted")
             await _notify(
                 on_event,
                 GenerationEvent("finished", event_job, result=result),
@@ -261,7 +273,7 @@ class Runner:
                     TimeoutError("Timed out waiting for the interaction; use fetch to resume"),
                 ) from None
             try:
-                return await self._result(interaction)
+                return self._result(interaction)
             except Exception as error:
                 raise _accepted_error(interaction, error) from None
         try:
@@ -273,7 +285,7 @@ class Runner:
                 refresh=True,
                 poll=wait,
             )
-            return await self._result(interaction)
+            return self._result(interaction)
         except AcceptedInteractionError:
             raise
         except Exception as error:
@@ -302,7 +314,7 @@ class Runner:
             self.provider.secrets,
         )
 
-    async def _result(self, interaction: Interaction) -> Result:
+    def _result(self, interaction: Interaction) -> Result:
         result = self._public_result(interaction)
         if interaction.status != "completed":
             return result
@@ -325,15 +337,28 @@ class Runner:
                 ),
             )
         artifacts = tuple(
-            [
-                Artifact(
-                    mime_type=item.mime_type,
-                    extension_hint=item.extension_hint,
-                    data=item.data
-                    if item.data is not None
-                    else await self.provider.client.download(item.url),
-                )
-                for item in media
-            ]
+            Artifact(
+                item.mime_type,
+                item.data
+                if item.data is not None
+                else partial(self._open_download, interaction, item),
+                item.extension_hint,
+            )
+            for item in media
         )
         return replace(result, artifacts=artifacts)
+
+    def _open_download(self, interaction: Interaction, media: Media):
+        return aclosing(self._download(interaction, media))
+
+    async def _download(self, interaction: Interaction, media: Media) -> AsyncIterator[bytes]:
+        try:
+            async with aclosing(
+                self.provider.client.download_chunks(
+                    media.url, authenticated=media._authenticated_download
+                )
+            ) as chunks:
+                async for chunk in chunks:
+                    yield chunk
+        except Exception as error:
+            raise public_error(_accepted_error(interaction, error), self.provider.secrets) from None

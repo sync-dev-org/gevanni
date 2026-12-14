@@ -95,7 +95,7 @@ def test_saved_image_contains_runnable_redacted_record_without_changing_compress
     assert path.read_bytes() == before and (not list(path.parent.glob("*.json")))
     embedded = read_record(report.data)
     assert "secret-token" not in json.dumps(embedded)
-    assert embedded["schema"] == "gevanni.result" and embedded["schema_version"] == 3
+    assert embedded["schema"] == "gevanni.result" and embedded["schema_version"] == 4
     generator = {
         "name": "gevanni",
         "version": version("gevanni"),
@@ -109,7 +109,7 @@ def test_saved_image_contains_runnable_redacted_record_without_changing_compress
     assert embedded["results"][0]["completed_at"] == times["completed_at"]
     sidecar = write_result_json(record, path=path.parent / "chosen.json").paths[0]
     sidecar_record = json.loads(sidecar.read_text(encoding="utf-8"))
-    assert embedded == {**sidecar_record, "schema": "gevanni.result", "schema_version": 3}
+    assert embedded == {**sidecar_record, "schema": "gevanni.result", "schema_version": 4}
     replay = Job.from_mapping(
         {key: embedded[key] for key in ("app_id", "parameters")}, base_dir=tmp_path
     )
@@ -275,7 +275,7 @@ def test_embedding_failures_warn_and_preserve_original_bytes(tmp_path, monkeypat
 @pytest.mark.req("SP-GEVANNI-56")
 @pytest.mark.parametrize("format", ["PNG", "JPEG"])
 def test_colon_in_local_input_name_is_hashed_like_provider_input(tmp_path, format):
-    """A colon in a local filename remains a path with its hash in JSON and embedded records."""
+    """JSON and embedded records retain the digest and original name of a file with a colon."""
     from gevanni.core import default_registry
     from gevanni.helper import build_result_record, embed_result_metadata, write_result_json
 
@@ -297,11 +297,11 @@ def test_colon_in_local_input_name_is_hashed_like_provider_input(tmp_path, forma
     assert not write_result_json(record, path=sidecar).warnings
     report = embed_result_metadata(path.read_bytes(), record)
     assert not report.warnings
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    identity = {"digest": f"sha256:{digest}", "filename": source.name, "mime_type": "image/png"}
     for entry in (json.loads(sidecar.read_text(encoding="utf-8")), read_record(report.data)):
-        assert entry["parameters"]["images"] == [source.name]
-        assert entry["input_files"] == [
-            {"path": source.name, "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
-        ]
+        assert entry["parameters"]["images"] == [identity]
+        assert entry["input_files"] == [{"input": identity, "sha256": digest}]
     (before_json, before_image) = (sidecar.read_bytes(), path.read_bytes())
     source.unlink()
     with pytest.raises(FileNotFoundError):

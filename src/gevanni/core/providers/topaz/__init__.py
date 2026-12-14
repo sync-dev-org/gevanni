@@ -119,10 +119,6 @@ class TopazProvider(Provider):
         return {key} if key else set()
 
     @classmethod
-    def credentials_configured(cls) -> bool:
-        return bool(cls.known_secrets()) and BaseURL.environment_valid("TOPAZ_BASE_URL")
-
-    @classmethod
     def config_secrets(cls, config: Any) -> set[str]:
         return {config.api_key} if isinstance(config, TopazConfig) and config.api_key else set()
 
@@ -211,7 +207,7 @@ class TopazProvider(Provider):
             source = parameters.source_file
             if source is None:
                 response = await self.client.request(
-                    "POST", "image/v1/enhance-gen/async", data=fields, create=True
+                    "POST", "image/v1/enhance-gen/async", data=fields, create=True, generation=True
                 )
             else:
                 media_type = input_mime(source) or "application/octet-stream"
@@ -222,6 +218,7 @@ class TopazProvider(Provider):
                         data=fields,
                         files={"image": (source.name, file, media_type)},
                         create=True,
+                        generation=True,
                     )
             payload = response.json()
             request_id = payload["process_id"]
@@ -263,7 +260,11 @@ class TopazProvider(Provider):
             else parameters.to_create_request_payload()
         )
         response = await self.client.request(
-            "POST", "video/express" if parameters.express else "video/", json=payload, create=True
+            "POST",
+            "video/express" if parameters.express else "video/",
+            json=payload,
+            create=True,
+            generation=True,
         )
         accepted = response.json()
         request_id = accepted["requestId"]

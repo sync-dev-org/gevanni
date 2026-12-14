@@ -1,0 +1,1174 @@
+"""Exercise the public job library with real core operations and fake HTTP."""
+
+import asyncio
+import json
+import subprocess
+import sys
+
+import httpx
+import pytest
+
+from gevanni.core import FalConfig, InteractionReference, JobValidationError
+
+MODEL = "alibaba/qwen-image-3/text-to-image"
+EDIT_MODEL = "alibaba/qwen-image-3/edit"
+CONFIG = FalConfig(api_key="synthetic-key", base_url="https://provider.test")
+UPLOAD_CONFIG = FalConfig(
+    api_key="synthetic-key",
+    base_url="https://provider.test",
+    upload_base_url="https://provider.test",
+)
+
+
+def upload_token():
+    return httpx.Response(
+        200,
+        json={
+            "token": "fake-upload-token",
+            "token_type": "Bearer",
+            "base_url": "https://files.test",
+            "expires_at": "2099-01-01T00:00:00+00:00",
+        },
+    )
+
+
+def job(**fields):
+    return {"app_id": MODEL, "parameters": {"prompt": "Bird"}, **fields}
+
+
+@pytest.fixture
+def http_boundary(monkeypatch):
+    def install(handler):
+        async def handle(_transport, request):
+            assert request.url.host in {"provider.test", "new.test", "files.test", "v3.fal.media"}
+            response = handler(request)
+            if asyncio.iscoroutine(response):
+                response = await response
+            return response
+
+        monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle)
+
+    return install
+
+
+class MediaBody(httpx.AsyncByteStream):
+    def __init__(self):
+        self.closed = False
+
+    async def __aiter__(self):
+        yield b"first"
+        yield b"second"
+
+    async def aclose(self):
+        self.closed = True
+
+
+def fal_response(request, *, body=None):
+    if request.url.host == "files.test":
+        if body is not None:
+            return httpx.Response(200, stream=body)
+        return httpx.Response(200, content=b"generated")
+    if request.method == "POST" and not request.url.path.endswith("/cancel"):
+        return httpx.Response(200, json={"request_id": "r1", "status": "IN_QUEUE"})
+    if request.url.path.endswith("/cancel"):
+        return httpx.Response(200, json={"status": "CANCELLED"})
+    if request.url.path.endswith("/status"):
+        return httpx.Response(200, json={"status": "COMPLETED"})
+    return httpx.Response(
+        200,
+        json={
+            "images": [
+                {
+                    "url": "https://files.test/output",
+                    "file_name": "generated.pdf",
+                    "content_type": "application/pdf",
+                },
+                {
+                    "url": "https://files.test/output",
+                    "file_name": "generated.pdf",
+                    "content_type": "application/pdf",
+                },
+            ]
+        },
+    )
+
+
+async def discard(delivery):
+    from gevanni.server import ResultAcknowledgement
+
+    for artifact in delivery.artifacts:
+        async for _ in artifact.chunks:
+            pass
+    return ResultAcknowledgement()
+
+
+@pytest.mark.req("SP-GEVANNI-191")
+@pytest.mark.req("SP-GEVANNI-125")
+def test_public_job_runs_without_rest_database_or_digestore():
+    """The public job library can deliver a result with only the core dependencies."""
+    script = """
+import asyncio
+import importlib.abc
+import sys
+
+class Unavailable(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, *args):
+        if fullname.partition(".")[0] in {
+            "fastapi", "uvicorn", "starlette", "sqlite3", "_sqlite3", "digestore"
+        } or fullname in {"gevanni.server.store", "gevanni.server.records"}:
+            raise ImportError(fullname)
+
+sys.meta_path.insert(0, Unavailable())
+import httpx
+from gevanni.core import FalConfig
+from gevanni.server import JobService, ResultAcknowledgement
+
+async def transport(self, request):
+    if request.method == "POST":
+        return httpx.Response(200, json={"request_id": "r1", "status": "IN_QUEUE"})
+    if request.url.path.endswith("/status"):
+        return httpx.Response(200, json={"status": "COMPLETED"})
+    return httpx.Response(200, json={"text": "generated"})
+
+httpx.AsyncHTTPTransport.handle_async_request = transport
+
+async def main():
+    done = asyncio.Event()
+
+    async def sink(delivery):
+        artifact, = delivery.artifacts
+        assert artifact.mime_type == "application/json"
+        assert b"generated" in b"".join([chunk async for chunk in artifact.chunks])
+        return ResultAcknowledgement()
+
+    def observe(event):
+        if event.phase == "finished":
+            done.set()
+
+    service = JobService(
+        result_sink=sink,
+        on_attempt=observe,
+        provider_config=lambda _: FalConfig(api_key="example", base_url="https://provider.test"),
+    )
+    accepted = await service.submit("fal", {
+        "app_id": "alibaba/qwen-image-3/text-to-image",
+        "parameters": {"prompt": "bird"},
+    })
+    await asyncio.wait_for(done.wait(), 5)
+    assert service.get_job(accepted.job_id).status == "completed"
+
+asyncio.run(main())
+"""
+    outcome = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=15
+    )
+    assert outcome.returncode == 0, outcome.stderr
+
+
+@pytest.mark.req("SP-GEVANNI-42")
+@pytest.mark.req("SP-GEVANNI-43")
+@pytest.mark.req("SP-GEVANNI-44")
+def test_last_invalid_cell_sends_nothing_and_valid_tasks_keep_fixed_seeds(http_boundary):
+    """All cells pass validation before any send and each task retains its assigned seed."""
+    sent = []
+
+    def respond(request):
+        if request.method == "POST":
+            sent.append(json.loads(request.content))
+        return fal_response(request)
+
+    http_boundary(respond)
+
+    async def exercise():
+        from gevanni.server import JobService
+
+        finished = asyncio.Queue()
+        service = JobService(
+            result_sink=discard,
+            provider_config=lambda _: CONFIG,
+            on_attempt=lambda event: (
+                finished.put_nowait(event) if event.phase == "finished" else None
+            ),
+        )
+        matrix = {"mode": "cartesian", "axes": [{"field": "prompt", "values": ["A", "B", 7]}]}
+        with pytest.raises(JobValidationError) as error:
+            await service.submit("fal", job(matrix_axes=matrix))
+        assert error.value.issues[0].location[:2] == ("cells", 3)
+        assert sent == []
+
+        matrix["axes"][0]["values"][-1] = None
+        accepted = await service.submit("fal", job(matrix_axes=matrix, iterations=20))
+        for _ in range(3):
+            await asyncio.wait_for(finished.get(), 5)
+        tasks = service.get_job(accepted.job_id).tasks
+        assert [task.number for task in tasks] == [1, 2, 3]
+        assert [task.label for task in tasks] == [
+            {"prompt": "A"},
+            {"prompt": "B"},
+            {"prompt": None},
+        ]
+        assert len({task.seed for task in tasks}) == 3
+        assert {item["prompt"]: item["seed"] for item in sent} == {
+            task.parameters["prompt"]: task.seed for task in tasks
+        }
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-102")
+@pytest.mark.req("SP-GEVANNI-186")
+@pytest.mark.req("SP-GEVANNI-192")
+@pytest.mark.req("SP-GEVANNI-197")
+@pytest.mark.parametrize("outcome", ["success", "partial", "lost", "cancel", "provider_failure"])
+def test_delivery_controls_completion_and_closes_each_stream(http_boundary, outcome):
+    """Acknowledged delivery is the completion boundary, and every exit closes the stream."""
+    bodies = []
+    provider_payloads = []
+
+    def respond(request):
+        if request.url.host == "files.test":
+            if outcome == "provider_failure" and bodies:
+                return httpx.Response(403, text="download denied")
+            bodies.append(MediaBody())
+            return fal_response(request, body=bodies[-1])
+        if request.method == "POST" and not request.url.path.endswith("/cancel"):
+            provider_payloads.append(json.loads(request.content))
+        return fal_response(request)
+
+    http_boundary(respond)
+
+    async def exercise():
+        from gevanni.server import JobService, ResultAcknowledgement
+
+        received = asyncio.Event()
+        release = asyncio.Event()
+        done = asyncio.Event()
+        events = []
+
+        def observe(event):
+            events.append(event)
+            if event.phase == "finished":
+                done.set()
+
+        async def sink(delivery):
+            assert delivery.client_metadata == {"application": {"item": 17}}
+            assert "client_metadata" not in json.dumps(delivery.record)
+            assert [item.number for item in delivery.artifacts] == [1, 2]
+            assert delivery.identity.job_id == accepted.job_id
+            first, second = delivery.artifacts
+            assert first.mime_type == "application/pdf" and first.extension_hint == ".pdf"
+            assert await anext(first.chunks) == b"first"
+            received.set()
+            await release.wait()
+            if outcome == "partial":
+                raise OSError("destination unavailable")
+            assert b"".join([chunk async for chunk in first.chunks]) == b"second"
+            assert b"".join([chunk async for chunk in second.chunks]) == b"firstsecond"
+            if outcome == "lost":
+                return None
+            return ResultAcknowledgement(("one", "two"))
+
+        service = JobService(result_sink=sink, provider_config=lambda _: CONFIG, on_attempt=observe)
+        accepted = await service.submit("fal", job(client_metadata={"application": {"item": 17}}))
+        await asyncio.wait_for(received.wait(), 5)
+        pending = service.get_job(accepted.job_id)
+        assert pending.status != "completed"
+        assert [event.phase for event in events] == ["started", "accepted", "submitted"]
+        assert events[1].reference.request_id == "r1"
+        assert pending.tasks[0].events == tuple(events)
+        assert "client_metadata" not in provider_payloads[0]
+        if outcome == "cancel":
+            await service.cancel_job(accepted.job_id)
+        else:
+            release.set()
+        await asyncio.wait_for(done.wait(), 5)
+        final = service.get_job(accepted.job_id).tasks[0]
+        assert bodies and all(body.closed for body in bodies)
+        if outcome == "success":
+            assert final.status == "completed"
+            assert final.acknowledgement.artifact_refs == ("one", "two")
+        elif outcome == "cancel":
+            assert final.status == "cancelled"
+        else:
+            assert final.status == "failed"
+            assert final.failure.kind == (
+                "provider" if outcome == "provider_failure" else "storage"
+            )
+            assert final.acknowledgement is None
+        assert final.events[-1].identity == final.events[0].identity
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-103")
+@pytest.mark.req("SP-GEVANNI-176")
+@pytest.mark.req("SP-GEVANNI-192")
+@pytest.mark.req("SP-GEVANNI-194")
+def test_recovery_shares_capacity_and_receives_current_settings_and_optional_origin(http_boundary):
+    """Recovery only retrieves, counts against the service cap, and uses operation-time settings."""
+    requests = []
+    configurations = []
+    config = CONFIG
+
+    async def respond(request):
+        requests.append((request.method, request.url.host, request.headers.get("authorization")))
+        return fal_response(request)
+
+    http_boundary(respond)
+
+    async def exercise():
+        nonlocal config
+        from gevanni.server import (
+            AttemptIdentity,
+            JobService,
+            RecoveryOrigin,
+            ResultAcknowledgement,
+        )
+
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        delivered = []
+
+        def supply(request):
+            configurations.append(request)
+            return config
+
+        async def sink(delivery):
+            if delivery.identity and delivery.identity.job_id != "original":
+                entered.set()
+                await release.wait()
+            delivered.append(delivery)
+            for artifact in delivery.artifacts:
+                async for _ in artifact.chunks:
+                    pass
+            return ResultAcknowledgement(("first", "second"))
+
+        service = JobService(max_concurrency=1, result_sink=sink, provider_config=supply)
+        await service.submit("fal", job())
+        await asyncio.wait_for(entered.wait(), 5)
+        config = FalConfig(api_key="updated", base_url="https://new.test")
+        reference = InteractionReference("r1", model=MODEL)
+        origin = RecoveryOrigin(AttemptIdentity("original", 7, "attempt"))
+        recovery = asyncio.create_task(
+            service.recover_result("fal", reference, principal="owner", origin=origin)
+        )
+        await asyncio.sleep(0)
+        assert not recovery.done()
+        assert all(host != "new.test" for _, host, _ in requests)
+        release.set()
+        recovered = await asyncio.wait_for(recovery, 5)
+        anonymous = await service.recover_result("fal", reference, principal="other")
+        assert recovered.result.status == anonymous.result.status == "completed"
+        assert recovered.acknowledgement.artifact_refs == ("first", "second")
+        assert delivered[-2].identity == origin.identity
+        assert delivered[-1].identity is None and delivered[-1].record is None
+        assert [item.principal for item in configurations[-2:]] == ["owner", "other"]
+        assert all(method == "GET" for method, host, _ in requests if host == "new.test")
+        assert {auth for _, host, auth in requests if host == "new.test"} == {"Key updated"}
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-102")
+@pytest.mark.req("SP-GEVANNI-103")
+@pytest.mark.req("SP-GEVANNI-194")
+def test_queued_task_sends_nothing_and_live_poll_and_cancel_keep_original_settings(http_boundary):
+    """An in-flight trial keeps its settings while cancellation releases its queued tasks."""
+    active_poll = None
+    requests = []
+    configurations = []
+    config = CONFIG
+
+    async def respond(request):
+        requests.append((request.method, request.url.host, request.headers.get("authorization")))
+        if request.url.host == "provider.test" and request.url.path.endswith("/status"):
+            active_poll.set()
+            await asyncio.Future()
+        return fal_response(request)
+
+    http_boundary(respond)
+
+    async def exercise():
+        nonlocal active_poll, config
+        from gevanni.server import JobService
+
+        def supply(request):
+            configurations.append(request)
+            return config
+
+        active_poll = asyncio.Event()
+        provider_accepted = asyncio.Event()
+
+        def observe(event):
+            if event.phase == "accepted":
+                provider_accepted.set()
+
+        service = JobService(
+            max_concurrency=2, result_sink=discard, provider_config=supply, on_attempt=observe
+        )
+        accepted = await service.submit(
+            "fal", job(iterations=3, max_concurrency=1), principal="web"
+        )
+        await asyncio.wait_for(provider_accepted.wait(), 5)
+        config = FalConfig(api_key="current", base_url="https://new.test")
+        await asyncio.wait_for(active_poll.wait(), 6)
+        assert await service.credentials_configured("fal", principal="other")
+        result = await asyncio.wait_for(service.cancel_job(accepted.job_id), 5)
+        assert [task.status for task in result.tasks] == [
+            "cancelled",
+            "not_submitted",
+            "not_submitted",
+        ]
+        assert result.tasks[0].cancellation.status == "cancelled"
+        assert result.tasks[0].result.reference.request_id == "r1"
+        assert all(task.cancellation.status == "not_submitted" for task in result.tasks[1:])
+        assert result.tasks[0].events[1].phase == "accepted"
+        assert all(task.events[0].phase == "finished" for task in result.tasks[1:])
+        assert requests == [
+            ("POST", "provider.test", "Key synthetic-key"),
+            ("GET", "provider.test", "Key synthetic-key"),
+            ("PUT", "provider.test", "Key synthetic-key"),
+        ]
+
+        reference = InteractionReference("r1", model=MODEL)
+        cancelled = await service.cancel_request("fal", reference, principal="current")
+        assert cancelled.status == "cancelled"
+        assert requests[-1] == ("PUT", "new.test", "Key current")
+        assert [(req.principal, req.job_id, req.task_number) for req in configurations] == [
+            ("web", accepted.job_id, 1),
+            ("other", None, None),
+            ("current", None, None),
+        ]
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-137")
+@pytest.mark.req("SP-GEVANNI-194")
+def test_missing_and_failed_configuration_are_distinct_and_do_not_send(http_boundary, monkeypatch):
+    """Missing credentials and a settings service failure are distinguishable before any send."""
+    from gevanni.server import JobService, ProviderConfigurationError
+
+    monkeypatch.delenv("FAL_KEY", raising=False)
+
+    def respond(request):
+        pytest.fail(f"Unexpected HTTP request to {request.url.host}")
+
+    http_boundary(respond)
+
+    def supply(request):
+        if request.principal == "failed":
+            raise OSError("a secret error from the adapter")
+        return None
+
+    async def exercise():
+        finished = asyncio.Queue()
+        service = JobService(
+            result_sink=discard,
+            provider_config=supply,
+            on_attempt=lambda event: (
+                finished.put_nowait(event) if event.phase == "finished" else None
+            ),
+        )
+        assert not await service.credentials_configured("fal", principal="missing")
+        with pytest.raises(ProviderConfigurationError) as failed:
+            await service.credentials_configured("fal", principal="failed")
+        assert failed.value.reason == "source_failed"
+        assert "secret" not in str(failed.value)
+
+        first = await service.submit("fal", job(), principal="missing")
+        second = await service.submit("fal", job(), principal="failed")
+        await asyncio.wait_for(finished.get(), 5)
+        await asyncio.wait_for(finished.get(), 5)
+        failure_1 = service.get_job(first.job_id).tasks[0].failure
+        failure_2 = service.get_job(second.job_id).tasks[0].failure
+        assert failure_1.kind == failure_2.kind == "configuration"
+        assert failure_1.details["reason"] == "unconfigured"
+        assert failure_2.details["reason"] == "source_failed"
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-57")
+@pytest.mark.req("SP-GEVANNI-97")
+@pytest.mark.req("SP-GEVANNI-106")
+@pytest.mark.req("SP-GEVANNI-178")
+@pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.req("SP-GEVANNI-192")
+@pytest.mark.parametrize(
+    ("image_is_valid", "same_filename"),
+    [(True, False), (False, False), (True, True)],
+    ids=["image", "unsupported-image", "same-filename"],
+)
+def test_delivery_uses_permanent_input_identifiers_and_embeds_before_sink(
+    http_boundary, tmp_path, image_is_valid, same_filename
+):
+    """The sink sees embedded replay records or the original bytes with a helper warning."""
+    import hashlib
+    import io
+
+    from gevanni.core import InputFile
+
+    image = pytest.importorskip("PIL.Image")
+    original = io.BytesIO()
+    image.new("RGB", (2, 2)).save(original, format="PNG")
+    output = original.getvalue() if image_is_valid else b"incomplete image"
+    input_bytes = original.getvalue()
+    source = tmp_path / "internal-cache-path"
+    source.write_bytes(input_bytes)
+    permanent = {
+        "digest": f"sha256:{hashlib.sha256(input_bytes).hexdigest()}",
+        "filename": "source.png",
+        "mime_type": "image/png",
+    }
+    resolutions = []
+    uploads = []
+    inputs = [permanent]
+    expected = [permanent]
+    if same_filename:
+        second = tmp_path / "second-cache-path"
+        second.write_bytes(b"different input")
+        inputs = [InputFile(path, "source.png", "image/png") for path in (source, second)]
+        expected.append(
+            {**permanent, "digest": f"sha256:{hashlib.sha256(second.read_bytes()).hexdigest()}"}
+        )
+
+    def resolve(descriptor):
+        resolutions.append(descriptor)
+        return InputFile(source, descriptor["filename"], descriptor["mime_type"])
+
+    def respond(request):
+        if request.url.path.endswith("/storage/auth/token"):
+            return upload_token()
+        if request.url.host == "v3.fal.media":
+            uploads.append(request.content)
+            assert request.headers["Content-Type"] == "image/png"
+            assert request.headers["X-Fal-File-Name"] == "source.png"
+            return httpx.Response(200, json={"access_url": "https://files.test/uploaded"})
+        if request.url.host == "files.test":
+            return httpx.Response(200, content=output)
+        if request.method == "GET" and not request.url.path.endswith("/status"):
+            return httpx.Response(
+                200,
+                json={
+                    "images": [{"url": "https://files.test/out.png", "content_type": "image/png"}]
+                },
+            )
+        return fal_response(request)
+
+    http_boundary(respond)
+
+    async def exercise():
+        from gevanni.server import JobService, ResultAcknowledgement
+
+        done = asyncio.Event()
+        received = []
+
+        async def sink(delivery):
+            (generated,) = delivery.artifacts
+            received.append((delivery, b"".join([chunk async for chunk in generated.chunks])))
+            return ResultAcknowledgement()
+
+        service = JobService(
+            result_sink=sink,
+            provider_config=lambda _: UPLOAD_CONFIG,
+            on_attempt=lambda event: done.set() if event.phase == "finished" else None,
+        )
+        accepted = await service.submit(
+            "fal",
+            {
+                "app_id": EDIT_MODEL,
+                "parameters": {"prompt": "Bird", "image_urls": inputs},
+                "client_metadata": {"opaque_id": "external-system"},
+            },
+            input_resolver=resolve,
+        )
+        await asyncio.wait_for(done.wait(), 6)
+        snapshot = service.get_job(accepted.job_id)
+        assert snapshot.status == "completed", snapshot.tasks[0].failure
+        assert resolutions == ([] if same_filename else [permanent])
+        assert uploads == ([input_bytes, b"different input"] if same_filename else [input_bytes])
+        ((delivery, data),) = received
+        assert delivery.record["parameters"]["image_urls"] == expected
+        assert [entry["input"] for entry in delivery.record["input_files"]] == expected
+        assert str(source) not in json.dumps(delivery.record)
+        assert "external-system" not in json.dumps(delivery.record)
+        if image_is_valid:
+            with image.open(io.BytesIO(data)) as encoded:
+                embedded = json.loads(encoded.text["gevanni"])
+            assert embedded["parameters"] == delivery.record["parameters"]
+            assert embedded["schema_version"] == 4
+            assert not delivery.warnings
+        else:
+            assert data == output and delivery.warnings
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-103")
+def test_job_at_its_own_limit_leaves_a_process_slot_for_another_job(http_boundary):
+    """A waiting task from one job does not occupy space needed by a different job."""
+    entered = None
+    release = None
+    completed = None
+    starts = []
+
+    async def respond(request):
+        if request.method == "POST":
+            prompt = json.loads(request.content)["prompt"]
+            starts.append(prompt)
+            if len(starts) == 2:
+                entered.set()
+            await release.wait()
+        return fal_response(request)
+
+    http_boundary(respond)
+
+    async def exercise():
+        nonlocal entered, release, completed
+        from gevanni.server import JobService
+
+        entered, release, completed = asyncio.Event(), asyncio.Event(), asyncio.Queue()
+        service = JobService(
+            max_concurrency=2,
+            result_sink=discard,
+            provider_config=lambda _: CONFIG,
+            on_attempt=lambda event: (
+                completed.put_nowait(event) if event.phase == "finished" else None
+            ),
+        )
+        first = await service.submit(
+            "fal", job(iterations=2, max_concurrency=1, parameters={"prompt": "first", "seed": 71})
+        )
+        second = await service.submit("fal", job(parameters={"prompt": "second"}))
+        third = await service.submit("fal", job(parameters={"prompt": "third"}))
+        await asyncio.wait_for(entered.wait(), 5)
+        assert set(starts) == {"first", "second"}
+        assert [task.status for task in service.get_job(first.job_id).tasks] == [
+            "in_progress",
+            "queued",
+        ]
+        assert service.get_job(second.job_id).status == "in_progress"
+        assert service.get_job(third.job_id).status == "queued"
+        release.set()
+        for _ in range(4):
+            await asyncio.wait_for(completed.get(), 6)
+        assert sorted(starts) == ["first", "first", "second", "third"]
+        assert [task.seed for task in service.get_job(first.job_id).tasks] == [71, 71]
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-97")
+@pytest.mark.req("SP-GEVANNI-178")
+@pytest.mark.req("SP-GEVANNI-192")
+@pytest.mark.parametrize(
+    "case", ["complete", "missing_record_fields", "missing_required_input", "no_resolver"]
+)
+def test_recovered_image_is_embedded_only_with_a_complete_record(http_boundary, tmp_path, case):
+    """Recovery retains the attempt association and embeds only reconstructible records."""
+    import hashlib
+    import io
+
+    from gevanni.core import InputFile
+
+    image = pytest.importorskip("PIL.Image")
+    original = io.BytesIO()
+    image.new("RGB", (2, 2)).save(original, format="PNG")
+    original = original.getvalue()
+    source = tmp_path / "original"
+    source.write_bytes(original)
+    sha256 = hashlib.sha256(original).hexdigest()
+    descriptor = {
+        "digest": f"sha256:{sha256}",
+        "filename": "original.png",
+        "mime_type": "image/png",
+    }
+
+    def resolve(value):
+        assert value == descriptor
+        return InputFile(source, value["filename"], value["mime_type"])
+
+    def respond(request):
+        assert request.method == "GET"
+        if request.url.host == "files.test":
+            return httpx.Response(200, content=original)
+        if not request.url.path.endswith("/status"):
+            return httpx.Response(
+                200,
+                json={
+                    "images": [
+                        {"url": "https://files.test/result.png", "content_type": "image/png"}
+                    ]
+                },
+            )
+        return fal_response(request)
+
+    http_boundary(respond)
+
+    async def exercise():
+        from gevanni.server import (
+            AttemptIdentity,
+            JobService,
+            RecoveryOrigin,
+            ResultAcknowledgement,
+        )
+
+        received = []
+
+        async def sink(delivery):
+            (generated,) = delivery.artifacts
+            received.append((delivery, b"".join([chunk async for chunk in generated.chunks])))
+            return ResultAcknowledgement()
+
+        model = EDIT_MODEL
+        record = {"app_id": model, "parameters": {"prompt": "Bird", "seed": 75}}
+        if case != "missing_record_fields":
+            record["input_files"] = []
+            record["results"] = [{"submitted_at": "2026-12-14T00:00:00+00:00"}]
+        if case in {"complete", "no_resolver"}:
+            record["parameters"]["image_urls"] = [descriptor]
+            record["input_files"] = [{"input": descriptor, "sha256": sha256}]
+        origin = RecoveryOrigin(AttemptIdentity("original", 1, "attempt"), record)
+        service = JobService(result_sink=sink, provider_config=lambda _: CONFIG)
+        reference = InteractionReference("r1", model=model)
+        await service.recover_result(
+            "fal",
+            reference,
+            origin=origin,
+            input_resolver=resolve if case != "no_resolver" else None,
+        )
+        ((delivery, data),) = received
+        assert delivery.identity == origin.identity
+        if case == "complete":
+            with image.open(io.BytesIO(data)) as encoded:
+                embedded = json.loads(encoded.text["gevanni"])
+            assert embedded["parameters"]["seed"] == 75
+            assert embedded["parameters"]["image_urls"] == [descriptor]
+            assert embedded["results"][0]["reference"]["request_id"] == "r1"
+            assert embedded["results"][0]["submitted_at"] == record["results"][0]["submitted_at"]
+        else:
+            assert delivery.record is None and data == original
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-97")
+@pytest.mark.req("SP-GEVANNI-176")
+@pytest.mark.req("SP-GEVANNI-178")
+@pytest.mark.req("SP-GEVANNI-192")
+@pytest.mark.parametrize(
+    ("case", "embed"),
+    [
+        ("matching", True),
+        ("unknown_model", True),
+        ("model_from_response", True),
+        ("app_id", False),
+        ("generator_provider", False),
+        ("generator_model", False),
+        ("request_id", False),
+        ("reference_id", False),
+        ("reference_model", False),
+        ("different_request_model", False),
+        ("different_response_model", False),
+    ],
+)
+def test_recovery_embeds_only_the_record_for_the_retrieved_generation(http_boundary, case, embed):
+    """An unrelated record leaves the PNG, provider result and delivery destination intact."""
+    import base64
+    import io
+
+    from gevanni.core import GeminiConfig
+    from gevanni.server import AttemptIdentity, JobService, RecoveryOrigin, ResultAcknowledgement
+
+    image = pytest.importorskip("PIL.Image")
+    buffer = io.BytesIO()
+    image.new("RGB", (2, 2)).save(buffer, format="PNG")
+    original = buffer.getvalue()
+    model = "gemini-3.1-flash-image"
+    other = "gemini-2.5-flash-image"
+    requested = reported = model
+    generator = {"provider": "gemini", "model": model}
+    reference = {"request_id": "r1", "model": model}
+    prior = {
+        "submitted_at": "2026-12-14T00:00:00+00:00",
+        "request_id": "r1",
+        "reference": reference,
+        "metadata": {"request_id": "http-submit"},
+    }
+    record = job(app_id=model, generator=generator, input_files=[], results=[prior])
+    if case == "unknown_model":
+        requested = reported = None
+    elif case == "model_from_response":
+        requested = None
+        del record["app_id"]
+    elif case == "app_id":
+        record["app_id"] = other
+    elif case == "generator_provider":
+        generator["provider"] = "fal"
+    elif case == "generator_model":
+        generator["model"] = other
+    elif case == "request_id":
+        prior["request_id"] = "r2"
+    elif case == "reference_id":
+        reference["request_id"] = "r2"
+    elif case == "reference_model":
+        reference["model"] = other
+    elif case == "different_request_model":
+        requested = other
+    elif case == "different_response_model":
+        requested, reported = None, other
+
+    def respond(request):
+        assert request.method == "GET" and request.url.path.endswith("/interactions/r1")
+        part = {
+            "type": "image",
+            "mime_type": "image/png",
+            "data": base64.b64encode(original).decode(),
+        }
+        return httpx.Response(
+            200,
+            json={
+                "id": "r1",
+                "model": reported,
+                "status": "completed",
+                "request_id": "http-fetch",
+                "steps": [{"type": "model_output", "content": [part]}],
+            },
+        )
+
+    http_boundary(respond)
+    received = []
+
+    async def sink(delivery):
+        (artifact,) = delivery.artifacts
+        received.append((delivery, b"".join([chunk async for chunk in artifact.chunks])))
+        return ResultAcknowledgement()
+
+    config = GeminiConfig(api_key="synthetic-key", base_url="https://provider.test")
+    service = JobService(result_sink=sink, provider_config=lambda _: config)
+    origin = RecoveryOrigin(AttemptIdentity("original", 1, "attempt"), record, {"album": 7})
+    recovered = asyncio.run(
+        service.recover_result(
+            "gemini",
+            InteractionReference("r1", model=requested),
+            origin=origin,
+            input_resolver=lambda _: None,
+        )
+    )
+    ((delivery, data),) = received
+    assert recovered.acknowledgement is not None
+    assert delivery.identity == origin.identity
+    assert delivery.client_metadata == {"album": 7}
+    assert delivery.result == recovered.result
+    assert delivery.result.request_id == "r1"
+    assert delivery.result.reference.model == reported
+    assert delivery.result.metadata["request_id"] == "http-fetch"
+    if embed:
+        with image.open(io.BytesIO(data)) as encoded:
+            embedded = json.loads(encoded.text["gevanni"])
+        assert embedded["app_id"] == delivery.record["app_id"] == model
+        assert embedded["results"][0]["request_id"] == "r1"
+    else:
+        assert delivery.record is None
+        assert data == original
+
+
+@pytest.mark.req("SP-GEVANNI-50")
+@pytest.mark.req("SP-GEVANNI-176")
+@pytest.mark.req("SP-GEVANNI-192")
+@pytest.mark.parametrize("completed", [True, False])
+def test_recovery_delivers_external_receipts_without_downloading(completed, http_boundary):
+    """A pending request leaves the sink untouched; external completion delivers its receipt."""
+    from gevanni.core import TopazConfig
+
+    calls = []
+
+    def respond(request):
+        calls.append((request.method, request.url.path))
+        status = "complete" if completed else "processing"
+        return httpx.Response(200, json={"status": status})
+
+    http_boundary(respond)
+
+    async def exercise():
+        from gevanni.server import JobService, ResultAcknowledgement
+
+        received = []
+
+        async def sink(delivery):
+            received.append(delivery)
+            assert not delivery.artifacts
+            return ResultAcknowledgement()
+
+        service = JobService(
+            result_sink=sink,
+            provider_config=lambda _: TopazConfig(
+                api_key="fake-key", base_url="https://provider.test"
+            ),
+        )
+        reference = InteractionReference(
+            "recovered", model="topaz/proteus", external_destination="s3://output/result.mp4"
+        )
+        result = await service.recover_result("topaz", reference)
+        assert calls == [("GET", "/video/recovered/status")]
+        if completed:
+            (delivery,) = received
+            assert result.result.status == "completed"
+            assert result.acknowledgement is not None
+            assert delivery.receipt == result.receipt == result.result.receipt
+            assert result.receipt.destination == "s3://output/result.mp4"
+        else:
+            assert not received and result.acknowledgement is None
+            assert result.result.status == "in_progress"
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-26")
+@pytest.mark.req("SP-GEVANNI-176")
+@pytest.mark.req("SP-GEVANNI-191")
+@pytest.mark.req("SP-GEVANNI-194")
+def test_public_operations_share_the_supplied_provider_registry(http_boundary):
+    """One registered name selects the same provider for every public job operation."""
+    from gevanni.core import ProviderRegistry, default_registry
+
+    fal = next(provider for provider in default_registry().all() if provider.name == "fal")
+
+    class RegisteredProvider(fal):
+        name = "additional-provider"
+
+    registry = ProviderRegistry()
+    registry.register(RegisteredProvider)
+    http_boundary(fal_response)
+
+    async def exercise():
+        from gevanni.server import JobService
+
+        done = asyncio.Event()
+        settings = []
+
+        def config(request):
+            settings.append(request.provider)
+            return CONFIG
+
+        service = JobService(
+            result_sink=discard,
+            registry=registry,
+            provider_config=config,
+            on_attempt=lambda event: done.set() if event.phase == "finished" else None,
+        )
+        assert service.registry is registry
+        assert service.validate_job("additional-provider", job())[0].number == 1
+        with pytest.raises(JobValidationError):
+            service.validate_job("fal", job())
+        assert await service.credentials_configured("additional-provider")
+        session = await service.provider_session("additional-provider", principal="operator")
+        async with session:
+            assert session.provider_type is RegisteredProvider
+        accepted = await service.submit("additional-provider", job())
+        await asyncio.wait_for(done.wait(), 6)
+        finished = service.get_job(accepted.job_id)
+        assert finished.provider == "additional-provider" and finished.status == "completed"
+        reference = finished.tasks[0].result.reference
+        recovered = await service.recover_result("additional-provider", reference)
+        assert recovered.result.status == "completed"
+        cancelled = await service.cancel_request("additional-provider", reference)
+        assert cancelled.status == "cancelled"
+        assert settings == ["additional-provider"] * 5
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-102")
+def test_cancellation_during_input_upload_prevents_the_generation_request(http_boundary, tmp_path):
+    """An allocated task cancelled before generation sends no generation POST."""
+    from gevanni.core import InputFile
+    from gevanni.server import JobService
+
+    source = tmp_path / "input"
+    source.write_bytes(b"input")
+    another = tmp_path / "second"
+    another.write_bytes(b"second input")
+
+    async def exercise():
+        uploading = asyncio.Event()
+        release_upload = asyncio.Event()
+        sent = []
+        uploads = []
+
+        async def respond(request):
+            if request.url.path.endswith("/storage/auth/token"):
+                return upload_token()
+            if request.url.host == "v3.fal.media":
+                uploads.append(request.content)
+                uploading.set()
+                await release_upload.wait()
+                return httpx.Response(200, json={"access_url": "https://files.test/uploaded"})
+            if request.method == "POST":
+                sent.append(request.url.path)
+            return fal_response(request)
+
+        http_boundary(respond)
+        service = JobService(result_sink=discard, provider_config=lambda _: UPLOAD_CONFIG)
+        accepted = await service.submit(
+            "fal",
+            {
+                "app_id": EDIT_MODEL,
+                "parameters": {
+                    "prompt": "bird",
+                    "image_urls": [
+                        InputFile(source, "input.png", "image/png"),
+                        InputFile(another, "second.png", "image/png"),
+                    ],
+                },
+            },
+        )
+        await asyncio.wait_for(uploading.wait(), 5)
+        cancellation = asyncio.create_task(service.cancel_job(accepted.job_id))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        release_upload.set()
+        state = await asyncio.wait_for(cancellation, 5)
+        assert sent == []
+        assert uploads == [source.read_bytes()]
+        assert state.tasks[0].status == state.tasks[0].cancellation.status == "not_submitted"
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-177")
+@pytest.mark.req("SP-GEVANNI-192")
+def test_store_capacity_reason_survives_without_the_sink_error_text(http_boundary):
+    """A known capacity refusal is reported for submission and recovery with safe details."""
+    from gevanni.server import JobService, ResultDeliveryError
+
+    http_boundary(fal_response)
+
+    async def exercise():
+        done = asyncio.Event()
+
+        async def refuse(delivery):
+            raise ResultDeliveryError("private sink data", reason="capacity_exceeded")
+
+        service = JobService(
+            result_sink=refuse,
+            provider_config=lambda _: CONFIG,
+            on_attempt=lambda event: done.set() if event.phase == "finished" else None,
+        )
+        accepted = await service.submit("fal", job())
+        await asyncio.wait_for(done.wait(), 5)
+        (task,) = service.get_job(accepted.job_id).tasks
+        assert task.failure.kind == "storage"
+        assert task.failure.details["reason"] == "capacity_exceeded"
+        assert "private sink data" not in task.failure.details["message"]
+
+        with pytest.raises(ResultDeliveryError) as failure:
+            await service.recover_result("fal", InteractionReference("r1", model=MODEL))
+        assert failure.value.reason == "capacity_exceeded"
+        assert "private sink data" not in str(failure.value)
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-97")
+@pytest.mark.req("SP-GEVANNI-102")
+@pytest.mark.req("SP-GEVANNI-106")
+@pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.req("SP-GEVANNI-191")
+@pytest.mark.req("SP-GEVANNI-192")
+@pytest.mark.parametrize("case", ["path_then_file", "file_then_path", "prompt_matches_path"])
+def test_python_job_preserves_image_order_and_prompt_through_delivery(
+    tmp_path, http_boundary, case
+):
+    """Delivered and embedded records identify each image and preserve the prompt sent."""
+    import base64
+    import hashlib
+    import io
+
+    from test_helper_operations import image_bytes
+    from test_library import image_response
+
+    from gevanni.core import GeminiConfig, InputFile
+    from gevanni.server import JobService, ResultAcknowledgement
+
+    image = pytest.importorskip("PIL.Image")
+    source = tmp_path / "one.png"
+    source.write_bytes(image_bytes())
+    second = tmp_path / "borrowed"
+    second.write_bytes(image_bytes(color=(110, 120, 130)))
+    borrowed = InputFile(second, "two.png", "image/png")
+    prompt = str(source) if case == "prompt_matches_path" else "Bird"
+    rows = [(source.name, source.read_bytes())]
+    if case != "prompt_matches_path":
+        rows.append((borrowed, second.read_bytes()))
+    if case == "file_then_path":
+        rows.reverse()
+    images = [
+        {
+            "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+            "filename": str(value),
+            "mime_type": "image/png",
+        }
+        for value, data in rows
+    ]
+    payload = {
+        "app_id": "gemini-nano-banana-2.1",
+        "parameters": {"prompt": prompt, "images": [value for value, _ in rows]},
+    }
+    sent = []
+    deliveries = []
+    phases = []
+
+    def respond(request):
+        content = json.loads(request.content)["input"][0]["content"]
+        sent.append((content[0]["text"], [base64.b64decode(item["data"]) for item in content[1:]]))
+        return httpx.Response(200, json=image_response(data=image_bytes()))
+
+    async def receive(delivery):
+        (artifact,) = delivery.artifacts
+        data = b"".join([chunk async for chunk in artifact.chunks])
+        deliveries.append((delivery.record, data))
+        phases.append("acknowledged")
+        return ResultAcknowledgement()
+
+    async def exercise():
+        done = asyncio.Event()
+
+        def observe(event):
+            phases.append(event.phase)
+            if event.phase == "finished":
+                done.set()
+
+        http_boundary(respond)
+        service = JobService(
+            result_sink=receive,
+            provider_config=lambda _: GeminiConfig(
+                api_key="synthetic", base_url="https://provider.test"
+            ),
+            on_attempt=observe,
+        )
+        (spec,) = service.validate_job("gemini", payload, base_dir=tmp_path)
+        accepted = await service.submit("gemini", payload, base_dir=tmp_path)
+        await asyncio.wait_for(done.wait(), 5)
+        snapshot = service.get_job(accepted.job_id)
+        (task,) = snapshot.tasks
+        assert sent == [(prompt, [data for _, data in rows])]
+        assert task.status == "completed", task.failure
+        assert phases[-2:] == ["acknowledged", "finished"]
+        ((record, data),) = deliveries
+        with image.open(io.BytesIO(data)) as generated:
+            embedded = json.loads(generated.text["gevanni"])
+        for parameters in (
+            spec.parameters,
+            accepted.job["parameters"],
+            task.parameters,
+            record["parameters"],
+            embedded["parameters"],
+        ):
+            assert parameters["prompt"] == prompt
+            assert parameters["images"] == images
+        expected = [{"input": item, "sha256": item["digest"][7:]} for item in images]
+        assert record["input_files"] == embedded["input_files"] == expected
+
+    asyncio.run(exercise())

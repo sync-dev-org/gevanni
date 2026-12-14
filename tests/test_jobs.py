@@ -18,13 +18,6 @@ def test_legacy_job_extensions_request_json_before_reading(tmp_path, suffix, con
     with pytest.raises(JobValidationError) as caught:
         Job.from_json(path)
     assert any("Use a JSON job file" in issue.message for issue in caught.value.issues)
-    from typer.testing import CliRunner
-
-    from gevanni.cli import create_app
-
-    outcome = CliRunner().invoke(create_app(), ["gemini", "validate", "-c", str(path)])
-    assert outcome.exit_code == 1
-    assert "Use a JSON job file" in outcome.stderr
 
 
 @pytest.mark.req("SP-GEVANNI-4")

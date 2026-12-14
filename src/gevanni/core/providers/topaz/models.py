@@ -626,8 +626,7 @@ class ExpressVideoJobConfig(VideoJobConfig):
 
 
 def _container_from_path(source: LocalFile) -> SourceContainer:
-    with materialize(source) as path:
-        container = path.suffix.removeprefix(".").lower()
+    container = source.suffix.removeprefix(".").lower()
     if container not in _SUPPORTED_SOURCE_CONTAINERS:
         supported = ", ".join(sorted(_SUPPORTED_SOURCE_CONTAINERS))
         raise ValueError(

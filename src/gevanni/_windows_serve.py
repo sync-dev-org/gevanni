@@ -1,4 +1,4 @@
-"""GUI entry point for the Windows logon task, part of the CLI."""
+"""GUI entry point for the Windows logon task that runs gevanni serve."""
 
 import io
 import logging
@@ -60,10 +60,10 @@ def main() -> int:
     root = Path.home() / ".gevanni"
     with _file_logging(root):
         try:
-            # Initialize file logging before importing the CLI and its dependencies.
+            # Initialize file logging before loading the server command.
             from gevanni.cli import app
 
-            result = app(["serve", "--root", str(root)], standalone_mode=False)
+            result = app(["serve", "--root", str(root)], prog_name="gevanni", standalone_mode=False)
             return result if isinstance(result, int) else 0
         except SystemExit as error:
             return error.code if isinstance(error.code, int) else 1

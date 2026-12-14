@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
+from contextlib import AbstractAsyncContextManager, aclosing
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
@@ -24,6 +25,7 @@ class InteractionReference:
     can_fetch: bool = True
     can_cancel: bool = True
     external_destination: str | None = None
+    deployment_id: str | None = None
 
     def __post_init__(self) -> None:
         if self.request_id is None:
@@ -41,11 +43,24 @@ class ExternalReceipt:
 
 @dataclass(frozen=True)
 class Artifact:
-    """One generated output, returned as bytes with provider format information."""
+    """One generated output with its provider format information."""
 
     mime_type: str | None
-    data: bytes | None = None
+    _source: bytes | Callable[[], AbstractAsyncContextManager[AsyncIterator[bytes]]] = field(
+        repr=False
+    )
     extension_hint: str | None = None
+
+    def open(self) -> AbstractAsyncContextManager[AsyncIterator[bytes]]:
+        """Open the output for reading. Read remote outputs within the generating session."""
+        if isinstance(self._source, bytes):
+            return aclosing(self._inline_chunks(self._source))
+        return self._source()
+
+    @staticmethod
+    async def _inline_chunks(data: bytes) -> AsyncIterator[bytes]:
+        for offset in range(0, len(data), 64 * 1024):
+            yield data[offset : offset + 64 * 1024]
 
 
 @dataclass(frozen=True)
@@ -85,7 +100,14 @@ def redact_reference(
         reference,
         **{
             name: redact_value(getattr(reference, name), secrets)
-            for name in ("request_id", "model", "status_url", "cancel_url", "external_destination")
+            for name in (
+                "request_id",
+                "model",
+                "status_url",
+                "cancel_url",
+                "external_destination",
+                "deployment_id",
+            )
         },
     )
 

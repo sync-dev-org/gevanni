@@ -3,9 +3,9 @@
 import httpx
 import pytest
 from fal_ui_support import COLLECTED, fal_ai_multi_line, fal_multi_line, fields, free_text
+from server_fixtures import standard_app
 
 from gevanni.core import default_registry
-from gevanni.server import create_app
 
 TestClient = pytest.importorskip("fastapi.testclient").TestClient
 pytest.importorskip("python_multipart")
@@ -18,7 +18,7 @@ def schema_service(tmp_path_factory):
     def no_requests(request):
         pytest.fail("Reading a model schema must not call a provider")
 
-    app = create_app(tmp_path_factory.mktemp("store"), transport=httpx.MockTransport(no_requests))
+    app = standard_app(tmp_path_factory.mktemp("store"), transport=httpx.MockTransport(no_requests))
     with TestClient(app) as client:
         yield client
 

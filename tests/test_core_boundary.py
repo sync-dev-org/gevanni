@@ -51,15 +51,16 @@ async def exercise():
                        transport=transport) as session:
         assert session.validate(job).status == "valid"
         result = await session.run(job)
+        async with result.artifacts[0].open() as chunks:
+            assert b"".join([chunk async for chunk in chunks]) == b"image"
     assert result.status == "completed"
-    assert result.artifacts[0].data == b"image"
     assert result.artifacts[0].mime_type == "image/png"
 
 asyncio.run(exercise())
 assert not any(
     name == module or name.startswith(module + ".")
     for name in sys.modules
-    for module in ("gevanni.helper", "gevanni.server", "gevanni.cli", "typer")
+    for module in ("gevanni.helper", "gevanni.server", "gevanni.cli", "typer", "digestore")
 ), "Provider execution loaded an application component"
 """)
 

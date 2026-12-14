@@ -5,6 +5,7 @@ import json
 import httpx
 import pytest
 from pydantic import ValidationError
+from task_support import artifact_bytes
 
 
 @pytest.mark.req("SP-GEVANNI-3")
@@ -48,7 +49,7 @@ def test_image_job_builds_request_and_saves_only_model_output(
     tmp_path / "output/v1-1/robot_v1-1-1.png"
     assert result.request_id == "image-001"
     assert result.status == "completed"
-    assert result.artifacts[0].data == b"generated image"
+    assert asyncio.run(artifact_bytes(result.artifacts[0])) == b"generated image"
     assert len(requests) == 1
     assert requests[0].url.path == "/v1beta/interactions"
     assert requests[0].headers["x-goog-api-key"] == "example"
@@ -77,10 +78,11 @@ def test_image_job_builds_request_and_saves_only_model_output(
 @pytest.mark.req("SP-GEVANNI-3")
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-5")
+@pytest.mark.req("SP-GEVANNI-171")
 def test_video_job_polls_background_interaction_then_saves_output(
-    tmp_path, write_job, raw_response
+    tmp_path, write_job, raw_response, monkeypatch
 ):
-    """Video generation submits once with storage and polls until the model video is ready."""
+    """Gemini retrieves the stored video using the key that submitted the generation."""
     from gevanni.core import GeminiConfig, Session
     from gevanni.server import Job
 
@@ -98,11 +100,20 @@ def test_video_job_polls_background_interaction_then_saves_output(
         },
     )
     requests = []
+    uri = "https://gemini.test/v1beta/files/output:download?alt=media"
+    video = raw_response("video_get")
+    part = video["steps"][1]["content"][0]
+    del part["data"]
+    part["uri"] = uri
+    monkeypatch.setenv("GEMINI_API_KEY", "different-environment-key")
 
     def respond(request):
         requests.append(request)
+        if str(request.url) == uri:
+            assert request.headers["x-goog-api-key"] == "example"
+            return httpx.Response(200, content=b"generated video")
         return httpx.Response(
-            200, json=raw_response("video_get" if len(requests) == 3 else "video_create")
+            200, json=video if len(requests) == 3 else raw_response("video_create")
         )
 
     async def exercise():
@@ -112,20 +123,24 @@ def test_video_job_polls_background_interaction_then_saves_output(
             transport=httpx.MockTransport(respond),
             poll_interval=0,
         ) as session:
-            return await session.run(Job.from_json(job_path))
+            result = await session.run(Job.from_json(job_path))
+            assert len(requests) == 3
+            return result, await artifact_bytes(result.artifacts[0])
 
-    result = asyncio.run(exercise())
+    result, data = asyncio.run(exercise())
     assert result.request_id == "video-001"
     assert result.status == "completed"
-    assert result.artifacts[0].data == b"generated video"
-    assert [r.method for r in requests] == ["POST", "GET", "GET"]
-    assert [r.url.path for r in requests[1:]] == ["/v1beta/interactions/video-001"] * 2
+    assert data == b"generated video"
+    assert [r.method for r in requests] == ["POST", "GET", "GET", "GET"]
+    assert [r.url.path for r in requests[1:3]] == ["/v1beta/interactions/video-001"] * 2
+    assert str(requests[-1].url) == uri
     assert all("model" not in r.url.params and "x-litellm-model" not in r.headers for r in requests)
     body = json.loads(requests[0].content)
     assert body["background"] is True
     assert body["store"] is True
     assert body["response_format"] == {
         "type": "video",
+        "delivery": "uri",
         "aspect_ratio": "9:16",
         "resolution": "720p",
         "duration": "6s",

@@ -1,7 +1,7 @@
 """Secret-safe, typed provider failures for REST clients."""
 
 from dataclasses import asdict
-from typing import Any
+from typing import Any, Literal
 
 from gevanni.core import (
     AcceptedInteractionError,
@@ -11,9 +11,29 @@ from gevanni.core import (
     TransportError,
 )
 
+CAPACITY_EXCEEDED_MESSAGE = "The server file cache is full."
+
 
 class RecordWriteError(Exception):
     """A record could not be persisted; provider state remains independent."""
+
+
+class ProviderConfigurationError(Exception):
+    """The configuration source failed or supplied unusable settings."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+class ResultDeliveryError(Exception):
+    """The destination did not confirm complete receipt of a result."""
+
+    def __init__(self, message: str, *, reason: Literal["capacity_exceeded"] | None = None) -> None:
+        if reason not in (None, "capacity_exceeded"):
+            raise ValueError("Unknown result delivery failure reason")
+        super().__init__(message)
+        self.reason = reason
 
 
 def error_payload(error: Exception) -> dict[str, Any]:

@@ -4,9 +4,7 @@ from pathlib import Path
 
 import pytest
 from cli_fixtures import create_cli as create_cli
-from core_fixtures import external_storage_secrets as external_storage_secrets
 from server_fixtures import cli_service as cli_service
-from server_fixtures import recover_cli as recover_cli
 
 
 @pytest.fixture(params=["builtin", "overridden"])

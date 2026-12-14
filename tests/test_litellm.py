@@ -6,10 +6,10 @@ from email.parser import BytesParser
 
 import httpx
 import pytest
-from task_support import run_task
-from typer.testing import CliRunner
+from task_support import artifact_bytes, run_task
 
 from gevanni.core import (
+    AcceptedInteractionError,
     APIError,
     GeminiConfig,
     GevanniError,
@@ -268,11 +268,12 @@ def test_models_outside_the_list_are_rejected_before_http(model):
 
 
 @pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.req("SP-GEVANNI-189")
 @pytest.mark.parametrize("model", INTERACTIONS_MODELS)
 def test_interactions_models_send_the_gemini_request_with_the_google_key_header(
     raw_response, model
 ):
-    """Interactions models post the same body as gev gemini to the litellm Interactions path."""
+    """LiteLLM sends the shared Interactions fields and requests the video inline."""
     job = Job(app_id=model, parameters={"prompt": "A camera move", "seed": 7})
     respond = respond_to_generation(raw_response)
     _, gemini = sent_requests(
@@ -288,6 +289,7 @@ def test_interactions_models_send_the_gemini_request_with_the_google_key_header(
     # litellm waits for Omni in the creating request instead of storing a background interaction.
     expected.pop("background", None)
     expected.pop("store", None)
+    assert expected["response_format"].pop("delivery") == "uri"
     assert json.loads(create.content) == expected
     assert create.headers["x-goog-api-key"] == KEY
     assert "authorization" not in create.headers
@@ -296,6 +298,8 @@ def test_interactions_models_send_the_gemini_request_with_the_google_key_header(
 
 @pytest.mark.req("SP-GEVANNI-152")
 @pytest.mark.req("SP-GEVANNI-47")
+@pytest.mark.req("SP-GEVANNI-67")
+@pytest.mark.req("SP-GEVANNI-109")
 @pytest.mark.parametrize("deployment", [None, "deployment-123", "deployment/us + east"])
 def test_omni_polling_and_cancellation_use_the_accepted_deployment(raw_response, deployment):
     """Polling and cancellation route to the accepted deployment, or the model without a header."""
@@ -309,17 +313,23 @@ def test_omni_polling_and_cancellation_use_the_accepted_deployment(raw_response,
             response.headers["x-litellm-model-id"] = deployment
         return response
 
+    notices = []
+
     async def exercise():
         async with Session(
             "litellm", transport=httpx.MockTransport(record), poll_interval=0
         ) as session:
-            result = await run_task(
-                session, Job(app_id="gemini-omni-1.2-flash", parameters={"prompt": "A camera"})
+            result = await session.run(
+                Job(app_id="gemini-omni-1.2-flash", parameters={"prompt": "A camera"}),
+                on_event=notices.append,
             )
             cancelled = await session.cancel(result.reference)
         return result, cancelled
 
     result, cancelled = asyncio.run(exercise())
+    assert [event.kind for event in notices] == ["accepted", "submitted", "finished"]
+    assert all(event.result.reference.deployment_id == deployment for event in notices)
+    assert result.reference.deployment_id == cancelled.reference.deployment_id == deployment
     assert [(r.method, r.url.path) for r in requests] == [
         ("POST", "/v1beta/interactions"),
         ("GET", "/v1beta/interactions/video-001"),
@@ -340,6 +350,67 @@ def test_omni_polling_and_cancellation_use_the_accepted_deployment(raw_response,
     if deployment is not None:
         assert httpx.URL(result.reference.status_url).params["model"] == deployment
         assert httpx.URL(result.reference.cancel_url).params["model"] == deployment
+
+
+@pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.req("SP-GEVANNI-47")
+@pytest.mark.req("SP-GEVANNI-39")
+@pytest.mark.req("SP-GEVANNI-67")
+def test_malformed_create_output_preserves_the_accepted_deployment():
+    """A completed create response with malformed media still identifies the accepted generation."""
+    routed = []
+
+    def respond(request):
+        if request.url.path.endswith("/accepted-video/cancel"):
+            routed.append(request)
+            return httpx.Response(200, json={"id": "accepted-video", "status": "cancelled"})
+        if request.method == "GET":
+            routed.append(request)
+            return httpx.Response(200, json={"id": "accepted-video", "status": "in_progress"})
+        return httpx.Response(
+            200,
+            headers={"x-litellm-model-id": "deployment/us east"},
+            json={
+                "id": "accepted-video",
+                "status": "completed",
+                "steps": [{"type": "model_output", "content": [{"type": "video", "data": "!"}]}],
+            },
+        )
+
+    async def exercise():
+        async with Session("litellm", transport=httpx.MockTransport(respond)) as session:
+            for observe in (False, True):
+                notices = []
+                with pytest.raises(AcceptedInteractionError) as failure:
+                    await session.run(
+                        Job(app_id="gemini-omni-1.2-flash", parameters={"prompt": "A camera"}),
+                        on_event=notices.append if observe else None,
+                    )
+                error = failure.value
+                assert error.request_id == "accepted-video"
+                assert error.status == error.result.provider_status == "completed"
+                assert error.reference.deployment_id == "deployment/us east"
+                assert error.reference.model == "gemini-omni-1.2-flash"
+                for path, url in (
+                    ("v1beta/interactions/accepted-video", error.reference.status_url),
+                    ("v1beta/interactions/accepted-video/cancel", error.reference.cancel_url),
+                ):
+                    assert httpx.URL(url).path == path
+                    assert httpx.URL(url).params["model"] == "deployment/us east"
+                if observe:
+                    assert [event.kind for event in notices] == ["accepted", "finished"]
+                    assert all(event.result.reference == error.reference for event in notices)
+                    assert (await session.fetch(error.reference)).status == "in_progress"
+                    assert (await session.cancel(error.reference)).status == "cancelled"
+
+    asyncio.run(exercise())
+    assert [request.method for request in routed] == ["GET", "POST"]
+    for request in routed:
+        assert (
+            request.url.params["model"]
+            == request.headers["x-litellm-model"]
+            == "deployment/us east"
+        )
 
 
 @pytest.mark.req("SP-GEVANNI-152")
@@ -414,7 +485,9 @@ def test_image_generation_sends_the_openai_request_with_a_bearer_key(model):
     assert json.loads(requests[0].content) == json.loads(openai[0].content)
     assert requests[0].headers["authorization"] == f"Bearer {KEY}"
     assert "x-goog-api-key" not in requests[0].headers
-    assert [(a.mime_type, a.data) for a in result.artifacts] == [("image/png", b"generated")]
+    [artifact] = result.artifacts
+    assert artifact.mime_type == "image/png"
+    assert asyncio.run(artifact_bytes(artifact)) == b"generated"
 
 
 @pytest.mark.req("SP-GEVANNI-152")
@@ -445,7 +518,8 @@ def test_image_edits_send_the_openai_multipart_request_with_a_bearer_key(tmp_pat
     assert ("model", None, "text/plain", model.encode()) in form_parts(requests[0])
     assert requests[0].headers["authorization"] == f"Bearer {KEY}"
     assert "x-goog-api-key" not in requests[0].headers
-    assert [a.data for a in result.artifacts] == [b"generated"]
+    [artifact] = result.artifacts
+    assert asyncio.run(artifact_bytes(artifact)) == b"generated"
     assert result.reference.model == model + "/edit"
 
 
@@ -554,40 +628,15 @@ def test_echoed_keys_are_removed_from_api_errors(model):
     assert all(secret not in repr(vars(error)) + str(error) for secret in (KEY, "explicit-key"))
 
 
-@pytest.mark.req("SP-GEVANNI-23")
-@pytest.mark.req("SP-GEVANNI-152")
-def test_litellm_cli_runs_through_the_default_registry(write_job, raw_response, create_cli):
-    """The registered litellm subcommand validates and generates a saved image through the CLI."""
-    requests = []
-    respond = respond_to_generation(raw_response)
-
-    def record(request):
-        requests.append(request)
-        return respond(request)
-
-    path = write_job("gemini-nano-banana-2.1", {"prompt": "A robot"})
-    app = create_cli(transport=httpx.MockTransport(record))
-    cli = CliRunner()
-    assert "litellm" in cli.invoke(app, ["--help"]).output
-    valid = cli.invoke(app, ["litellm", "validate", "--config", str(path)])
-    assert valid.exit_code == 0, valid.output
-    assert requests == []
-    result = cli.invoke(app, ["litellm", "run", "--config", str(path)])
-    assert result.exit_code == 0, result.output
-    assert [str(r.url) for r in requests] == ["https://litellm.test/v1/images/generations"]
-    assert json.loads(result.stdout)["tasks"][0]["artifacts"][0]["mime_type"] == "image/png"
-    assert KEY not in result.output
-
-
 @pytest.mark.req("SP-GEVANNI-152")
 def test_rest_discovery_lists_litellm_models_with_the_shared_schemas(tmp_path, monkeypatch):
     """REST lists litellm and its models with the same JSON Schema as gev gemini and gev openai."""
     TestClient = pytest.importorskip("fastapi.testclient").TestClient
-    from gevanni.server import create_app
+    from server_fixtures import standard_app
 
     monkeypatch.delenv("LITELLM_API_KEY")
     registered = providers()
-    with TestClient(create_app(tmp_path)) as client:
+    with TestClient(standard_app(tmp_path)) as client:
         assert "litellm" in client.get("/api/providers").json()["providers"]
         assert client.get("/api/providers/litellm/models").json()["models"] == list(MODELS)
         for model in (
@@ -622,7 +671,9 @@ def test_gemini_image_models_use_the_images_api_with_a_bearer_key(model):
     assert json.loads(requests[0].content) == {"model": model, "prompt": "A robot", "n": 2}
     assert requests[0].headers["authorization"] == f"Bearer {KEY}"
     assert "x-goog-api-key" not in requests[0].headers
-    assert [(a.mime_type, a.data) for a in result.artifacts] == [("image/png", PNG)]
+    [artifact] = result.artifacts
+    assert artifact.mime_type == "image/png"
+    assert asyncio.run(artifact_bytes(artifact)) == PNG
 
 
 @pytest.mark.req("SP-GEVANNI-152")
@@ -657,7 +708,8 @@ def test_gemini_image_references_post_multipart_edits_with_a_bearer_key(tmp_path
     assert ("prompt", None, "text/plain", b"Same scene at night") in parts
     assert {name for name, _, _, _ in parts} == {"model", "prompt", "n", "image[]"}
     assert requests[0].headers["authorization"] == f"Bearer {KEY}"
-    assert [a.data for a in result.artifacts] == [PNG]
+    [artifact] = result.artifacts
+    assert asyncio.run(artifact_bytes(artifact)) == PNG
     assert result.reference.model == model + "/edit"
 
 

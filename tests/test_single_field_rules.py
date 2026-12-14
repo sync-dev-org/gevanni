@@ -1,21 +1,25 @@
 """Rules over one field report that field, or its entries, and say how to fix the job."""
 
-import io
+from hashlib import sha256
 
 import pytest
-from digestore import Store
 from pydantic import ValidationError
 
-from gevanni.core import Job, ValidationIssue, default_registry, validation_error
+from gevanni.core import InputFile, Job, ValidationIssue, default_registry, validation_error
 
 PROVIDERS = {provider.name: provider for provider in default_registry().all()}
 URL = "https://example.com/media"
 
 
-def _issues(provider: str, app_id: str, parameters: dict, tmp_path=None, store=None):
+def _issues(provider: str, app_id: str, parameters: dict, tmp_path=None, borrowed_path=None):
     job = Job.from_mapping({"app_id": app_id, "parameters": parameters}, base_dir=tmp_path or ".")
+
+    def resolve_input(descriptor):
+        return InputFile(borrowed_path, descriptor["filename"], descriptor["mime_type"])
+
+    resolver = resolve_input if borrowed_path is not None else None
     with pytest.raises(ValidationError) as caught:
-        PROVIDERS[provider].validate(job, store=store)
+        PROVIDERS[provider].validate(job, input_resolver=resolver)
     return validation_error(caught.value).issues
 
 
@@ -361,9 +365,13 @@ def test_transcription_file_that_is_not_audio_is_reported_on_file(tmp_path):
 @pytest.mark.req("SP-GEVANNI-165")
 def test_topaz_stored_input_of_another_media_kind_is_reported_on_source_path(tmp_path):
     """A stored image given to a Topaz video model is reported on source_path."""
-    store = Store(tmp_path / "store")
-    result = store.put(io.BytesIO(b"\x89PNG\r\n\x1a\n"))
-    stored = {"digest": f"sha256:{result.sha256}", "filename": "a.png", "mime_type": "image/png"}
+    path = tmp_path / "borrowed-image"
+    path.write_bytes(b"\x89PNG\r\n\x1a\n")
+    stored = {
+        "digest": f"sha256:{sha256(path.read_bytes()).hexdigest()}",
+        "filename": "a.png",
+        "mime_type": "image/png",
+    }
     message = _rule(
         _issues(
             "topaz",
@@ -375,7 +383,7 @@ def test_topaz_stored_input_of_another_media_kind_is_reported_on_source_path(tmp
                 "output_height": 64,
             },
             tmp_path,
-            store,
+            path,
         ),
         ("source_path",),
     )

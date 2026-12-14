@@ -11,6 +11,7 @@ class UnitCapacity:
             raise ValueError("max_concurrency must be a positive integer")
         self.limit = limit
         self.active = Counter()
+        self.total = 0
         self.changed = asyncio.Condition()
 
     async def wake(self) -> None:
@@ -18,23 +19,35 @@ class UnitCapacity:
             self.changed.notify_all()
 
     @asynccontextmanager
-    async def acquire(self, identifier: str, job_limit: int, stop: asyncio.Event | None = None):
+    async def acquire(
+        self,
+        identifier: str | None = None,
+        job_limit: int | None = None,
+        stop: asyncio.Event | None = None,
+    ):
         async with self.changed:
             await self.changed.wait_for(
                 lambda: (
                     (stop is not None and stop.is_set())
-                    or (self.active.total() < self.limit and self.active[identifier] < job_limit)
+                    or (
+                        self.total < self.limit
+                        and (identifier is None or self.active[identifier] < job_limit)
+                    )
                 )
             )
             acquired = stop is None or not stop.is_set()
             if acquired:
-                self.active[identifier] += 1
+                self.total += 1
+                if identifier is not None:
+                    self.active[identifier] += 1
         try:
             yield acquired
         finally:
             if acquired:
                 async with self.changed:
-                    self.active[identifier] -= 1
-                    if not self.active[identifier]:
-                        del self.active[identifier]
+                    self.total -= 1
+                    if identifier is not None:
+                        self.active[identifier] -= 1
+                        if not self.active[identifier]:
+                            del self.active[identifier]
                     self.changed.notify_all()

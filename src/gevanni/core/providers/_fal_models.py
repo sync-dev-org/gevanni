@@ -3,38 +3,35 @@
 import math
 import re
 from pathlib import Path
-from types import UnionType
-from typing import Annotated, Any, ClassVar, Literal, Self, Union, get_args, get_origin
+from typing import Any, ClassVar, Literal, Self
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.inputs import FileURLFields
-from gevanni.core.models import Model
+from gevanni.core.inputs import FileURLFields, is_file_url_field
+from gevanni.core.models import Model, map_input_strings
 
 ImageSizePreset = Literal[
     "square_hd", "square", "portrait_4_3", "portrait_16_9", "landscape_4_3", "landscape_16_9"
 ]
 
 
-def _is_url_field(name: str) -> bool:
-    return name.lower().endswith(("url", "urls"))
-
-
 def _is_local_input(value: Any) -> bool:
-    return (
-        isinstance(value, str)
-        and not value.startswith("data:")
-        and urlparse(value).scheme not in {"http", "https"}
-    )
+    if not isinstance(value, str) or value.startswith("data:"):
+        return False
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return True
+    return parsed.scheme not in {"http", "https"} or not parsed.netloc
 
 
 def _local_input_paths(value: Any, *, url_field: bool = False):
     """Use the same media field and URL rules as resolution and upload."""
     if isinstance(value, dict):
         for key, item in value.items():
-            yield from _local_input_paths(item, url_field=_is_url_field(key))
+            yield from _local_input_paths(item, url_field=is_file_url_field(key))
     elif isinstance(value, list):
         for item in value:
             yield from _local_input_paths(item, url_field=url_field)
@@ -42,72 +39,26 @@ def _local_input_paths(value: Any, *, url_field: bool = False):
         yield Path(value)
 
 
-def _resolve_inputs(
-    value: Any,
-    base_dir: Path,
-    annotation: Any,
-    *,
-    url_field: bool = False,
-    location: tuple[str | int, ...] = (),
-) -> Any:
-    """Resolve media references through the model's declared string fields."""
-    origin = get_origin(annotation)
-    if origin is Annotated:
-        return _resolve_inputs(
-            value, base_dir, get_args(annotation)[0], url_field=url_field, location=location
-        )
-    if origin in (Union, UnionType):
-        for member in get_args(annotation):
-            value = _resolve_inputs(value, base_dir, member, url_field=url_field, location=location)
-        return value
-    if (
-        isinstance(value, dict)
-        and isinstance(annotation, type)
-        and issubclass(annotation, BaseModel)
-    ):
-        resolved = value.copy()
-        for name, field in annotation.model_fields.items():
-            if name in value:
-                resolved[name] = _resolve_inputs(
-                    value[name],
-                    base_dir,
-                    field.annotation,
-                    url_field=_is_url_field(name),
-                    location=(*location, name),
-                )
-        return resolved
-    if isinstance(value, list) and origin is list:
-        return [
-            _resolve_inputs(
-                item,
-                base_dir,
-                get_args(annotation)[0],
-                url_field=url_field,
-                location=(*location, index),
-            )
-            for index, item in enumerate(value)
-        ]
-    if not url_field or annotation is not str or not isinstance(value, str):
-        return value
-    parsed = urlparse(value)
-    if value.startswith("data:") or (parsed.scheme in {"http", "https"} and parsed.netloc):
-        return value
-    path = (base_dir / Path(value).expanduser()).resolve()
-    if path.is_file():
-        return str(path)
-    raise FieldRuleError(
-        "{0} must be a public http or https URL or the path of an existing local file, "
-        "but no file exists at {value}. Write a URL, or fix the path of the file in {0}.",
-        location,
-        value=value,
-    )
-
-
 class FalModel(Model, FileURLFields):
+    _file_url_requires_upload = staticmethod(_is_local_input)
+
     @model_validator(mode="before")
     @classmethod
     def resolve_local_inputs(cls, value: Any, info: ValidationInfo) -> Any:
-        return _resolve_inputs(value, (info.context or {}).get("base_dir", Path.cwd()), cls)
+        base_dir = (info.context or {}).get("base_dir", Path.cwd())
+
+        def resolve(reference, location):
+            path = (base_dir / Path(reference).expanduser()).resolve()
+            if path.is_file():
+                return str(path)
+            raise FieldRuleError(
+                "{0} must be a public http or https URL or the path of an existing local file, "
+                "but no file exists at {value}. Write a URL, or fix the path of the file in {0}.",
+                location,
+                value=reference,
+            )
+
+        return map_input_strings(cls, value, resolve)
 
 
 def _count(value: Any) -> int:

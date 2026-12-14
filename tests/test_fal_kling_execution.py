@@ -3,8 +3,7 @@ import json
 
 import httpx
 import pytest
-from task_support import run_iterations, run_task
-from typer.testing import CliRunner
+from task_support import artifact_bytes, run_iterations, run_task
 
 from gevanni.core import FalConfig, JobValidationError, Session
 from gevanni.core.providers.fal import FalProvider
@@ -65,41 +64,20 @@ def parameters_for(app_id):
     return parameters
 
 
-@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize("app_id", APP_IDS)
-def test_kling_endpoints_validate_locally_and_reject_unknown_parameters(
-    tmp_path, monkeypatch, app_id, create_cli
-):
-    """Each Kling endpoint accepts its inputs and rejects unknown fields before authentication."""
+def test_kling_schemas_and_validation_without_credentials(app_id, tmp_path, monkeypatch):
+    """Kling models omit seeds and app_id and reject unexpected parameters without a key."""
     monkeypatch.delenv("FAL_KEY", raising=False)
-
-    def unexpected_request(request):
-        pytest.fail(f"Validation sent {request.method} {request.url}")
-
     assert app_id in FalProvider.models
     model = FalProvider.model_for(app_id)
     assert model.seed_field is None
     assert "app_id" not in model.model_json_schema()["properties"]
-    app = create_cli(transport=httpx.MockTransport(unexpected_request))
     job = {"app_id": app_id, "parameters": parameters_for(app_id)}
-    path = tmp_path / "job.json"
-    for valid in (True, False):
-        if not valid:
-            job["parameters"]["unexpected_option"] = True
-        if valid:
-            assert (
-                Session("fal").validate(Job.from_mapping(job, base_dir=tmp_path)).app_id == app_id
-            )
-        else:
-            with pytest.raises(JobValidationError):
-                Session("fal").validate(Job.from_mapping(job, base_dir=tmp_path))
-        with path.open("w", encoding="utf-8") as stream:
-            json.dump(job, stream, indent=2)
-        result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
-        assert result.exit_code == (0 if valid else 1), result.output
-        if not valid:
-            assert "unexpected_option" in result.output
+    assert Session("fal").validate(Job.from_mapping(job, base_dir=tmp_path)).app_id == app_id
+    job["parameters"]["unexpected_option"] = True
+    with pytest.raises(JobValidationError):
+        Session("fal").validate(Job.from_mapping(job, base_dir=tmp_path))
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -124,7 +102,7 @@ def test_kling_jobs_send_parameters_to_the_selected_endpoint(app_id):
             transport=httpx.MockTransport(respond),
         ) as session:
             result = await run_task(session, Job(app_id=app_id, parameters=parameters))
-        assert result.artifacts[0].data == b"generated"
+            assert await artifact_bytes(result.artifacts[0]) == b"generated"
         assert result.reference.model == app_id
         assert submissions == [expected.model_dump(exclude_none=True)]
         assert "app_id" not in submissions[0]
@@ -163,11 +141,11 @@ def test_kling_image_batches_save_every_image_without_changing_iterations(tmp_pa
                     iterations=2,
                 ),
             )
-        assert len(results) == len(submissions) == 2
-        assert [item["num_images"] for item in submissions] == [3, 3]
-        for _take, result in enumerate(results, start=1):
-            assert len(result.artifacts) == 3
-            for batch, artifact in enumerate(result.artifacts, start=1):
-                assert artifact.data == f"image-{batch}".encode()
+            assert len(results) == len(submissions) == 2
+            assert [item["num_images"] for item in submissions] == [3, 3]
+            for _take, result in enumerate(results, start=1):
+                assert len(result.artifacts) == 3
+                for batch, artifact in enumerate(result.artifacts, start=1):
+                    assert await artifact_bytes(artifact) == f"image-{batch}".encode()
 
     asyncio.run(exercise())

@@ -5,13 +5,12 @@ import json
 
 import httpx
 import pytest
-from task_support import run_task
-from typer.testing import CliRunner
+from task_support import artifact_bytes, run_task
 
-from gevanni.core import FalConfig, JobValidationError, Session
-from gevanni.core.providers.fal import FalProvider
-from gevanni.server import Job
+from gevanni.core import FalConfig, Job, JobValidationError, Session, default_registry
+from gevanni.server import JobService, ResultAcknowledgement
 
+FAL = next(provider for provider in default_registry().all() if provider.name == "fal")
 ENDPOINTS = [
     ("fal-ai/gemini-3.1-flash-tts", {"prompt": "A friendly robot"}, None),
     ("fal-ai/gemini-tts", {"prompt": "A friendly robot"}, None),
@@ -196,19 +195,16 @@ ENDPOINTS = [
 ]
 
 
-@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize(("app_id", "parameters", "seed_field"), ENDPOINTS)
-def test_migrated_endpoints_validate_locally_and_reject_unknown_fields(
-    tmp_path, monkeypatch, app_id, parameters, seed_field, create_cli
-):
-    """Every registered endpoint validates through the service with unchanged seed eligibility."""
+def test_migrated_endpoint_schemas_and_validation(monkeypatch, app_id, parameters, seed_field):
+    """Each registered model preserves its seed policy and rejects unknown fields."""
     monkeypatch.delenv("FAL_KEY", raising=False)
 
     def unexpected_request(request):
         pytest.fail(f"Local validation sent {request.method} {request.url}")
 
-    model = FalProvider.model_for(app_id)
+    model = FAL.model_for(app_id)
     assert model.seed_field == seed_field
     assert "app_id" not in model.model_json_schema()["properties"]
     session = Session("fal", transport=httpx.MockTransport(unexpected_request))
@@ -216,23 +212,21 @@ def test_migrated_endpoints_validate_locally_and_reject_unknown_fields(
     with pytest.raises(JobValidationError) as error:
         session.validate(Job(app_id=app_id, parameters={**parameters, "unknown_parameter": True}))
     assert any(issue.location == ("unknown_parameter",) for issue in error.value.issues)
-    path = tmp_path / "job.json"
-    app = create_cli(transport=httpx.MockTransport(unexpected_request))
-    for extra, code in [({}, 0), ({"unknown_parameter": True}, 1)]:
-        with path.open("w", encoding="utf-8") as stream:
-            json.dump({"app_id": app_id, "parameters": {**parameters, **extra}}, stream, indent=2)
-        result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
-        assert result.exit_code == code, result.output
-        assert ("unknown_parameter" if code else app_id) in result.output
 
 
 @pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-43")
+@pytest.mark.req("SP-GEVANNI-102")
+@pytest.mark.req("SP-GEVANNI-191")
 @pytest.mark.parametrize(("app_id", "parameters", "seed_field"), ENDPOINTS)
-def test_migrated_endpoints_send_parameters_to_the_requested_route(app_id, parameters, seed_field):
-    """All canonical routes and aliases send the validated parameters without app metadata."""
+def test_migrated_endpoints_send_parameters_to_the_requested_route(
+    monkeypatch, app_id, parameters, seed_field
+):
+    """Each route receives the validated parameters and the seed retained by the task and record."""
     submissions = []
+    received = []
 
-    def respond(request):
+    async def respond(_transport, request):
         assert request.url.host == "queue.test"
         if request.method == "POST":
             assert request.url.path == "/" + app_id
@@ -240,21 +234,39 @@ def test_migrated_endpoints_send_parameters_to_the_requested_route(app_id, param
             return httpx.Response(200, json={"request_id": "sample", "status": "COMPLETED"})
         return httpx.Response(200, json={"file": {"url": "data:application/octet-stream,result"}})
 
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", respond)
+
+    async def sink(delivery):
+        (artifact,) = delivery.artifacts
+        received.append((delivery.record, b"".join([chunk async for chunk in artifact.chunks])))
+        return ResultAcknowledgement()
+
     async def exercise():
-        async with Session(
-            "fal",
-            config=FalConfig(api_key="test-key", base_url="https://queue.test"),
-            transport=httpx.MockTransport(respond),
-        ) as session:
-            result = await run_task(session, Job(app_id=app_id, parameters=parameters))
-        assert result.artifacts[0].data == b"result"
-        assert result.reference.model == app_id
-        expected = FalProvider.validate(Job(app_id=app_id, parameters=parameters)).model_dump(
+        finished = asyncio.Event()
+        config = FalConfig(api_key="test-key", base_url="https://queue.test")
+        service = JobService(
+            result_sink=sink,
+            provider_config=lambda _: config,
+            on_attempt=lambda event: finished.set() if event.phase == "finished" else None,
+        )
+        accepted = await service.submit("fal", {"app_id": app_id, "parameters": parameters})
+        await asyncio.wait_for(finished.wait(), 5)
+        (task,) = service.get_job(accepted.job_id).tasks
+        assert task.status == "completed", task.failure
+        assert task.result.reference.model == app_id
+        ((record, data),) = received
+        assert data == b"result"
+        expected = FAL.validate(Job(app_id=app_id, parameters=parameters)).model_dump(
             exclude_none=True
         )
         if seed_field:
-            assert isinstance(submissions[0][seed_field], int)
-            expected[seed_field] = submissions[0][seed_field]
+            seed = submissions[0][seed_field]
+            assert type(seed) is int
+            assert seed == task.seed == task.parameters[seed_field]
+            assert seed == record["parameters"][seed_field] == record["results"][0]["seed"]
+            expected[seed_field] = seed
+        else:
+            assert task.seed is None and "seed" not in submissions[0]
         assert submissions == [expected]
         assert "app_id" not in submissions[0]
 
@@ -313,14 +325,14 @@ def test_media_outputs_and_image_batches_use_shared_storage(
             result = await run_task(
                 session, Job(app_id=app_id, parameters={"prompt": "A friendly robot", **parameters})
             )
-        assert len(submissions) == 1
-        assert len(result.artifacts) == len(files)
-        for batch, (artifact, _suffix) in enumerate(
-            zip(result.artifacts, suffixes, strict=True), 1
-        ):
-            url = files[batch - 1]["url"]
-            expected = b"<svg/>" if url.startswith("https:") else url.split(",", 1)[1].encode()
-            assert artifact.data == expected
+            assert len(submissions) == 1
+            assert len(result.artifacts) == len(files)
+            for batch, (artifact, _suffix) in enumerate(
+                zip(result.artifacts, suffixes, strict=True), 1
+            ):
+                url = files[batch - 1]["url"]
+                expected = b"<svg/>" if url.startswith("https:") else url.split(",", 1)[1].encode()
+                assert await artifact_bytes(artifact) == expected
         assert submissions[0].get("num_images", 1) == parameters.get("num_images", 1)
 
     asyncio.run(exercise())

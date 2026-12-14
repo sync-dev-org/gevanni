@@ -5,7 +5,7 @@ import json
 
 import httpx
 import pytest
-from task_support import run_task
+from task_support import artifact_bytes, run_task
 
 from gevanni.core import FalConfig, Session
 from gevanni.core.providers.fal import FalProvider
@@ -29,7 +29,7 @@ def submitted_parameters(app_id, parameters):
             transport=httpx.MockTransport(respond),
         ) as session:
             result = await run_task(session, Job(app_id=app_id, parameters=parameters))
-        assert result.artifacts[0].data == b"result"
+            assert await artifact_bytes(result.artifacts[0]) == b"result"
 
     asyncio.run(exercise())
     assert len(submissions) == 1

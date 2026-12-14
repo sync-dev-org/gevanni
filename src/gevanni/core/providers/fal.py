@@ -24,7 +24,7 @@ from gevanni.core.errors import (
     public_error,
 )
 from gevanni.core.http import BaseURL, RestClient
-from gevanni.core.inputs import InputFile, input_mime
+from gevanni.core.inputs import InputFile, input_mime, is_file_url_field
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
@@ -280,7 +280,6 @@ from gevanni.core.providers._fal_models import (
     QwenImage3Edit,
     QwenImage3TextToImage,
     _is_local_input,
-    _is_url_field,
     _local_input_paths,
 )
 from gevanni.core.providers._fal_mureka import (
@@ -935,16 +934,6 @@ class FalProvider(Provider):
         return {key} if key else set()
 
     @classmethod
-    def credentials_configured(cls) -> bool:
-        if not cls.known_secrets():
-            return False
-        try:
-            _queue_base_url_from_env()
-        except ValueError:
-            return False
-        return True
-
-    @classmethod
     def config_secrets(cls, config: Any) -> set[str]:
         return {config.api_key} if isinstance(config, FalConfig) and config.api_key else set()
 
@@ -1128,7 +1117,7 @@ class FalProvider(Provider):
             return await self.upload_file(value)
         if isinstance(value, dict):
             return {
-                key: await self._upload_inputs(item, url_field=_is_url_field(key))
+                key: await self._upload_inputs(item, url_field=is_file_url_field(key))
                 for key, item in value.items()
             }
         if isinstance(value, list):
@@ -1244,7 +1233,7 @@ class FalProvider(Provider):
                 {"expiration_duration_seconds": config.output_expiration_seconds}
             )
         response = await self.client.request(
-            "POST", job.app_id, json=arguments, headers=headers, create=True
+            "POST", job.app_id, json=arguments, headers=headers, create=True, generation=True
         )
         payload = response.json()
         reference = InteractionReference(

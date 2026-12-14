@@ -1,31 +1,134 @@
-"""Optional HTTP service, imported only by server callers and gev serve."""
+"""Public job library and optional HTTP service."""
 
 import asyncio
 from asyncio.proactor_events import _ProactorBasePipeTransport
 from contextlib import asynccontextmanager
 from importlib import import_module
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from gevanni.core import Artifact, ExternalReceipt, GenerationEvent, GenerationObserver, Result
+from gevanni.core import (
+    Artifact,
+    ExternalReceipt,
+    GenerationEvent,
+    GenerationObserver,
+    ProviderRegistry,
+    Result,
+)
+from gevanni.server.contracts import (
+    AttemptEvent,
+    AttemptIdentity,
+    AttemptObserver,
+    CancellationResult,
+    JobFailure,
+    JobSnapshot,
+    ProviderConfigRequest,
+    ProviderConfigSource,
+    ProviderResult,
+    RecoveryOrigin,
+    RecoveryResult,
+    ResultAcknowledgement,
+    ResultArtifact,
+    ResultArtifactInfo,
+    ResultDelivery,
+    ResultSink,
+    TaskSnapshot,
+    TaskSpec,
+)
+from gevanni.server.failures import ProviderConfigurationError, ResultDeliveryError
+from gevanni.server.jobs import JobService
+from gevanni.server.rest import (
+    ArtifactFile,
+    Authenticator,
+    AuthorizationTarget,
+    Authorizer,
+    RestInputs,
+    RestOperations,
+    standard_authenticate,
+    standard_authorize,
+)
 from gevanni.server.schema import Job
-from gevanni.server.session import Session
-from gevanni.server.units import GenerationPlan, GenerationUnit
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
+_DEFAULT_CACHE_MAX_BYTES = 10 * 1024**3
 
 
-def create_app(*args, **kwargs):
-    """Load optional REST dependencies only when creating the HTTP application."""
+def create_app(
+    *,
+    job_service: JobService,
+    operations: RestOperations,
+    authenticate: Authenticator,
+    authorize: Authorizer,
+) -> "FastAPI":
+    """Build the common REST and SSE routes, loading the optional HTTP extra."""
     from gevanni.server.app import create_app as factory
 
-    return factory(*args, **kwargs)
+    return factory(
+        job_service=job_service,
+        operations=operations,
+        authenticate=authenticate,
+        authorize=authorize,
+    )
+
+
+def create_standard_app(
+    root: Path,
+    *,
+    max_concurrency: int = 8,
+    cache_dir: Path | None = None,
+    cache_max_bytes: int = _DEFAULT_CACHE_MAX_BYTES,
+    provider_config: ProviderConfigSource | None = None,
+    registry: ProviderRegistry | None = None,
+) -> "FastAPI":
+    """Build the standard app with process-local job state and a disk cache."""
+    from gevanni.server.standard import create_standard_app as factory
+
+    return factory(
+        root,
+        max_concurrency=max_concurrency,
+        cache_dir=cache_dir,
+        cache_max_bytes=cache_max_bytes,
+        provider_config=provider_config,
+        registry=registry,
+    )
 
 
 __all__ = [
     "create_app",
+    "create_standard_app",
+    "ArtifactFile",
+    "Authenticator",
+    "AuthorizationTarget",
+    "Authorizer",
+    "RestInputs",
+    "RestOperations",
+    "standard_authenticate",
+    "standard_authorize",
     "serve",
     "Job",
-    "Session",
-    "GenerationPlan",
-    "GenerationUnit",
+    "JobService",
+    "TaskSpec",
+    "TaskSnapshot",
+    "JobSnapshot",
+    "JobFailure",
+    "AttemptIdentity",
+    "AttemptEvent",
+    "AttemptObserver",
+    "ProviderConfigRequest",
+    "ProviderConfigSource",
+    "ProviderConfigurationError",
+    "ProviderResult",
+    "ResultAcknowledgement",
+    "ResultArtifact",
+    "ResultArtifactInfo",
+    "ResultDelivery",
+    "ResultDeliveryError",
+    "ResultSink",
+    "CancellationResult",
+    "RecoveryOrigin",
+    "RecoveryResult",
     "Artifact",
     "ExternalReceipt",
     "GenerationEvent",
@@ -58,15 +161,20 @@ def serve(
     root: Path,
     *,
     host: str = "127.0.0.1",
-    port: int = 8000,
+    port: int = 8716,
     max_concurrency: int = 8,
-    store_dir: Path | None = None,
-    open_browser: bool = False,
+    cache_dir: Path | None = None,
+    cache_max_bytes: int | None = None,
 ) -> None:
     import uvicorn
 
     import_module("python_multipart")
-    app = create_app(root, max_concurrency=max_concurrency, store_dir=store_dir)
+    app = create_standard_app(
+        root,
+        max_concurrency=max_concurrency,
+        cache_dir=cache_dir,
+        cache_max_bytes=_DEFAULT_CACHE_MAX_BYTES if cache_max_bytes is None else cache_max_bytes,
+    )
     lifespan = app.router.lifespan_context
 
     @asynccontextmanager
@@ -81,33 +189,4 @@ def serve(
             loop.set_exception_handler(previous_handler)
 
     app.router.lifespan_context = serve_lifespan
-    if not open_browser:
-        uvicorn.run(app, host=host, port=port, workers=1)
-        return
-
-    import logging
-    import webbrowser
-    from contextlib import suppress
-
-    url_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
-    if ":" in url_host:
-        url_host = f"[{url_host}]"
-    url = f"http://{url_host}:{port}/"
-
-    class BrowserServer(uvicorn.Server):
-        async def startup(self, sockets=None):
-            # uvicorn 0.55.0 sets started only after creating its listening sockets.
-            await super().startup(sockets=sockets)
-            if self.started:
-                try:
-                    opened = await asyncio.to_thread(webbrowser.open, url)
-                except Exception:
-                    opened = False
-                if not opened:
-                    logging.getLogger("uvicorn.error").warning(
-                        "Could not open the browser. Open %s to use the Playground.", url
-                    )
-
-    server = BrowserServer(uvicorn.Config(app, host=host, port=port, workers=1))
-    with suppress(KeyboardInterrupt):
-        server.run()
+    uvicorn.run(app, host=host, port=port, workers=1)

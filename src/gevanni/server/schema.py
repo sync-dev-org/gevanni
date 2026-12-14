@@ -1,10 +1,11 @@
 """Whole-job input and Cartesian expansion settings."""
 
 from collections.abc import Mapping
+from json import dumps
 from pathlib import Path
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
 from gevanni.core import ModelJobFields
 
@@ -60,6 +61,23 @@ class Job(ModelJobFields):
     iterations: int = Field(default=1, ge=1, strict=True)
     max_concurrency: int = Field(default=8, ge=1, strict=True)
     matrix_axes: MatrixAxes | None = None
+    client_metadata: dict[str, JsonValue] | None = None
+
+    @field_validator("client_metadata", mode="before")
+    @classmethod
+    def metadata_is_an_object(cls, value):
+        if not isinstance(value, dict):
+            raise ValueError("client_metadata must be a JSON object")
+        return value
+
+    @field_validator("client_metadata")
+    @classmethod
+    def metadata_is_finite(cls, value):
+        try:
+            dumps(value, allow_nan=False)
+        except ValueError:
+            raise ValueError("client_metadata must contain JSON values") from None
+        return value
 
     @model_validator(mode="after")
     def matrix_parameters_exist(self) -> Self:

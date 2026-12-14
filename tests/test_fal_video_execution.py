@@ -5,8 +5,7 @@ import json
 
 import httpx
 import pytest
-from task_support import run_iterations
-from typer.testing import CliRunner
+from task_support import artifact_bytes, run_iterations
 
 from gevanni.core import FalConfig, JobValidationError, Session
 from gevanni.core.providers.fal import FalProvider
@@ -139,19 +138,11 @@ def parameters_for(app_id):
     return parameters
 
 
-@pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.parametrize("app_id", APP_IDS)
-def test_video_families_validate_jobs_and_reject_unknown_fields_without_credentials(
-    tmp_path, monkeypatch, app_id, create_cli
-):
-    """Each migrated endpoint accepts valid jobs and rejects unknown parameters locally."""
+def test_video_model_schemas_and_validation_without_credentials(app_id, monkeypatch):
+    """Video models omit app_id from their schemas and reject unknown options without a key."""
     monkeypatch.delenv("FAL_KEY", raising=False)
-
-    def unexpected_request(request):
-        pytest.fail(f"Validation sent {request.method} {request.url}")
-
-    app = create_cli(transport=httpx.MockTransport(unexpected_request))
     parameters = parameters_for(app_id)
     session = Session("fal")
     validated = session.validate(Job(app_id=app_id, parameters=parameters))
@@ -160,16 +151,6 @@ def test_video_families_validate_jobs_and_reject_unknown_fields_without_credenti
         session.validate(Job(app_id=app_id, parameters={**parameters, "unknown_option": True}))
     schema = FalProvider.model_for(app_id).model_json_schema()
     assert "app_id" not in schema["properties"]
-    path = tmp_path / "job.json"
-    job = {"app_id": app_id, "parameters": parameters}
-    for invalid in (False, True):
-        job["parameters"] = {**parameters, **({"unknown_option": True} if invalid else {})}
-        with path.open("w", encoding="utf-8") as stream:
-            json.dump(job, stream, indent=2)
-        result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
-        assert result.exit_code == int(invalid), result.output
-        if invalid:
-            assert "unknown_option" in result.output
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -239,18 +220,18 @@ def test_video_families_send_parameters_to_the_selected_endpoint_and_save_each_t
             results = await run_iterations(
                 session, Job(app_id=app_id, parameters=parameters, iterations=2)
             )
-        assert len(results) == len(submissions) == 2
-        if seed_field:
-            seeds = [item[seed_field] for item in submissions]
-            assert seeds[0] != seeds[1]
-            assert [r.metadata[seed_field] for r in results] == seeds
-        for _take, (submission, result) in enumerate(zip(submissions, results, strict=True), 1):
-            assert {
-                key: value for key, value in submission.items() if key != seed_field
-            } == expected
-            assert "app_id" not in submission
-            assert len(result.artifacts) == artifact_count
-            for _batch, artifact in enumerate(result.artifacts, 1):
-                assert artifact.data == content
+            assert len(results) == len(submissions) == 2
+            if seed_field:
+                seeds = [item[seed_field] for item in submissions]
+                assert seeds[0] != seeds[1]
+                assert [r.metadata[seed_field] for r in results] == seeds
+            for _take, (submission, result) in enumerate(zip(submissions, results, strict=True), 1):
+                assert {
+                    key: value for key, value in submission.items() if key != seed_field
+                } == expected
+                assert "app_id" not in submission
+                assert len(result.artifacts) == artifact_count
+                for _batch, artifact in enumerate(result.artifacts, 1):
+                    assert await artifact_bytes(artifact) == content
 
     asyncio.run(exercise())

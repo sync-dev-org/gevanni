@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 
-@pytest.mark.req("SP-GEVANNI-158")
+@pytest.mark.req("SP-GEVANNI-184")
 def test_background_logging_captures_streams_and_rotates(tmp_path):
     """Standard output, standard error, and application logs survive log rotation."""
     from gevanni._windows_serve import _file_logging
@@ -39,7 +39,7 @@ def test_background_logging_captures_streams_and_rotates(tmp_path):
     assert "service event 99" in log.read_text(encoding="utf-8")
 
 
-@pytest.mark.req("SP-GEVANNI-158")
+@pytest.mark.req("SP-GEVANNI-184")
 def test_background_launcher_records_startup_exceptions_without_standard_streams(tmp_path):
     """Failure to load the server runtime produces a file traceback and a failure exit code."""
     root = tmp_path / ".gevanni"
@@ -69,16 +69,17 @@ raise SystemExit(main())
     assert "The server runtime could not initialize" in content
 
 
-@pytest.mark.req("SP-GEVANNI-158")
+@pytest.mark.req("SP-GEVANNI-184")
 def test_background_launcher_is_packaged_as_a_gui_executable():
-    """Windows installers receive a GUI launcher separately from the console CLI."""
+    """The server package provides the console and windowless launchers for the service."""
     root = Path(__file__).resolve().parents[1]
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert project["gui-scripts"]["gev-background"] == "gevanni._windows_serve:main"
-    assert project["scripts"]["gev"] == "gevanni.cli:app"
+    assert project["gui-scripts"] == {"gevanni-background": "gevanni._windows_serve:main"}
+    assert "gevanni" in project["scripts"]
+    assert "gev" not in project["scripts"]
 
 
-@pytest.mark.req("SP-GEVANNI-158")
+@pytest.mark.req("SP-GEVANNI-184")
 def test_background_launcher_keeps_serving_and_writes_uvicorn_logs(tmp_path):
     """Without standard streams, the service serves HTTP and retains Uvicorn diagnostics."""
     with socket.socket() as sock:

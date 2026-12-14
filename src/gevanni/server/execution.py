@@ -1,270 +1,256 @@
-"""Perform provider/file I/O and hand each outcome to the committed task change entry."""
+"""Deliver one provider result while the job owns all artifact streams."""
 
-import copy
-from dataclasses import asdict, replace
+from asyncio import CancelledError, create_task, shield, to_thread, wait
+from collections.abc import AsyncIterator, Iterable
+from contextlib import AsyncExitStack, aclosing, suppress
+from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
+from re import fullmatch
 
 from gevanni.core import (
-    AcceptedInteractionError,
+    Artifact,
+    InputResolver,
     InteractionReference,
-    redact_value,
-    validation_error,
+    Job,
+    Provider,
+    Result,
+    input_mime,
 )
-from gevanni.server.artifacts import file_work, store_artifacts
-from gevanni.server.failures import RecordWriteError, error_payload
-from gevanni.server.records import CONFIRMED_FAILURE, task_operation
-from gevanni.server.schema import Job
-from gevanni.server.units import GenerationUnit, prepare_unit
+from gevanni.helper import build_result_record, embed_result_metadata
+from gevanni.server.contracts import (
+    AttemptIdentity,
+    ProviderResult,
+    ResultAcknowledgement,
+    ResultArtifact,
+    ResultArtifactInfo,
+    ResultDelivery,
+    ResultSink,
+)
+from gevanni.server.failures import CAPACITY_EXCEEDED_MESSAGE, ResultDeliveryError
 
 
-def now():
+def now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def result_payload(result):
-    return {
-        name: asdict(result)[name]
-        for name in (
-            "request_id",
-            "status",
-            "reference",
-            "provider_status",
-            "metadata",
-            "submission",
+def result_info(result: Result) -> ProviderResult:
+    return ProviderResult(
+        result.status,
+        result.request_id,
+        result.reference,
+        result.provider_status,
+        deepcopy(result.metadata),
+        deepcopy(result.receipt),
+    )
+
+
+async def file_work(function, *args, **kwargs):
+    """Wait for file access to stop before letting a cancelled caller release its inputs."""
+    reader = create_task(to_thread(function, *args, **kwargs))
+    try:
+        return await shield(reader)
+    except CancelledError:
+        while not reader.done():
+            with suppress(CancelledError):
+                await wait({reader})
+        if not reader.cancelled():
+            reader.exception()
+        raise
+
+
+async def generation_record(
+    job: Job, result: Result, *, provider: str, secrets: Iterable[str], input_files=None
+) -> dict:
+    try:
+        return await file_work(
+            build_result_record,
+            job,
+            result,
+            provider=provider,
+            secrets=secrets,
+            input_files=input_files,
         )
-    }
+    except Exception:
+        raise ResultDeliveryError("Could not prepare the generation record") from None
 
 
-class TaskExecutor:
-    def __init__(self, root, sessions, records, storage, capacity):
-        self.root, self.sessions, self.records = root, sessions, records
-        self.storage, self.capacity = storage, capacity
+def recovery_record(
+    record: dict | None,
+    result: Result,
+    *,
+    provider: type[Provider],
+    reference: InteractionReference,
+    input_resolver: InputResolver | None,
+    secrets: Iterable[str],
+):
+    if record is None or input_resolver is None:
+        return None
+    reported_model = result.reference.model if result.reference is not None else None
+    app_id = reference.model or reported_model or record.get("app_id")
+    parameters = record.get("parameters")
+    inputs, results = record.get("input_files"), record.get("results")
+    if not isinstance(app_id, str) or not app_id or not isinstance(parameters, dict):
+        return None
+    if not isinstance(inputs, list) or not all(_permanent_input(entry) for entry in inputs):
+        return None
+    if not isinstance(results, list) or len(results) != 1 or not isinstance(results[0], dict):
+        return None
+    prior = results[0]
+    submitted_at = prior.get("submitted_at")
+    if not isinstance(submitted_at, str) or not submitted_at:
+        return None
+    generator = record.get("generator", {})
+    saved_reference = prior.get("reference")
+    if saved_reference is None:
+        saved_reference = {}
+    if not isinstance(generator, dict) or not isinstance(saved_reference, dict):
+        return None
+    # A fetch can report a model different from the requested one. Keep both
+    # constraints and compare generation IDs only, not HTTP IDs in metadata.
+    if (
+        reported_model not in (None, app_id)
+        or record.get("app_id", app_id) != app_id
+        or generator.get("provider", provider.name) != provider.name
+        or generator.get("model") not in (None, app_id)
+        or saved_reference.get("model") not in (None, app_id)
+        or prior.get("request_id") not in (None, reference.request_id)
+        or saved_reference.get("request_id") not in (None, reference.request_id)
+    ):
+        return None
+    job = Job(app_id=app_id, parameters=parameters)
+    try:
+        provider.validate(job, input_resolver=input_resolver)
+    except Exception:
+        # The result can still be received if the original inputs cannot be verified.
+        return None
+    identities = [entry["input"] for entry in inputs]
+    if any(entry.written not in identities for entry in job.resolved_inputs or ()):
+        return None
+    return build_result_record(
+        job,
+        result,
+        provider=provider.name,
+        input_files=inputs,
+        submitted_at=submitted_at,
+        secrets=secrets,
+    )
 
-    @property
-    def secrets(self):
-        return set().union(*(session.secrets for session in self.sessions.values()))
 
-    def change(self, record, task, operation, value=None, *, attempt=None, sent_at=None):
-        return self.records.change(
-            record["id"],
-            task["number"],
-            operation,
-            value,
-            attempt=attempt,
-            secrets=self.secrets,
-            sent_at=sent_at,
+def _permanent_input(entry) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    identity = entry.get("input")
+    digest = entry.get("sha256")
+    return (
+        set(entry) == {"input", "sha256"}
+        and isinstance(identity, dict)
+        and set(identity) == {"digest", "filename", "mime_type"}
+        and isinstance(digest, str)
+        and fullmatch(r"[0-9a-f]{64}", digest) is not None
+        and identity["digest"] == f"sha256:{digest}"
+        and all(isinstance(value, str) and value for value in identity.values())
+    )
+
+
+def _image(artifact: Artifact) -> bool:
+    mime = artifact.mime_type
+    if not mime and artifact.extension_hint:
+        mime = input_mime(Path(f"artifact{artifact.extension_hint}"))
+    return bool(mime and mime.lower().startswith("image/"))
+
+
+class _ArtifactRead:
+    def __init__(self, artifact: Artifact) -> None:
+        self.artifact = artifact
+        self.exhausted = False
+        self.failure: Exception | None = None
+
+    async def chunks(self) -> AsyncIterator[bytes]:
+        try:
+            async with self.artifact.open() as chunks:
+                async for chunk in chunks:
+                    yield chunk
+        except Exception as error:
+            self.failure = error
+            raise
+        self.exhausted = True
+
+
+async def deliver(
+    sink: ResultSink,
+    result: Result,
+    *,
+    identity: AttemptIdentity | None = None,
+    record: dict | None = None,
+    client_metadata: dict | None = None,
+    secrets: Iterable[str] = (),
+) -> ResultAcknowledgement:
+    artifacts = []
+    warnings = []
+    for artifact in result.artifacts:
+        if record is not None and _image(artifact):
+            async with artifact.open() as chunks:
+                data = b"".join([chunk async for chunk in chunks])
+            report = await to_thread(embed_result_metadata, data, record, secrets=secrets)
+            warnings.extend(report.warnings)
+            artifact = Artifact(artifact.mime_type, report.data, artifact.extension_hint)
+        artifacts.append(_ArtifactRead(artifact))
+
+    async with AsyncExitStack() as streams:
+        outputs = []
+        for number, read in enumerate(artifacts, 1):
+            chunks = await streams.enter_async_context(aclosing(read.chunks()))
+            outputs.append(
+                ResultArtifact(
+                    number, read.artifact.mime_type, read.artifact.extension_hint, chunks
+                )
+            )
+        delivery = ResultDelivery(
+            result=result_info(result),
+            artifacts=tuple(outputs),
+            identity=identity,
+            record=deepcopy(record),
+            client_metadata=deepcopy(client_metadata),
+            warnings=tuple(warnings),
         )
 
-    def unit(self, record, task):
-        payload = {
-            "number": task["number"],
-            "label": task["label"],
-            "job": {"app_id": record["job"]["app_id"], "parameters": task["parameters"]},
-        }
-        return GenerationUnit(
-            task["number"], Job.from_mapping(payload["job"], base_dir=self.root), task["label"]
-        )
+        acknowledgement = None
+        capacity_exceeded = False
+        # The destination's exception may contain paths, inputs or credentials.
+        try:
+            acknowledgement = await sink(delivery)
+        except ResultDeliveryError as error:
+            capacity_exceeded = error.reason == "capacity_exceeded"
+        except Exception:
+            pass
 
-    async def cancel_task(self, record, task):
-        if task["status"] in {"completed", "cancelled"} or (
-            task["provider_result"] and task["provider_result"]["status"] in CONFIRMED_FAILURE
+        for read in artifacts:
+            if read.failure is not None:
+                raise read.failure
+        if capacity_exceeded:
+            raise ResultDeliveryError(CAPACITY_EXCEEDED_MESSAGE, reason="capacity_exceeded")
+        if not isinstance(acknowledgement, ResultAcknowledgement) or not all(
+            read.exhausted for read in artifacts
         ):
-            return
-        trial = len(task["attempts"])
-        reference = task["attempts"][-1]["reference"] if trial else None
-        if not reference or reference["request_id"] is None:
-            self.change(record, task, "unsent", attempt=trial)
-            return
-        try:
-            result = await self.sessions[record["provider"]].cancel(
-                InteractionReference(**reference)
+            raise ResultDeliveryError("The result destination did not confirm complete receipt")
+        references = acknowledgement.artifact_refs
+        if not isinstance(references, tuple) or (
+            references
+            and (
+                len(references) != len(artifacts)
+                or not all(
+                    reference is None or isinstance(reference, str) for reference in references
+                )
             )
-            reply = {"result": result_payload(result), "error": None}
-        except Exception as error:
-            reply = {"result": None, "error": error_payload(error)}
-        self.change(record, task, "cancellation", reply, attempt=trial)
-
-    async def send(self, record, task, unit, stop):
-        begun = self.change(
-            record,
-            task,
-            "begin",
-            {"started_at": now(), "submitted_at": None, "reference": None, "cancellation": None},
-            attempt=len(task["attempts"]),
+        ):
+            raise ResultDeliveryError("The result destination returned invalid artifact references")
+        return replace(
+            acknowledgement,
+            artifacts=tuple(
+                ResultArtifactInfo(output.number, output.mime_type, output.extension_hint)
+                for output in outputs
+            ),
+            warnings=tuple(replace(warning, file_path=None) for warning in warnings),
         )
-        if begun is None:
-            return None
-        trial = len(begun["attempts"])
-
-        async def observe(event):
-            if event.kind not in {"accepted", "submitted"}:
-                return
-            self.change(
-                record,
-                task,
-                "notice",
-                {
-                    "kind": event.kind,
-                    "result": result_payload(event.result),
-                    "submitted_at": now() if event.kind == "submitted" else None,
-                },
-                attempt=trial,
-            )
-            if event.kind == "accepted" and record["cancel_requested"]:
-                await self.cancel_task(record, task)
-
-        session = self.sessions[record["provider"]]
-        return await session.run_unit(unit, on_event=observe)
-
-    def for_sending(self, record, task, unit):
-        session = self.sessions[record["provider"]]
-        session.register_secrets(unit.secrets)
-        try:
-            return prepare_unit(
-                unit, session.provider_type, store=self.storage, original_job=record["job"]
-            )
-        except ValueError as error:
-            raise validation_error(error, self.secrets) from None
-
-    def record_failure(self, record, task, trial, error, result, sent_at=None):
-        self.change(
-            record,
-            task,
-            "failure",
-            {
-                "status": "record_failed",
-                "result": result_payload(result) if result is not None else None,
-                "error": {
-                    "type": "record_error",
-                    "message": f"Could not persist task record ({error})",
-                },
-            },
-            attempt=trial,
-            sent_at=sent_at,
-        )
-
-    async def run(self, record, task, stop, *, unit=None, retrieve_only=False, retry_failed=False):
-        if task["status"] == "completed":
-            return
-        session = self.sessions[record["provider"]]
-        result = None
-        sent_at = None
-        trial = len(task["attempts"])
-        try:
-            async with self.capacity.acquire(
-                record["id"], record["job"].get("max_concurrency", 8), stop
-            ) as acquired:
-                if not acquired:
-                    await self.cancel_task(record, task)
-                    return
-                current = task["attempts"][-1] if task["attempts"] else None
-                ref = current["reference"] if current else None
-                reference = (
-                    InteractionReference(**ref)
-                    if task_operation(task, retry_failed=retry_failed) == "fetch"
-                    else None
-                )
-                unit = unit or self.unit(record, task)
-                if reference:
-                    submitted = bool(current["submitted_at"])
-                    result = await session.fetch(
-                        reference, wait=not retrieve_only and submitted, stop=stop
-                    )
-                    if not submitted and not retrieve_only:
-                        if (
-                            result.status == "requires_continuation"
-                            or result.status == "in_progress"
-                            and result.submission in {"incomplete", "canceling"}
-                        ):
-                            if result.submission != "canceling":
-                                try:
-                                    cancelled = await session.cancel(reference)
-                                    reply = {"result": result_payload(cancelled), "error": None}
-                                except Exception as error:
-                                    reply = {"result": None, "error": error_payload(error)}
-                                self.change(
-                                    record, task, "replacement_cancellation", reply, attempt=trial
-                                )
-                            unit = self.for_sending(record, task, unit)
-                            result = await self.send(record, task, unit, stop)
-                            sent_at = now() if result is not None else None
-                            trial = len(task["attempts"])
-                        elif result.status == "in_progress" and result.submission == "complete":
-                            result = await session.fetch(reference, wait=True, stop=stop)
-                        elif result.status == "in_progress":
-                            unit = self.for_sending(record, task, unit)
-                            result = await self.send(record, task, unit, stop)
-                            sent_at = now() if result is not None else None
-                            trial = len(task["attempts"])
-                elif retrieve_only:
-                    return
-                else:
-                    unit = self.for_sending(record, task, unit)
-                    result = await self.send(record, task, unit, stop)
-                    sent_at = now() if result is not None else None
-                    trial = len(task["attempts"])
-                if result is None:
-                    return
-                adopted = self.change(
-                    record, task, "result", result_payload(result), attempt=trial, sent_at=sent_at
-                )
-                if result.status != "completed" or adopted["status"] == "completed":
-                    return
-                frozen_result = replace(
-                    result, metadata=copy.deepcopy(adopted["provider_result"]["metadata"])
-                )
-                frozen_record = {"provider": record["provider"]}
-                try:
-                    artifacts, warnings = await file_work(
-                        store_artifacts,
-                        self.storage,
-                        frozen_record,
-                        adopted,
-                        unit.job,
-                        frozen_result,
-                        secrets=self.secrets,
-                    )
-                except Exception as error:
-                    self.change(
-                        record,
-                        task,
-                        "failure",
-                        {
-                            "status": "storage_failed",
-                            "error": {
-                                "type": "storage_error",
-                                "message": f"Could not store task artifacts "
-                                f"({type(error).__name__})",
-                            },
-                        },
-                        attempt=trial,
-                    )
-                    return
-                try:
-                    self.records.complete_task(
-                        record, task, artifacts, self.secrets, attempt=trial, warnings=warnings
-                    )
-                except Exception as error:
-                    raise RecordWriteError(type(error).__name__) from error
-        except RecordWriteError as error:
-            trial = len(task["attempts"])
-            self.record_failure(record, task, trial, error, result, sent_at)
-        except Exception as error:
-            trial = len(task["attempts"])
-            if isinstance(error, AcceptedInteractionError):
-                result = error.result
-            try:
-                self.change(
-                    record,
-                    task,
-                    "failure",
-                    {
-                        "status": "failed",
-                        "result": result_payload(result) if result is not None else None,
-                        "error": redact_value(error_payload(error), self.secrets),
-                    },
-                    attempt=trial,
-                    sent_at=sent_at,
-                )
-            except RecordWriteError as write_error:
-                self.record_failure(record, task, trial, write_error, result, sent_at)

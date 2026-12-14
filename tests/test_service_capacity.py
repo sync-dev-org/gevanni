@@ -4,11 +4,11 @@ from contextlib import asynccontextmanager
 
 import httpx
 import pytest
+from server_fixtures import standard_app
 from test_iterations import image_payload
 from test_server_jobs import ServiceProvider, job, until
 
 from gevanni.core import ProviderRegistry
-from gevanni.server import create_app
 
 
 @asynccontextmanager
@@ -20,7 +20,7 @@ async def service(root, respond, limit):
         name = "other"
 
     registry.register(OtherProvider)
-    app = create_app(
+    app = standard_app(
         root, registry=registry, transport=httpx.MockTransport(respond), max_concurrency=limit
     )
     async with (
@@ -85,15 +85,13 @@ def test_service_capacity_is_shared_across_providers_and_includes_downloads(
             b = await submit(client, job(iterations=3), "other")
             await asyncio.wait_for(started.wait(), 30)
             assert len(sent) == 2
-            assert (await client.get(a)).json()["status"] == "running"
-            assert (await client.get(b)).json()["status"] == "running"
-            assert (await client.delete(b)).status_code == 409
-            assert len((await client.get("/api/jobs")).json()["jobs"]) == 2
+            assert (await client.get(a)).json()["status"] in {"queued", "in_progress"}
+            assert (await client.get(b)).json()["status"] in {"queued", "in_progress"}
             release.set()
             for url in (a, b):
-                assert (await until(client, url, lambda b: b["status"] != "running"))[
-                    "status"
-                ] == "completed"
+                assert (
+                    await until(client, url, lambda b: b["status"] not in {"queued", "in_progress"})
+                )["status"] == "completed"
             assert len(sent) == 6
 
     asyncio.run(exercise())
@@ -127,12 +125,23 @@ def test_job_limit_does_not_reserve_unused_service_slots_and_waiting_cancel_stop
             b = await submit(client, job(iterations=1, parameters={"prompt": "B"}))
             await asyncio.wait_for(other_started.wait(), 30)
             assert sent.count("A") == 1
-            await client.post(a + "/cancel")
-            release.set()
-            body = await until(client, a, lambda b: b["status"] != "running")
+            cancelling = asyncio.create_task(client.post(a + "/cancel"))
+            try:
+                await until(
+                    client,
+                    a,
+                    lambda state: all(
+                        task["status"] == "not_submitted" for task in state["tasks"][1:]
+                    ),
+                )
+                assert sent.count("A") == 1
+            finally:
+                release.set()
+            assert (await cancelling).status_code == 200
+            body = await until(client, a, lambda b: b["status"] not in {"queued", "in_progress"})
             assert sent.count("A") == 1
             assert all(g["status"] == "not_submitted" for g in body["tasks"][1:])
-            await until(client, b, lambda b: b["status"] != "running")
+            await until(client, b, lambda b: b["status"] not in {"queued", "in_progress"})
 
     asyncio.run(exercise())
 
@@ -142,7 +151,7 @@ def test_job_limit_does_not_reserve_unused_service_slots_and_waiting_cancel_stop
 def test_service_rejects_non_positive_integer_capacity(tmp_path, value):
     """Programmatic app construction rejects invalid global limits before startup."""
     with pytest.raises(ValueError):
-        create_app(tmp_path, max_concurrency=value)
+        standard_app(tmp_path, max_concurrency=value)
 
 
 @pytest.mark.req("SP-GEVANNI-103")
@@ -179,7 +188,7 @@ def test_every_unit_outcome_releases_the_service_slot(tmp_path, monkeypatch, out
 
         registry = ProviderRegistry()
         registry.register(ShortProvider)
-        app = create_app(
+        app = standard_app(
             tmp_path, registry=registry, transport=httpx.MockTransport(respond), max_concurrency=1
         )
         async with (
@@ -189,7 +198,7 @@ def test_every_unit_outcome_releases_the_service_slot(tmp_path, monkeypatch, out
             ) as client,
         ):
             url = await submit(client, job(iterations=2))
-            body = await until(client, url, lambda b: b["status"] != "running")
+            body = await until(client, url, lambda b: b["status"] not in {"queued", "in_progress"})
             assert len(sent) == 2
             assert body["tasks"][1]["provider_result"]["status"] == "completed"
             if outcome in {"exception", "timeout"}:
@@ -198,181 +207,5 @@ def test_every_unit_outcome_releases_the_service_slot(tmp_path, monkeypatch, out
                 assert body["tasks"][0]["provider_result"]["status"] == (
                     "completed" if outcome == "ready" else "failed"
                 )
-
-    asyncio.run(exercise())
-
-
-@pytest.mark.req("SP-GEVANNI-103")
-@pytest.mark.req("SP-GEVANNI-104")
-def test_explicit_fetch_waits_for_service_capacity_and_uses_integrity_finalization(
-    tmp_path, monkeypatch
-):
-    """Recovery waits for a live unit and then records the saved output integrity."""
-    import hashlib
-
-    monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
-
-    async def exercise():
-        release = asyncio.Event()
-        downloading = asyncio.Event()
-        recovering = False
-        requests = []
-
-        async def respond(request):
-            requests.append(request.url.path)
-            if request.method == "POST":
-                p = json.loads(request.content)["prompt"]
-                return httpx.Response(
-                    200,
-                    json={"id": p, "state": "ready", "images": [{"url": f"https://cdn.test/{p}"}]},
-                )
-            if request.url.path == "/A" and not recovering:
-                return httpx.Response(400, json={"error": {"message": "first save failed"}})
-            if request.url.path == "/B":
-                downloading.set()
-                await release.wait()
-                return httpx.Response(200, content=b"B")
-            if request.url.path == "/generations/A":
-                return httpx.Response(
-                    200,
-                    json={"id": "A", "state": "ready", "images": [{"url": "https://cdn.test/A"}]},
-                )
-            return httpx.Response(200, content=b"recovered")
-
-        async with service(tmp_path, respond, 1) as (client, app):
-            a = await submit(client, job(parameters={"prompt": "A"}))
-            first = await until(client, a, lambda b: b["status"] != "running")
-            assert first["tasks"][0]["error"]
-            b = await submit(client, job(parameters={"prompt": "B"}))
-            await asyncio.wait_for(downloading.wait(), 30)
-            recovering = True
-            fetch = asyncio.create_task(client.post(a + "/fetch"))
-            await asyncio.sleep(0)
-            assert not fetch.done()
-            assert "/generations/A" not in requests
-            assert (await client.get(a)).json()["status"] == "running"
-            assert (await client.delete(a)).status_code == 409
-            release.set()
-            result = await asyncio.wait_for(fetch, 30)
-            assert result.status_code == 200, result.text
-            generation = result.json()["tasks"][0]
-            artifact = generation["artifacts"][0]
-            assert artifact["digest"] == "sha256:" + hashlib.sha256(b"recovered").hexdigest()
-            assert artifact["size_bytes"] == 9
-            assert generation["error"] is None
-            after = (await client.post(a + "/cancel")).json()
-            assert after["tasks"][0]["artifacts"] == [artifact]
-            await until(client, b, lambda b: b["status"] != "running")
-
-    asyncio.run(exercise())
-
-
-@pytest.mark.req("SP-GEVANNI-63")
-@pytest.mark.req("SP-GEVANNI-103")
-def test_fetch_still_in_progress_does_not_mark_generation_finished(tmp_path, monkeypatch):
-    """An explicit fetch that still reports in progress leaves the generation unfinished."""
-    monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
-    recovering = False
-
-    def respond(request):
-        if request.method == "POST":
-            return httpx.Response(200, json={"id": "first", "state": "waiting"})
-        if not recovering:
-            return httpx.Response(400, json={"error": {"message": "poll failed"}})
-        return httpx.Response(200, json={"id": "first", "state": "waiting"})
-
-    async def exercise():
-        nonlocal recovering
-        async with service(tmp_path, respond, 1) as (client, app):
-            url = await submit(client, job())
-            await until(client, url, lambda b: b["status"] != "running")
-            recovering = True
-            fetched = await client.post(url + "/fetch")
-            assert fetched.status_code == 200
-            generation = fetched.json()["tasks"][0]
-            assert generation["provider_result"]["status"] == "in_progress"
-            assert generation["status"] == "in_progress"
-            assert generation["error"] is None
-
-    asyncio.run(exercise())
-
-
-@pytest.mark.req("SP-GEVANNI-68")
-@pytest.mark.req("SP-GEVANNI-86")
-@pytest.mark.req("SP-GEVANNI-103")
-@pytest.mark.parametrize("restart", [False, True])
-def test_cancel_interrupts_fetch_waiting_for_capacity_without_retrieving_or_saving(
-    tmp_path, monkeypatch, restart
-):
-    """Cancel a queued fetch before another job releases capacity, including restored records."""
-    if restart:
-        from test_task_recovery_matrix import cancel_recovery_waiting_for_capacity
-
-        monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
-        asyncio.run(cancel_recovery_waiting_for_capacity(tmp_path))
-        return
-
-    monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
-
-    async def exercise():
-        release = asyncio.Event()
-        downloading = asyncio.Event()
-        requests = []
-
-        async def respond(request):
-            requests.append((request.method, request.url.path))
-            if request.url.path == "/generate":
-                prompt = json.loads(request.content)["prompt"]
-                return httpx.Response(
-                    200,
-                    json={
-                        "id": prompt,
-                        "state": "ready",
-                        "images": [{"url": f"https://cdn.test/{prompt}"}],
-                    },
-                )
-            if request.url.path == "/A":
-                return httpx.Response(400, json={"error": {"message": "first save failed"}})
-            if request.url.path == "/B":
-                downloading.set()
-                await release.wait()
-                return httpx.Response(200, content=b"B")
-            if request.url.path == "/generations/A/cancel":
-                return httpx.Response(200, json={"id": "A", "state": "stopped"})
-            assert request.url.path == "/generations/A"
-            return httpx.Response(200, json=image_payload(1))
-
-        async def cancel_queued_fetch(client, a):
-            b = await submit(client, job(parameters={"prompt": "B"}))
-            await asyncio.wait_for(downloading.wait(), 30)
-            fetch = asyncio.create_task(client.post(a + "/fetch"))
-            await until(client, a, lambda body: body["status"] == "running")
-            assert (await client.get("/api/jobs")).status_code == 200
-            assert (await client.delete(a)).status_code == 409
-            cancel = asyncio.create_task(client.post(a + "/cancel"))
-            try:
-                response = await asyncio.wait_for(asyncio.shield(cancel), 30)
-                assert response.status_code == 200, response.text
-                assert (
-                    response.json()["tasks"][0]["cancellation"]["result"]["status"] == "cancelled"
-                )
-                assert ("POST", "/generations/A/cancel") in requests
-                assert (await client.get(b)).json()["status"] == "running"
-                assert not release.is_set()
-            finally:
-                release.set()
-                fetched, cancelled = await asyncio.wait_for(asyncio.gather(fetch, cancel), 30)
-            assert fetched.status_code == cancelled.status_code == 200
-            assert ("GET", "/generations/A") not in requests
-            assert requests.count(("GET", "/A")) == 1
-            generation = (await client.get(a)).json()["tasks"][0]
-            assert generation["artifacts"] == []
-            await until(client, b, lambda body: body["status"] != "running")
-
-        async with service(tmp_path, respond, 1) as (client, app):
-            a = await submit(client, job(parameters={"prompt": "A"}))
-            initial = await until(client, a, lambda body: body["status"] != "running")
-            assert initial["tasks"][0]["error"]["type"] == "accepted_interaction"
-            await cancel_queued_fetch(client, a)
 
     asyncio.run(exercise())

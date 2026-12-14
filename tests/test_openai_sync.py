@@ -1,18 +1,18 @@
 import asyncio
 import base64
-import io
 import json
 import mimetypes
 from email import policy
 from email.parser import BytesParser
+from hashlib import sha256
 
 import httpx
 import pytest
-from digestore import Store
-from task_support import run_iterations, run_task
+from task_support import artifact_bytes, run_iterations, run_task
 
 from gevanni.core import (
     APIError,
+    InputFile,
     JobValidationError,
     OperationNotSupportedError,
     Session,
@@ -78,9 +78,13 @@ def form_parts(request):
 @pytest.mark.req("SP-GEVANNI-106")
 def test_stored_transcription_uses_portable_audio_extensions(tmp_path, host_mime_types):
     """Stored audio validates and sends its original filename, MIME and bytes on every host."""
-    store = Store(tmp_path / "store")
-    saved = store.put(io.BytesIO(b"original-audio"))
-    ref = {"digest": f"sha256:{saved.sha256}", "filename": "speech", "mime_type": "audio/mpeg"}
+    path = tmp_path / "leased-audio"
+    path.write_bytes(b"original-audio")
+    ref = {
+        "digest": f"sha256:{sha256(path.read_bytes()).hexdigest()}",
+        "filename": "speech",
+        "mime_type": "audio/mpeg",
+    }
     requests = []
 
     def respond(request):
@@ -88,8 +92,12 @@ def test_stored_transcription_uses_portable_audio_extensions(tmp_path, host_mime
         return httpx.Response(200, json={"text": "Recognized speech"})
 
     async def exercise():
+        def resolve_input(descriptor):
+            assert descriptor == ref
+            return InputFile(path, descriptor["filename"], descriptor["mime_type"])
+
         async with Session(
-            "openai", store=store, transport=httpx.MockTransport(respond)
+            "openai", input_resolver=resolve_input, transport=httpx.MockTransport(respond)
         ) as session:
             return await session.run(CoreJob(app_id="gpt-transcribe", parameters={"file": ref}))
 
@@ -102,7 +110,9 @@ def test_stored_transcription_uses_portable_audio_extensions(tmp_path, host_mime
         "audio/mpeg",
         b"original-audio",
     )
-    assert json.loads(result.artifacts[0].data) == {"text": "Recognized speech"}
+    assert json.loads(asyncio.run(artifact_bytes(result.artifacts[0]))) == {
+        "text": "Recognized speech"
+    }
     assert not list((tmp_path / "store/tmp").glob("lend-*"))
 
 
@@ -192,8 +202,7 @@ def test_image_batch_is_saved_or_returned_separately_from_iterations(
             zip(result.artifacts, (b"first", b"second"), strict=True), 1
         ):
             assert artifact.mime_type == mime
-            assert artifact.data == expected
-            assert artifact.data is not None
+            assert asyncio.run(artifact_bytes(artifact)) == expected
     if not stored:
         assert list(tmp_path.iterdir()) == []
 
@@ -265,7 +274,9 @@ def test_image_edits_send_local_files_as_multipart_and_public_urls_as_json(
             "output_format": "png",
             **inputs,
         }
-    assert [a.data for a in result.artifacts] == [b"first", b"second"]
+    first, second = result.artifacts
+    assert asyncio.run(artifact_bytes(first)) == b"first"
+    assert asyncio.run(artifact_bytes(second)) == b"second"
     assert result.reference.model == model + "/edit"
 
 
@@ -366,7 +377,7 @@ def test_transcription_uploads_audio_and_saves_the_entire_json_value(tmp_path, e
     assert result.status == "completed" and result.request_id is None
     (artifact,) = result.artifacts
     assert artifact.mime_type == "application/json"
-    assert json.loads(artifact.data) == payload
+    assert json.loads(asyncio.run(artifact_bytes(artifact))) == payload
 
 
 @pytest.mark.req("SP-GEVANNI-79")
@@ -447,7 +458,7 @@ def test_luna_routes_questions_to_decisions_and_keeps_refusals_and_usage(tmp_pat
     assert result.metadata["usage"] == payload["usage"]
     (artifact,) = result.artifacts
     assert artifact.mime_type == "application/json"
-    assert json.loads(artifact.data) == payload
+    assert json.loads(asyncio.run(artifact_bytes(artifact))) == payload
 
 
 @pytest.mark.req("SP-GEVANNI-80")
@@ -556,13 +567,13 @@ def test_sync_creation_errors_are_parsed_without_retrying(tmp_path, api):
 
 
 @pytest.mark.req("SP-GEVANNI-64")
-@pytest.mark.req("SP-GEVANNI-70")
+@pytest.mark.req("SP-GEVANNI-187")
 @pytest.mark.parametrize("api", ["image", "transcription"])
 @pytest.mark.parametrize("outside", ["relative", "absolute", "symlink", "matrix"])
-def test_rest_rejects_local_sync_inputs_outside_root(tmp_path, api, outside):
-    """Image edits and STT confine local inputs, including symlinks and matrix values, to root."""
+def test_rest_requires_uploaded_sync_inputs(tmp_path, api, outside):
+    """Image edits and STT use uploads for base inputs and matrix values."""
     TestClient = pytest.importorskip("fastapi.testclient").TestClient
-    from gevanni.server import create_app
+    from server_fixtures import standard_app, upload_input
 
     root = tmp_path / "root"
     root.mkdir()
@@ -590,12 +601,15 @@ def test_rest_rejects_local_sync_inputs_outside_root(tmp_path, api, outside):
             "mode": "cartesian",
             "axes": [{"field": field, "values": [str(external)]}],
         }
-    with TestClient(create_app(root)) as client:
+    with TestClient(standard_app(root)) as client:
+        ref = upload_input(client, inside)
+        if outside == "matrix":
+            parameters[field] = ref
         result = client.post("/api/providers/openai/jobs/validate", json=payload)
         assert result.status_code == 422, result.text
-        assert "root" in result.text
+        assert "POST /api/uploads" in result.text
         payload.pop("matrix_axes", None)
-        parameters[field] = inside.name
+        parameters[field] = ref
         assert client.post("/api/providers/openai/jobs/validate", json=payload).status_code == 200
 
 
@@ -603,11 +617,12 @@ def test_rest_rejects_local_sync_inputs_outside_root(tmp_path, api, outside):
 def test_rest_discovers_sync_models_and_both_luna_input_schemas(tmp_path, monkeypatch):
     """REST exposes image, STT and Decisions fields from the same registered model definitions."""
     TestClient = pytest.importorskip("fastapi.testclient").TestClient
+    from server_fixtures import standard_app
+
     from gevanni.core.providers.openai import OpenAIProvider
-    from gevanni.server import create_app
 
     monkeypatch.delenv("OPENAI_API_KEY")
-    with TestClient(create_app(tmp_path)) as client:
+    with TestClient(standard_app(tmp_path)) as client:
         models = client.get("/api/providers/openai/models").json()["models"]
         edits = tuple(model + "/edit" for model in IMAGE_MODELS)
         assert set((*IMAGE_MODELS, *edits, "gpt-transcribe", "gpt-6-luna")) <= set(models)

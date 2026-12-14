@@ -1,8 +1,216 @@
 """Base class for provider-specific model parameter schemas."""
 
-from typing import ClassVar
+from collections.abc import Callable, Mapping
+from typing import Any, ClassVar
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import SchemaValidator
+
+from gevanni.core.inputs import INPUT_KIND
+
+_Location = tuple[str | int, ...]
+
+
+def _lookup(value, alias):
+    """Return the first matching validation alias and its actual indices in the JSON."""
+    if isinstance(alias, str):
+        alias = [alias]
+    for path in alias if isinstance(alias[0], list) else [alias]:
+        current = value
+        location = []
+        for part in path:
+            if isinstance(current, Mapping) and part in current:
+                current = current[part]
+            elif (
+                isinstance(current, list | tuple)
+                and isinstance(part, int)
+                and -len(current) <= part < len(current)
+            ):
+                if part < 0:
+                    part += len(current)
+                current = current[part]
+            else:
+                break
+            location.append(part)
+        else:
+            return tuple(location), current
+    return None
+
+
+def _fields(node, value, config):
+    fields = node["fields"]
+    items = fields.items() if isinstance(fields, dict) else ((f["name"], f) for f in fields)
+    used = set()
+    for name, field in items:
+        alias = field.get("validation_alias")
+        found = None
+        if alias is not None and config.get("validate_by_alias", True):
+            found = _lookup(value, alias)
+        if not found and (
+            alias is None or config.get("validate_by_name", config.get("populate_by_name"))
+        ):
+            found = _lookup(value, name)
+        if found:
+            path, child = found
+            used.add(path[0])
+            yield field["schema"], path, child
+    if "extras_schema" in node:
+        for key, item in value.items():
+            if key not in used:
+                yield node["extras_schema"], (key,), item
+
+
+def _contains_input(node, definitions, refs=frozenset()):
+    """Inspect an unsupported branch only. Ignore metadata, serializers and default values."""
+    if isinstance(node, dict):
+        if not isinstance(node.get("type"), str):
+            # A mapping of field names can itself have a key named "metadata".
+            return any(_contains_input(child, definitions, refs) for child in node.values())
+        if node.get("type") == "definition-ref":
+            ref = node["schema_ref"]
+            return ref not in refs and _contains_input(definitions[ref], definitions, refs | {ref})
+        if node.get("metadata", {}).get(INPUT_KIND):
+            return True
+        return any(
+            _contains_input(child, definitions, refs)
+            for key, child in node.items()
+            if key not in {"metadata", "serialization", "default", "json_schema_input_schema"}
+        )
+    if isinstance(node, list | tuple):
+        return any(_contains_input(child, definitions, refs) for child in node)
+    return False
+
+
+def _branches(node, value, definitions, strict):
+    """Expand alternatives at one JSON location, without evaluating user validators."""
+    kind = node["type"]
+    if node.get("metadata", {}).get(INPUT_KIND):
+        yield node
+    elif kind == "definitions":
+        definitions.update((item["ref"], item) for item in node["definitions"])
+        yield from _branches(node["schema"], value, definitions, strict)
+    elif kind == "definition-ref":
+        yield from _branches(definitions[node["schema_ref"]], value, definitions, strict)
+    elif kind in {
+        "default",
+        "nullable",
+        "function-before",
+        "function-after",
+        "function-wrap",
+        "custom-error",
+    }:
+        yield from _branches(node["schema"], value, definitions, strict)
+    elif kind == "union":
+        choices = [c[0] if isinstance(c, tuple) else c for c in node["choices"]]
+        if isinstance(value, str) and node.get("mode", "smart") == "smart":
+            # An exact text match precedes conversions such as URL and Path.
+            choices.sort(key=lambda choice: choice["type"] != "str")
+        for choice in choices:
+            yield from _branches(choice, value, definitions, strict)
+    elif kind == "tagged-union":
+        options = node["choices"]
+        tag = node["discriminator"]
+        found = None if callable(tag) else _lookup(value, tag)
+        # A partial job can omit the discriminator. In that case retain every possible input.
+        if found and isinstance(found[1], str | int) and found[1] in options:
+            yield from _branches(options[found[1]], value, definitions, strict)
+        else:
+            for choice in options.values():
+                yield from _branches(choice, value, definitions, strict)
+    elif kind == "json-or-python":
+        # Provider.validate calls model_validate on the decoded mapping.
+        yield from _branches(node["python_schema"], value, definitions, strict)
+    elif kind == "lax-or-strict":
+        branch = "strict_schema" if node.get("strict", strict) else "lax_schema"
+        yield from _branches(node[branch], value, definitions, strict)
+    elif kind == "chain":
+        for step in node["steps"]:
+            yield from _branches(step, value, definitions, strict)
+    else:
+        yield node
+
+
+def _items(node, value):
+    if node["type"] == "tuple":
+        items = node["items_schema"]
+        repeat = node.get("variadic_item_index")
+        for index, item in enumerate(value):
+            slot = index
+            if repeat is not None and index >= repeat:
+                slot = max(repeat, len(items) - (len(value) - index))
+            if slot < len(items):
+                yield items[slot], (index,), item
+    elif "items_schema" in node:
+        for index, item in enumerate(value):
+            yield node["items_schema"], (index,), item
+
+
+def _input_strings(schema, parameters):
+    """Pair written strings with their input declarations, keeping their original JSON path."""
+    definitions = {}
+
+    def visit(schema, value, location, config):
+        branches = tuple(_branches(schema, value, definitions, config.get("strict", False)))
+        if isinstance(value, str) and any(n.get("metadata", {}).get(INPUT_KIND) for n in branches):
+            yield location, value, branches
+        for node in branches:
+            kind = node["type"]
+            if node.get("metadata", {}).get(INPUT_KIND):
+                continue
+            if kind in {"model", "dataclass"}:
+                yield from visit(node["schema"], value, location, node.get("config", {}))
+            elif kind in {"model-fields", "typed-dict", "dataclass-args"}:
+                if isinstance(value, Mapping):
+                    field_config = node.get("config", config)
+                    for child, path, item in _fields(node, value, field_config):
+                        yield from visit(child, item, location + path, field_config)
+            elif kind in {"list", "tuple", "set", "frozenset", "generator"}:
+                if isinstance(value, list | tuple):
+                    for child, path, item in _items(node, value):
+                        yield from visit(child, item, location + path, config)
+            elif kind == "dict":
+                if _contains_input(node.get("keys_schema"), definitions):
+                    raise RuntimeError("Cannot locate file inputs in dictionary keys")
+                if isinstance(value, Mapping) and "values_schema" in node:
+                    for key, item in value.items():
+                        yield from visit(node["values_schema"], item, (*location, key), config)
+            elif _contains_input(node, definitions):
+                raise RuntimeError(f"Cannot locate file inputs under core schema {kind!r}")
+
+    yield from visit(schema, parameters, (), {})
+
+
+def _requires_file_upload(branches, value):
+    # Validate only primitive choices. In particular, the string accepted by
+    # Path's lax branch suffices without constructing a Path or running validators.
+    if not any(node["type"] == "url" for node in branches):
+        return True
+    for node in branches:
+        if node["type"] in {"str", "url"}:
+            try:
+                SchemaValidator(node).validate_python(value)
+            except ValidationError:
+                continue
+            return node["type"] != "url"
+    return True
+
+
+def map_input_strings(model, parameters, transform: Callable[[str, _Location], str]):
+    """Copy only the containers on the way to inputs resolved by the provider."""
+    result = parameters
+    for location in model.inputs_requiring_upload(parameters):
+        source = parameters
+        if result is parameters:
+            result = dict(parameters)
+        target = result
+        for part in location[:-1]:
+            source = source[part]
+            if target[part] is source:
+                target[part] = dict(source) if isinstance(source, Mapping) else list(source)
+            target = target[part]
+        target[location[-1]] = transform(source[location[-1]], location)
+    return result
 
 
 class Model(BaseModel):
@@ -12,6 +220,46 @@ class Model(BaseModel):
     seed_field: ClassVar[str | None] = None
     poll_interval: ClassVar[float | None] = None
     poll_timeout: ClassVar[float | None] = None
+
+    @staticmethod
+    def _file_url_requires_upload(value: str) -> bool:
+        return True
+
+    @classmethod
+    def inputs_requiring_upload(cls, parameters: Mapping[str, Any]) -> tuple[_Location, ...]:
+        """Locate strings in file inputs that are not accepted remote references.
+
+        Parameters may be partial. Locations use JSON keys and array indices.
+        This does not validate the job, access files or resolve descriptors.
+        An unsupported declaration containing a file raises RuntimeError instead
+        of returning an incomplete set of locations.
+        """
+        locations: dict[_Location, None] = {}
+        for location, value, branches in _input_strings(TypeAdapter(cls).core_schema, parameters):
+            if any(n.get("metadata", {}).get(INPUT_KIND) == "file_url" for n in branches):
+                required = cls._file_url_requires_upload(value)
+            else:
+                required = _requires_file_upload(branches, value)
+            if required:
+                locations[location] = None
+        return tuple(locations)
+
+    @classmethod
+    def parameter_schema(cls) -> JsonSchemaValue:
+        """Return the model's parameter JSON Schema used by the REST API.
+
+        The seed marker is UI metadata. Validation and values sent to the provider
+        still follow the model's field definitions.
+        """
+        schema = cls.model_json_schema()
+        seed_field = cls.seed_field
+        properties = schema.get("properties", {})
+        if seed_field is None or seed_field not in properties:
+            return schema
+
+        field = properties[seed_field]
+        ui = {**field.get("ui", {}), "seed": True}
+        return {**schema, "properties": {**properties, seed_field: {**field, "ui": ui}}}
 
     def external_destination(self) -> str | None:
         """Return the external output location without requiring generation inputs.

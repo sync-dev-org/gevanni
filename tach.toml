@@ -1,7 +1,7 @@
 # SP-GEVANNI-122: package boundaries and public root interfaces.
 # SP-GEVANNI-124/125: explicit dependencies inside core and server.
 # No layer-based implicit permissions or migration exceptions.
-source_roots = ["src", "tests"]
+source_roots = ["src", "tests", "packages/gevanni-cli/src", "packages/gevanni-cli/tests"]
 root_module = "forbid"
 ignore_type_checking_imports = false
 forbid_circular_dependencies = true
@@ -14,21 +14,17 @@ path = "gevanni"
 depends_on = ["gevanni.cli"]
 
 [[modules]]
-path = "gevanni._service_cli"
-depends_on = []
-
-[[modules]]
-path = "gevanni._skill_cli"
-depends_on = []
-
-[[modules]]
-# SP-GEVANNI-122: this windowless entry point belongs to the CLI.
+# SP-GEVANNI-122: this windowless entry point starts the server.
 path = "gevanni._windows_serve"
 depends_on = ["gevanni.cli"]
 
 [[modules]]
 path = "gevanni.cli"
-depends_on = ["gevanni._service_cli", "gevanni._skill_cli", "gevanni.core", "gevanni.server"]
+depends_on = ["gevanni.server"]
+
+[[modules]]
+path = "gevanni_cli"
+depends_on = []
 
 [[modules]]
 path = "gevanni.core"
@@ -78,7 +74,7 @@ depends_on = []
 
 [[modules]]
 path = "gevanni.core.models"
-depends_on = []
+depends_on = ["gevanni.core.inputs"]
 
 [[modules]]
 path = "gevanni.core.parameters"
@@ -429,6 +425,7 @@ path = "gevanni.core.runner"
 depends_on = [
     "gevanni.core.errors",
     "gevanni.core.events",
+    "gevanni.core.http",
     "gevanni.core.jobs",
     "gevanni.core.media",
     "gevanni.core.models",
@@ -442,6 +439,7 @@ depends_on = [
     "gevanni.core.errors",
     "gevanni.core.events",
     "gevanni.core.http",
+    "gevanni.core.inputs",
     "gevanni.core.jobs",
     "gevanni.core.models",
     "gevanni.core.providers.base",
@@ -464,43 +462,45 @@ path = "gevanni.server"
 depends_on = [
     "gevanni.core",
     "gevanni.server.app",
+    "gevanni.server.contracts",
+    "gevanni.server.failures",
+    "gevanni.server.jobs",
+    "gevanni.server.rest",
     "gevanni.server.schema",
-    "gevanni.server.session",
-    "gevanni.server.units",
+    "gevanni.server.standard",
 ]
 
 [[modules]]
 path = "gevanni.server.app"
 depends_on = [
     "gevanni.core",
-    "gevanni.server.artifacts",
+    "gevanni.server.contracts",
     "gevanni.server.failures",
     "gevanni.server.jobs",
-    "gevanni.server.paths",
     "gevanni.server.provider_operations",
     "gevanni.server.responses",
-    "gevanni.server.session",
-    "gevanni.server.store",
-    "gevanni.server.validation",
+    "gevanni.server.rest",
 ]
 
 [[modules]]
-path = "gevanni.server.artifacts"
-depends_on = ["gevanni.core", "gevanni.helper", "gevanni.server.paths"]
+path = "gevanni.server.cache"
+depends_on = ["gevanni.server.contracts", "gevanni.server.failures"]
 
 [[modules]]
 path = "gevanni.server.capacity"
 depends_on = []
 
 [[modules]]
+path = "gevanni.server.contracts"
+depends_on = ["gevanni.core", "gevanni.helper"]
+
+[[modules]]
 path = "gevanni.server.execution"
 depends_on = [
     "gevanni.core",
-    "gevanni.server.artifacts",
+    "gevanni.helper",
+    "gevanni.server.contracts",
     "gevanni.server.failures",
-    "gevanni.server.records",
-    "gevanni.server.schema",
-    "gevanni.server.units",
 ]
 
 [[modules]]
@@ -512,32 +512,37 @@ path = "gevanni.server.jobs"
 depends_on = [
     "gevanni.core",
     "gevanni.helper",
-    "gevanni.server.artifacts",
     "gevanni.server.capacity",
+    "gevanni.server.contracts",
     "gevanni.server.execution",
-    "gevanni.server.records",
-    "gevanni.server.store",
+    "gevanni.server.failures",
+    "gevanni.server.schema",
+    "gevanni.server.session",
+    "gevanni.server.units",
+    "gevanni.server.validation",
 ]
 
 [[modules]]
 path = "gevanni.server.matrix"
-depends_on = ["gevanni.core", "gevanni.server.schema"]
-
-[[modules]]
-path = "gevanni.server.paths"
-depends_on = []
+depends_on = [
+    "gevanni.server.schema",
+]
 
 [[modules]]
 path = "gevanni.server.provider_operations"
-depends_on = ["gevanni.core", "gevanni.server.paths", "gevanni.server.schema"]
-
-[[modules]]
-path = "gevanni.server.records"
-depends_on = ["gevanni.core"]
+depends_on = [
+    "gevanni.core",
+    "gevanni.server.failures",
+    "gevanni.server.rest",
+    "gevanni.server.schema",
+]
 
 [[modules]]
 path = "gevanni.server.responses"
-depends_on = ["gevanni.server.artifacts"]
+depends_on = [
+    "gevanni.server.contracts",
+    "gevanni.server.rest",
+]
 
 [[modules]]
 path = "gevanni.server.schema"
@@ -545,28 +550,46 @@ depends_on = ["gevanni.core"]
 
 [[modules]]
 path = "gevanni.server.session"
-depends_on = ["gevanni.core", "gevanni.server.units"]
-
-[[modules]]
-path = "gevanni.server.store"
 depends_on = [
     "gevanni.core",
+    "gevanni.server.contracts",
     "gevanni.server.failures",
-    "gevanni.server.paths",
-    "gevanni.server.records",
+]
+
+[[modules]]
+path = "gevanni.server.rest"
+depends_on = [
+    "gevanni.core",
+    "gevanni.server.contracts",
+]
+
+[[modules]]
+path = "gevanni.server.standard"
+depends_on = [
+    "gevanni.core",
+    "gevanni.server.app",
+    "gevanni.server.cache",
+    "gevanni.server.contracts",
+    "gevanni.server.jobs",
+    "gevanni.server.rest",
+    "gevanni.server.schema",
 ]
 
 [[modules]]
 path = "gevanni.server.units"
-depends_on = ["gevanni.core", "gevanni.server.matrix", "gevanni.server.schema"]
+depends_on = [
+    "gevanni.core",
+    "gevanni.server.contracts",
+    "gevanni.server.matrix",
+    "gevanni.server.schema",
+]
 
 [[modules]]
 path = "gevanni.server.validation"
 depends_on = [
     "gevanni.core",
-    "gevanni.server.paths",
     "gevanni.server.schema",
-    "gevanni.server.session",
+    "gevanni.server.units",
 ]
 
 [[interfaces]]
@@ -582,6 +605,7 @@ expose = [
     "^GenerationObserver$",
     "^GevanniError$",
     "^InputFile$",
+    "^InputResolver$",
     "^InteractionReference$",
     "^InteractionReferenceRequiredError$",
     "^Job$",
@@ -603,10 +627,12 @@ expose = [
     "^ValidationIssue$",
     "^ValidationResult$",
     "^VertexAIConfig$",
+    "^credentials_configured$",
     "^default_registry$",
     "^input_mime$",
     "^parameter_secrets$",
     "^provider_credentials$",
+    "^resolve_provider_config$",
     "^public_error$",
     "^validation_error$",
     "^redact$",
@@ -618,11 +644,38 @@ expose = [
 [[interfaces]]
 from = ["^gevanni\\.server$"]
 expose = [
+    "^create_standard_app$",
+    "^ArtifactFile$",
+    "^Authenticator$",
+    "^AuthorizationTarget$",
+    "^Authorizer$",
+    "^RestInputs$",
+    "^RestOperations$",
+    "^standard_authenticate$",
+    "^standard_authorize$",
+    "^ResultArtifactInfo$",
     "^create_app$",
+    "^AttemptEvent$",
+    "^AttemptIdentity$",
+    "^AttemptObserver$",
+    "^CancellationResult$",
     "^Job$",
-    "^Session$",
-    "^GenerationPlan$",
-    "^GenerationUnit$",
+    "^JobFailure$",
+    "^JobService$",
+    "^JobSnapshot$",
+    "^ProviderConfigRequest$",
+    "^ProviderConfigSource$",
+    "^ProviderConfigurationError$",
+    "^ProviderResult$",
+    "^RecoveryOrigin$",
+    "^RecoveryResult$",
+    "^ResultAcknowledgement$",
+    "^ResultArtifact$",
+    "^ResultDelivery$",
+    "^ResultDeliveryError$",
+    "^ResultSink$",
+    "^TaskSnapshot$",
+    "^TaskSpec$",
     "^Artifact$",
     "^ExternalReceipt$",
     "^GenerationEvent$",
@@ -658,16 +711,6 @@ expose = [
 from = ["^gevanni\\.server$"]
 expose = [
     "^serve$",
-]
-visibility = ["gevanni.cli"]
-exclusive = true
-
-[[interfaces]]
-from = ["^gevanni\\.core$"]
-expose = [
-    "^Provider$",
-    "^ProviderRegistry$",
-    "^default_registry$",
 ]
 visibility = ["gevanni.cli"]
 exclusive = true

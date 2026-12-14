@@ -13,10 +13,9 @@ from math import ceil, sqrt
 from pathlib import Path
 from typing import Any
 
-from digestore import Store
 from pydantic import TypeAdapter
 
-from gevanni.core import InputFile, Job, LocalFile, Result, input_mime, redact_value
+from gevanni.core import InputFile, InputResolver, Job, LocalFile, Result, input_mime, redact_value
 from gevanni.helper._image_metadata import ExifCapacityError, ExifPreservationError, embed_metadata
 
 __all__ = [
@@ -276,63 +275,68 @@ def _remote_reference(value: str) -> bool:
     return value.startswith("data:") or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", value) is not None
 
 
-def _local_input_paths(value: Any, base_dir: Path, *, file_input: bool = False, store=None):
-    if file_input and isinstance(value, dict) and "digest" in value:
-        yield TypeAdapter(InputFile).validate_python(value, context={"store": store})
-    elif isinstance(value, InputFile):
-        yield value
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            yield from _local_input_paths(item, base_dir, file_input=_file_field(key), store=store)
-    elif isinstance(value, list | tuple):
-        for item in value:
-            yield from _local_input_paths(item, base_dir, file_input=file_input, store=store)
-    elif isinstance(value, Path):
-        yield str(value)
-    elif file_input and isinstance(value, str) and value:
-        if _remote_reference(value):
-            try:
-                # Providers with Path inputs can accept literal URI-like filenames.
-                if not (base_dir / Path(value).expanduser()).is_file():
-                    return
-            except (OSError, RuntimeError, ValueError):
-                return
-        yield str(value)
+def _persistent_parameters(job: Job, input_resolver: InputResolver | None):
+    validated = job.resolved_inputs
+    paths = {entry.file.resolve() for entry in validated or () if isinstance(entry.file, Path)}
+    borrowed = {}
+    for entry in validated or ():
+        if isinstance(entry.file, InputFile) and (descriptor := entry.file.descriptor):
+            borrowed[_input_identity(descriptor)] = entry.file
 
+    saved = {}
 
-def _job_inputs(job, store=None):
-    if job.resolved_inputs is not None:
-        return [(entry.file, entry.written) for entry in job.resolved_inputs]
-    return [
-        (
-            value
-            if isinstance(value, InputFile)
-            else (job.base_dir / Path(value).expanduser()).resolve(),
-            value,
+    def describe(file: LocalFile, filename: str):
+        descriptor = file.descriptor if isinstance(file, InputFile) else None
+        if descriptor is None:
+            with file.open("rb") as contents:
+                digest = hashlib.file_digest(contents, "sha256").hexdigest()
+            descriptor = {
+                "digest": f"sha256:{digest}",
+                "filename": filename,
+                "mime_type": input_mime(file) or "application/octet-stream",
+            }
+        saved.setdefault(
+            _input_identity(descriptor),
+            {"input": descriptor, "sha256": descriptor["digest"].removeprefix("sha256:")},
         )
-        for value in _local_input_paths(job.parameters, job.base_dir, store=store)
-    ]
+        return descriptor
+
+    def visit(value, *, file_input=False):
+        if isinstance(value, InputFile):
+            return describe(value, value.filename)
+        if isinstance(value, dict):
+            if file_input and "digest" in value:
+                file = borrowed.get(_input_identity(value)) if validated is not None else None
+                if file is None:
+                    file = TypeAdapter(InputFile).validate_python(
+                        value, context={"input_resolver": input_resolver}
+                    )
+                return describe(file, file.filename)
+            return {key: visit(item, file_input=_file_field(key)) for key, item in value.items()}
+        if isinstance(value, list | tuple):
+            return [visit(item, file_input=file_input) for item in value]
+        if isinstance(value, Path):
+            return describe((job.base_dir / value.expanduser()).resolve(), value.name)
+        if file_input and isinstance(value, str) and value:
+            path = job.base_dir / Path(value).expanduser()
+            if _remote_reference(value):
+                try:
+                    # A path-looking URI can still be a literal local filename.
+                    if not path.is_file():
+                        return value
+                except (OSError, RuntimeError, ValueError):
+                    return value
+            resolved = path.resolve()
+            if validated is None or resolved in paths:
+                return describe(resolved, path.name)
+        return value
+
+    parameters = visit(job.parameters)
+    return parameters, list(saved.values())
 
 
-def _input_files(job: Job, store=None) -> list[dict[str, Any]]:
-    files = []
-    seen = set()
-    for resolved, written in _job_inputs(job, store):
-        key = (
-            json.dumps(resolved.descriptor, sort_keys=True)
-            if isinstance(resolved, InputFile)
-            else written
-        )
-        if key in seen:
-            continue
-        seen.add(key)
-        if isinstance(resolved, InputFile):
-            files.append({"input": resolved.descriptor, "sha256": resolved.sha256})
-        else:
-            with resolved.open("rb") as source:
-                digest = hashlib.file_digest(source, "sha256").hexdigest()
-            files.append({"path": written, "sha256": digest})
-    return files
+def _input_identity(descriptor):
+    return (descriptor.get("digest"), descriptor.get("filename"), descriptor.get("mime_type"))
 
 
 def build_result_record(
@@ -344,30 +348,32 @@ def build_result_record(
     completed_at: str | None = None,
     input_files: Iterable[Mapping[str, Any]] | None = None,
     secrets: Iterable[str] = (),
-    store: Store | None = None,
+    input_resolver: InputResolver | None = None,
 ) -> dict[str, Any]:
     """Build one task's replay record using core values and no output settings.
 
     Supply recorded ``input_files`` to avoid opening inputs again. Otherwise,
-    local inputs are hashed relative to ``job.base_dir``; store descriptors retain
-    their written filename, MIME and digest. Explicit timestamps override result
+    local inputs are hashed relative to ``job.base_dir``; borrowed files use
+    their permanent filename, MIME and digest. Explicit timestamps override result
     metadata. Known secret values must be supplied; credentials are never read.
     The returned record and its seed are independent of the caller's objects.
     """
+    if input_files is None:
+        parameters, input_files = _persistent_parameters(job, input_resolver)
+        job = job.model_copy(update={"parameters": parameters})
     parameters = job.model_dump(mode="json")["parameters"]
     seed = result.metadata.get("seed", parameters.get("seed"))
-    if seed is not None:
-        parameters["seed"] = seed
+    if job.resolved_inputs is None and seed is not None:
+        parameters.setdefault("seed", seed)
     return redact_value(
         {
             "app_id": job.app_id,
             "parameters": parameters,
-            "input_files": [dict(item) for item in input_files]
-            if input_files is not None
-            else _input_files(job, store),
+            "input_files": [dict(item) for item in input_files],
             "results": [
                 {
                     "request_id": result.request_id,
+                    "status": result.status,
                     "reference": asdict(result.reference) if result.reference is not None else None,
                     "seed": seed,
                     "submitted_at": submitted_at or result.metadata.get("submitted_at"),
@@ -413,7 +419,7 @@ def embed_result_metadata(
     """Return PNG/JPEG bytes containing one task's record, without filesystem writes.
 
     PNG uses iTXt keyword ``gevanni``; JPEG uses ASCII JSON in Exif UserComment.
-    The record carries ``schema: gevanni.result`` and ``schema_version: 3``.
+    The record carries ``schema: gevanni.result`` and ``schema_version: 4``.
     Compressed image data stays unchanged. On failure, return the original bytes
     and a safe warning with no file path. Known secrets are redacted again here.
     """

@@ -2,9 +2,9 @@
 
 import httpx
 import pytest
+from server_fixtures import standard_app
 
 from gevanni.core import default_registry
-from gevanni.server import create_app
 
 TestClient = pytest.importorskip("fastapi.testclient").TestClient
 pytest.importorskip("python_multipart")
@@ -118,7 +118,7 @@ def schema_service(tmp_path):
     def no_requests(request):
         pytest.fail("Discovering main controls must not call a provider")
 
-    with TestClient(create_app(tmp_path, transport=httpx.MockTransport(no_requests))) as client:
+    with TestClient(standard_app(tmp_path, transport=httpx.MockTransport(no_requests))) as client:
         yield client
 
 

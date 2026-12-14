@@ -1,9 +1,9 @@
 import google.auth
 import httpx
 import pytest
+from server_fixtures import standard_app
 
 from gevanni.core import ProviderRegistry, default_registry
-from gevanni.server import create_app
 
 TestClient = pytest.importorskip("fastapi.testclient").TestClient
 
@@ -36,7 +36,7 @@ def credential_service(tmp_path, monkeypatch):
     monkeypatch.setattr(google.auth, "default", no_authentication)
     monkeypatch.setattr(google.auth, "load_credentials_from_file", no_authentication)
     with TestClient(
-        create_app(tmp_path / "jobs", transport=httpx.MockTransport(no_authentication))
+        standard_app(tmp_path / "jobs", transport=httpx.MockTransport(no_authentication))
     ) as client:
         yield client, cloud_sdk / "application_default_credentials.json"
 
@@ -108,7 +108,7 @@ def test_provider_list_uses_its_configured_registry(tmp_path, monkeypatch):
     registry.register(providers["gemini"])
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic-openai-key")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    with TestClient(create_app(tmp_path, registry=registry)) as client:
+    with TestClient(standard_app(tmp_path, registry=registry)) as client:
         response = client.get("/api/providers")
     assert response.status_code == 200
     assert response.json() == {

@@ -1,0 +1,571 @@
+"""The client and gev command share the REST, SSE and local output contracts."""
+
+import asyncio
+import hashlib
+import json
+import os
+
+import httpx
+import pytest
+
+JOB = {"app_id": "example-model", "parameters": {"prompt": "Example"}}
+METADATA = {"destination": {"album": 12}}
+ARTIFACT = b"artifact bytes"
+
+
+class Backend:
+    def __init__(self):
+        self.requests = []
+        self.snapshot = {
+            "id": "accepted-id",
+            "job": {**JOB, "client_metadata": METADATA},
+            "status": "completed",
+            "tasks": [
+                {
+                    "number": 1,
+                    "parameters": {"prompt": "Example", "seed": 9},
+                    "input_files": [
+                        {"digest": "sha256:asset", "cache_id": "temporary", "path": "/srv/input"}
+                    ],
+                    "provider_result": {
+                        "reference": {"kind": "typed", "request_id": "r-1"},
+                        "metadata": {"duration": 2},
+                    },
+                    "attempts": [{"provider_config_ref": "config-id"}],
+                    "artifacts": [
+                        {
+                            "number": 1,
+                            "mime_type": "application/octet-stream",
+                            "extension": ".glb",
+                            "url": "/artifact",
+                        }
+                    ],
+                }
+            ],
+        }
+
+    def __call__(self, request):
+        body = request.content
+        if request.headers.get("content-type", "").startswith("application/json"):
+            body = json.loads(body)
+        path = request.url.path
+        self.requests.append((request.method, path, request.headers.get("authorization"), body))
+        match request.method, path:
+            case "POST", "/api/uploads":
+                assert b'name="file"; filename="in.bin"' in body and b"input bytes" in body
+                return httpx.Response(201, json={"input": {"digest": "sha256:asset"}})
+            case "GET", "/api/providers":
+                return httpx.Response(200, json={"providers": ["sample", "fal", "topaz"]})
+            case "GET", "/api/providers/sample/models":
+                return httpx.Response(200, json={"models": ["example-model"]})
+            case "GET", "/api/providers/sample/schema":
+                model = request.url.params["model"]
+                assert model in {"model/with/slash", JOB["app_id"]}
+                return httpx.Response(
+                    200, json={"type": "object", "properties": {"prompt": {"type": "string"}}}
+                )
+            case "POST", "/api/providers/sample/jobs/validate":
+                return httpx.Response(200, json={"app_id": body["app_id"], "status": "valid"})
+            case "POST", "/api/providers/sample/jobs":
+                return httpx.Response(202, json={"id": "accepted-id", "status": "running"})
+            case "GET", "/api/jobs/accepted-id":
+                return httpx.Response(200, json=self.snapshot)
+            case "GET", "/api/jobs/accepted-id/events":
+                data = {"id": "accepted-id", "status": "running", "tasks": []}
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    content=f": keepalive\ndata: {json.dumps(data)}\n\n",
+                )
+            case "POST", "/api/jobs/accepted-id/cancel":
+                return httpx.Response(200, json={"id": "accepted-id", "status": "cancelled"})
+            case "DELETE", "/api/jobs/accepted-id":
+                return httpx.Response(204)
+            case "GET", "/api/jobs/accepted-id/tasks/1/artifacts/1":
+                return httpx.Response(200, content=ARTIFACT)
+            case "POST", "/api/providers/fal/uploads":
+                return httpx.Response(201, json={"url": "https://files.example/artifact"})
+            case "POST", "/api/providers/topaz/jobs/estimate":
+                return httpx.Response(200, json={"estimate": 1})
+            case "GET", "/api/providers/topaz/credits":
+                return httpx.Response(200, json={"credits": 2})
+            case _:
+                pytest.fail(f"Unexpected backend call {request.method} {path}")
+
+
+def invoke_backend(monkeypatch, backend):
+    from gevanni_cli import cli
+
+    async_client = httpx.AsyncClient
+
+    def connect(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(backend)
+        return async_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", connect)
+    return cli.main
+
+
+@pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.skipif(os.name == "nt", reason="Windows can prevent unlinking open files")
+def test_job_upload_uses_the_files_opened_before_the_first_post(tmp_path, monkeypatch):
+    """Removing the second path during the first upload does not lose its open input."""
+    first, second = (tmp_path / name for name in ("first.png", "second.png"))
+    first.write_bytes(b"first input")
+    second.write_bytes(b"second input")
+    job_file = tmp_path / "job.json"
+    job_file.write_text(
+        json.dumps({**JOB, "parameters": {"images": [first.name, second.name]}}),
+        encoding="utf-8",
+    )
+    posts = []
+    uploads = [
+        {
+            "filename": path.name,
+            "cache_id": path.stem,
+            "digest": path.stem,
+            "mime_type": "image/png",
+        }
+        for path in (first, second)
+    ]
+
+    def respond(request):
+        if request.method == "GET":
+            assert request.url.path.endswith("/schema")
+            return httpx.Response(
+                200, json={"properties": {"images": {"items": {"format": "path"}}}}
+            )
+        posts.append(request.url.path)
+        if request.url.path == "/api/uploads":
+            if len(posts) == 1:
+                assert b"first input" in request.content
+                second.unlink()
+            else:
+                assert b"second input" in request.content
+            return httpx.Response(201, json={"input": uploads[len(posts) - 1]})
+        assert json.loads(request.content)["parameters"]["images"] == uploads
+        return httpx.Response(200, json={"app_id": JOB["app_id"]})
+
+    invoke = invoke_backend(monkeypatch, respond)
+    assert (
+        invoke(["sample", "validate", "-c", str(job_file), "--server", "https://backend.example"])
+        == 0
+    )
+    assert posts == ["/api/uploads", "/api/uploads", "/api/providers/sample/jobs/validate"]
+
+
+@pytest.mark.req("SP-GEVANNI-183")
+@pytest.mark.req("SP-GEVANNI-23")
+def test_connection_settings_and_provider_discovery(monkeypatch, capsys):
+    """Discovery uses the selected backend and offline help sends nothing."""
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json={"providers": ["new-provider"]})
+
+    invoke = invoke_backend(monkeypatch, respond)
+    monkeypatch.delenv("GEVANNI_SERVER_URL", raising=False)
+    with pytest.raises(SystemExit, match="0"):
+        invoke(["--help"])
+    assert "gev providers" in capsys.readouterr().out
+    assert invoke(["providers"]) == 1
+    assert "--server" in capsys.readouterr().err
+    assert requests == []
+
+    monkeypatch.setenv("GEVANNI_SERVER_URL", "https://stored.example")
+    assert invoke(["providers"]) == 0
+    assert requests[-1].url.host == "stored.example"
+    assert "new-provider" in capsys.readouterr().out
+    assert invoke(["providers", "--server", "https://chosen.example"]) == 0
+    assert requests[-1].url.host == "chosen.example"
+
+
+@pytest.mark.req("SP-GEVANNI-198")
+@pytest.mark.req("SP-GEVANNI-174")
+@pytest.mark.req("SP-GEVANNI-187")
+def test_public_client_operations(tmp_path):
+    """An alternate command can call the backend with the public client alone."""
+    from gevanni_cli import Client
+
+    backend = Backend()
+    local_input = tmp_path / "in.bin"
+    local_input.write_bytes(b"input bytes")
+
+    async def call():
+        async with Client(
+            "https://backend.example", transport=httpx.MockTransport(backend)
+        ) as client:
+            assert (await client.upload_input(local_input))["input"]["digest"] == "sha256:asset"
+            assert (await client.list_providers())["providers"][0] == "sample"
+            assert (await client.list_models("sample"))["models"] == ["example-model"]
+            assert (await client.get_schema("sample", "model/with/slash"))["type"] == "object"
+            assert (await client.validate_job("sample", JOB, client_metadata=METADATA))[
+                "status"
+            ] == "valid"
+            assert (await client.submit_job("sample", JOB, client_metadata=METADATA))[
+                "id"
+            ] == "accepted-id"
+            assert (await client.get_job("accepted-id"))["status"] == "completed"
+            assert [event async for event in client.iter_events("accepted-id")][0][
+                "status"
+            ] == "running"
+            assert (await client.cancel_job("accepted-id"))["status"] == "cancelled"
+            assert (
+                b"".join([chunk async for chunk in client.download_artifact("accepted-id", 1, 1)])
+                == ARTIFACT
+            )
+            assert await client.delete_job("accepted-id") == {}
+            assert (await client.fal_upload(local_input))["url"].startswith("https://")
+            assert (await client.topaz_estimate(JOB))["estimate"] == 1
+            assert (await client.topaz_credits())["credits"] == 2
+
+    asyncio.run(call())
+    assert [
+        body
+        for _, path, _, body in backend.requests
+        if path.startswith("/api/providers/sample/jobs")
+    ] == [{**JOB, "client_metadata": METADATA}, {**JOB, "client_metadata": METADATA}]
+    assert "client_metadata" not in JOB
+
+
+@pytest.mark.req("SP-GEVANNI-174")
+def test_fetch_reads_job_state_without_provider_recovery(monkeypatch, capsys):
+    """Fetch reads the job state from the backend."""
+    requests = []
+
+    def respond(request):
+        requests.append((request.method, request.url.path))
+        return httpx.Response(200, json={"id": "recorded-id", "status": "completed", "tasks": []})
+
+    invoke = invoke_backend(monkeypatch, respond)
+    monkeypatch.setenv("GEVANNI_SERVER_URL", "https://backend.example")
+    assert invoke(["sample", "fetch", "--job-id", "recorded-id"]) == 0
+    assert json.loads(capsys.readouterr().out)["id"] == "recorded-id"
+    assert requests == [("GET", "/api/jobs/recorded-id")]
+
+
+@pytest.mark.req("SP-GEVANNI-174")
+@pytest.mark.req("SP-GEVANNI-199")
+def test_fetch_rejects_the_obsolete_recovery_option_before_sending(monkeypatch, capsys):
+    """Fetch rejects the retired option before making a backend request."""
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json={"id": "recorded-id", "status": "completed", "tasks": []})
+
+    invoke = invoke_backend(monkeypatch, respond)
+    monkeypatch.setenv("GEVANNI_SERVER_URL", "https://backend.example")
+    with pytest.raises(SystemExit, match="2"):
+        invoke(["sample", "fetch", "--job-id", "recorded-id", "--recover"])
+    assert "--recover" in capsys.readouterr().err
+    assert requests == []
+
+
+@pytest.mark.req("SP-GEVANNI-45")
+@pytest.mark.req("SP-GEVANNI-51")
+@pytest.mark.req("SP-GEVANNI-182")
+@pytest.mark.req("SP-GEVANNI-188")
+@pytest.mark.req("SP-GEVANNI-197")
+@pytest.mark.req("SP-GEVANNI-198")
+def test_cli_and_alternate_client_share_requests_and_export(tmp_path, monkeypatch):
+    """A disconnected event stream triggers REST and both clients save identical local records."""
+    from gevanni_cli import Client
+
+    backend = Backend()
+    invoke = invoke_backend(monkeypatch, backend)
+    monkeypatch.setenv("GEVANNI_SERVER_URL", "https://backend.example")
+    job_file = tmp_path / "job.json"
+    job_file.write_text(json.dumps({**JOB, "client_metadata": METADATA}), encoding="utf-8")
+    cli_root = tmp_path / "cli"
+    assert invoke(["sample", "run", "-c", str(job_file), "--out", str(cli_root)]) == 0
+    cli_requests = backend.requests.copy()
+    backend.requests.clear()
+
+    async def alternate():
+        async with Client("https://backend.example") as client:
+            await client.get_schema("sample", JOB["app_id"])
+            await client.submit_job("sample", JOB, client_metadata=METADATA)
+            async for _ in client.iter_events("accepted-id"):
+                pass
+            await client.export_job("accepted-id", out=tmp_path / "library")
+
+    asyncio.run(alternate())
+    assert backend.requests == cli_requests
+    cli_dir = cli_root / "accepted-id"
+    library_dir = tmp_path / "library/accepted-id"
+    assert (cli_dir / "1-1.glb").read_bytes() == ARTIFACT
+    assert (cli_dir / "job.json").read_bytes() == (library_dir / "job.json").read_bytes()
+    record = json.loads((cli_dir / "job.json").read_text(encoding="utf-8"))
+    assert record["job"] == JOB
+    task = record["tasks"][0]
+    assert task["parameters"]["seed"] == 9
+    assert task["provider_result"]["reference"]["request_id"] == "r-1"
+    assert task["provider_result"]["metadata"] == {"duration": 2}
+    assert task["attempts"][0]["provider_config_ref"] == "config-id"
+    assert task["input_files"] == [{"digest": "sha256:asset"}]
+    assert task["artifacts"][0]["sha256"] == hashlib.sha256(ARTIFACT).hexdigest()
+    (cli_dir / "1-1.glb").write_bytes(b"user bytes")
+    assert invoke(["sample", "export", "--job-id", "accepted-id", "--out", str(cli_root)]) == 1
+    assert (cli_dir / "1-1.glb").read_bytes() == b"user bytes"
+
+
+@pytest.mark.req("SP-GEVANNI-182")
+@pytest.mark.req("SP-GEVANNI-188")
+def test_cli_exports_the_backend_job_record_after_terminal_event(tmp_path, monkeypatch):
+    """A terminal event leads to the REST record and preserves the backend's redaction."""
+    backend = Backend()
+    submitted = {**JOB, "parameters": {"prompt": "Example", "credential": "raw-test-value"}}
+    backend.snapshot["job"] = {
+        **JOB,
+        "parameters": {"prompt": "Example", "credential": "[redacted]"},
+    }
+
+    def respond(request):
+        if request.url.path.endswith("/events"):
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=f"data: {json.dumps(backend.snapshot)}\n\n",
+            )
+        return backend(request)
+
+    invoke = invoke_backend(monkeypatch, respond)
+    monkeypatch.setenv("GEVANNI_SERVER_URL", "https://backend.example")
+    job_file = tmp_path / "submitted.json"
+    job_file.write_text(json.dumps(submitted), encoding="utf-8")
+    assert invoke(["sample", "run", "-c", str(job_file), "--out", str(tmp_path)]) == 0
+    record = json.loads((tmp_path / "accepted-id" / "job.json").read_text(encoding="utf-8"))
+    assert record["job"] == backend.snapshot["job"]
+    assert (tmp_path / "accepted-id" / "1-1.glb").read_bytes() == ARTIFACT
+    assert any(
+        method == "GET" and path == "/api/jobs/accepted-id" for method, path, *_ in backend.requests
+    )
+
+
+@pytest.mark.req("SP-GEVANNI-51")
+@pytest.mark.req("SP-GEVANNI-188")
+@pytest.mark.req("SP-GEVANNI-198")
+@pytest.mark.parametrize(
+    "format_info",
+    [{"mime_type": "image/png"}, {"filename": "accepted-id-1-1.png"}, {"extension_hint": "png"}],
+)
+def test_export_preserves_format_definition(tmp_path, capsys, monkeypatch, format_info):
+    """Export uses the backend's MIME type, filename or extension to name the saved PNG."""
+    backend = Backend()
+    backend.snapshot["tasks"][0]["artifacts"] = [{"number": 1, "url": "/png", **format_info}]
+    invoke = invoke_backend(monkeypatch, backend)
+    monkeypatch.setenv("GEVANNI_SERVER_URL", "https://backend.example")
+
+    assert invoke(["sample", "export", "--job-id", "accepted-id", "--out", str(tmp_path)]) == 0
+    exported = tmp_path / "accepted-id"
+    assert sorted(p.name for p in exported.iterdir()) == ["1-1.png", "job.json"]
+    assert (exported / "1-1.png").read_bytes() == ARTIFACT
+    record = json.loads((exported / "job.json").read_bytes())
+    assert record["tasks"][0]["artifacts"][0]["filename"] == "1-1.png"
+    assert str(exported / "1-1.png") in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.req("SP-GEVANNI-159")
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-198")
+def test_backend_errors_show_actions_and_fields(tmp_path, capsys, monkeypatch):
+    """Backend errors preserve HTTP status, deletion guidance and field-specific corrections."""
+    from gevanni_cli import Client, ServiceError
+
+    monkeypatch.setenv("GEVANNI_SERVER_URL", "https://backend.example")
+    job = tmp_path / "job.json"
+    job.write_text(json.dumps(JOB), encoding="utf-8")
+
+    def respond(request):
+        match request.method, request.url.path:
+            case "DELETE", "/api/jobs/accepted-id":
+                return httpx.Response(409, json={"error": {"message": "Job is running"}})
+            case "GET", "/api/providers/sample/schema":
+                assert request.url.params["model"] == JOB["app_id"]
+                return httpx.Response(
+                    200, json={"type": "object", "properties": {"prompt": {"type": "string"}}}
+                )
+            case "POST", "/api/providers/sample/jobs/validate":
+                return httpx.Response(
+                    422,
+                    json={
+                        "error": {
+                            "issues": [
+                                {
+                                    "location": ["elements", 0, "audio"],
+                                    "message": "Choose one input",
+                                },
+                                {"location": [], "message": "Check parameters"},
+                            ]
+                        }
+                    },
+                )
+            case _:
+                pytest.fail(f"Unexpected backend call {request.method} {request.url.path}")
+
+    invoke = invoke_backend(monkeypatch, respond)
+
+    async def client_errors():
+        async with Client("https://backend.example") as client:
+            with pytest.raises(ServiceError) as conflict:
+                await client.delete_job("accepted-id")
+            with pytest.raises(ServiceError) as invalid:
+                await client.validate_job("sample", JOB)
+        assert conflict.value.status_code == 409 and invalid.value.status_code == 422
+        return str(conflict.value), str(invalid.value)
+
+    conflict, invalid = asyncio.run(client_errors())
+    assert invoke(["sample", "delete", "--job-id", "accepted-id"]) == 1
+    deletion = capsys.readouterr()
+    assert invoke(["sample", "validate", "-c", str(job)]) == 1
+    validation = capsys.readouterr()
+    assert all(text in deletion.err for text in ("409", "Job is running", "cancel", "wait"))
+    assert "elements[0].audio: Choose one input" in validation.err
+    assert ": :" not in validation.err
+    assert conflict in deletion.err and invalid in validation.err
+
+
+@pytest.mark.req("SP-GEVANNI-187")
+def test_missing_upload_names_the_local_file(tmp_path, monkeypatch, capsys):
+    """An explicit upload failure identifies the missing local file."""
+    backend = Backend()
+    invoke = invoke_backend(monkeypatch, backend)
+    monkeypatch.setenv("GEVANNI_SERVER_URL", "https://backend.example")
+    missing = tmp_path / "audio.wav"
+    args = ["sample", "upload-input", str(missing)]
+    assert invoke(args) == 1
+    assert str(missing) in capsys.readouterr().err
+
+
+@pytest.mark.req("SP-GEVANNI-174")
+@pytest.mark.parametrize("operation", ["fetch", "cancel"])
+def test_task_errors_and_warnings_keep_their_context(monkeypatch, capsys, operation):
+    """Fetch and cancel diagnostics show task numbers, reasons and warnings."""
+    task = {
+        "number": 3,
+        "error": {"message": "Generation failed"},
+        "cancellation": {"error": {"message": "Provider is busy"}},
+        "helper_warnings": [{"message": "Cache is busy"}],
+    }
+
+    def respond(request):
+        return httpx.Response(200, json={"id": "job-id", "tasks": [task]})
+
+    invoke = invoke_backend(monkeypatch, respond)
+    args = ["sample", operation, "--job-id", "job-id", "--server", "https://backend.example"]
+    assert invoke(args) == 1
+    expected = capsys.readouterr()
+    assert json.loads(expected.out)["tasks"] == [task]
+    reason = "Generation failed" if operation == "fetch" else "Provider is busy"
+    assert f"Task 3: {reason}" in expected.err and "Task 3: Cache is busy" in expected.err
+
+
+@pytest.mark.req("SP-GEVANNI-174")
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_failed_fetch_preserves_job_id_and_recovery_details(monkeypatch, capsys, interrupted):
+    """A stopped or disconnected fetch retains the job ID and applicable recovery settings."""
+
+    def respond(request):
+        if interrupted:
+            raise asyncio.CancelledError
+        raise httpx.ConnectError("transport detail")
+
+    invoke = invoke_backend(monkeypatch, respond)
+    server = "https://job.example"
+    args = ["sample", "fetch", "--job-id", "job-id", "--server", server]
+
+    def fetch():
+        if interrupted:
+            with pytest.raises(asyncio.CancelledError):
+                invoke(args)
+        else:
+            assert invoke(args) == 1
+        return capsys.readouterr()
+
+    expected = fetch()
+    assert "job-id" in expected.err and "transport detail" not in expected.err
+    if not interrupted:
+        assert server in expected.err and "--server" in expected.err
+
+
+@pytest.mark.req("SP-GEVANNI-45")
+@pytest.mark.req("SP-GEVANNI-174")
+def test_failed_download_reports_the_accepted_job_without_transport_details(
+    tmp_path, monkeypatch, capsys
+):
+    """A connection lost during export identifies the accepted job and the failed local save."""
+    backend = Backend()
+
+    def respond(request):
+        if request.url.path.endswith("/artifacts/1"):
+            raise httpx.ReadError("transport detail")
+        return backend(request)
+
+    invoke = invoke_backend(monkeypatch, respond)
+    monkeypatch.setenv("GEVANNI_SERVER_URL", "https://backend.example")
+    job = tmp_path / "job.json"
+    job.write_text(json.dumps(JOB), encoding="utf-8")
+    assert invoke(["sample", "run", "-c", str(job), "--out", str(tmp_path)]) == 1
+    error = capsys.readouterr().err
+    assert "Job accepted: accepted-id" in error and "save" in error
+    assert "download" in error.lower() and "transport detail" not in error
+    assert not (tmp_path / "accepted-id").exists()
+
+
+@pytest.mark.req("SP-GEVANNI-45")
+@pytest.mark.req("SP-GEVANNI-188")
+def test_failed_artifact_stream_leaves_no_partial_export(tmp_path):
+    """An interrupted download removes only the output created by the export attempt."""
+    from gevanni_cli import Client
+
+    class Interrupted(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"incomplete content"
+            raise httpx.ReadError("Interrupted")
+
+    def respond(request):
+        if request.url.path.endswith("/artifacts/1"):
+            return httpx.Response(200, stream=Interrupted())
+        return Backend()(request)
+
+    async def export():
+        async with Client(
+            "https://backend.example", transport=httpx.MockTransport(respond)
+        ) as client:
+            await client.export_job("accepted-id", out=tmp_path)
+
+    other = tmp_path / "existing.txt"
+    other.write_text("keep", encoding="utf-8")
+    with pytest.raises(httpx.ReadError, match="Interrupted"):
+        asyncio.run(export())
+    assert list(tmp_path.iterdir()) == [other]
+    assert other.read_text(encoding="utf-8") == "keep"
+
+
+@pytest.mark.req("SP-GEVANNI-159")
+@pytest.mark.req("SP-GEVANNI-174")
+@pytest.mark.req("SP-GEVANNI-198")
+def test_cli_and_client_can_delete_a_job_from_a_retired_provider(monkeypatch):
+    """Historical job operations use the backend's job endpoint without provider discovery."""
+    from gevanni_cli import Client
+
+    requests = []
+
+    def respond(request):
+        requests.append((request.method, request.url.path))
+        if request.url.path == "/api/providers":
+            return httpx.Response(200, json={"providers": ["current-provider"]})
+        return httpx.Response(204)
+
+    invoke = invoke_backend(monkeypatch, respond)
+    monkeypatch.setenv("GEVANNI_SERVER_URL", "https://backend.example")
+    assert invoke(["retired-provider", "delete", "--job-id", "historical-job"]) == 0
+
+    async def delete():
+        async with Client("https://backend.example") as client:
+            await client.delete_job("historical-job")
+
+    asyncio.run(delete())
+    assert requests == [("DELETE", "/api/jobs/historical-job")] * 2

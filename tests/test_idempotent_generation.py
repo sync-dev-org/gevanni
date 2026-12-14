@@ -3,7 +3,9 @@ import base64
 
 import httpx
 import pytest
-from provider_example import ExampleConfig, ExampleModel, ExampleProvider
+from provider_example import ExampleConfig, ExampleModel
+from task_support import artifact_bytes
+from test_provider_declarations import ExampleProvider
 
 from gevanni.core import AcceptedInteractionError, APIError, Job, Session
 
@@ -58,13 +60,13 @@ def test_declared_idempotency_refreshes_accepted_creation_state_before_returning
             result = await session.run(
                 Job(app_id=ExampleModel.app_id, parameters={"prompt": "draw"})
             )
-        if idempotent or created_state == "waiting":
-            assert result.status == "completed"
-            assert result.artifacts[0].data == b"current"
-        elif created_state == "ready":
-            assert result.artifacts[0].data == b"stale"
-        else:
-            assert result.status == "rejected"
+            if idempotent or created_state == "waiting":
+                assert result.status == "completed"
+                assert await artifact_bytes(result.artifacts[0]) == b"current"
+            elif created_state == "ready":
+                assert await artifact_bytes(result.artifacts[0]) == b"stale"
+            else:
+                assert result.status == "rejected"
 
     asyncio.run(exercise())
     assert [r.method for r in requests] == (
@@ -120,7 +122,7 @@ def test_only_the_failed_creation_request_is_repeated_inside_a_multirequest_subm
             result = await session.run(
                 Job(app_id=ExampleModel.app_id, parameters={"prompt": "draw"})
             )
-            assert result.artifacts[0].data == b"current"
+            assert await artifact_bytes(result.artifacts[0]) == b"current"
 
     asyncio.run(exercise())
     assert len(creates) == 1
@@ -192,7 +194,7 @@ def test_synchronous_results_from_an_idempotent_provider_do_not_require_a_status
             result = await session.run(
                 Job(app_id=ExampleModel.app_id, parameters={"prompt": "draw"})
             )
-            assert result.artifacts[0].data == b"synchronous"
+            assert await artifact_bytes(result.artifacts[0]) == b"synchronous"
 
     asyncio.run(exercise())
     assert len(requests) == 1

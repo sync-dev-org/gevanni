@@ -7,11 +7,9 @@ from pathlib import Path
 import httpx
 import pytest
 from pydantic import ValidationError
-from task_support import run_iterations, run_task
-from typer.testing import CliRunner
+from task_support import artifact_bytes, run_iterations, run_task
 
-from gevanni.core import FalConfig, Session
-from gevanni.core.errors import JobValidationError
+from gevanni.core import FalConfig, JobValidationError, Session
 from gevanni.core.providers.fal import FalProvider
 from gevanni.server import Job
 
@@ -26,6 +24,150 @@ URL = "https://input.test/reference.png"
 def validate(app_id, **changes):
     parameters = {**CASES[app_id]["parameters"], **changes}
     return FalProvider.validate(Job(app_id=app_id, parameters=parameters))
+
+
+INVALID_REQUESTS = [
+    ("alibaba/happy-horse/reference-to-video", {"prompt": "character2"}, "character2"),
+    ("alibaba/happy-horse/video-edit", {"prompt": "@Image1"}, "@Image1"),
+    ("alibaba/happy-horse/text-to-video", {"duration": 16}, "duration"),
+    ("alibaba/happy-horse/text-to-video", {"prompt": "x" * 2501}, "prompt"),
+    (
+        "heygen/heygen-video/reference-to-video",
+        {"reference_video_urls": [URL] * 4},
+        "reference_video_urls",
+    ),
+    ("heygen/heygen-voice", {"voice": "unknown"}, "voice"),
+    ("hyper3d/rigging", {"bone_template": "custom"}, "exactly one"),
+    ("hyper3d/rigging", {"hierarchy": [{"name": "root", "parent": -1}]}, "custom"),
+    (
+        "hyper3d/rigging",
+        {
+            "bone_template": "custom",
+            "hierarchy": [{"name": "root", "parent": -1}],
+            "skeleton_description": "Legs",
+        },
+        "exactly one",
+    ),
+    (
+        "hyper3d/rigging",
+        {
+            "bone_template": "custom",
+            "hierarchy": [{"name": "root", "parent": -1, "length": None}],
+        },
+        "length",
+    ),
+    (
+        "hyper3d/rigging",
+        {"animation_presets": ["walk", "walk"]},
+        "each value may appear only once",
+    ),
+    (
+        "hyper3d/rigging",
+        {"animation_presets": ["walk"], "animation_urls": [URL]},
+        "animation_presets cannot be combined with animation_urls",
+    ),
+    ("hyper3d/rigging", {"animation_urls": [URL], "in_place": True}, "in_place"),
+    ("meshy/relief", {"remove_base": True, "base_thickness_mm": 1}, "base_thickness_mm"),
+    ("meshy/n1/retexture", {"multiview_image_urls": [URL]}, "Exactly one"),
+    ("meshy/n1/retexture", {"image_style_url": None}, "Exactly one"),
+    ("meshy/v7/retexture", {"text_style_prompt": None}, "required"),
+    (
+        "meshy/rigging",
+        {"enable_animation": True, "animation_action_id": 697},
+        "animation_action_id",
+    ),
+    ("meshy/rigging/multi-animation", {"animation_action_ids": list(range(11))}, "10 distinct"),
+    ("meshy/rigging/multi-animation", {"animation_action_ids": [-1]}, "animation_action_ids"),
+    ("meshy/t2/image-to-3d", {"enable_animation": True}, "enable_rigging"),
+    ("meshy/t2.5/image-to-3d", {"texture_model": "meshy-n1", "enable_pbr": True}, "meshy-n1"),
+    ("meshy/t2.5/text-to-3d", {"texture_model": "meshy-n1"}, "texture_image_url"),
+    (
+        "meshy/t2/text-to-3d",
+        {"texture_prompt": "wood", "texture_image_url": URL},
+        "texture_prompt",
+    ),
+    (
+        "mirelo-ai/sfx2.0/text-to-audio",
+        {"upload_audio_bitrate_kbps": 128},
+        "requires upload_audio_format",
+    ),
+    (
+        "mirelo-ai/sfx2.0/video-to-audio",
+        {"upload_audio_format": "mp3", "upload_audio_bitrate_kbps": 100},
+        "constant bitrate",
+    ),
+    (
+        "mirelo-ai/sfx2.0/video-to-audio",
+        {"upload_audio_format": "aac", "upload_audio_bitrate_kbps": 320},
+        "at most 256",
+    ),
+    (
+        "fal-ai/motion-to-code/glsl",
+        {"prompt": ""},
+        "prompt, video_url, or image_url is required",
+    ),
+    (
+        "fal-ai/motion-to-code/gsap",
+        {"video_url": URL, "image_url": URL},
+        "video_url cannot be combined with image_url",
+    ),
+    ("mureka/v8/generate/instrumental", {"instrumental_id": "id"}, "Exactly one"),
+    ("mureka/v9/generate/instrumental", {"prompt": None}, "Exactly one"),
+    ("mureka/v8/generate/song", {"prompt": None}, "prompt or lyrics is required"),
+    ("mureka/v9/generate/song", {"lyrics": "Sing", "styles": ["pop"]}, "styles"),
+    ("mureka/v9/generate/song", {"lyrics": "Sing", "prompt": "p" * 1025}, "1024"),
+    ("mureka/v8/generate/song", {"melody_id": "id"}, "melody_id"),
+    ("mureka/v9/generate/soundtrack", {"video_id": "id"}, "Exactly one"),
+    ("mureka/v8/generate/soundtrack", {"audio_start": 1000, "audio_end": 3999}, "3000"),
+    ("mureka/v8/generate/track", {"generate_end": 1}, "generate_start"),
+    (
+        "mureka/v8/generate/track",
+        {"generate_type": "Instrumental", "vocal_gender": "female"},
+        "Vocals",
+    ),
+    ("mureka/v8/song/extend", {"upload_audio_id": "id"}, "Exactly one"),
+    ("mureka/v8/song/remix", {"song_id": None}, "Exactly one"),
+    ("meta/muse-image/edit", {"aspect_ratio": "17:1"}, "1:16"),
+    ("meta/muse-image/text-to-image", {"aspect_ratio": "0:1"}, "aspect_ratio"),
+    ("fal-ai/sam-3-1/image", {"point_prompts": [{"label": 2}]}, "label"),
+    ("fal-ai/sam-3-1/video", {"box_prompts": [{"frame_index": 0}]}, "frame_index"),
+    ("sonilo/v1.1/video-to-sound-effects", {"segments": [{"start": -1}]}, "start"),
+    ("topaz/upscale/video/precision", {"grain": 0.015}, "grain"),
+    ("topaz/upscale/image/transparent", {"output_format": "jpeg"}, "output_format"),
+    ("topaz/adjust/image", {"model": "Wonder 4"}, "model"),
+    ("topaz/denoise/image", {"enable_safety_checker": None}, "enable_safety_checker"),
+    ("veed/dubbing", {"keyterms": ["one two three four five six"]}, "5 words"),
+    ("veed/dubbing/pro", {"keyterms": ["<tag>"]}, "keyterms"),
+    ("fal-ai/marigold-v2", {"image_size": {"width": 0}}, "width"),
+    ("fal-ai/moss-image", {"image_size": {"height": 14143}}, "height"),
+]
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize(("app_id", "case"), ENDPOINTS, ids=[app for app, _ in ENDPOINTS])
+def test_session_validates_migrated_endpoints_without_credentials(app_id, case, monkeypatch):
+    """Every migrated model validates offline and identifies unrecognized parameters."""
+    monkeypatch.delenv("FAL_KEY", raising=False)
+    transport = httpx.MockTransport(lambda request: pytest.fail("Validation sent a request"))
+    session = Session("fal", transport=transport)
+    assert session.validate(Job(app_id=app_id, parameters=case["parameters"])).app_id == app_id
+    parameters = {**case["parameters"], "unexpected": True}
+    with pytest.raises(JobValidationError) as error:
+        session.validate(Job(app_id=app_id, parameters=parameters))
+    assert any(issue.location == ("unexpected",) for issue in error.value.issues)
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize(("app_id", "changes", "needle"), INVALID_REQUESTS)
+def test_model_relationships_and_nested_constraints_reject_invalid_requests(
+    app_id, changes, needle
+):
+    """Both the fal model and the session reject invalid combinations and nested values."""
+    with pytest.raises(ValidationError, match=needle):
+        validate(app_id, **changes)
+    parameters = {**CASES[app_id]["parameters"], **changes}
+    with pytest.raises(JobValidationError):
+        Session("fal").validate(Job(app_id=app_id, parameters=parameters))
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -43,36 +185,6 @@ def test_registered_models_preserve_all_fields_and_defaults(app_id, case):
         assert FalProvider.model_for(alias) is type(config)
     with pytest.raises(ValidationError, match="unexpected"):
         validate(app_id, unexpected=True)
-
-
-@pytest.mark.req("SP-GEVANNI-100")
-@pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize(("app_id", "case"), ENDPOINTS, ids=[app for app, _ in ENDPOINTS])
-def test_session_and_cli_validate_all_migrated_endpoints_without_credentials(
-    tmp_path, monkeypatch, app_id, case, create_cli
-):
-    """Library and CLI validate locally and reject unrecognized options before sending."""
-    monkeypatch.delenv("FAL_KEY", raising=False)
-
-    def unexpected_request(request):
-        pytest.fail(f"Local validation sent {request.method} {request.url}")
-
-    transport = httpx.MockTransport(unexpected_request)
-    session = Session("fal", transport=transport)
-    assert session.validate(Job(app_id=app_id, parameters=case["parameters"])).app_id == app_id
-    path = tmp_path / "job.json"
-    app = create_cli(transport=transport)
-    for extra, exit_code in [({}, 0), ({"unexpected": True}, 1)]:
-        parameters = {**case["parameters"], **extra}
-        with path.open("w", encoding="utf-8") as file:
-            json.dump({"app_id": app_id, "parameters": parameters}, file, indent=2)
-        result = CliRunner().invoke(app, ["fal", "validate", "-c", str(path)])
-        assert result.exit_code == exit_code, result.output
-        if extra:
-            assert "unexpected" in result.output
-            with pytest.raises(JobValidationError) as error:
-                session.validate(Job(app_id=app_id, parameters=parameters))
-            assert any(issue.location == ("unexpected",) for issue in error.value.issues)
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -109,9 +221,9 @@ def test_requests_send_defaults_to_the_selected_endpoint_and_preserve_results(ap
             transport=httpx.MockTransport(respond),
         ) as session:
             result = await run_task(session, Job(app_id=app_id, parameters=parameters))
-        assert sent == [expected]
-        assert result.status == "completed"
-        assert result.artifacts[0].data == b"sound"
+            assert sent == [expected]
+            assert result.status == "completed"
+            assert await artifact_bytes(result.artifacts[0]) == b"sound"
         assert result.metadata["song_id"] == "song-id"
         assert result.metadata["code"] == "void main() {}"
         assert result.metadata["html"] == "<html>animation</html>"
@@ -176,143 +288,6 @@ def test_numeric_limits_accept_endpoints_and_reject_values_outside_them(app_id, 
     for value in (low - 1, high + 1):
         with pytest.raises(ValidationError, match=field):
             validate(app_id, **{field: value})
-
-
-@pytest.mark.req("SP-GEVANNI-100")
-@pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize(
-    ("app_id", "changes", "needle"),
-    [
-        ("alibaba/happy-horse/reference-to-video", {"prompt": "character2"}, "character2"),
-        ("alibaba/happy-horse/video-edit", {"prompt": "@Image1"}, "@Image1"),
-        ("alibaba/happy-horse/text-to-video", {"duration": 16}, "duration"),
-        ("alibaba/happy-horse/text-to-video", {"prompt": "x" * 2501}, "prompt"),
-        (
-            "heygen/heygen-video/reference-to-video",
-            {"reference_video_urls": [URL] * 4},
-            "reference_video_urls",
-        ),
-        ("heygen/heygen-voice", {"voice": "unknown"}, "voice"),
-        ("hyper3d/rigging", {"bone_template": "custom"}, "exactly one"),
-        ("hyper3d/rigging", {"hierarchy": [{"name": "root", "parent": -1}]}, "custom"),
-        (
-            "hyper3d/rigging",
-            {
-                "bone_template": "custom",
-                "hierarchy": [{"name": "root", "parent": -1}],
-                "skeleton_description": "Legs",
-            },
-            "exactly one",
-        ),
-        (
-            "hyper3d/rigging",
-            {
-                "bone_template": "custom",
-                "hierarchy": [{"name": "root", "parent": -1, "length": None}],
-            },
-            "length",
-        ),
-        (
-            "hyper3d/rigging",
-            {"animation_presets": ["walk", "walk"]},
-            "each value may appear only once",
-        ),
-        (
-            "hyper3d/rigging",
-            {"animation_presets": ["walk"], "animation_urls": [URL]},
-            "animation_presets cannot be combined with animation_urls",
-        ),
-        ("hyper3d/rigging", {"animation_urls": [URL], "in_place": True}, "in_place"),
-        ("meshy/relief", {"remove_base": True, "base_thickness_mm": 1}, "base_thickness_mm"),
-        ("meshy/n1/retexture", {"multiview_image_urls": [URL]}, "Exactly one"),
-        ("meshy/n1/retexture", {"image_style_url": None}, "Exactly one"),
-        ("meshy/v7/retexture", {"text_style_prompt": None}, "required"),
-        (
-            "meshy/rigging",
-            {"enable_animation": True, "animation_action_id": 697},
-            "animation_action_id",
-        ),
-        ("meshy/rigging/multi-animation", {"animation_action_ids": list(range(11))}, "10 distinct"),
-        ("meshy/rigging/multi-animation", {"animation_action_ids": [-1]}, "animation_action_ids"),
-        ("meshy/t2/image-to-3d", {"enable_animation": True}, "enable_rigging"),
-        ("meshy/t2.5/image-to-3d", {"texture_model": "meshy-n1", "enable_pbr": True}, "meshy-n1"),
-        ("meshy/t2.5/text-to-3d", {"texture_model": "meshy-n1"}, "texture_image_url"),
-        (
-            "meshy/t2/text-to-3d",
-            {"texture_prompt": "wood", "texture_image_url": URL},
-            "texture_prompt",
-        ),
-        (
-            "mirelo-ai/sfx2.0/text-to-audio",
-            {"upload_audio_bitrate_kbps": 128},
-            "requires upload_audio_format",
-        ),
-        (
-            "mirelo-ai/sfx2.0/video-to-audio",
-            {"upload_audio_format": "mp3", "upload_audio_bitrate_kbps": 100},
-            "constant bitrate",
-        ),
-        (
-            "mirelo-ai/sfx2.0/video-to-audio",
-            {"upload_audio_format": "aac", "upload_audio_bitrate_kbps": 320},
-            "at most 256",
-        ),
-        (
-            "fal-ai/motion-to-code/glsl",
-            {"prompt": ""},
-            "prompt, video_url, or image_url is required",
-        ),
-        (
-            "fal-ai/motion-to-code/gsap",
-            {"video_url": URL, "image_url": URL},
-            "video_url cannot be combined with image_url",
-        ),
-        ("mureka/v8/generate/instrumental", {"instrumental_id": "id"}, "Exactly one"),
-        ("mureka/v9/generate/instrumental", {"prompt": None}, "Exactly one"),
-        ("mureka/v8/generate/song", {"prompt": None}, "prompt or lyrics is required"),
-        ("mureka/v9/generate/song", {"lyrics": "Sing", "styles": ["pop"]}, "styles"),
-        ("mureka/v9/generate/song", {"lyrics": "Sing", "prompt": "p" * 1025}, "1024"),
-        ("mureka/v8/generate/song", {"melody_id": "id"}, "melody_id"),
-        ("mureka/v9/generate/soundtrack", {"video_id": "id"}, "Exactly one"),
-        ("mureka/v8/generate/soundtrack", {"audio_start": 1000, "audio_end": 3999}, "3000"),
-        ("mureka/v8/generate/track", {"generate_end": 1}, "generate_start"),
-        (
-            "mureka/v8/generate/track",
-            {"generate_type": "Instrumental", "vocal_gender": "female"},
-            "Vocals",
-        ),
-        ("mureka/v8/song/extend", {"upload_audio_id": "id"}, "Exactly one"),
-        ("mureka/v8/song/remix", {"song_id": None}, "Exactly one"),
-        ("meta/muse-image/edit", {"aspect_ratio": "17:1"}, "1:16"),
-        ("meta/muse-image/text-to-image", {"aspect_ratio": "0:1"}, "aspect_ratio"),
-        ("fal-ai/sam-3-1/image", {"point_prompts": [{"label": 2}]}, "label"),
-        ("fal-ai/sam-3-1/video", {"box_prompts": [{"frame_index": 0}]}, "frame_index"),
-        ("sonilo/v1.1/video-to-sound-effects", {"segments": [{"start": -1}]}, "start"),
-        ("topaz/upscale/video/precision", {"grain": 0.015}, "grain"),
-        ("topaz/upscale/image/transparent", {"output_format": "jpeg"}, "output_format"),
-        ("topaz/adjust/image", {"model": "Wonder 4"}, "model"),
-        ("topaz/denoise/image", {"enable_safety_checker": None}, "enable_safety_checker"),
-        ("veed/dubbing", {"keyterms": ["one two three four five six"]}, "5 words"),
-        ("veed/dubbing/pro", {"keyterms": ["<tag>"]}, "keyterms"),
-        ("fal-ai/marigold-v2", {"image_size": {"width": 0}}, "width"),
-        ("fal-ai/moss-image", {"image_size": {"height": 14143}}, "height"),
-    ],
-)
-def test_model_relationships_and_nested_constraints_reject_invalid_requests(
-    tmp_path, app_id, changes, needle, create_cli
-):
-    """Falx's validators reject conflicting references, invalid nested values, and formats."""
-    with pytest.raises(ValidationError, match=needle):
-        validate(app_id, **changes)
-    parameters = {**CASES[app_id]["parameters"], **changes}
-    with pytest.raises(JobValidationError):
-        Session("fal").validate(Job(app_id=app_id, parameters=parameters))
-    path = tmp_path / "invalid.json"
-    with path.open("w", encoding="utf-8") as file:
-        json.dump({"app_id": app_id, "parameters": parameters}, file, indent=2)
-    result = CliRunner().invoke(create_cli(), ["fal", "validate", "-c", str(path)])
-    assert result.exit_code == 1, result.output
-    assert needle in result.output
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -416,18 +391,18 @@ def test_nested_3d_files_and_audio_batches_are_saved_for_each_iteration(tmp_path
             results = await run_iterations(
                 session, Job(app_id=app_id, parameters=parameters, iterations=2)
             )
-        assert len(results) == 2
-        if audio:
-            assert [item["num_samples"] for item in sent] == [2, 2]
-            assert len({item["seed"] for item in sent}) == 2
-            assert [result.metadata["seed"] for result in results] == [
-                item["seed"] for item in sent
-            ]
-        else:
-            assert all("seed" not in item for item in sent)
-        for _take, result in enumerate(results, 1):
-            assert len(result.artifacts) == 2
-            contents = [b"wind-1", b"wind-2"] if audio else [b"/mesh", b"/anim"]
-            assert [artifact.data for artifact in result.artifacts] == contents
+            assert len(results) == 2
+            if audio:
+                assert [item["num_samples"] for item in sent] == [2, 2]
+                assert len({item["seed"] for item in sent}) == 2
+                assert [result.metadata["seed"] for result in results] == [
+                    item["seed"] for item in sent
+                ]
+            else:
+                assert all("seed" not in item for item in sent)
+            for _take, result in enumerate(results, 1):
+                assert len(result.artifacts) == 2
+                contents = [b"wind-1", b"wind-2"] if audio else [b"/mesh", b"/anim"]
+                assert [await artifact_bytes(artifact) for artifact in result.artifacts] == contents
 
     asyncio.run(exercise())

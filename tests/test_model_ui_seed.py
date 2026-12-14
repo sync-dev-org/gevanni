@@ -1,12 +1,13 @@
 """The REST schema marks the field each model declares as its seed with ui.seed (server)."""
 
-import copy
+from typing import ClassVar
 
 import httpx
 import pytest
+from server_fixtures import standard_app
+from test_server_jobs import ServiceProvider
 
-from gevanni.core import default_registry
-from gevanni.server import create_app
+from gevanni.core import Model, ProviderRegistry, default_registry
 
 TestClient = pytest.importorskip("fastapi.testclient").TestClient
 pytest.importorskip("python_multipart")
@@ -14,12 +15,34 @@ pytest.importorskip("python_multipart")
 PROVIDERS = list(default_registry().all())
 
 
+class _CustomSchemaModel(Model):
+    app_id = "custom"
+    seed_field: ClassVar[str | None] = "random_seed"
+
+    random_seed: int | None = None
+
+    @classmethod
+    def model_json_schema(cls, **kwargs):
+        return {
+            "type": "object",
+            "properties": {
+                "random_seed": {"type": ["integer", "null"], "ui": {"important": True}},
+            },
+        }
+
+
+class _CustomSchemaProvider(ServiceProvider):
+    name = "custom-schema"
+    models = {_CustomSchemaModel.app_id: _CustomSchemaModel}
+
+
+def no_requests(request):
+    pytest.fail("Reading a model schema must not call a provider")
+
+
 @pytest.fixture(scope="module")
 def schema_service(tmp_path_factory):
-    def no_requests(request):
-        pytest.fail("Reading a model schema must not call a provider")
-
-    app = create_app(tmp_path_factory.mktemp("store"), transport=httpx.MockTransport(no_requests))
+    app = standard_app(tmp_path_factory.mktemp("store"), transport=httpx.MockTransport(no_requests))
     with TestClient(app) as client:
         yield client
 
@@ -36,6 +59,18 @@ def seed_marks(schema):
         for name, field in schema["properties"].items()
         if isinstance(field, dict) and "seed" in field.get("ui", {})
     }
+
+
+@pytest.mark.req("SP-GEVANNI-167")
+def test_rest_marks_the_seed_in_a_registered_models_custom_schema(tmp_path):
+    """REST includes the seed mark when a registered model supplies a schema dictionary."""
+    registry = ProviderRegistry()
+    registry.register(_CustomSchemaProvider)
+    app = standard_app(tmp_path, registry=registry, transport=httpx.MockTransport(no_requests))
+    with TestClient(app) as client:
+        schema = rest_schema(client, _CustomSchemaProvider.name, _CustomSchemaModel.app_id)
+    assert seed_marks(schema) == {"random_seed"}
+    assert schema["properties"]["random_seed"]["ui"] == {"important": True, "seed": True}
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -60,8 +95,8 @@ def test_declared_seeds_are_optional_without_a_fixed_default(schema_service, pro
 def test_only_the_field_a_model_declares_as_its_seed_carries_ui_seed(schema_service, provider):
     """The declared seed field carries ui.seed true, and no other field does.
 
-    A field named seed that the model does not declare stays unmarked. The rest of the schema is
-    the model's own parameter schema, unchanged.
+    A field named seed that the model does not declare stays unmarked. The REST endpoint returns
+    the complete schema supplied by the model.
     """
     mismatches = {}
     for model in provider.models:
@@ -74,12 +109,6 @@ def test_only_the_field_a_model_declares_as_its_seed_carries_ui_seed(schema_serv
         ):
             mismatches[model] = sorted(marks)
             continue
-        unmarked = copy.deepcopy(schema)
-        for name in marks:
-            ui = unmarked["properties"][name].pop("ui")
-            del ui["seed"]
-            if ui:
-                unmarked["properties"][name]["ui"] = ui
-        if unmarked != declared.model_json_schema():
-            mismatches[model] = "schema differs beyond ui.seed"
+        if schema != declared.parameter_schema():
+            mismatches[model] = "REST schema differs from the model schema"
     assert mismatches == {}

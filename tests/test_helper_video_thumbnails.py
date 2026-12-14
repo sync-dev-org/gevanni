@@ -1,9 +1,6 @@
 """Video previews read actual frames through the public saved-file helper."""
 
-import io
-
 import pytest
-from digestore import Store
 from video_fixtures import DIRECTORY, assert_video_jpeg
 
 from gevanni.core import InputFile
@@ -17,23 +14,15 @@ def test_video_thumbnail_preserves_its_read_only_source(tmp_path, stored):
     """Local paths and stored inputs yield the quarter-duration frame without changing bytes."""
     pytest.importorskip("cv2")
     original = (DIRECTORY / "2s-h264.mp4").read_bytes()
-    if stored:
-        store = Store(tmp_path / "store")
-        saved = store.put(io.BytesIO(original))
-        source = InputFile(
-            {"digest": "sha256:" + saved.sha256, "filename": "video.mp4", "mime_type": "video/mp4"},
-            store,
-        )
-    else:
-        source = tmp_path / "video.mp4"
-        source.write_bytes(original)
-        source.chmod(0o444)
+    path = tmp_path / "video.mp4"
+    path.write_bytes(original)
+    path.chmod(0o444)
+    source = InputFile(path, "video.mp4", "video/mp4") if stored else path
     target = tmp_path / "preview.jpg"
     report = write_thumbnail(source, path=target)
     assert report.paths == (target,) and not report.warnings
     assert_video_jpeg(target.read_bytes(), (0, 255, 0))
-    assert source.read_bytes() == original
-    assert not list((tmp_path / "store/tmp").glob("lend-*"))
+    assert path.read_bytes() == original
 
 
 @pytest.mark.req("SP-GEVANNI-141")

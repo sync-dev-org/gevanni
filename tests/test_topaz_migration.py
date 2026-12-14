@@ -11,7 +11,6 @@ import pytest
 from input_schema import STORED_INPUT_SCHEMA
 from pydantic import ValidationError
 from task_support import run_task
-from typer.testing import CliRunner
 
 from gevanni.core import JobValidationError, Session, TopazConfig
 from gevanni.core.providers.topaz import TopazProvider
@@ -53,6 +52,20 @@ def range_violations():
                     yield pytest.param(
                         app_id, field, "x" * (shape["maxLength"] + 1), id=f"{app_id}-{field}-length"
                     )
+
+
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.parametrize("app_id", MODELS)
+def test_session_validates_migrated_models_offline(app_id, monkeypatch):
+    """The library validates Topaz models and rejects out-of-range inputs without a key."""
+    monkeypatch.delenv("TOPAZ_API_KEY", raising=False)
+    parameters = parameters_for(app_id)
+    session = Session(TopazProvider)
+    assert session.validate(Job(app_id=app_id, parameters=parameters)).app_id == app_id
+    field = "creativity" if MODELS[app_id]["family"] == "image" else "output_width"
+    parameters[field] = 0
+    with pytest.raises(JobValidationError):
+        session.validate(Job(app_id=app_id, parameters=parameters))
 
 
 @pytest.mark.req("SP-GEVANNI-61")
@@ -228,38 +241,6 @@ def test_express_video_preserves_model_filters_and_explicit_frame_rate(app_id, t
     )
     assert "input_width" not in payload["filters"][0]
     assert "input_height" not in payload["filters"][0]
-
-
-@pytest.mark.req("SP-GEVANNI-61")
-@pytest.mark.req("SP-GEVANNI-100")
-@pytest.mark.parametrize("app_id", MODELS)
-def test_session_and_cli_validate_migrated_models_offline(
-    app_id, tmp_path, monkeypatch, create_cli
-):
-    """Library and CLI validation accept each model and reject its invalid range without a key."""
-    monkeypatch.delenv("TOPAZ_API_KEY", raising=False)
-
-    def unexpected_request(request):
-        pytest.fail(f"Validation called the provider: {request.method} {request.url}")
-
-    parameters = parameters_for(app_id)
-    session = Session(TopazProvider)
-    assert session.validate(Job(app_id=app_id, parameters=parameters)).app_id == app_id
-    path = tmp_path / "job.json"
-    job_data = {"app_id": app_id, "parameters": parameters}
-    path.write_text(json.dumps(job_data, indent=2), encoding="utf-8")
-    app = create_cli(transport=httpx.MockTransport(unexpected_request))
-    result = CliRunner().invoke(app, ["topaz", "validate", "-c", str(path)])
-    assert result.exit_code == 0, result.output
-    assert app_id in result.output
-    field = "creativity" if MODELS[app_id]["family"] == "image" else "output_width"
-    parameters[field] = 0
-    with pytest.raises(JobValidationError):
-        session.validate(Job(app_id=app_id, parameters=parameters))
-    path.write_text(json.dumps(job_data, indent=2), encoding="utf-8")
-    result = CliRunner().invoke(app, ["topaz", "validate", "-c", str(path)])
-    assert result.exit_code != 0
-    assert field in result.output
 
 
 @pytest.mark.req("SP-GEVANNI-61")
