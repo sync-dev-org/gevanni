@@ -477,7 +477,6 @@ depends_on = [
     "gevanni.server.contracts",
     "gevanni.server.failures",
     "gevanni.server.jobs",
-    "gevanni.server.provider_operations",
     "gevanni.server.responses",
     "gevanni.server.rest",
 ]
@@ -571,6 +570,7 @@ depends_on = [
     "gevanni.server.cache",
     "gevanni.server.contracts",
     "gevanni.server.jobs",
+    "gevanni.server.provider_operations",
     "gevanni.server.rest",
     "gevanni.server.schema",
 ]
@@ -650,6 +650,7 @@ expose = [
     "^AuthorizationTarget$",
     "^Authorizer$",
     "^RestInputs$",
+    "^RestOperationError$",
     "^RestOperations$",
     "^standard_authenticate$",
     "^standard_authorize$",

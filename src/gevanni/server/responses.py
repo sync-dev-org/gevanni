@@ -84,6 +84,7 @@ def job_payload(snapshot: JobSnapshot) -> dict:
         "id": snapshot.job_id,
         "provider": snapshot.provider,
         "status": snapshot.status,
+        "accepted_at": snapshot.accepted_at,
         "status_url": status_url(snapshot.job_id),
         "job": snapshot.job or {"app_id": snapshot.app_id},
         "tasks": [_task(task, snapshot.job_id) for task in snapshot.tasks],

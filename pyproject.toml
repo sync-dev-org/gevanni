@@ -62,11 +62,9 @@ source = "vcs"
 packages = ["src/gevanni"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/webui/node_modules/", "/webui/dist/", "/webui/*.tsbuildinfo"]
 include = [
     "/src/",
     "/tests/",
-    "/webui/",
     "/scripts/",
     "/pyproject.toml",
     "/tach.toml",

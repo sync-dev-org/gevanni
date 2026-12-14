@@ -50,8 +50,8 @@ def main(
         "Cannot write the root: omit --root for ~/.gevanni or choose a writable directory. "
         "Missing server dependencies: install 'gevanni[server]'. Corporate TLS issues: "
         "see `gev --help` for OS certificates and uv --system-certs.\n"
-        "Keep this process running while using the CLI or WebUI. Ctrl-C stops the service; "
-        "provider work may continue after the service stops.",
+        "Keep this process running while clients use the API. Ctrl-C stops the service. "
+        "Provider work may continue after the service stops.",
     )
 )
 def serve(

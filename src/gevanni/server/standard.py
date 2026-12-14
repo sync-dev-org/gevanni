@@ -1,11 +1,15 @@
 """Compose the standard one-process server with its expiring disk cache."""
 
 import asyncio
+from collections.abc import AsyncIterator
 from contextlib import ExitStack, asynccontextmanager, contextmanager, suppress
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from gevanni.core import (
     InputFile,
+    InteractionReference,
     JobValidationError,
     Provider,
     ProviderRegistry,
@@ -15,8 +19,15 @@ from gevanni.core import (
 )
 from gevanni.server.app import create_app
 from gevanni.server.cache import CacheEntry, DiskCache
-from gevanni.server.contracts import AttemptEvent, ProviderConfigSource
+from gevanni.server.contracts import (
+    AttemptEvent,
+    ProviderConfigSource,
+    ProviderResult,
+    RecoveryOrigin,
+    RecoveryResult,
+)
 from gevanni.server.jobs import JobService
+from gevanni.server.provider_operations import estimate_job, upload_file
 from gevanni.server.rest import (
     ARTIFACT_PREFIX,
     ArtifactFile,
@@ -203,6 +214,55 @@ class _StandardOperations:
                 stored.mime_type,
                 artifact_filename(stored.key, stored.mime_type, stored.extension_hint),
             )
+
+    async def provider_credentials(self, *, principal: str) -> dict[str, bool]:
+        return {
+            provider.name: await self.service.credentials_configured(
+                provider.name, principal=principal
+            )
+            for provider in self.service.registry.all()
+        }
+
+    async def recover_result(
+        self,
+        provider: str,
+        reference: InteractionReference,
+        *,
+        principal: str,
+        origin: RecoveryOrigin | None,
+    ) -> RecoveryResult:
+        if origin is None or origin.record is None:
+            return await self.service.recover_result(
+                provider, reference, principal=principal, origin=origin
+            )
+        with self.prepare_inputs(origin.record, principal=principal) as inputs:
+            return await self.service.recover_result(
+                provider,
+                reference,
+                principal=principal,
+                origin=replace(origin, record=inputs.payload),
+                input_resolver=inputs.input_resolver,
+            )
+
+    async def cancel_request(
+        self, provider: str, reference: InteractionReference, *, principal: str
+    ) -> ProviderResult:
+        return await self.service.cancel_request(provider, reference, principal=principal)
+
+    async def fal_upload(
+        self, chunks: AsyncIterator[bytes], *, filename: str, mime_type: str, principal: str
+    ) -> dict[str, Any]:
+        async with await self.service.provider_session("fal", principal=principal) as session:
+            return await upload_file(session, chunks, filename=filename)
+
+    async def topaz_estimate(self, payload: dict[str, Any], *, principal: str) -> dict[str, Any]:
+        provider = next(item for item in self.service.registry.all() if item.name == "topaz")
+        with self.prepare_inputs(payload, principal=principal) as inputs:
+            return await estimate_job(self.service, provider, inputs, principal=principal)
+
+    async def topaz_credits(self, *, principal: str) -> dict[str, Any]:
+        async with await self.service.provider_session("topaz", principal=principal) as session:
+            return await session.credits()
 
 
 def create_standard_app(

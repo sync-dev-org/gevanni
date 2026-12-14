@@ -1,31 +1,30 @@
-"""Adapt HTTP file uploads and estimates to the core's provider operations."""
+"""Adapt standard server uploads and estimates to the core's provider operations."""
 
-import shutil
+from collections.abc import AsyncIterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from starlette.concurrency import run_in_threadpool
 
 from gevanni.core import Job as CoreJob
-from gevanni.core import parameter_secrets, validation_error
+from gevanni.core import Session, parameter_secrets, validation_error
 from gevanni.server.failures import ProviderConfigurationError
 from gevanni.server.rest import RestInputs
 from gevanni.server.schema import Job
 
 
-def _copy_upload(upload, path):
-    with path.open("wb") as target:
-        shutil.copyfileobj(upload.file, target)
-
-
-async def upload_file(session, upload):
+async def upload_file(
+    session: Session, chunks: AsyncIterator[bytes], *, filename: str
+) -> dict[str, str]:
     """Keep uploaded bytes only for the duration of fal's CDN transfer."""
-    filename = Path((upload.filename or "file").replace("\\", "/")).name
+    filename = Path(filename.replace("\\", "/")).name
     if filename in {"", ".", ".."}:
         filename = "file"
     with TemporaryDirectory(prefix="gevanni-upload-") as directory:
         path = Path(directory) / filename
-        await run_in_threadpool(_copy_upload, upload, path)
+        with path.open("wb") as target:
+            async for chunk in chunks:
+                await run_in_threadpool(target.write, chunk)
         return {"url": await session.upload_file(path)}
 
 

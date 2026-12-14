@@ -1,13 +1,21 @@
 import asyncio
 import json
 from contextlib import nullcontext
+from dataclasses import replace
+from threading import Event
 
 import httpx
 import pytest
-from test_server_job_service import CONFIG, MODEL, fal_response, job
+from test_server_job_service import CONFIG, MODEL, discard, fal_response, job
 from test_server_job_service import http_boundary as http_boundary
 
-from gevanni.server import JobService, create_app
+from gevanni.server import (
+    JobService,
+    JobSnapshot,
+    create_app,
+    standard_authenticate,
+    standard_authorize,
+)
 
 pytest.importorskip("fastapi")
 
@@ -27,6 +35,110 @@ def sse_data(response):
         for line in response.text.splitlines()
         if line.startswith("data: ")
     ]
+
+
+@pytest.mark.req("SP-GEVANNI-66")
+@pytest.mark.req("SP-GEVANNI-68")
+@pytest.mark.req("SP-GEVANNI-182")
+def test_standard_queued_job_keeps_its_acceptance_time(cli_service, monkeypatch):
+    """Lookup, live events and cancellation report when the queued job was accepted."""
+    from gevanni.server import jobs
+
+    provider_started = Event()
+    release_provider = Event()
+    accepted_at = "2030-01-02T03:04:05+00:00"
+    clock = "2030-01-01T03:04:05+00:00"
+    monkeypatch.setattr(jobs, "now", lambda: clock)
+
+    async def respond(request):
+        if request.method == "POST":
+            assert json.loads(request.content)["prompt"] == "Occupy the only slot"
+            provider_started.set()
+            while not release_provider.is_set():
+                await asyncio.sleep(0.01)
+        return fal_response(request)
+
+    service = cli_service(
+        max_concurrency=1, provider_config=lambda _: CONFIG, transport=httpx.MockTransport(respond)
+    )
+    route = "/api/providers/fal/jobs"
+    try:
+        service.client.post(
+            route, json=job(parameters={"prompt": "Occupy the only slot"})
+        ).raise_for_status()
+        assert provider_started.wait(timeout=5)
+        clock = accepted_at
+        response = service.client.post(route, json=job())
+        assert response.status_code == 202
+        url = response.json()["status_url"]
+        clock = "2030-01-03T03:04:05+00:00"
+
+        queued = service.client.get(url).raise_for_status().json()
+        assert queued["status"] == "queued"
+        assert queued["accepted_at"] == accepted_at
+        with service.client.stream("GET", f"{url}/events") as events:
+            assert events.status_code == 200
+            data = (
+                json.loads(line[6:]) for line in events.iter_lines() if line.startswith("data: ")
+            )
+            assert next(data) == queued
+            cancelled = service.client.post(f"{url}/cancel").raise_for_status().json()
+            assert cancelled["tasks"][0]["status"] == "not_submitted"
+            assert cancelled["accepted_at"] == accepted_at
+            assert list(data)[-1] == cancelled
+    finally:
+        release_provider.set()
+
+
+@pytest.mark.req("SP-GEVANNI-66")
+@pytest.mark.req("SP-GEVANNI-195")
+@pytest.mark.parametrize(
+    "accepted_at",
+    [pytest.param("2001-02-03T04:05:06+00:00", id="recorded"), pytest.param(None, id="legacy")],
+)
+def test_embedded_job_responses_use_the_backend_acceptance_time(accepted_at):
+    """The shared routes return the backend's recorded time or null for a legacy job."""
+
+    async def exercise():
+        read = asyncio.Event()
+        fields = {} if accepted_at is None else {"accepted_at": accepted_at}
+        snapshot = JobSnapshot("external-job", "fal", MODEL, "queued", (), **fields)
+
+        class BackendOperations:
+            async def get_job(self, job_id, *, principal):
+                assert job_id == snapshot.job_id
+                read.set()
+                return snapshot
+
+            async def cancel_job(self, job_id, *, principal):
+                nonlocal snapshot
+                assert job_id == snapshot.job_id
+                snapshot = replace(snapshot, status="cancelled")
+                return snapshot
+
+        app = create_app(
+            job_service=JobService(result_sink=discard),
+            operations=BackendOperations(),
+            authenticate=standard_authenticate,
+            authorize=standard_authorize,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://service.test"
+        ) as client:
+            url = "/api/jobs/external-job"
+            queued = (await client.get(url)).raise_for_status().json()
+            assert queued["status"] == "queued"
+            assert queued["accepted_at"] == accepted_at
+            read.clear()
+            async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+                events = group.create_task(client.get(f"{url}/events"))
+                await read.wait()
+                cancelled = (await client.post(f"{url}/cancel")).raise_for_status().json()
+            assert cancelled["status"] == "cancelled"
+            assert cancelled["accepted_at"] == accepted_at
+            assert sse_data(events.result().raise_for_status()) == [queued, cancelled]
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.req("SP-GEVANNI-74")

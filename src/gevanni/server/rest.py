@@ -1,13 +1,13 @@
 """Contracts implemented by a program that embeds the common HTTP routes."""
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from gevanni.core import InputResolver, InteractionReference, Media
-from gevanni.server.contracts import JobSnapshot
+from gevanni.server.contracts import JobSnapshot, ProviderResult, RecoveryOrigin, RecoveryResult
 
 if TYPE_CHECKING:
     from starlette.requests import Request
@@ -64,8 +64,17 @@ class ArtifactFile:
     filename: str | None = None
 
 
+class RestOperationError(Exception):
+    """Carry an upstream REST status and the object inside its ``error`` field."""
+
+    def __init__(self, status_code: int, error: dict[str, Any]) -> None:
+        super().__init__("The upstream REST operation failed")
+        self.status_code = status_code
+        self.error = error
+
+
 class RestOperations(Protocol):
-    """Storage and job admission used by the shared HTTP implementation.
+    """Storage, job admission and provider operations for the shared HTTP routes.
 
     Return a job snapshot from admission, lookup and cancellation. Lookup and
     cancellation raise KeyError for unknown jobs. Artifact lookup raises
@@ -73,10 +82,12 @@ class RestOperations(Protocol):
     by a result sink use /api/artifacts/{id} for downloads through this app.
 
     A queued job can outlive its HTTP request. Its admission implementation owns
-    any input leases until every task that could read them finishes. The input
-    context used by validation and recovery only needs to cover that operation.
-    Each implementation uses the principal to resolve access to its inputs and
-    any records it manages.
+    any input leases until every task that could read them finishes. Each
+    operation uses the principal to resolve access to its inputs and records.
+    For recovery, the operation receives the original record before input
+    resolution and owns any leases it needs until recovery finishes. When
+    forwarding an HTTP request, use RestOperationError to preserve the upstream
+    failure status and details in the shared response.
     """
 
     def prepare_inputs(
@@ -100,6 +111,31 @@ class RestOperations(Protocol):
     def open_artifact(
         self, artifact_url: str, *, principal: str
     ) -> AbstractContextManager[ArtifactFile]: ...
+
+    async def provider_credentials(self, *, principal: str) -> Mapping[str, bool]: ...
+
+    async def recover_result(
+        self,
+        provider: str,
+        reference: InteractionReference,
+        *,
+        principal: str,
+        origin: RecoveryOrigin | None,
+    ) -> RecoveryResult: ...
+
+    async def cancel_request(
+        self, provider: str, reference: InteractionReference, *, principal: str
+    ) -> ProviderResult: ...
+
+    async def fal_upload(
+        self, chunks: AsyncIterator[bytes], *, filename: str, mime_type: str, principal: str
+    ) -> dict[str, Any]: ...
+
+    async def topaz_estimate(
+        self, payload: dict[str, Any], *, principal: str
+    ) -> dict[str, Any]: ...
+
+    async def topaz_credits(self, *, principal: str) -> dict[str, Any]: ...
 
 
 def standard_authenticate(request: "Request") -> str:

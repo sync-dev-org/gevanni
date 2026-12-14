@@ -105,6 +105,7 @@ class _Job:
     client_metadata: dict[str, Any] | None
     tasks: tuple[_Task, ...]
     public_job: dict[str, Any]
+    accepted_at: str
     stop: asyncio.Event = field(default_factory=asyncio.Event)
     cancellation: asyncio.Task | None = None
 
@@ -129,6 +130,7 @@ class _Job:
             status,
             tuple(task.snapshot() for task in self.tasks),
             deepcopy(self.public_job),
+            accepted_at=self.accepted_at,
         )
 
 
@@ -233,18 +235,8 @@ class JobService:
             _Task(unit.spec, AttemptIdentity(job_id, unit.spec.number, uuid4().hex))
             for unit in units
         )
-        written = public_job(job, inputs)
         secrets = set().union(*(unit.secrets for unit in units))
-        accepted = _Job(
-            job_id,
-            provider_type,
-            job.app_id,
-            job.max_concurrency,
-            principal,
-            job.client_metadata,
-            tasks,
-            redact_value(written, secrets),
-        )
+        written = redact_value(public_job(job, inputs), secrets)
         if on_inputs_accepted is not None:
             on_inputs_accepted(
                 job_id,
@@ -257,6 +249,17 @@ class JobService:
                     for unit in units
                 },
             )
+        accepted = _Job(
+            job_id,
+            provider_type,
+            job.app_id,
+            job.max_concurrency,
+            principal,
+            job.client_metadata,
+            tasks,
+            written,
+            accepted_at=now(),
+        )
         self._jobs[job_id] = accepted
         for task, unit in zip(tasks, units, strict=True):
             task.worker = asyncio.create_task(self._run_task(accepted, task, unit))

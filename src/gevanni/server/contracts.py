@@ -169,9 +169,12 @@ class TaskSnapshot(TaskSpec):
 
 @dataclass(frozen=True)
 class JobSnapshot:
+    """Job state with an optional UTC ISO 8601 acceptance time."""
+
     job_id: str
     provider: str
     app_id: str
     status: str
     tasks: tuple[TaskSnapshot, ...]
     job: dict[str, Any] = field(default_factory=dict)
+    accepted_at: str | None = None

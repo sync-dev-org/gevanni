@@ -1,9 +1,10 @@
 # gevanni
 
 gevanni provides a Python library for calling image, video, and other generation APIs
-from Python and JSON jobs, a REST and SSE service with an expiring artifact cache, the
-`gev` CLI, and a WebUI. Each provider API has its own subcommand: `gev gemini` for the
-Gemini API, `gev vertex-ai` for Google Cloud Agent Platform (formerly Vertex AI),
+from Python and JSON jobs and a REST and SSE service with an expiring artifact cache.
+The separate `gevanni-cli` package provides the `gev` CLI, and gevanni-webui provides
+the browser interface. Provider API subcommands include `gev gemini` for the Gemini
+API, `gev vertex-ai` for Google Cloud Agent Platform (formerly Vertex AI),
 `gev topaz` for Topaz Labs image and video processing APIs, `gev fal` for fal.ai,
 and `gev litellm` for a LiteLLM proxy.
 
@@ -34,7 +35,7 @@ Requires Python 3.12 or later.
 
 ### Install from PyPI
 
-Install the `server` extra to use the WebUI and REST API.
+Install the `server` extra to run the standard REST and SSE service.
 With pip, run the following in the Python environment you intend to use:
 
 ```bash
@@ -381,11 +382,10 @@ service, then point `gev` at the backend when you want it to retain the results.
 
 ## Access from another machine on your tailnet
 
-You can use the WebUI from a browser on another machine in your tailnet.
-gevanni listens on `127.0.0.1`, and Tailscale Serve on the same host provides an HTTPS
-entry point. The WebUI, REST API, inputs, and generated files are served through that
-single entry point. For localhost access on the same host, use the startup and
-operation instructions above.
+You can access the standard server's REST API, inputs, and generated files from
+another machine on your tailnet. By default, gevanni listens on `127.0.0.1`.
+Tailscale Serve on the same host provides an HTTPS entry point for the service.
+For localhost access, use the startup and operation instructions above.
 
 Use grants in your tailnet policy to restrict access to authorized devices and
 TCP 443 on the serving host. The following example permits one device.
@@ -418,8 +418,8 @@ Grants and existing ACLs are additive: adding this narrow grant does not revoke
 broader access allowed by another rule. Test authorized access and unauthorized
 denial against the entire policy, including any allow-all rules. `deny` in `tests`
 asserts that access is denied; it is not a rule that blocks connections.
-Also verify access to the WebUI, API, and files through the same entry point from
-both authorized and unauthorized devices.
+Verify that authorized devices can reach the API and files through the HTTPS
+entry point and that unauthorized devices are denied access.
 See [how grants work](https://tailscale.com/docs/features/access-control/grants/grants-explained),
 [grant syntax](https://tailscale.com/docs/reference/syntax/grants), and
 [policy tests](https://tailscale.com/docs/reference/syntax/policy-file#tests).
@@ -432,7 +432,7 @@ tailscale serve --bg --https=443 http://127.0.0.1:8716
 tailscale serve status
 ```
 
-Open the HTTPS URL shown by `serve status` in a browser on an authorized device.
+On an authorized device, open `/docs` at the HTTPS URL shown by `serve status`.
 If you change the `gevanni serve` port, update Serve's forwarding destination as well.
 Serve with `--bg` resumes sharing after a host restart, but the gevanni process must
 be started separately.

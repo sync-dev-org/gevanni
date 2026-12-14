@@ -3,7 +3,6 @@
 import asyncio
 import re
 from collections.abc import Callable, Mapping
-from contextlib import nullcontext
 from dataclasses import asdict
 from inspect import isawaitable
 from typing import Annotated, Any
@@ -29,7 +28,6 @@ from gevanni.core import (
 from gevanni.server.contracts import AttemptIdentity, RecoveryOrigin
 from gevanni.server.failures import ProviderConfigurationError, ResultDeliveryError, error_payload
 from gevanni.server.jobs import JobService
-from gevanni.server.provider_operations import estimate_job, upload_file
 from gevanni.server.responses import (
     ACTIVE_JOBS,
     ArtifactResponse,
@@ -42,7 +40,7 @@ from gevanni.server.rest import (
     Authenticator,
     AuthorizationTarget,
     Authorizer,
-    RestInputs,
+    RestOperationError,
     RestOperations,
     artifact_filename,
     job_input_fields,
@@ -268,7 +266,6 @@ def create_app(
         selected = get_provider(provider)
         if check_inputs is not None:
             check_inputs(selected, payload)
-        return selected
 
     @app.exception_handler(JobValidationError)
     async def job_error(request: Request, error: JobValidationError):
@@ -325,6 +322,10 @@ def create_app(
             headers=error.headers,
         )
 
+    @app.exception_handler(RestOperationError)
+    async def upstream_error(request: Request, error: RestOperationError):
+        return failure(error.error, error.status_code)
+
     @app.exception_handler(Exception)
     async def internal_error(request: Request, error: Exception):
         return failure({"type": "internal_error", "message": "Server operation failed"}, 500)
@@ -332,13 +333,8 @@ def create_app(
     @app.get("/api/providers")
     async def list_providers(request: Request):
         principal = await before(request, "list_providers")
-        credentials = {}
-        for provider in job_service.registry.all():
-            credentials[provider.name] = {
-                "configured": await job_service.credentials_configured(
-                    provider.name, principal=principal
-                )
-            }
+        configured = await operations.provider_credentials(principal=principal)
+        credentials = {name: {"configured": value} for name, value in configured.items()}
         return payload_json({"providers": list(credentials), "credentials": credentials})
 
     @app.get("/api/providers/{provider}/models")
@@ -382,24 +378,26 @@ def create_app(
     async def fal_upload(request: Request, file: Annotated[UploadFile, File()]):
         principal = await before(request, "fal_upload", provider="fal")
         get_provider("fal")
-        async with await job_service.provider_session("fal", principal=principal) as session:
-            result = await upload_file(session, file)
+        result = await operations.fal_upload(
+            _upload_chunks(file),
+            filename=file.filename or "file",
+            mime_type=file.content_type or "application/octet-stream",
+            principal=principal,
+        )
         return payload_json(result, status_code=201)
 
     @app.post("/api/providers/topaz/jobs/estimate")
     async def topaz_estimate(request: Request, payload: Annotated[dict[str, Any], Body()]):
         principal = await before(request, "topaz_estimate", provider="topaz")
-        provider = await job_provider(principal, "topaz", payload)
-        with operations.prepare_inputs(payload, principal=principal) as inputs:
-            result = await estimate_job(job_service, provider, inputs, principal=principal)
+        await job_provider(principal, "topaz", payload)
+        result = await operations.topaz_estimate(payload, principal=principal)
         return payload_json(result)
 
     @app.get("/api/providers/topaz/credits")
     async def topaz_credits(request: Request):
         principal = await before(request, "topaz_credits", provider="topaz")
         get_provider("topaz")
-        async with await job_service.provider_session("topaz", principal=principal) as session:
-            result = await session.credits()
+        result = await operations.topaz_credits(principal=principal)
         return payload_json(result)
 
     @app.post("/api/providers/{provider}/jobs", status_code=202)
@@ -478,34 +476,22 @@ def create_app(
         )
         get_provider(provider)
         reference = payload.reference.configured_target(provider)
-        origin = payload.origin
-        if origin is None:
-            outcome = await job_service.recover_result(provider, reference, principal=principal)
-        else:
+        origin = None
+        if (original := payload.origin) is not None:
             await allow(
                 principal,
-                AuthorizationTarget("recover_job", provider=provider, job_id=origin.job_id),
+                AuthorizationTarget("recover_job", provider=provider, job_id=original.job_id),
             )
-            record = origin.record
-            if record is not None:
-                await allow_inputs(principal, provider, record)
-            preparation = (
-                operations.prepare_inputs(record, principal=principal)
-                if record is not None
-                else nullcontext(RestInputs({}))
+            if original.record is not None:
+                await allow_inputs(principal, provider, original.record)
+            origin = RecoveryOrigin(
+                AttemptIdentity(original.job_id, original.task_number, original.attempt_id),
+                original.record,
+                original.client_metadata,
             )
-            with preparation as inputs:
-                outcome = await job_service.recover_result(
-                    provider,
-                    reference,
-                    principal=principal,
-                    origin=RecoveryOrigin(
-                        AttemptIdentity(origin.job_id, origin.task_number, origin.attempt_id),
-                        inputs.payload if record is not None else None,
-                        origin.client_metadata,
-                    ),
-                    input_resolver=inputs.input_resolver,
-                )
+        outcome = await operations.recover_result(
+            provider, reference, principal=principal, origin=origin
+        )
         return payload_json(
             {
                 "result": asdict(outcome.result),
@@ -522,7 +508,7 @@ def create_app(
             reference=payload.reference.identification(),
         )
         get_provider(provider)
-        result = await job_service.cancel_request(
+        result = await operations.cancel_request(
             provider, payload.reference.configured_target(provider), principal=principal
         )
         return payload_json({"result": asdict(result)})
