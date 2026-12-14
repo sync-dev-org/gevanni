@@ -44,6 +44,8 @@ def _task(task: TaskSnapshot, job_id: str) -> dict:
         reference = next(
             (event["reference"] for event in reversed(events) if event["reference"]), None
         )
+    if reference is None and task.reference is not None:
+        reference = asdict(task.reference)
     cancellation = task.cancellation
     artifacts = artifact_payload(task.acknowledgement)
     for artifact in artifacts:

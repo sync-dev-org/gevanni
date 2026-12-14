@@ -158,6 +158,8 @@ class CancellationResult:
 
 @dataclass(frozen=True)
 class TaskSnapshot(TaskSpec):
+    """Task state with a recorded reference for when the result and events have none."""
+
     status: str
     events: tuple[AttemptEvent, ...] = ()
     result: ProviderResult | None = None
@@ -165,6 +167,7 @@ class TaskSnapshot(TaskSpec):
     acknowledgement: ResultAcknowledgement | None = None
     cancellation: CancellationResult | None = None
     input_files: tuple[dict[str, Any], ...] = ()
+    reference: InteractionReference | None = None
 
 
 @dataclass(frozen=True)

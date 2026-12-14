@@ -1,7 +1,7 @@
 import asyncio
 import json
 from contextlib import nullcontext
-from dataclasses import replace
+from dataclasses import asdict, replace
 from threading import Event
 
 import httpx
@@ -9,15 +9,25 @@ import pytest
 from test_server_job_service import CONFIG, MODEL, discard, fal_response, job
 from test_server_job_service import http_boundary as http_boundary
 
+from gevanni.core import InteractionReference
 from gevanni.server import (
+    AttemptEvent,
+    AttemptIdentity,
     JobService,
     JobSnapshot,
+    ProviderResult,
+    RecoveryResult,
+    TaskSnapshot,
     create_app,
     standard_authenticate,
     standard_authorize,
 )
 
-pytest.importorskip("fastapi")
+TestClient = pytest.importorskip("fastapi.testclient").TestClient
+
+RECORDED_REFERENCE = InteractionReference(
+    "recorded-request", model="gemini-2.5-flash", deployment_id="recorded-deployment"
+)
 
 
 def reference():
@@ -139,6 +149,88 @@ def test_embedded_job_responses_use_the_backend_acceptance_time(accepted_at):
             assert sse_data(events.result().raise_for_status()) == [queued, cancelled]
 
     asyncio.run(exercise())
+
+
+def recorded_job_client(*, events=(), result=None):
+    task = TaskSnapshot(
+        1, {}, None, None, "failed", events=events, result=result, reference=RECORDED_REFERENCE
+    )
+    snapshot = JobSnapshot("recorded-job", "litellm", RECORDED_REFERENCE.model, "failed", (task,))
+
+    class BackendOperations:
+        async def get_job(self, job_id, *, principal):
+            assert job_id == snapshot.job_id
+            return snapshot
+
+        async def recover_result(self, provider, reference, *, principal, origin):
+            assert provider == snapshot.provider
+            assert reference == RECORDED_REFERENCE
+            return RecoveryResult(
+                ProviderResult("completed", reference.request_id, reference, None, {})
+            )
+
+    return TestClient(
+        create_app(
+            job_service=JobService(result_sink=discard),
+            operations=BackendOperations(),
+            authenticate=standard_authenticate,
+            authorize=standard_authorize,
+        )
+    )
+
+
+@pytest.mark.req("SP-GEVANNI-186")
+@pytest.mark.req("SP-GEVANNI-195")
+def test_embedded_job_status_exposes_a_reference_from_its_record():
+    """A recorded reference is visible when the backend has no attempt events or result."""
+    with recorded_job_client() as client:
+        (task,) = client.get("/api/jobs/recorded-job").raise_for_status().json()["tasks"]
+
+    assert task["reference"] == asdict(RECORDED_REFERENCE)
+    assert task["request_id"] == RECORDED_REFERENCE.request_id
+    assert task["attempts"] == []
+    assert task["provider_result"] is None
+
+
+@pytest.mark.req("SP-GEVANNI-186")
+@pytest.mark.parametrize("has_result_reference", [True, False], ids=["result", "latest-event"])
+def test_embedded_job_status_prefers_result_and_event_references(has_result_reference):
+    """A result reference or the last event reference takes precedence over the record."""
+    identity = AttemptIdentity("recorded-job", 1, "attempt-1")
+    at = "2001-02-03T04:05:06+00:00"
+    accepted = replace(RECORDED_REFERENCE, request_id="accepted-request")
+    submitted = replace(RECORDED_REFERENCE, request_id="submitted-request")
+    events = (
+        AttemptEvent(identity, "accepted", at, "running", accepted),
+        AttemptEvent(identity, "submitted", at, "running", submitted),
+        AttemptEvent(identity, "finished", at, "failed"),
+    )
+    result_reference = (
+        replace(RECORDED_REFERENCE, request_id="result-request") if has_result_reference else None
+    )
+    result = ProviderResult("failed", None, result_reference, None, {})
+    expected = result_reference if result_reference is not None else submitted
+
+    with recorded_job_client(events=events, result=result) as client:
+        (task,) = client.get("/api/jobs/recorded-job").raise_for_status().json()["tasks"]
+
+    assert task["reference"] == asdict(expected)
+    assert task["request_id"] == expected.request_id
+
+
+@pytest.mark.req("SP-GEVANNI-176")
+def test_recovery_accepts_the_reference_from_embedded_job_status():
+    """A client can submit the recorded reference directly to the recovery route."""
+    with recorded_job_client() as client:
+        status = client.get("/api/jobs/recorded-job").raise_for_status().json()
+        (task,) = status["tasks"]
+        response = client.post(
+            f"/api/providers/{status['provider']}/recover", json={"reference": task["reference"]}
+        )
+
+    result = response.raise_for_status().json()["result"]
+    assert result["status"] == "completed"
+    assert result["reference"] == asdict(RECORDED_REFERENCE)
 
 
 @pytest.mark.req("SP-GEVANNI-74")
