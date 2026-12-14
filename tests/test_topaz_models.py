@@ -65,6 +65,15 @@ def test_bloom_rejects_ambiguous_sources_and_invalid_parameters(parameters):
         Bloom2(**parameters)
 
 
+@pytest.mark.req("SP-GEVANNI-165")
+def test_bloom_counts_an_explicit_null_source_path_as_empty():
+    """An explicit null source_path stays empty, so source_id alone is the one image source."""
+    model = Bloom2(source_path=None, source_id="source")
+    assert model.source_path is None
+    assert model.source_file is None
+    assert model.to_form_fields()["source_id"] == "source"
+
+
 @pytest.mark.req("SP-GEVANNI-61")
 @pytest.mark.req("SP-GEVANNI-187")
 @pytest.mark.parametrize("model", ["topaz/proteus", "topaz/proteus/express"])

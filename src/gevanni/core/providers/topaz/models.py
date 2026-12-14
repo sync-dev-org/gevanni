@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from os import PathLike
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal, Self, cast
 from urllib.parse import urlsplit, urlunsplit
@@ -20,7 +21,8 @@ class TopazModel(Model):
     @field_validator("source_path", mode="before", check_fields=False)
     @classmethod
     def resolve_source_path(cls, value: Any, info: ValidationInfo) -> Any:
-        if value is None or isinstance(value, dict | InputFile):
+        # Only paths are resolved. The field type rejects other values at source_path.
+        if not isinstance(value, str | PathLike):
             return value
         base_dir = (info.context or {}).get("base_dir", Path.cwd())
         return str((Path(base_dir) / Path(value)).resolve())

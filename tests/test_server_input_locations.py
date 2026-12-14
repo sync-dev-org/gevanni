@@ -369,6 +369,50 @@ def test_topaz_validates_width_for_actual_tasks_and_estimates_only_the_original(
     assert len(requests) == 1 and b"output_width=40" in requests[0].content
 
 
+@pytest.mark.req("SP-GEVANNI-65")
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("axis", [None, "values"])
+@pytest.mark.parametrize("value", [["clip.mp4"], 5])
+def test_topaz_source_of_the_wrong_type_is_a_field_error(tmp_path, axis, value):
+    """A Topaz source that is neither text nor a file is rejected at source_path, not as a 500."""
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(500)
+
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    config = TopazConfig(api_key="synthetic", base_url="https://provider.test")
+    app = standard_app(
+        tmp_path, transport=httpx.MockTransport(respond), provider_config=lambda _: config
+    )
+    with TestClient(app) as client:
+        uploaded = upload_input(client, source, "video/mp4")
+        parameters = {
+            "source_path": value if axis is None else uploaded,
+            "source_container": "mp4",
+            "source_size": 5,
+            "duration": 1,
+            "frame_count": 24,
+            "frame_rate": 24,
+            "input_width": 32,
+            "input_height": 24,
+            "output_width": 64,
+            "output_height": 48,
+        }
+        axes = [] if axis is None else [{"field": "source_path", "values": [value]}]
+        response = client.post(
+            "/api/providers/topaz/jobs/validate",
+            json=_payload("topaz/proteus", parameters, *axes),
+        )
+    assert response.status_code == 422, response.text
+    field = ["source_path"] if axis is None else ["cells", 1, "source_path"]
+    issues = response.json()["error"]["issues"]
+    assert issues and all(issue["location"][: len(field)] == field for issue in issues)
+    assert requests == []
+
+
 @pytest.mark.req("SP-GEVANNI-195")
 @pytest.mark.parametrize("suffix", ["/validate", "", "/estimate"])
 def test_denied_input_is_never_inspected(suffix):
