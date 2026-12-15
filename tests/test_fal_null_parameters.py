@@ -2,14 +2,190 @@
 
 import asyncio
 import json
+from pathlib import Path
 
 import httpx
 import pytest
 from task_support import artifact_bytes, run_task
 
-from gevanni.core import FalConfig, Session
+from gevanni.core import FalConfig, Job, JobValidationError, Session
 from gevanni.core.providers.fal import FalProvider
-from gevanni.server import Job
+
+OPENAPI_OPTIONAL_PARAMETERS = json.loads(
+    (Path(__file__).parent / "fixtures" / "fal_nullability.json").read_text(encoding="utf-8")
+)["optional_parameters"]
+IMAGE_URL = "https://input.test/image.png"
+PROMPT = {"prompt": "Draw an ocean"}
+
+
+def permits_null(schema, definitions):
+    if "$ref" in schema:
+        return permits_null(definitions[schema["$ref"].removeprefix("#/$defs/")], definitions)
+    if "anyOf" in schema:
+        return any(permits_null(member, definitions) for member in schema["anyOf"])
+    if "oneOf" in schema:
+        return sum(permits_null(member, definitions) for member in schema["oneOf"]) == 1
+    if "const" in schema:
+        return schema["const"] is None
+    if "enum" in schema:
+        return None in schema["enum"]
+    if "type" in schema:
+        kind = schema["type"]
+        return "null" in ([kind] if isinstance(kind, str) else kind)
+    return True
+
+
+def optional_field_nullability(schema):
+    definitions = schema.get("$defs", {})
+
+    def visit(node, path):
+        if "$ref" in node:
+            yield from visit(definitions[node["$ref"].removeprefix("#/$defs/")], path)
+        for keyword in ("anyOf", "oneOf"):
+            for branch in node.get(keyword, ()):
+                yield from visit(branch, path)
+        if "items" in node:
+            yield from visit(node["items"], path + "[]")
+        for name, field in node.get("properties", {}).items():
+            field_path = f"{path}.{name}" if path else name
+            if name not in node.get("required", ()):
+                yield field_path, permits_null(field, definitions)
+            yield from visit(field, field_path)
+
+    return set(visit(schema, ""))
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_openapi_nullability_record_covers_the_fal_registry():
+    """The fal OpenAPI record covers every registered model."""
+    assert FalProvider.models.keys() == OPENAPI_OPTIONAL_PARAMETERS.keys()
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("app_id", OPENAPI_OPTIONAL_PARAMETERS)
+def test_optional_parameters_advertise_fal_nullability(app_id):
+    """Optional job parameters match the public fal OpenAPI retrieved on 2026-12-15.
+
+    The 2026-12-15 API responses in #53 take precedence. Response 040 accepted
+    null for SAM image point_prompts. Responses 044–046 required Grok edit
+    image_urls, which is therefore no longer an optional parameter.
+    """
+    schema = FalProvider.model_for(app_id).parameter_schema()
+    record = OPENAPI_OPTIONAL_PARAMETERS[app_id]
+    expected = {
+        **dict.fromkeys(record["rejects_null"], False),
+        **dict.fromkeys(record["accepts_null"], True),
+    }
+    if app_id == "fal-ai/sam-3-1/image":
+        expected["point_prompts"] = True
+    if app_id == "xai/grok-imagine-image/v2.0/edit":
+        del expected["image_urls"]
+    assert optional_field_nullability(schema) == set(expected.items())
+
+
+@pytest.mark.req("SP-GEVANNI-164")
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("app_id", "parameters", "field"),
+    [
+        ("minimax/h3-image/text-to-image", PROMPT, "loras"),
+        ("hyper3d/lowpoly/image-to-3d", {"image_urls": [IMAGE_URL]}, "image_labels"),
+        ("krea/v3/edit", {**PROMPT, "image_urls": [IMAGE_URL]}, "regions"),
+        ("openai/gpt-image-2.5/flare/text-to-image", PROMPT, "image_size"),
+        ("fal-ai/bytedance/seedream/v5/lite/text-to-image", PROMPT, "image_size"),
+        ("alibaba/qwen-image-3/text-to-image", PROMPT, "image_size"),
+    ],
+)
+def test_fal_run_refuses_explicit_null_before_http(app_id, parameters, field):
+    """A null rejected by fal identifies its field before any provider request.
+
+    The 2026-12-15 fal API probe (#53 responses 028, 049, 064, 067, 070, 073)
+    returned HTTP 422 for these null parameters and succeeded on omission.
+    """
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(422, json={"detail": "The provider received an invalid job"})
+
+    async def exercise():
+        async with Session(
+            "fal",
+            config=FalConfig(api_key="test-key", base_url="https://queue.test"),
+            transport=httpx.MockTransport(respond),
+        ) as session:
+            job = Job(app_id=app_id, parameters={**parameters, field: None})
+            with pytest.raises(JobValidationError) as rejected:
+                await session.run(job)
+            assert any(issue.location[:1] == (field,) for issue in rejected.value.issues)
+
+    asyncio.run(exercise())
+    assert requests == []
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("app_id", "parameters", "field"),
+    [
+        ("blackforestlabs/flux-3/klein/text-to-image", PROMPT, "bounding_boxes"),
+        ("recraft/v4.1/flash/v2/text-to-image", PROMPT, "background_color"),
+        ("fal-ai/sam-3-1/image", {"image_url": IMAGE_URL}, "point_prompts"),
+        ("fal-ai/gemini-3.1-flash-tts", {"prompt": "Hello."}, "speakers"),
+        ("ideogram/vector/text-to-vector", PROMPT, "image_urls"),
+        (
+            "kotoba-technologies/kotoba-stt/v1/speech-to-text",
+            {"audio_url": "https://input.test/audio.wav", "language": "en"},
+            "keywords",
+        ),
+        ("kling/v4/text-to-video", PROMPT, "multi_prompt"),
+        ("mureka/v9/generate/song", {"lyrics": "Sing about the ocean."}, "styles"),
+    ],
+)
+def test_fal_payload_keeps_explicit_null_when_the_api_accepts_it(app_id, parameters, field):
+    """Explicit nulls accepted by fal remain in the request.
+
+    The 2026-12-15 fal API probe (#53 responses 031, 037, 040, 043, 052, 061, 076, 058)
+    accepted these null parameters.
+    """
+    job = Job(app_id=app_id, parameters={**parameters, field: None})
+    assert Session("fal").validate(job).app_id == app_id
+    validated = FalProvider.validate(job)
+    assert FalProvider._parameter_payload(validated)[field] is None
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize(
+    ("app_id", "parameters", "field", "value"),
+    [
+        ("bria/fibo-2/generate", PROMPT, "seed", 17),
+        ("minimax/h3-image/text-to-image", PROMPT, "loras", []),
+        ("hyper3d/lowpoly/image-to-3d", {"image_urls": [IMAGE_URL]}, "image_labels", ["F"]),
+        ("krea/v3/edit", {**PROMPT, "image_urls": [IMAGE_URL]}, "regions", []),
+        (
+            "google/gemini-omni-flash/v1.2/reference-to-video",
+            PROMPT,
+            "image_urls",
+            [IMAGE_URL],
+        ),
+    ],
+)
+def test_fal_payload_omits_unspecified_fields_and_sends_valid_values(
+    app_id, parameters, field, value
+):
+    """A field without a provider default stays absent unless the job supplies a value."""
+    omitted = FalProvider.validate(Job(app_id=app_id, parameters=parameters))
+    supplied = FalProvider.validate(Job(app_id=app_id, parameters={**parameters, field: value}))
+
+    omitted_payload = FalProvider._parameter_payload(omitted)
+    assert field not in omitted_payload
+    assert FalProvider._parameter_payload(supplied) == {**omitted_payload, field: value}
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+def test_fal_sam_omitted_points_still_send_an_empty_array():
+    """Omitting point_prompts retains the empty array previously sent to SAM."""
+    job = Job(app_id="fal-ai/sam-3-1/image", parameters={"image_url": IMAGE_URL})
+    assert FalProvider._parameter_payload(FalProvider.validate(job))["point_prompts"] == []
 
 
 def submitted_parameters(app_id, parameters):

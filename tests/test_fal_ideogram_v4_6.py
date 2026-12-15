@@ -64,7 +64,7 @@ def test_v46_registers_and_preserves_defaults(app_id: str) -> None:
     assert result.model_dump() == expected
     assert result.seed_field == "seed"
     assert config_class_for_app_id(app_id) is type(result)
-    assert validate_parameters(app_id, result.model_dump()) == result
+    assert validate_parameters(app_id, result.model_dump(exclude_unset=True)) == result
 
 
 @pytest.mark.req("SP-GEVANNI-59")

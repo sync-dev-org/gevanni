@@ -8,7 +8,7 @@ from typing import Annotated, ClassVar, Literal, Self
 from pydantic import Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import FalModel, Omittable
 
 IdeogramV4ImageSizePreset = Literal[
     "square_hd",
@@ -240,8 +240,7 @@ class IdeogramV46Config(_IdeogramV46BaseConfig):
 class IdeogramV46EditConfig(_IdeogramV46BaseConfig):
     app_id: ClassVar[str] = "ideogram/v4.6/edit"
     image_url: str = Field(..., description="Primary source image to edit.")
-    reference_image_urls: list[str] | None = Field(
-        default=None,
+    reference_image_urls: Omittable[list[str]] = Field(
         max_length=4,
         description=(
             "Up to four references plus the primary source, or three references plus the "

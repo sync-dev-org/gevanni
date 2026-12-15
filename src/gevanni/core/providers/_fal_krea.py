@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from pydantic import Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.providers._fal_models import FalModel, limit_image_size
+from gevanni.core.providers._fal_models import FalModel, Omittable, limit_image_size
 
 Krea3ImageSizePreset = Literal[
     "square_hd",
@@ -204,8 +204,7 @@ class Krea3EditConfig(Krea3Common):
         max_length=8,
         description="Reference images to edit or combine (1-8). Order sets the <image-N> tags.",
     )
-    regions: list[Krea3EditRegion] | None = Field(
-        default=None,
+    regions: Omittable[list[Krea3EditRegion]] = Field(
         max_length=24,
         description=(
             "Bounding boxes on reference images, with optional labels and editing notes. "

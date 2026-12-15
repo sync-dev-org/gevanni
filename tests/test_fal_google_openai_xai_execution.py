@@ -173,7 +173,11 @@ ENDPOINTS = [
         {"prompt": "A friendly robot", "image_urls": ["https://input.test/input.png"]},
         None,
     ),
-    ("xai/grok-imagine-image/v2.0/edit", {"prompt": "A friendly robot"}, None),
+    (
+        "xai/grok-imagine-image/v2.0/edit",
+        {"prompt": "A friendly robot", "image_urls": ["https://input.test/input.png"]},
+        None,
+    ),
     ("xai/grok-imagine-image/v2.0/text-to-image", {"prompt": "A friendly robot"}, None),
     (
         "xai/grok-imagine-video/v1.5/image-to-video",

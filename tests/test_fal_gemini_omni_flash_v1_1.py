@@ -231,9 +231,9 @@ def test_gemini_omni_flash_v1_1_reference_media_limits_match_api_schema() -> Non
             reference_video_urls=[f"https://example.com/video-{index}.mp4" for index in range(4)],
         )
     schema = GeminiOmniFlashV11ReferenceToVideoConfig.model_json_schema()
-    assert schema["properties"]["image_urls"]["anyOf"][0]["maxItems"] == 10
+    assert schema["properties"]["image_urls"]["maxItems"] == 10
     video_schema = schema["properties"]["reference_video_urls"]
-    assert video_schema["anyOf"][0]["maxItems"] == 3
+    assert video_schema["maxItems"] == 3
     assert "ten seconds" in video_schema["description"]
 
 

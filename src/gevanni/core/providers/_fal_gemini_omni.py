@@ -7,7 +7,7 @@ from typing import ClassVar, Literal
 from pydantic import Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import FalModel, Omittable
 
 GeminiOmniFlashAspectRatio = Literal["16:9", "9:16"]
 
@@ -199,14 +199,12 @@ class GeminiOmniFlashV11ReferenceToVideoConfig(FalModel):
         ),
         json_schema_extra={"ui": {"field": "textarea"}},
     )
-    image_urls: list[str] | None = Field(
-        default=None,
+    image_urls: Omittable[list[str]] = Field(
         max_length=10,
         description="URLs of reference images to incorporate into the video.",
         json_schema_extra={"ui": {"important": True}},
     )
-    reference_video_urls: list[str] | None = Field(
-        default=None,
+    reference_video_urls: Omittable[list[str]] = Field(
         max_length=3,
         description=(
             "URLs of up to three reference videos. Each video must be at most ten seconds long."
@@ -384,14 +382,12 @@ class GeminiOmniFlashV12ReferenceToVideoConfig(FalModel):
         ),
         json_schema_extra={"ui": {"field": "textarea"}},
     )
-    image_urls: list[str] | None = Field(
-        default=None,
+    image_urls: Omittable[list[str]] = Field(
         max_length=10,
         description="URLs of up to ten reference images to incorporate.",
         json_schema_extra={"ui": {"important": True}},
     )
-    reference_video_urls: list[str] | None = Field(
-        default=None,
+    reference_video_urls: Omittable[list[str]] = Field(
         max_length=3,
         description=(
             "URLs of up to three reference videos. Each video must be at most 15 seconds long."

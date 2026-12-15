@@ -239,10 +239,10 @@ def test_minimax_h3_image_accepts_optional_loras_and_adapter_defaults(app_id: st
     assert config.model_dump()["loras"] == [
         {"path": "owner/adapter", "weight_name": None, "scale": 1}
     ]
-    for loras in (None, []):
-        config = validate_parameters(app_id, {**required_parameters(app_id), "loras": loras})
-        assert config is not None
-        assert config.model_dump()["loras"] == loras
+    omitted = validate_parameters(app_id, required_parameters(app_id))
+    assert omitted.model_dump()["loras"] is None
+    empty = validate_parameters(app_id, {**required_parameters(app_id), "loras": []})
+    assert empty.model_dump()["loras"] == []
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -294,5 +294,5 @@ def test_minimax_h3_image_schema_describes_required_fields_and_limits(
         assert properties["image_urls"]["minItems"] == 1
         assert properties["image_urls"]["maxItems"] == 16
     if app_id in STANDARD_APP_IDS:
-        assert properties["loras"]["default"] is None
-        assert properties["loras"]["anyOf"][0]["maxItems"] == 4
+        assert "default" not in properties["loras"]
+        assert properties["loras"]["maxItems"] == 4

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.50.1
+
+### Bug fixes
+
+- `xai/grok-imagine-image/v2.0/edit` now requires `image_urls` with one to five
+  images. fal.ai rejects an edit without a reference image, and gevanni now
+  rejects that job during validation instead of sending it.
+- Optional fal.ai fields whose fal.ai schema does not accept `null` now reject an
+  explicit `null` during validation, with the field's location in the error.
+  Leave the field out of the job instead. This covers `loras` on MiniMax H3
+  Image, `regions` on Krea V3 Edit, `image_labels` and the animation fields on
+  Hyper3D, the reference URL fields on Gemini Omni Flash reference-to-video and
+  Ideogram V4.6 Edit, `camera_trajectory` on MiniMax H3 Max camera controls, and
+  `seed` and `resolution` on Bria Fibo 2. The standard server applies the same
+  check before it assigns an automatic seed.
+- `fal-ai/sam-3-1/image` accepts an explicit `null` for `point_prompts`, as
+  fal.ai does.
+- Jobs that leave these fields out send the same request to fal.ai as before.
+
 ## 0.50.0
 
 ### Breaking changes

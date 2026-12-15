@@ -7,7 +7,7 @@ from typing import Annotated, ClassVar, Literal, Self
 from pydantic import Field, model_validator
 
 from gevanni.core.errors import FieldRuleError, reject_repeats
-from gevanni.core.providers._fal_models import FalModel, FalParameterFields
+from gevanni.core.providers._fal_models import FalModel, FalParameterFields, Omittable
 
 
 class _LowpolyConfig(FalModel):
@@ -94,10 +94,9 @@ class Hyper3dLowpolyImageTo3dConfig(_LowpolyGenerationConfig):
         ),
         json_schema_extra={"ui": {"field": "textarea"}},
     )
-    image_labels: (
-        list[Literal["F", "FL", "FR", "B", "BL", "BR", "L", "R", "U", "D", "?"]] | None
-    ) = Field(
-        default=None,
+    image_labels: Omittable[
+        list[Literal["F", "FL", "FR", "B", "BL", "BR", "L", "R", "U", "D", "?"]]
+    ] = Field(
         max_length=5,
         description=(
             "Optional viewing direction of each image, in image_urls order: F front, FL "
@@ -225,8 +224,7 @@ class Hyper3dRiggingConfig(FalModel):
         default="fbx",
         description="Choose one output format for the rigged mesh: GLB, FBX, or USDZ.",
     )
-    animation_presets: list[str] | None = Field(
-        default=None,
+    animation_presets: Omittable[list[str]] = Field(
         max_length=10,
         description=(
             "Up to 10 distinct stock animation IDs compatible with the skeleton. Use "
@@ -253,8 +251,7 @@ class Hyper3dRiggingConfig(FalModel):
             "generation."
         ),
     )
-    animation_urls: list[Annotated[str, Field(min_length=1)]] | None = Field(
-        default=None,
+    animation_urls: Omittable[list[Annotated[str, Field(min_length=1)]]] = Field(
         max_length=10,
         description=(
             "Up to 10 FBX URLs matching this rig, each nonempty, at most 25 MiB, and containing "

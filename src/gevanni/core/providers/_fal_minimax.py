@@ -12,6 +12,7 @@ from gevanni.core.inputs import FileURLFields
 from gevanni.core.providers._fal_models import (
     FalModel,
     FalParameterFields,
+    Omittable,
     limit_image_size,
     limit_total,
 )
@@ -284,8 +285,7 @@ class MinimaxH3ImageCommon(FalModel):
 class MinimaxH3ImageLoraCommon(FalModel):
     """LoRA parameters supported by standard MiniMax H3-Image endpoints."""
 
-    loras: list[H3ImageLoraInput] | None = Field(
-        default=None,
+    loras: Omittable[list[H3ImageLoraInput]] = Field(
         max_length=4,
         description=(
             "Up to 4 LoRA adapters to apply. Requests with LoRAs bill a surcharge. "
@@ -617,8 +617,7 @@ class MinimaxH3MaxCameraControlsConfig(FalModel):
         description="URL of the image to use as the first frame.",
         json_schema_extra={"ui": {"important": True}},
     )
-    camera_trajectory: list[H3MaxCameraKeyframe] | None = Field(
-        default=None,
+    camera_trajectory: Omittable[list[H3MaxCameraKeyframe]] = Field(
         min_length=2,
         max_length=12,
         description=(

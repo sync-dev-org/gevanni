@@ -166,8 +166,6 @@ def expand(
     units = []
     destinations = set()
     for number, (values, label) in enumerate(candidates, 1):
-        if seed_field is not None and values.get(seed_field) is None:
-            values[seed_field] = next(seeds)
         child = Job.from_mapping(
             {"app_id": job.app_id, "parameters": values}, base_dir=job.base_dir
         )
@@ -182,6 +180,11 @@ def expand(
                 for issue in failures
             )
             continue
+
+        if seed_field is not None and values.get(seed_field) is None:
+            seed = {seed_field: next(seeds)}
+            parameters = parameters.model_copy(update=seed)
+            child = child.model_copy(update={"parameters": {**child.parameters, **seed}})
 
         if destination := parameters.external_destination():
             if destination in destinations:

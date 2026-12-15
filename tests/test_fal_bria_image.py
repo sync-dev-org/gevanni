@@ -130,11 +130,12 @@ def test_bria_image_defaults_follow_the_input_schema(app_id: str, expected: dict
     assert validate(app_id).model_dump(exclude={*()}) == expected
 
 
-@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-165")
 @pytest.mark.parametrize("app_id", [EDIT, GENERATE])
-def test_fibo_accepts_an_empty_seed(app_id: str) -> None:
-    """Fibo accepts an explicit null seed as an unset value."""
-    assert validate(app_id, seed=None).seed is None
+def test_fibo_rejects_explicit_null_seed(app_id: str) -> None:
+    """The 2026-12-15 fal OpenAPI allows omission and requires an integer when seed is supplied."""
+    with pytest.raises(ValidationError, match="seed"):
+        validate(app_id, seed=None)
 
 
 @pytest.mark.req("SP-GEVANNI-59")

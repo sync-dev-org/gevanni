@@ -103,10 +103,10 @@ class GrokImagineImageV20EditConfig(GrokImagineImageV20BaseConfig):
             "supported ratio of the first reference."
         ),
     )
-    image_urls: list[str] | None = Field(
-        default=None,
+    image_urls: list[str] = Field(
+        min_length=1,
         max_length=5,
-        description="List of URLs of the images to edit. A maximum of 5 images are supported.",
+        description="URLs of one to five reference images to edit.",
         json_schema_extra={"ui": {"important": True}},
     )
 

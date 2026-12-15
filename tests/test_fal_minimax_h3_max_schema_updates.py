@@ -157,11 +157,11 @@ def test_camera_rejects_unknown_preset() -> None:
         validate_parameters(CAMERA_ID, {**CAMERA_PARAMETERS, "free_camera_preset": "orbit"})
 
 
-@pytest.mark.req("SP-GEVANNI-59")
-def test_camera_accepts_null_trajectory() -> None:
-    """Camera accepts null trajectory."""
-    config = validate_parameters(CAMERA_ID, {**CAMERA_PARAMETERS, "camera_trajectory": None})
-    assert config.model_dump()["camera_trajectory"] is None
+@pytest.mark.req("SP-GEVANNI-165")
+def test_camera_rejects_explicit_null_trajectory() -> None:
+    """The 2026-12-15 fal OpenAPI requires a list when camera_trajectory is supplied."""
+    with pytest.raises(ValidationError, match="camera_trajectory"):
+        validate_parameters(CAMERA_ID, {**CAMERA_PARAMETERS, "camera_trajectory": None})
 
 
 @pytest.mark.req("SP-GEVANNI-59")

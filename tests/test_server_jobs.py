@@ -16,6 +16,14 @@ from gevanni.server import ExternalReceipt
 pytest.importorskip("fastapi")
 from server_fixtures import standard_app
 
+FIBO_JOB_PARAMETERS = {
+    "bria/fibo-2/generate": {"prompt": "A vase"},
+    "bria/fibo-2/edit": {
+        "instruction": "Make the vase blue",
+        "image_urls": ["https://input.test/vase.png"],
+    },
+}
+
 
 class ServiceModel(MatrixModel):
     poll_interval = 0
@@ -78,7 +86,8 @@ def job(**updates):
 
 @asynccontextmanager
 async def service(root, respond, provider=ServiceProvider):
-    app = standard_app(root, providers=(provider,), transport=httpx.MockTransport(respond))
+    providers = None if provider is None else (provider,)
+    app = standard_app(root, providers=providers, transport=httpx.MockTransport(respond))
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(
@@ -107,10 +116,67 @@ async def until(client, url, predicate):
             await asyncio.sleep(0.01)
 
 
-@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("route", ["/jobs/validate", "/jobs"])
+@pytest.mark.parametrize(
+    ("app_id", "uses_matrix", "locations"),
+    [
+        ("bria/fibo-2/generate", False, [["seed"]]),
+        ("bria/fibo-2/edit", False, [["seed"]]),
+        pytest.param(
+            "bria/fibo-2/generate",
+            True,
+            [["cells", 2, "seed"]],
+            marks=pytest.mark.req("SP-GEVANNI-44"),
+        ),
+    ],
+)
+def test_fibo_rest_rejects_explicit_null_seed(
+    tmp_path, monkeypatch, app_id, uses_matrix, locations, route
+):
+    """REST reports invalid seeds at their job or cell locations before any provider request.
+
+    The 2026-12-15 fal OpenAPI requires an integer when a Fibo 2 seed is supplied.
+    """
+    monkeypatch.setenv("FAL_KEY", "test-key")
+    monkeypatch.setenv("FAL_QUEUE_RUN_HOST", "queue.test")
+    calls = []
+
+    def respond(request):
+        calls.append(request)
+        return httpx.Response(200, json={"request_id": "request", "status": "COMPLETED"})
+
+    async def exercise():
+        payload = {"app_id": app_id, "parameters": {**FIBO_JOB_PARAMETERS[app_id], "seed": None}}
+        if uses_matrix:
+            payload["matrix_axes"] = {
+                "mode": "cartesian",
+                "axes": [{"field": "seed", "values": [17, None]}],
+            }
+        async with service(tmp_path, respond, provider=None) as (client, _):
+            response = await client.post(f"/api/providers/fal{route}", json=payload)
+            assert response.status_code == 422, response.text
+            error = response.json()["error"]
+            assert error["type"] == "job_validation"
+            assert [issue["location"] for issue in error["issues"]] == locations
+        assert calls == []
+
+    asyncio.run(exercise())
+
+
 @pytest.mark.req("SP-GEVANNI-43")
-def test_fibo_iterations_send_and_record_distinct_automatic_seeds(tmp_path, monkeypatch):
-    """A Fibo job without a seed sends and records a distinct seed for each of three tasks."""
+@pytest.mark.parametrize(
+    ("app_id", "written_parameters", "expected_seed"),
+    [
+        *((app, parameters, None) for app, parameters in FIBO_JOB_PARAMETERS.items()),
+        *((app, {**parameters, "seed": 17}, 17) for app, parameters in FIBO_JOB_PARAMETERS.items()),
+        ("alibaba/qwen-image-3/text-to-image", {"prompt": "A vase", "seed": None}, None),
+    ],
+)
+def test_fal_rest_iterations_send_and_record_automatic_or_written_seeds(
+    tmp_path, monkeypatch, app_id, written_parameters, expected_seed
+):
+    """REST generates seeds for missing and accepted null inputs and reuses a supplied integer."""
     monkeypatch.setenv("FAL_KEY", "test-key")
     monkeypatch.setenv("FAL_QUEUE_RUN_HOST", "queue.test")
     sent = []
@@ -118,24 +184,18 @@ def test_fibo_iterations_send_and_record_distinct_automatic_seeds(tmp_path, monk
     def respond(request):
         assert request.url.host == "queue.test"
         if request.method == "POST":
-            assert request.url.path == "/bria/fibo-2/generate"
+            assert request.url.path == f"/{app_id}"
             sent.append(json.loads(request.content))
             return httpx.Response(200, json={"request_id": str(len(sent)), "status": "COMPLETED"})
         return httpx.Response(200, json={"images": [{"url": "data:image/png,result"}]})
 
     async def exercise():
-        app = standard_app(tmp_path, transport=httpx.MockTransport(respond))
-        async with (
-            app.router.lifespan_context(app),
-            httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app), base_url="http://service.test"
-            ) as client,
-        ):
+        async with service(tmp_path, respond, provider=None) as (client, _):
             response = await client.post(
                 "/api/providers/fal/jobs",
                 json={
-                    "app_id": "bria/fibo-2/generate",
-                    "parameters": {"prompt": "A vase"},
+                    "app_id": app_id,
+                    "parameters": written_parameters,
                     "iterations": 3,
                 },
             )
@@ -150,9 +210,12 @@ def test_fibo_iterations_send_and_record_distinct_automatic_seeds(tmp_path, monk
         assert len(sent) == len(record["tasks"]) == 3
         assert all(task["status"] == "completed" for task in record["tasks"]), record
         seeds = {item["seed"] for item in sent}
-        assert len(seeds) == 3
-        assert all(0 <= seed <= 2147483647 for seed in seeds)
+        if expected_seed is None:
+            assert len(seeds) == 3
+            assert all(isinstance(seed, int) and 0 <= seed <= 2147483647 for seed in seeds)
+        else:
+            assert seeds == {expected_seed}
         assert {task["parameters"]["seed"] for task in record["tasks"]} == seeds
-        assert record["job"]["parameters"] == {"prompt": "A vase"}
+        assert record["job"]["parameters"] == written_parameters
 
     asyncio.run(exercise())

@@ -7,7 +7,7 @@ from typing import ClassVar, Literal, Self
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import FalModel, Omittable
 
 BriaFibo2AspectRatio = Literal[
     "1:1",
@@ -236,8 +236,7 @@ class BriaFibo2VglEdit(BriaFibo2Vgl):
 class BriaFibo2BaseConfig(FalModel):
     seed_field: ClassVar[str | None] = "seed"
 
-    seed: int | None = Field(
-        default=None,
+    seed: Omittable[int] = Field(
         le=2147483647,
         ge=0,
         description="Random seed for reproducibility, 0 to 2147483647.",
@@ -363,8 +362,7 @@ class BriaFibo2GenerateConfig(BriaFibo2BaseConfig):
         ),
         json_schema_extra={"ui": {"important": True}},
     )
-    resolution: Literal["1K", "2K"] | None = Field(
-        default=None,
+    resolution: Omittable[Literal["1K", "2K"]] = Field(
         description=(
             "Size of the image. 1K (the default): about one megapixel, 1024x1024 at "
             "1:1 (1408x792 at 16:9). 2K: about four megapixels, the 1K image "

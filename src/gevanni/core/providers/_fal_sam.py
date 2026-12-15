@@ -98,7 +98,8 @@ class Sam31ImageConfig(FalModel):
         description="Text prompt for segmentation.",
         json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
-    point_prompts: list[Sam31PointPrompt] = Field(
+    # The fal API accepts explicit null for point prompts on this endpoint.
+    point_prompts: list[Sam31PointPrompt] | None = Field(
         default_factory=list,
         description="List of point prompts.",
     )
@@ -257,3 +258,7 @@ class Sam31VideoRleConfig(FalModel):
 
 class Sam31ImageRleConfig(Sam31ImageConfig):
     app_id: ClassVar[str] = "fal-ai/sam-3-1/image-rle"
+    point_prompts: list[Sam31PointPrompt] = Field(
+        default_factory=list,
+        description="List of point prompts.",
+    )

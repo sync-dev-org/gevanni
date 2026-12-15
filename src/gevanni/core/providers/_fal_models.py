@@ -3,10 +3,17 @@
 import math
 import re
 from pathlib import Path
-from typing import Any, ClassVar, Literal, Self
+from typing import Annotated, Any, ClassVar, Literal, Self, TypeVar
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    GetPydanticSchema,
+    ValidationInfo,
+    model_validator,
+)
 
 from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import FileURLFields, is_file_url_field
@@ -14,6 +21,15 @@ from gevanni.core.models import _PARAMETER_CONFIG, Model, map_input_strings
 
 ImageSizePreset = Literal[
     "square_hd", "square", "portrait_4_3", "portrait_16_9", "landscape_4_3", "landscape_16_9"
+]
+
+T = TypeVar("T")
+# Omission retains the Python default used by payload serialization. Explicit
+# inputs use the inner schema, so Pydantic reports its normal field type error.
+Omittable = Annotated[
+    T | None,
+    GetPydanticSchema(lambda source, handler: handler(source)["schema"]),
+    Field(default_factory=lambda: None),
 ]
 
 
