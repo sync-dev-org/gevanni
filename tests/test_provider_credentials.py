@@ -109,8 +109,9 @@ def test_litellm_credentials_need_both_a_key_and_an_endpoint(
 
 
 @pytest.mark.req("SP-GEVANNI-137")
-def test_provider_credentials_use_only_the_supplied_registry(isolated_credentials):
-    """A supplied registry returns its own providers, including the port's unconfigured default."""
+def test_provider_credentials_report_configuration_for_each_declared_provider(monkeypatch):
+    """The credential report uses each declaration, including the port's unconfigured default."""
+    from gevanni.core import registry
 
     class LocalProvider(core.Provider):
         name = "local"
@@ -123,11 +124,12 @@ def test_provider_credentials_use_only_the_supplied_registry(isolated_credential
         def credentials_configured(cls):
             return True
 
-    registry = core.ProviderRegistry()
-    assert core.provider_credentials(registry) == {}
-    registry.register(ConfiguredProvider)
-    registry.register(LocalProvider)
-    assert core.provider_credentials(registry) == {"configured": True, "local": False}
+    monkeypatch.setattr(
+        registry,
+        "_STANDARD_PROVIDERS",
+        registry._ProviderRegistry((ConfiguredProvider, LocalProvider)),
+    )
+    assert core.provider_credentials() == {"configured": True, "local": False}
 
 
 @pytest.mark.req("SP-GEVANNI-137")

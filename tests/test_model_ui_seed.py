@@ -7,7 +7,7 @@ import pytest
 from server_fixtures import standard_app
 from test_server_jobs import ServiceProvider
 
-from gevanni.core import Model, ProviderRegistry, default_registry
+from gevanni.core import Model, default_registry
 
 TestClient = pytest.importorskip("fastapi.testclient").TestClient
 pytest.importorskip("python_multipart")
@@ -64,9 +64,9 @@ def seed_marks(schema):
 @pytest.mark.req("SP-GEVANNI-167")
 def test_rest_marks_the_seed_in_a_registered_models_custom_schema(tmp_path):
     """REST includes the seed mark when a registered model supplies a schema dictionary."""
-    registry = ProviderRegistry()
-    registry.register(_CustomSchemaProvider)
-    app = standard_app(tmp_path, registry=registry, transport=httpx.MockTransport(no_requests))
+    app = standard_app(
+        tmp_path, providers=(_CustomSchemaProvider,), transport=httpx.MockTransport(no_requests)
+    )
     with TestClient(app) as client:
         schema = rest_schema(client, _CustomSchemaProvider.name, _CustomSchemaModel.app_id)
     assert seed_marks(schema) == {"random_seed"}

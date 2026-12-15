@@ -17,7 +17,6 @@ from gevanni.core import (
     Media,
     Model,
     Provider,
-    ProviderRegistry,
     Session,
     default_registry,
 )
@@ -181,7 +180,7 @@ def test_custom_provider_error_details_are_preserved(monkeypatch, explicit):
 
 
 @pytest.fixture
-def stamp_registry():
+def stamp_providers():
     """Supply a registered provider with a distinct model and media response."""
 
     class Stamp(Model):
@@ -213,15 +212,13 @@ def stamp_registry():
         async def cancel(self, request_id):
             raise AssertionError("Cancellation is not used in this test")
 
-    registry = default_registry()
-    registry.register(StampProvider)
-    return registry
+    return (*default_registry().all(), StampProvider)
 
 
 @pytest.mark.req("SP-GEVANNI-25")
 @pytest.mark.req("SP-GEVANNI-26")
 def test_added_provider_uses_common_validation_runner_and_storage(
-    write_job, raw_response, monkeypatch, create_cli, stamp_registry
+    write_job, raw_response, monkeypatch, create_cli, stamp_providers
 ):
     """A new provider with different parameters runs beside Gemini through the common commands."""
     requests = []
@@ -240,7 +237,7 @@ def test_added_provider_uses_common_validation_runner_and_storage(
             return httpx.Response(200, content=b"stamp image")
         return httpx.Response(200, json=raw_response("image_create"))
 
-    app = create_cli(registry=stamp_registry, transport=httpx.MockTransport(respond))
+    app = create_cli(providers=stamp_providers, transport=httpx.MockTransport(respond))
     runner = CliRunner()
     gemini_path = write_job()
     gemini_result = runner.invoke(app, ["gemini", "run", "-c", str(gemini_path)])
@@ -276,8 +273,6 @@ def test_one_provider_registration_adds_cli_generation_recovery_and_cache(
     class PausedProvider(ExampleProvider):
         status_map = {**ExampleProvider.status_map, "attention": "requires_action"}
 
-    registry = ProviderRegistry()
-    registry.register(PausedProvider)
     requests = []
 
     async def respond(request):
@@ -308,7 +303,7 @@ def test_one_provider_registration_adds_cli_generation_recovery_and_cache(
 
     transport = httpx.MockTransport(respond)
     cache_dir = tmp_path / "cache"
-    app = create_cli(registry=registry, transport=transport, cache_dir=cache_dir)
+    app = create_cli(providers=(PausedProvider,), transport=transport, cache_dir=cache_dir)
     path = tmp_path / "job.json"
     path.write_text(
         json.dumps({"app_id": "example-image", "parameters": {"prompt": "Draw"}}), encoding="utf-8"
@@ -356,9 +351,7 @@ def test_provider_cli_hook_is_not_executed_by_service_client(create_cli, write_j
         def configure_cli(cls, commands, *, transport):
             raise AssertionError("CLI executed the provider's direct runtime hook")
 
-    registry = ProviderRegistry()
-    registry.register(LegacyProvider)
-    app = create_cli(registry=registry)
+    app = create_cli(providers=(LegacyProvider,))
     path = write_job("example-image", {"prompt": "Draw"})
     result = CliRunner().invoke(app, ["example", "validate", "-c", str(path)])
     assert result.exit_code == 0, result.output

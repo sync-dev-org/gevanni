@@ -11,6 +11,28 @@ import httpx
 import pytest
 
 
+def use_job_providers(monkeypatch, *providers):
+    """Substitute provider declarations at the server's job execution boundary."""
+    from gevanni.server import jobs
+
+    catalog = SimpleNamespace(all=lambda: providers)
+
+    def lookup():
+        return catalog
+
+    monkeypatch.setattr(jobs, "default_registry", lookup)
+    return lookup
+
+
+def use_rest_providers(monkeypatch, *providers):
+    """Use the same test declarations in job execution and the REST routes."""
+    from gevanni.server import app, standard
+
+    lookup = use_job_providers(monkeypatch, *providers)
+    monkeypatch.setattr(app, "default_registry", lookup)
+    monkeypatch.setattr(standard, "default_registry", lookup)
+
+
 def upload_input(client, path, mime_type="application/octet-stream"):
     """Send a test file to the standard service and use its execution descriptor."""
     response = client.post(
@@ -20,11 +42,14 @@ def upload_input(client, path, mime_type="application/octet-stream"):
     return response.json()["input"]
 
 
-def standard_app(root, *, transport=None, **options):
+def standard_app(root, *, providers=None, transport=None, **options):
     """Use the normal server wiring and optionally replace outgoing provider HTTP."""
     from gevanni.server import create_standard_app
 
-    app = create_standard_app(root, **options)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        if providers is not None:
+            use_rest_providers(monkeypatch, *providers)
+        app = create_standard_app(root, **options)
     if transport is None:
         return app
     lifespan = app.router.lifespan_context
@@ -53,8 +78,8 @@ def cli_service(tmp_path):
 
     with ExitStack() as stack:
 
-        def start(*, root=None, registry=None, transport=None, **options):
-            app = standard_app(root or tmp_path, registry=registry, transport=transport, **options)
+        def start(*, root=None, transport=None, **options):
+            app = standard_app(root or tmp_path, transport=transport, **options)
             sock = stack.enter_context(socket.socket())
             sock.bind(("127.0.0.1", 0))
             server = uvicorn.Server(

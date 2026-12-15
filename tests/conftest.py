@@ -23,18 +23,16 @@ def topaz_express_job():
 
 
 @pytest.fixture
-def registered_topaz_registry():
-    """Expose the Topaz models under a name absent from the default registry."""
-    from gevanni.core import ProviderRegistry, default_registry
+def renamed_topaz_provider():
+    """Provide the Topaz declarations under a separate name for test scenarios."""
+    from gevanni.core import default_registry
 
     topaz = next(provider for provider in default_registry().all() if provider.name == "topaz")
 
     class RegisteredProvider(topaz):
         name = "registered-video"
 
-    registry = ProviderRegistry()
-    registry.register(RegisteredProvider)
-    return registry
+    return RegisteredProvider
 
 
 @pytest.fixture(params=["builtin", "overridden"])

@@ -3,7 +3,7 @@ import httpx
 import pytest
 from server_fixtures import standard_app
 
-from gevanni.core import ProviderRegistry, default_registry
+from gevanni.core import default_registry
 
 TestClient = pytest.importorskip("fastapi.testclient").TestClient
 
@@ -100,15 +100,14 @@ def test_provider_list_reflects_adc_file_creation_and_removal(
 
 
 @pytest.mark.req("SP-GEVANNI-137")
-def test_provider_list_uses_its_configured_registry(tmp_path, monkeypatch):
-    """The credential keys match the app's provider list and retain its registration order."""
+def test_provider_list_uses_the_server_provider_declarations(tmp_path, monkeypatch):
+    """The credential keys match the app's provider list and retain declaration order."""
     providers = {p.name: p for p in default_registry().all()}
-    registry = ProviderRegistry()
-    registry.register(providers["openai"])
-    registry.register(providers["gemini"])
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic-openai-key")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    with TestClient(standard_app(tmp_path, registry=registry)) as client:
+    with TestClient(
+        standard_app(tmp_path, providers=(providers["openai"], providers["gemini"]))
+    ) as client:
         response = client.get("/api/providers")
     assert response.status_code == 200
     assert response.json() == {

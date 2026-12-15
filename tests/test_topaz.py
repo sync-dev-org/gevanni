@@ -682,14 +682,14 @@ EXTERNAL_DESTINATIONS = {
 @pytest.mark.req("SP-GEVANNI-200")
 @pytest.mark.parametrize("source_kind", ["dict", "mapping", "validated"])
 def test_topaz_observer_receives_independent_job_copies_without_signed_urls(
-    registered_topaz_registry, source_kind
+    renamed_topaz_provider, source_kind
 ):
     """Observers receive the retained role information and cannot modify execution values."""
     from collections import UserDict
 
     from gevanni.core import Job as CoreJob
 
-    (registered,) = registered_topaz_registry.all()
+    registered = renamed_topaz_provider
     signed = "https://storage.test/input?signature=input"
     source = {"presigned_url": signed}
     identity = {"role_arn": "arn:example", "external_id": "a", "duration": 60}

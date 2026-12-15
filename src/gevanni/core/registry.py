@@ -1,6 +1,7 @@
-"""Provider registration without changes to existing provider implementations."""
+"""Standard provider declarations and credential configuration."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from gevanni.core.providers.base import Provider
@@ -12,28 +13,29 @@ from gevanni.core.providers.topaz import TopazProvider
 from gevanni.core.providers.vertex_ai import VertexAIProvider
 
 
-class ProviderRegistry:
-    def __init__(self) -> None:
-        self._providers: dict[str, type[Provider]] = {}
-
-    def register(self, provider: type[Provider]) -> None:
-        if provider.name in self._providers:
-            raise ValueError(f"Provider already registered: {provider.name}")
-        self._providers[provider.name] = provider
+@dataclass(frozen=True)
+class _ProviderRegistry:
+    _providers: tuple[type[Provider], ...]
 
     def all(self) -> tuple[type[Provider], ...]:
-        return tuple(self._providers.values())
+        return self._providers
 
 
-def default_registry() -> ProviderRegistry:
-    registry = ProviderRegistry()
-    registry.register(GeminiProvider)
-    registry.register(VertexAIProvider)
-    registry.register(TopazProvider)
-    registry.register(FalProvider)
-    registry.register(OpenAIProvider)
-    registry.register(LiteLLMProvider)
-    return registry
+_STANDARD_PROVIDERS = _ProviderRegistry(
+    (
+        GeminiProvider,
+        VertexAIProvider,
+        TopazProvider,
+        FalProvider,
+        OpenAIProvider,
+        LiteLLMProvider,
+    )
+)
+
+
+def default_registry() -> _ProviderRegistry:
+    """Return the catalog of standard provider declarations."""
+    return _STANDARD_PROVIDERS
 
 
 def provider_type(provider: str | type[Provider]) -> type[Provider]:
@@ -58,12 +60,10 @@ def credentials_configured(provider: str | type[Provider], config: Any = None) -
     return selected.credentials_configured(config)
 
 
-def provider_credentials(
-    registry: ProviderRegistry | None = None, *, configs: Mapping[str, Any] | None = None
-) -> dict[str, bool]:
+def provider_credentials(*, configs: Mapping[str, Any] | None = None) -> dict[str, bool]:
     """Report local credential availability per provider without connecting."""
     supplied = configs if configs is not None else {}
     return {
         provider.name: credentials_configured(provider, supplied.get(provider.name))
-        for provider in (registry if registry is not None else default_registry()).all()
+        for provider in default_registry().all()
     }

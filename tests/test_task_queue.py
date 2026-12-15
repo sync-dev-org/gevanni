@@ -10,7 +10,7 @@ from provider_example import ExampleModel
 from server_fixtures import standard_app
 from test_provider_declarations import ExampleProvider
 
-from gevanni.core import InteractionReference, ProviderRegistry
+from gevanni.core import InteractionReference
 
 
 class TaskModel(ExampleModel):
@@ -55,11 +55,9 @@ def response(number=1, *, count=2, duplicate=False, reference=False):
 
 @asynccontextmanager
 async def service(root, respond, *, cache_dir=None, limit=8, provider=TaskProvider):
-    registry = ProviderRegistry()
-    registry.register(provider)
     app = standard_app(
         root,
-        registry=registry,
+        providers=(provider,),
         transport=httpx.MockTransport(respond),
         cache_dir=cache_dir,
         max_concurrency=limit,

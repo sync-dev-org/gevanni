@@ -366,13 +366,12 @@ def _default_record_model(record: Mapping[str, Any]) -> type[Model]:
 
 
 def _record_for_destination(
-    record: Mapping[str, Any], target: Literal["record", "image"], model: type[Model] | None
+    record: Mapping[str, Any], target: Literal["record", "image"]
 ) -> dict[str, Any]:
     written = dict(record)
     parameters = written.get("parameters")
     if isinstance(parameters, Mapping | Model):
-        if model is None:
-            model = _default_record_model(written)
+        model = _default_record_model(written)
         written["parameters"] = model.parameters_for_writeback(parameters, target=target)
     return written
 
@@ -382,7 +381,6 @@ def build_result_record(
     result: Result,
     *,
     provider: str,
-    model: type[Model] | None = None,
     submitted_at: str | None = None,
     completed_at: str | None = None,
     input_files: Iterable[Mapping[str, Any]] | None = None,
@@ -394,7 +392,6 @@ def build_result_record(
     local inputs are hashed relative to ``job.base_dir``; borrowed files use
     their permanent filename, MIME and digest. Explicit timestamps override result
     metadata. Fields declared for omission are left out of the written record.
-    Pass the selected `model` when the provider uses a caller-supplied registry.
     The returned record and its seed are independent of the caller's objects.
     """
     if input_files is None:
@@ -426,24 +423,21 @@ def build_result_record(
             "model": job.app_id,
         },
     }
-    return _record_for_destination(record, "record", model)
+    return _record_for_destination(record, "record")
 
 
-def write_result_json(
-    record: Mapping[str, Any], *, path: Path, model: type[Model] | None = None
-) -> HelperReport:
+def write_result_json(record: Mapping[str, Any], *, path: Path) -> HelperReport:
     """Write one generation's supplied record to a caller-selected JSON file.
 
     Input spelling and descriptors are retained. This operation does not append
     other generations or discover any destination from the record.
-    Pass the selected `model` when the provider uses a caller-supplied registry.
     """
     return _write(
         path,
         "result JSON",
         lambda: (
             json.dumps(
-                _record_for_destination(record, "record", model),
+                _record_for_destination(record, "record"),
                 ensure_ascii=False,
                 allow_nan=False,
                 indent=2,
@@ -453,20 +447,15 @@ def write_result_json(
     )
 
 
-def embed_result_metadata(
-    data: bytes, record: Mapping[str, Any], *, model: type[Model] | None = None
-) -> EmbeddingReport:
+def embed_result_metadata(data: bytes, record: Mapping[str, Any]) -> EmbeddingReport:
     """Return PNG/JPEG bytes containing one task's record, without filesystem writes.
 
     PNG uses iTXt keyword ``gevanni``; JPEG uses ASCII JSON in Exif UserComment.
     The record carries ``schema: gevanni.result`` and ``schema_version: 4``.
     Compressed image data stays unchanged. On failure, return the original bytes
-    and a safe warning with no file path. Pass the selected `model` when the
-    provider uses a caller-supplied registry.
+    and a safe warning with no file path.
     """
     try:
-        return EmbeddingReport(
-            embed_metadata(data, _record_for_destination(record, "image", model))
-        )
+        return EmbeddingReport(embed_metadata(data, _record_for_destination(record, "image")))
     except Exception as error:
         return EmbeddingReport(data, (_warning(error, "image metadata"),))

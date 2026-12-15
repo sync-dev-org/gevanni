@@ -2,7 +2,7 @@
 
 import asyncio
 
-from gevanni.core import Job, ProviderRegistry
+from gevanni.core import Job
 from gevanni.server import JobService
 
 
@@ -11,9 +11,7 @@ async def reject_delivery(_):
 
 
 async def run_iterations(session, job, **options):
-    registry = ProviderRegistry()
-    registry.register(session.provider_type)
-    service = JobService(result_sink=reject_delivery, registry=registry)
+    service = JobService(result_sink=reject_delivery)
     tasks = service.validate_job(session.provider_type.name, job)
     slots = asyncio.Semaphore(job.max_concurrency)
     seed_field = session.provider_type.model_for(job.app_id).seed_field

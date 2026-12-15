@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.50.0
+
+### Breaking changes
+
+- gevanni no longer lets applications register their own providers or models.
+  `ProviderRegistry` is no longer exported from `gevanni.core`, and the object
+  returned by `default_registry()` no longer has `register`. Remove the
+  `registry` argument from calls to `provider_credentials`, `JobService`, and
+  `create_standard_app`, and stop reading
+  `JobService.registry`. `default_registry().all()` still lists the standard
+  providers, and `provider_credentials(configs=...)` still reports their
+  credential availability.
+- `build_result_record`, `write_result_json`, and `embed_result_metadata` no
+  longer take `model=`. They select the standard model from the record's model
+  ID and provider name.
+
 ## 0.49.1
 
 ### Bug fixes

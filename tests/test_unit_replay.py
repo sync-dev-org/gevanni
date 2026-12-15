@@ -4,6 +4,7 @@ import asyncio
 
 import httpx
 import pytest
+from server_fixtures import use_job_providers
 from task_support import reject_delivery
 from test_topaz import video_parameters
 
@@ -73,7 +74,7 @@ def test_topaz_result_record_preserves_omitted_and_explicit_video_options(
     tmp_path, monkeypatch, options
 ):
     """A saved record validates for a new job with the same explicit Topaz options."""
-    from gevanni.core import InputFile, ProviderRegistry, TopazConfig, default_registry
+    from gevanni.core import InputFile, TopazConfig, default_registry
     from gevanni.server import ResultAcknowledgement
 
     source = tmp_path / "video.mp4"
@@ -87,8 +88,7 @@ def test_topaz_result_record_preserves_omitted_and_explicit_video_options(
     class Topaz(topaz):
         models = {model: FastVideo}
 
-    registry = ProviderRegistry()
-    registry.register(Topaz)
+    use_job_providers(monkeypatch, Topaz)
 
     async def respond(_, request):
         assert request.url.host == "provider.test"
@@ -126,7 +126,6 @@ def test_topaz_result_record_preserves_omitted_and_explicit_video_options(
             return ResultAcknowledgement()
 
         service = JobService(
-            registry=registry,
             result_sink=save,
             provider_config=lambda _: TopazConfig(
                 api_key="fake-key", base_url="https://provider.test"

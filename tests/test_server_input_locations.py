@@ -5,14 +5,13 @@ import json
 import httpx
 import pytest
 from pydantic import Field, HttpUrl, Json, field_serializer, model_validator
-from server_fixtures import standard_app, upload_input
+from server_fixtures import standard_app, upload_input, use_rest_providers
 from test_server_job_service import UPLOAD_CONFIG, upload_token
 
 from gevanni.core import (
     InputFile,
     LocalFile,
     Model,
-    ProviderRegistry,
     TopazConfig,
     default_registry,
 )
@@ -82,7 +81,7 @@ def inputs(tmp_path, monkeypatch):
     return source
 
 
-def _upload_app(tmp_path, inputs, registry, sent):
+def _upload_app(tmp_path, inputs, providers, sent):
     def respond(request):
         if request.url.path.endswith("/storage/auth/token"):
             return upload_token()
@@ -96,7 +95,7 @@ def _upload_app(tmp_path, inputs, registry, sent):
 
     return standard_app(
         tmp_path,
-        registry=registry,
+        providers=providers,
         transport=httpx.MockTransport(respond),
         provider_config=lambda _: UPLOAD_CONFIG,
     )
@@ -122,13 +121,10 @@ def _accept(client, job):
 @pytest.mark.parametrize("reverse", [False, True])
 def test_standard_jobs_use_the_selected_providers_input_declaration(tmp_path, inputs, reverse):
     """A shared model ID accepts HTTPS only on the route declaring URL or upload."""
-    registry = ProviderRegistry()
-    providers = (RemoteProvider, LocalProvider)
-    for provider in reversed(providers) if reverse else providers:
-        registry.register(provider)
+    providers = (LocalProvider, RemoteProvider) if reverse else (RemoteProvider, LocalProvider)
     sent = []
 
-    app = _upload_app(tmp_path, inputs, registry, sent)
+    app = _upload_app(tmp_path, inputs, providers, sent)
     with TestClient(app) as client:
         uploaded = upload_input(client, inputs)
         prompt = str(inputs)
@@ -185,10 +181,8 @@ def test_standard_jobs_use_the_selected_providers_input_declaration(tmp_path, in
 @pytest.mark.parametrize("matrix", [False, True])
 def test_uploaded_file_keys_are_independent_of_job_metadata(tmp_path, inputs, matrix):
     """A catalog entry named client_metadata sends the same uploaded file as any other key."""
-    registry = ProviderRegistry()
-    registry.register(RemoteProvider)
     sent = []
-    with TestClient(_upload_app(tmp_path, inputs, registry, sent)) as client:
+    with TestClient(_upload_app(tmp_path, inputs, (RemoteProvider,), sent)) as client:
         uploaded = upload_input(client, inputs)
         for key in ("sample", "client_metadata"):
             catalog = {key: uploaded}
@@ -206,18 +200,15 @@ def test_uploaded_file_keys_are_independent_of_job_metadata(tmp_path, inputs, ma
 
 
 @pytest.fixture
-def catalog_operations(tmp_path):
+def catalog_operations(tmp_path, monkeypatch):
     from gevanni.server import JobService
     from gevanni.server.cache import DiskCache
     from gevanni.server.standard import _StandardOperations
 
-    registry = ProviderRegistry()
-    registry.register(RemoteProvider)
+    use_rest_providers(monkeypatch, RemoteProvider)
     cache = DiskCache(tmp_path / "cache", max_bytes=10000, artifact_url=str)
     operations = _StandardOperations(tmp_path, cache)
-    operations.service = JobService(
-        result_sink=cache, registry=registry, on_attempt=operations.attempt
-    )
+    operations.service = JobService(result_sink=cache, on_attempt=operations.attempt)
     return operations
 
 
@@ -278,8 +269,6 @@ def test_preparing_uploads_preserves_the_metadata_object(catalog_operations):
 @pytest.mark.parametrize("suffix", ["/validate", ""])
 def test_rejected_references_name_each_original_or_matrix_location(tmp_path, inputs, suffix):
     """Direct files and unsupported URIs get upload guidance even when every task replaces them."""
-    registry = ProviderRegistry()
-    registry.register(RemoteProvider)
     sent = []
 
     def respond(request):
@@ -288,7 +277,7 @@ def test_rejected_references_name_each_original_or_matrix_location(tmp_path, inp
 
     app = standard_app(
         tmp_path,
-        registry=registry,
+        providers=(RemoteProvider,),
         transport=httpx.MockTransport(respond),
         provider_config=lambda _: UPLOAD_CONFIG,
     )
@@ -479,11 +468,9 @@ def test_standard_jobs_locate_declared_files_before_resolution(
         calls.append(request)
         return httpx.Response(400)
 
-    registry = ProviderRegistry()
-    registry.register(Example)
     app = standard_app(
         tmp_path,
-        registry=registry,
+        providers=(Example,),
         transport=httpx.MockTransport(respond),
         provider_config=lambda _: UPLOAD_CONFIG,
     )
@@ -522,11 +509,9 @@ def test_unaddressable_input_is_a_server_error_before_validation_or_submission(t
         name = "example"
         models = {Encoded.app_id: Encoded}
 
-    registry = ProviderRegistry()
-    registry.register(Example)
     job = _payload("encoded", {"image": "cover.png", "packed": '"photo.png"'})
     with TestClient(
-        standard_app(tmp_path, registry=registry), raise_server_exceptions=False
+        standard_app(tmp_path, providers=(Example,)), raise_server_exceptions=False
     ) as client:
         for suffix in ("/validate", ""):
             response = client.post("/api/providers/example/jobs" + suffix, json=job)

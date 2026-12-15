@@ -55,7 +55,7 @@ def test_topaz_attempt_can_be_recovered_and_cancelled_with_its_reference(
         return httpx.Response(200, json={"status": "complete"})
 
     async def exercise():
-        app = standard_app(tmp_path, registry=registry, transport=httpx.MockTransport(respond))
+        app = standard_app(tmp_path, transport=httpx.MockTransport(respond))
         async with (
             app.router.lifespan_context(app),
             httpx.AsyncClient(

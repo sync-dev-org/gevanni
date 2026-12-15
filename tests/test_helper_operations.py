@@ -8,10 +8,21 @@ import os
 import subprocess
 import sys
 from importlib.metadata import version
+from types import SimpleNamespace
 
 import pytest
 
 from gevanni.core import InputFile, InteractionReference, Job, Result
+
+
+@pytest.fixture
+def helper_topaz_provider(monkeypatch, renamed_topaz_provider):
+    """Make the helper resolve the test provider from the record's identifiers."""
+    from gevanni import helper
+
+    catalog = SimpleNamespace(all=lambda: (renamed_topaz_provider,))
+    monkeypatch.setattr(helper, "default_registry", lambda: catalog)
+    return renamed_topaz_provider
 
 
 def image_bytes(format="PNG", color=(10, 70, 120)):
@@ -117,20 +128,18 @@ def test_record_retains_task_inputs_and_accepts_recorded_hashes_without_reading_
 
 @pytest.mark.req("SP-GEVANNI-56")
 @pytest.mark.req("SP-GEVANNI-200")
-def test_write_result_json_uses_the_registered_model(tmp_path, registered_topaz_registry):
-    """JSON omits the registered model's signed URL without changing the supplied record."""
+def test_write_result_json_uses_the_model_named_in_the_record(tmp_path, helper_topaz_provider):
+    """JSON omits the model's signed URL without changing the supplied record."""
     from gevanni.helper import write_result_json
 
-    (provider,) = registered_topaz_registry.all()
     signed = "https://input.test/?signature=sample"
     supplied = {
         "app_id": "topaz/proteus/express",
-        "generator": {"provider": provider.name},
+        "generator": {"provider": helper_topaz_provider.name},
         "parameters": {"source_external": {"provider": "s3", "presigned_url": signed}},
     }
     target = tmp_path / "record.json"
-    model = provider.model_for(supplied["app_id"])
-    report = write_result_json(supplied, path=target, model=model)
+    report = write_result_json(supplied, path=target)
     assert report.paths == (target,) and not report.warnings
     assert json.loads(target.read_text(encoding="utf-8")) == {
         **supplied,
@@ -143,18 +152,17 @@ def test_write_result_json_uses_the_registered_model(tmp_path, registered_topaz_
 @pytest.mark.req("SP-GEVANNI-200")
 @pytest.mark.req("SP-GEVANNI-97")
 @pytest.mark.parametrize("output", ["JSON", "PNG", "JPEG"])
-@pytest.mark.parametrize("case", ["missing_app_id", "validated", "shared_url", "shared_role"])
-def test_supplied_record_uses_the_registered_model(
-    tmp_path, registered_topaz_registry, output, case
+@pytest.mark.parametrize("case", ["missing_generator", "validated", "shared_url", "shared_role"])
+def test_supplied_record_uses_the_model_named_in_the_record(
+    tmp_path, helper_topaz_provider, output, case
 ):
-    """The selected model controls each copy, even without an app ID or with shared values."""
+    """The model controls each copy, including records with shared parameter values."""
     from copy import deepcopy
 
     from gevanni.helper import build_result_record, embed_result_metadata, write_result_json
 
-    (provider,) = registered_topaz_registry.all()
+    provider = helper_topaz_provider
     app_id = "topaz/proteus/express"
-    model = provider.model_for(app_id)
     signed = {"provider": "s3", "presigned_url": "https://input.test/?signature=sample"}
     role = {"role_arn": "arn:example", "external_id": "a", "duration": 60}
     destination = {
@@ -193,26 +201,25 @@ def test_supplied_record_uses_the_registered_model(
         Job(app_id=app_id, parameters=parameters),
         Result("accepted", "completed"),
         provider=provider.name,
-        model=model,
         input_files=[],
     )
     assert record["parameters"] == expected(role)
     assert parameters == original
-    if case == "missing_app_id":
-        del record["app_id"]
+    if case == "missing_generator":
+        del record["generator"]
 
     def write(values):
         supplied = {**record, "parameters": values}
         before = deepcopy(supplied)
         if output == "JSON":
             target = tmp_path / "record.json"
-            report = write_result_json(supplied, path=target, model=model)
+            report = write_result_json(supplied, path=target)
             assert report.paths == (target,) and not report.warnings
             saved = json.loads(target.read_text(encoding="utf-8"))
         else:
             from test_image_metadata import read_record
 
-            embedded = embed_result_metadata(image_bytes(output), supplied, model=model)
+            embedded = embed_result_metadata(image_bytes(output), supplied)
             assert not embedded.warnings
             saved = read_record(embedded.data)
         assert supplied == before
@@ -228,13 +235,12 @@ def test_supplied_record_uses_the_registered_model(
 
 @pytest.mark.req("SP-GEVANNI-56")
 @pytest.mark.req("SP-GEVANNI-200")
-def test_result_record_retains_unmarked_copies_of_a_mapping(registered_topaz_registry):
+def test_result_record_retains_unmarked_copies_of_a_mapping(helper_topaz_provider):
     """An omission affects only the declared location, leaving the supplied mapping intact."""
     from collections import UserDict
 
     from gevanni.helper import build_result_record
 
-    (provider,) = registered_topaz_registry.all()
     source = UserDict(provider="s3", presigned_url="https://input.test/?signature=sample")
     job = Job(
         app_id="topaz/proteus/express", parameters={"source_external": source, "other": source}
@@ -242,8 +248,7 @@ def test_result_record_retains_unmarked_copies_of_a_mapping(registered_topaz_reg
     record = build_result_record(
         job,
         Result("accepted", "completed"),
-        provider=provider.name,
-        model=provider.model_for(job.app_id),
+        provider=helper_topaz_provider.name,
         input_files=[],
     )
     assert record["parameters"] == {"source_external": {"provider": "s3"}, "other": dict(source)}

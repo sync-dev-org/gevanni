@@ -7,8 +7,9 @@ import sys
 
 import httpx
 import pytest
+from server_fixtures import use_job_providers
 
-from gevanni.core import FalConfig, InteractionReference, JobValidationError
+from gevanni.core import FalConfig, InteractionReference, JobValidationError, default_registry
 
 MODEL = "alibaba/qwen-image-3/text-to-image"
 EDIT_MODEL = "alibaba/qwen-image-3/edit"
@@ -118,7 +119,9 @@ def test_job_validation_rejects_infinite_frame_rates(topaz_express_job):
 @pytest.mark.req("SP-GEVANNI-191")
 @pytest.mark.req("SP-GEVANNI-200")
 @pytest.mark.parametrize("case", ["single", "group", "shared", "mapping"])
-def test_matrix_labels_and_jobs_omit_signed_urls_for_python_values(registered_topaz_registry, case):
+def test_matrix_labels_and_jobs_omit_signed_urls_for_python_values(
+    monkeypatch, renamed_topaz_provider, case
+):
     """Validated values and shared mappings retain the same public fields as separate dicts."""
     from collections import UserDict
     from copy import deepcopy
@@ -126,7 +129,8 @@ def test_matrix_labels_and_jobs_omit_signed_urls_for_python_values(registered_to
     from gevanni.core import Job
     from gevanni.server import JobService
 
-    (provider,) = registered_topaz_registry.all()
+    provider = renamed_topaz_provider
+    use_job_providers(monkeypatch, provider)
     app_id = "topaz/proteus/express"
     url = "https://files.test/video?signature=example"
     signed = {"provider": "s3", "presigned_url": url}
@@ -141,9 +145,7 @@ def test_matrix_labels_and_jobs_omit_signed_urls_for_python_values(registered_to
     def no_config(_):
         raise ValueError("Stop before sending the request")
 
-    service = JobService(
-        result_sink=discard, registry=registered_topaz_registry, provider_config=no_config
-    )
+    service = JobService(result_sink=discard, provider_config=no_config)
 
     async def exercise(source, destination):
         if case == "single":
@@ -196,16 +198,16 @@ def test_matrix_labels_and_jobs_omit_signed_urls_for_python_values(registered_to
 @pytest.mark.req("SP-GEVANNI-200")
 @pytest.mark.parametrize("operation", ["generate", "recover"])
 @pytest.mark.parametrize("source_kind", ["signed_url", "assume_role"])
-def test_generation_records_use_the_registered_models_declarations(
-    http_boundary, monkeypatch, registered_topaz_registry, operation, source_kind
+def test_generation_records_use_the_standard_models_declarations(
+    http_boundary, monkeypatch, operation, source_kind
 ):
-    """A custom registry's model controls omissions in delivered records and embedded images."""
+    """The standard model controls omissions in delivered records and embedded images."""
     from test_image_metadata import image_bytes, read_record
 
     from gevanni.core import TopazConfig
     from gevanni.server import AttemptIdentity, JobService, RecoveryOrigin, ResultAcknowledgement
 
-    (topaz,) = registered_topaz_registry.all()
+    topaz = next(provider for provider in default_registry().all() if provider.name == "topaz")
     app_id = "topaz/proteus/express"
     monkeypatch.setattr(topaz.model_for(app_id), "poll_interval", 0)
     source = {"provider": "s3"}
@@ -254,7 +256,6 @@ def test_generation_records_use_the_registered_models_declarations(
 
         service = JobService(
             result_sink=sink,
-            registry=registered_topaz_registry,
             provider_config=lambda _: TopazConfig(
                 api_key="synthetic-key", base_url="https://provider.test"
             ),
@@ -1192,17 +1193,14 @@ def test_recovery_delivers_external_receipts_without_downloading(completed, http
 @pytest.mark.req("SP-GEVANNI-176")
 @pytest.mark.req("SP-GEVANNI-191")
 @pytest.mark.req("SP-GEVANNI-194")
-def test_public_operations_share_the_supplied_provider_registry(http_boundary):
-    """One registered name selects the same provider for every public job operation."""
-    from gevanni.core import ProviderRegistry, default_registry
-
+def test_public_operations_share_the_job_providers(http_boundary, monkeypatch):
+    """One provider declaration serves every public job operation using that name."""
     fal = next(provider for provider in default_registry().all() if provider.name == "fal")
 
     class RegisteredProvider(fal):
         name = "additional-provider"
 
-    registry = ProviderRegistry()
-    registry.register(RegisteredProvider)
+    use_job_providers(monkeypatch, RegisteredProvider)
     http_boundary(fal_response)
 
     async def exercise():
@@ -1217,11 +1215,9 @@ def test_public_operations_share_the_supplied_provider_registry(http_boundary):
 
         service = JobService(
             result_sink=discard,
-            registry=registry,
             provider_config=config,
             on_attempt=lambda event: done.set() if event.phase == "finished" else None,
         )
-        assert service.registry is registry
         assert service.validate_job("additional-provider", job())[0].number == 1
         with pytest.raises(JobValidationError):
             service.validate_job("fal", job())

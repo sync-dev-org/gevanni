@@ -10,7 +10,7 @@ from test_iterations import image_payload as image_payload
 from test_matrix import MatrixModel
 from test_provider_declarations import ExampleProvider
 
-from gevanni.core import InteractionReference, ProviderRegistry
+from gevanni.core import InteractionReference
 from gevanni.server import ExternalReceipt
 
 pytest.importorskip("fastapi")
@@ -78,9 +78,7 @@ def job(**updates):
 
 @asynccontextmanager
 async def service(root, respond, provider=ServiceProvider):
-    registry = ProviderRegistry()
-    registry.register(provider)
-    app = standard_app(root, registry=registry, transport=httpx.MockTransport(respond))
+    app = standard_app(root, providers=(provider,), transport=httpx.MockTransport(respond))
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(

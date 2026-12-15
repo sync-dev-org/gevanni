@@ -24,7 +24,6 @@ from gevanni.core.providers.openai import OpenAIConfig
 from gevanni.core.providers.topaz import TopazConfig
 from gevanni.core.providers.vertex_ai import VertexAIConfig
 from gevanni.core.registry import (
-    ProviderRegistry,
     credentials_configured,
     default_registry,
     provider_credentials,
@@ -64,7 +63,6 @@ __all__ = [
     "OpenAIConfig",
     "OperationNotSupportedError",
     "Provider",
-    "ProviderRegistry",
     "Result",
     "Session",
     "TopazConfig",

@@ -12,8 +12,8 @@ from gevanni.core import (
     InteractionReference,
     JobValidationError,
     Provider,
-    ProviderRegistry,
     ValidationIssue,
+    default_registry,
     input_mime,
     validation_error,
 )
@@ -89,6 +89,7 @@ class _StandardOperations:
         self.root = root
         self.cache = cache
         self.service: JobService
+        self._providers = default_registry().all()
         self._task_inputs: dict[tuple[str, int], ExitStack] = {}
 
     def attempt(self, event: AttemptEvent) -> None:
@@ -220,7 +221,7 @@ class _StandardOperations:
             provider.name: await self.service.credentials_configured(
                 provider.name, principal=principal
             )
-            for provider in self.service.registry.all()
+            for provider in self._providers
         }
 
     async def recover_result(
@@ -256,7 +257,7 @@ class _StandardOperations:
             return await upload_file(session, chunks, filename=filename)
 
     async def topaz_estimate(self, payload: dict[str, Any], *, principal: str) -> dict[str, Any]:
-        provider = next(item for item in self.service.registry.all() if item.name == "topaz")
+        provider = next(item for item in self._providers if item.name == "topaz")
         with self.prepare_inputs(payload, principal=principal) as inputs:
             return await estimate_job(self.service, provider, inputs, principal=principal)
 
@@ -272,7 +273,6 @@ def create_standard_app(
     cache_dir: Path | None,
     cache_max_bytes: int,
     provider_config: ProviderConfigSource | None,
-    registry: ProviderRegistry | None,
 ):
     root = Path(root).resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -288,7 +288,6 @@ def create_standard_app(
         provider_config=provider_config,
         on_attempt=operations.attempt,
         max_concurrency=max_concurrency,
-        registry=registry,
     )
     app = create_app(
         job_service=service,

@@ -5,11 +5,12 @@ from dataclasses import asdict
 
 import httpx
 import pytest
-from server_fixtures import upload_input
+from server_fixtures import upload_input, use_job_providers
 from task_support import reject_delivery
 from test_topaz_migration import MODELS, parameters_for
 from typer.testing import CliRunner
 
+from gevanni.core import default_registry
 from gevanni.server import JobService
 
 
@@ -20,14 +21,19 @@ from gevanni.server import JobService
 @pytest.mark.parametrize("provider", ["topaz", "registered-video"])
 @pytest.mark.parametrize("axis_kind", [None, "single", "group", "repeated_field"])
 def test_topaz_job_records_omit_signed_urls_but_retain_assume_role(
-    tmp_path, monkeypatch, create_cli, registered_topaz_registry, provider, axis_kind
+    tmp_path, monkeypatch, create_cli, renamed_topaz_provider, provider, axis_kind
 ):
     """Validation, status, events and the CLI write back the same declared fields."""
     monkeypatch.setenv("TOPAZ_API_KEY", "synthetic-topaz-key")
     monkeypatch.setenv("TOPAZ_BASE_URL", "https://topaz.test/")
-    registry = None if provider == "topaz" else registered_topaz_registry
-    service = JobService(result_sink=reject_delivery, registry=registry)
-    topaz = next(p for p in service.registry.all() if p.name == provider)
+    if provider == "topaz":
+        topaz = next(p for p in default_registry().all() if p.name == provider)
+        providers = None
+    else:
+        topaz = renamed_topaz_provider
+        providers = (topaz,)
+        use_job_providers(monkeypatch, topaz)
+    service = JobService(result_sink=reject_delivery)
     monkeypatch.setattr(topaz.model_for("topaz/proteus/express"), "poll_interval", 0)
     original = "https://input.test/video?signature=original"
     cell = "https://input.test/video?signature=cell"
@@ -90,7 +96,7 @@ def test_topaz_job_records_omit_signed_urls_but_retain_assume_role(
         assert request.url.path == "/video/accepted/status"
         return httpx.Response(200, json={"status": "complete"})
 
-    app = create_cli(registry=registry, transport=httpx.MockTransport(respond))
+    app = create_cli(providers=providers, transport=httpx.MockTransport(respond))
     client = create_cli.service().client
     route = f"/api/providers/{provider}/jobs/validate"
     validated = client.post(route, json=payload)

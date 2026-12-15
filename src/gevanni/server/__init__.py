@@ -12,7 +12,6 @@ from gevanni.core import (
     ExternalReceipt,
     GenerationEvent,
     GenerationObserver,
-    ProviderRegistry,
     Result,
 )
 from gevanni.server.contracts import (
@@ -81,7 +80,6 @@ def create_standard_app(
     cache_dir: Path | None = None,
     cache_max_bytes: int = _DEFAULT_CACHE_MAX_BYTES,
     provider_config: ProviderConfigSource | None = None,
-    registry: ProviderRegistry | None = None,
 ) -> "FastAPI":
     """Build the standard app with process-local job state and a disk cache."""
     from gevanni.server.standard import create_standard_app as factory
@@ -92,7 +90,6 @@ def create_standard_app(
         cache_dir=cache_dir,
         cache_max_bytes=cache_max_bytes,
         provider_config=provider_config,
-        registry=registry,
     )
 
 

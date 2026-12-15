@@ -7,21 +7,17 @@ import pytest
 pytest.importorskip("fastapi")
 from test_server_jobs import ServiceProvider, image_payload, job
 
-from gevanni.core import ProviderRegistry
-
 
 @pytest.fixture
 def origin_service(cli_service, monkeypatch, tmp_path):
     monkeypatch.setenv("EXAMPLE_API_KEY", "synthetic-key")
-    registry = ProviderRegistry()
-    registry.register(ServiceProvider)
     calls = []
 
     def respond(request):
         calls.append(request)
         return httpx.Response(200, json=image_payload(len(calls)))
 
-    service = cli_service(registry=registry, transport=httpx.MockTransport(respond))
+    service = cli_service(providers=(ServiceProvider,), transport=httpx.MockTransport(respond))
     service.provider_calls = calls
     return service
 

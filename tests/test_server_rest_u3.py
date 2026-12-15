@@ -398,16 +398,18 @@ class RecordingOperations:
     "duration", [{}, {"duration": None}, {"duration": 60}], ids=["omitted", "null", "seconds"]
 )
 def test_job_and_axis_keep_only_the_supplied_credential_fields(
-    tmp_path, registered_topaz_registry, http_boundary, monkeypatch, duration
+    tmp_path, renamed_topaz_provider, http_boundary, monkeypatch, duration
 ):
     """GET and job.json preserve omitted and explicit fields. Only resolved tasks add defaults."""
     from collections import UserDict
 
     from gevanni_cli import Client
+    from server_fixtures import use_rest_providers
 
     from gevanni.core import Job, TopazConfig
 
-    (provider,) = registered_topaz_registry.all()
+    provider = renamed_topaz_provider
+    use_rest_providers(monkeypatch, provider)
     app_id = "topaz/proteus/express"
     monkeypatch.setattr(provider.model_for(app_id), "poll_interval", 0)
     credentials = {"role_arn": "arn:example", "external_id": "a", **duration}
@@ -433,7 +435,6 @@ def test_job_and_axis_keep_only_the_supplied_credential_fields(
     done = asyncio.Event()
     service = JobService(
         result_sink=discard,
-        registry=registered_topaz_registry,
         provider_config=lambda _: TopazConfig(api_key="a", base_url="https://provider.test"),
         on_attempt=lambda event: done.set() if event.phase == "finished" else None,
     )

@@ -829,7 +829,7 @@ def test_result_keeps_the_accepted_id_when_the_provider_response_id_changes(oper
 @pytest.mark.req("SP-GEVANNI-47")
 def test_provider_requires_reference_for_bare_id_but_rest_uses_typed_model(cli_service):
     """Model-dependent operations reject bare IDs and accept a typed REST reference."""
-    from gevanni.core import InteractionReferenceRequiredError, ProviderRegistry
+    from gevanni.core import InteractionReferenceRequiredError
 
     requests = []
 
@@ -853,9 +853,7 @@ def test_provider_requires_reference_for_bare_id_but_rest_uses_typed_model(cli_s
         assert requests == []
 
     asyncio.run(exercise())
-    registry = ProviderRegistry()
-    registry.register(ContractProvider)
-    service = cli_service(registry=registry, transport=httpx.MockTransport(respond))
+    service = cli_service(providers=(ContractProvider,), transport=httpx.MockTransport(respond))
     for operation in ("recover", "cancel"):
         result = service.client.post(
             f"/api/providers/contract/{operation}",
@@ -870,10 +868,6 @@ def test_provider_requires_reference_for_bare_id_but_rest_uses_typed_model(cli_s
 @pytest.mark.req("SP-GEVANNI-50")
 def test_cli_returns_receipts_and_task_metadata(tmp_path, create_cli):
     """The CLI writes an external receipt and preserves metadata on the task's result."""
-    from gevanni.core import ProviderRegistry
-
-    registry = ProviderRegistry()
-    registry.register(ContractProvider)
     path = tmp_path / "job.json"
     path.write_text(json.dumps({"app_id": "test-model", "parameters": {}}), encoding="utf-8")
     transport = httpx.MockTransport(
@@ -887,7 +881,8 @@ def test_cli_returns_receipts_and_task_metadata(tmp_path, create_cli):
         )
     )
     result = CliRunner().invoke(
-        create_cli(registry=registry, transport=transport), ["contract", "run", "-c", str(path)]
+        create_cli(providers=(ContractProvider,), transport=transport),
+        ["contract", "run", "-c", str(path)],
     )
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)

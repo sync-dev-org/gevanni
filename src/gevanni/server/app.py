@@ -22,6 +22,7 @@ from gevanni.core import (
     JobValidationError,
     OperationNotSupportedError,
     Provider,
+    default_registry,
     validation_error,
 )
 from gevanni.server.contracts import AttemptIdentity, RecoveryOrigin
@@ -205,6 +206,7 @@ def create_app(
     """Create the common HTTP application around the supplied policies and operations."""
     app = FastAPI(title="gevanni")
     app.add_middleware(_OriginMiddleware)
+    providers = default_registry().all()
 
     def payload_json(payload: Any, *, status_code: int = 200, headers=None) -> JSONResponse:
         return JSONResponse(payload, status_code, headers=headers)
@@ -213,7 +215,7 @@ def create_app(
         return payload_json({"error": details}, status_code=status_code, headers=headers)
 
     def get_provider(name: str):
-        for provider in job_service.registry.all():
+        for provider in providers:
             if provider.name == name:
                 return provider
         raise HTTPException(404, "Provider not found")

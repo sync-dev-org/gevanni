@@ -39,9 +39,9 @@ def create_cli(cli_service, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     current = None
 
-    def create(*, registry=None, transport=None, **service_options):
+    def create(*, transport=None, **service_options):
         nonlocal current
-        service = cli_service(registry=registry, transport=transport, **service_options)
+        service = cli_service(transport=transport, **service_options)
         current = service
         monkeypatch.setenv("GEVANNI_SERVER_URL", service.url)
         return _installed_cli()

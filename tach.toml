@@ -613,7 +613,6 @@ expose = [
     "^OpenAIConfig$",
     "^OperationNotSupportedError$",
     "^Provider$",
-    "^ProviderRegistry$",
     "^Result$",
     "^Session$",
     "^TopazConfig$",

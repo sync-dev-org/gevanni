@@ -17,7 +17,6 @@ from gevanni.core import (
     InteractionReference,
     OperationNotSupportedError,
     Provider,
-    ProviderRegistry,
     Session,
     default_registry,
     validation_error,
@@ -169,22 +168,16 @@ class JobService:
         provider_config: ProviderConfigSource | None = None,
         on_attempt: AttemptObserver | None = None,
         max_concurrency: int = 8,
-        registry: ProviderRegistry | None = None,
     ):
         self._sink = result_sink
         self._settings = ProviderSettings(provider_config)
         self._observer = on_attempt
         self._capacity = UnitCapacity(max_concurrency)
         self._jobs: dict[str, _Job] = {}
-        self._registry = registry if registry is not None else default_registry()
-
-    @property
-    def registry(self) -> ProviderRegistry:
-        """List the same provider declarations used for job operations."""
-        return self._registry
+        self._providers = default_registry().all()
 
     def _provider(self, name: str) -> type[Provider]:
-        for provider in self._registry.all():
+        for provider in self._providers:
             if provider.name == name:
                 return provider
         raise validation_error(ValueError(f"Unknown provider: {name}"))
@@ -306,7 +299,7 @@ class JobService:
             result = await session.fetch(reference)
             acknowledgement = None
             if result.status == "completed":
-                record, model = recovery_record(
+                record = recovery_record(
                     origin.record if origin else None,
                     result,
                     provider=provider_type,
@@ -316,7 +309,6 @@ class JobService:
                 acknowledgement = await deliver(
                     self._sink,
                     result,
-                    model=model,
                     identity=origin.identity if origin else None,
                     record=record,
                     client_metadata=origin.client_metadata if origin else None,
@@ -476,19 +468,16 @@ class JobService:
         task.provider_finished = True
         task.changed.set()
         if result.status == "completed":
-            model = type(unit.parameters)
             record = await generation_record(
                 unit.record_job or unit.job,
                 result,
                 provider=job.provider.name,
-                model=model,
                 input_files=unit.record_inputs,
             )
             task.input_files = tuple(record.get("input_files", ()))
             task.acknowledgement = await deliver(
                 self._sink,
                 result,
-                model=model,
                 identity=task.identity,
                 record=record,
                 client_metadata=job.client_metadata,

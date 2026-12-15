@@ -8,20 +8,17 @@ from server_fixtures import standard_app
 from test_iterations import image_payload
 from test_server_jobs import ServiceProvider, job, until
 
-from gevanni.core import ProviderRegistry
-
 
 @asynccontextmanager
 async def service(root, respond, limit):
-    registry = ProviderRegistry()
-    registry.register(ServiceProvider)
-
     class OtherProvider(ServiceProvider):
         name = "other"
 
-    registry.register(OtherProvider)
     app = standard_app(
-        root, registry=registry, transport=httpx.MockTransport(respond), max_concurrency=limit
+        root,
+        providers=(ServiceProvider, OtherProvider),
+        transport=httpx.MockTransport(respond),
+        max_concurrency=limit,
     )
     async with (
         app.router.lifespan_context(app),
@@ -186,10 +183,11 @@ def test_every_unit_outcome_releases_the_service_slot(tmp_path, monkeypatch, out
                 )
             return httpx.Response(200, json={"id": "first", "state": "waiting"})
 
-        registry = ProviderRegistry()
-        registry.register(ShortProvider)
         app = standard_app(
-            tmp_path, registry=registry, transport=httpx.MockTransport(respond), max_concurrency=1
+            tmp_path,
+            providers=(ShortProvider,),
+            transport=httpx.MockTransport(respond),
+            max_concurrency=1,
         )
         async with (
             app.router.lifespan_context(app),
