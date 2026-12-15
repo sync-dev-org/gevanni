@@ -19,9 +19,8 @@ import httpx
 from gevanni.core.errors import (
     AcceptedInteractionError,
     APIError,
-    GevanniError,
     HTTPErrorDetails,
-    public_error,
+    _operation_error,
 )
 from gevanni.core.http import BaseURL, RestClient
 from gevanni.core.inputs import InputFile, input_mime, is_file_url_field
@@ -929,15 +928,6 @@ class FalProvider(Provider):
         self._cdn_token_lock = asyncio.Lock()
 
     @classmethod
-    def known_secrets(cls) -> set[str]:
-        key = os.environ.get("FAL_KEY", "")
-        return {key} if key else set()
-
-    @classmethod
-    def config_secrets(cls, config: Any) -> set[str]:
-        return {config.api_key} if isinstance(config, FalConfig) and config.api_key else set()
-
-    @classmethod
     def local_inputs(cls, parameters: Model) -> tuple[Path | InputFile, ...]:
         return (*super().local_inputs(parameters), *_local_input_paths(parameters.model_dump()))
 
@@ -993,7 +983,6 @@ class FalProvider(Provider):
                     authenticated=False,
                 )
                 payload = response.json()
-                self.secrets.add(payload["token"])
                 self._cdn_token = _CDNToken(
                     payload["token"],
                     payload["token_type"],
@@ -1096,21 +1085,8 @@ class FalProvider(Provider):
                 create=True,
             )
             return response.json()["access_url"]
-        except Exception as primary_error:
-            try:
-                return await self._upload_via_storage(path, mime, data)
-            except Exception as fallback_error:
-                messages = []
-                for label, error in (("fal_v3", primary_error), ("fal", fallback_error)):
-                    safe = public_error(error, self.secrets)
-                    detail = getattr(safe, "message", None)
-                    messages.append(f"{label}: {safe}" + (f": {detail}" if detail else ""))
-                message = "; ".join(messages)
-                failure = public_error(fallback_error, self.secrets)
-                if isinstance(failure, APIError):
-                    failure.message = message
-                    raise failure from None
-                raise GevanniError(message) from None
+        except Exception:
+            return await self._upload_via_storage(path, mime, data)
 
     async def _upload_inputs(self, value: Any, *, url_field: bool = False) -> Any:
         if isinstance(value, InputFile):
@@ -1179,7 +1155,7 @@ class FalProvider(Provider):
             )
         except Exception as error:
             if isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 499:
-                failure = public_error(error, ())
+                failure = _operation_error(error)
                 if isinstance(failure, APIError) and failure.code == "client_cancelled":
                     try:
                         body = error.response.json()

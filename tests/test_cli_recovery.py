@@ -46,10 +46,11 @@ def test_run_returns_accepted_id_when_polling_fails(write_job, monkeypatch, fail
     assert len(gets) == (1 if failure in {"unauthorized", "api_error"} else 3)
     assert all(request.url.path == "/v1beta/interactions/known-background-id" for request in gets)
     assert result.stderr
-    assert key not in result.stdout + result.stderr
     if failure == "api_error":
-        assert "Bad key [REDACTED]" in result.stderr
+        assert f"Bad key {key}" in result.stderr
         assert "invalid_key" in result.stderr
+    else:
+        assert key not in result.stdout + result.stderr
 
 
 @pytest.mark.req("SP-GEVANNI-3")

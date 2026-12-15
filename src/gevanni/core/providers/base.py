@@ -64,8 +64,6 @@ class Provider(ABC):
     def __init__(self, client: RestClient, *, config: Any = None) -> None:
         self.client = client
         self._config = config
-        self.secrets = self.known_secrets()
-        self.secrets.update(self.config_secrets(config))
 
     @classmethod
     def resolve_config(cls, config: Any = None) -> Any:
@@ -83,22 +81,12 @@ class Provider(ABC):
         return (config if config is not None else cls.config_type()).resolved()
 
     @classmethod
-    def config_secrets(cls, config: Any) -> set[str]:
-        """Return supplied secrets without resolving settings or loading credentials."""
-        return set()
-
-    @classmethod
     def normalize_status(cls, raw: str) -> str:
         """Map a provider's declared response states to the common result states."""
         try:
             return cls.status_map[raw]
         except KeyError:
             raise ValueError(f"{cls.name} response has an unknown interaction status") from None
-
-    @classmethod
-    def known_secrets(cls) -> set[str]:
-        """Return optional secrets already available without loading credentials or connecting."""
-        return set()
 
     @classmethod
     def credentials_configured(cls, config: Any = None) -> bool:
@@ -180,9 +168,8 @@ class Provider(ABC):
         raise NotImplementedError("Declare config_type or implement connection()")
 
     async def headers(self, method: str, url: str) -> dict[str, str]:
-        """Provide authentication for one request, retaining secrets for output redaction."""
+        """Provide authentication for one request."""
         _, headers = self.connection()
-        self.secrets.update(headers.values())
         return headers
 
     async def upload_file(self, path: Path) -> str:

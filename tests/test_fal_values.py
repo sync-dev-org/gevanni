@@ -143,7 +143,7 @@ def test_value_models_reject_inputs_outside_falx_constraints(app_id, changes):
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["app_id"])
 @pytest.mark.parametrize("stored", [False])
 def test_value_models_send_their_parameters_and_return_complete_json(tmp_path, case, stored):
-    """Every endpoint sends populated parameters and returns its full secret-safe value artifact."""
+    """Every endpoint sends populated parameters and returns its complete JSON value artifact."""
     value = {
         "text": "書き起こし",
         "words": [{"start": 0, "end": 0.4}],
@@ -165,8 +165,7 @@ def test_value_models_send_their_parameters_and_return_complete_json(tmp_path, c
             assert artifact.mime_type == "application/json"
             content = await artifact_bytes(artifact)
         assert list(tmp_path.iterdir()) == []
-        assert json.loads(content) == {**value, "metadata": {"credential": "[REDACTED]"}}
-        assert b"synthetic-private-key" not in content
+        assert json.loads(content) == value
         assert result.metadata["file_id"] == "upload-1"
 
     asyncio.run(exercise())
@@ -222,7 +221,7 @@ def test_fal_fetch_preserves_a_text_only_completion_as_json():
             )
             assert result.status == "completed"
             assert result.request_id == "accepted"
-            assert json.loads(await artifact_bytes(result.artifacts[0])) == "答え\n[REDACTED]"
+            assert json.loads(await artifact_bytes(result.artifacts[0])) == text
         assert result.artifacts[0].mime_type == "application/json"
         assert seen == ["/status", "/result"]
 

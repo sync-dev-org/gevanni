@@ -599,8 +599,8 @@ def test_connection_settings_override_only_supplied_environment_fields(raw_respo
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.req("SP-GEVANNI-39")
 @pytest.mark.parametrize("model", ["gemini-nano-banana-2.1", "gpt-image-2"])
-def test_echoed_keys_are_removed_from_api_errors(model):
-    """Environment and supplied keys echoed by litellm never appear in the raised error."""
+def test_api_errors_preserve_the_litellm_response(model):
+    """An API failure preserves the LiteLLM code, message and request ID."""
     from gevanni.core import LiteLLMConfig
 
     echoed = f"{KEY} explicit-key"
@@ -624,8 +624,11 @@ def test_echoed_keys_are_removed_from_api_errors(model):
 
     error = asyncio.run(exercise())
     assert error.status_code == 401
-    assert "[REDACTED]" in error.message
-    assert all(secret not in repr(vars(error)) + str(error) for secret in (KEY, "explicit-key"))
+    assert (error.code, error.message, error.request_id) == (
+        f"code-{echoed}",
+        echoed,
+        f"request-{echoed}",
+    )
 
 
 @pytest.mark.req("SP-GEVANNI-152")

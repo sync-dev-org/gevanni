@@ -2,12 +2,44 @@
 
 from collections.abc import Mapping
 from json import dumps
+from math import isfinite
 from pathlib import Path
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from gevanni.core import ModelJobFields
+
+
+def _finite_numbers(value: Any, path: tuple[str | int, ...] = ()) -> Any:
+    """Check numbers retained in the submitted job, including values replaced in every cell."""
+    if isinstance(value, float) and not isfinite(value):
+        raise ValidationError.from_exception_data(
+            "Job", [{"type": "finite_number", "loc": path, "input": value}]
+        )
+    if isinstance(value, Mapping):
+        items = value.items()
+    elif isinstance(value, BaseModel):
+        items = value
+    elif isinstance(value, list | tuple):
+        items = enumerate(value)
+    else:
+        return value
+    for key, item in items:
+        _finite_numbers(item, (*path, key))
+    return value
+
+
+_ParameterValue = Annotated[Any, AfterValidator(_finite_numbers)]
 
 
 class MatrixAxis(BaseModel):
@@ -16,9 +48,9 @@ class MatrixAxis(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     field: str | None = None
-    values: list[Any] | None = Field(default=None, min_length=1)
+    values: list[_ParameterValue] | None = Field(default=None, min_length=1)
     fields: list[str] | None = Field(default=None, min_length=1)
-    value_set: list[list[Any]] | None = Field(default=None, min_length=1)
+    value_set: list[list[_ParameterValue]] | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def axis_shape(self) -> Self:
@@ -57,7 +89,7 @@ class Job(ModelJobFields):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    parameters: dict[str, Any]
+    parameters: dict[str, _ParameterValue]
     iterations: int = Field(default=1, ge=1, strict=True)
     max_concurrency: int = Field(default=8, ge=1, strict=True)
     matrix_axes: MatrixAxes | None = None

@@ -205,48 +205,6 @@ def test_upload_filename_cannot_choose_a_destination(service, tmp_path, filename
     assert not (tmp_path / "escaped.png").exists()
 
 
-@pytest.mark.req("SP-GEVANNI-74")
-def test_errors_and_success_json_never_echo_known_secrets(tmp_path, monkeypatch):
-    """Body, query, multipart, model errors and successful upload paths redact known credentials."""
-    from server_fixtures import standard_app
-
-    secret = 'synthetic-credential-"\\-value'
-    monkeypatch.setenv("GEMINI_API_KEY", secret)
-    with TestClient(standard_app(tmp_path)) as client:
-        responses = [
-            client.post("/api/providers/gemini/jobs/validate", json={secret: secret}),
-            client.post("/api/providers/gemini/jobs/validate", json=[secret]),
-            client.post("/api/providers/gemini/jobs/validate", content=f'{{"{secret}'),
-            client.post(
-                "/api/providers/gemini/jobs/validate",
-                json=job(parameters={"prompt": "Bird", "images": [f"missing-{secret}.png"]}),
-            ),
-            client.get("/api/providers/gemini/schema", params={"model": secret}),
-            client.post("/api/uploads", data={"file": secret}),
-            client.post("/api/uploads", files={"file": (f"{secret}.png", b"input", "image/png")}),
-        ]
-        assert any(response.status_code == 201 for response in responses)
-        assert any(response.status_code == 422 for response in responses)
-
-        def strings(value):
-            if isinstance(value, str):
-                yield value
-            elif isinstance(value, dict):
-                for key, item in value.items():
-                    yield from strings(key)
-                    yield from strings(item)
-            elif isinstance(value, list):
-                for item in value:
-                    yield from strings(item)
-
-        for response in responses:
-            assert all(secret not in value for value in strings(response.json()))
-            assert secret not in response.text
-        request_error = responses[1].json()["error"]
-        assert request_error["type"] == "request_validation"
-        assert "input" not in str(request_error)
-
-
 @pytest.mark.req("SP-GEVANNI-174")
 @pytest.mark.req("SP-GEVANNI-187")
 @pytest.mark.parametrize("operation", ["validate", "submit", "estimate"])

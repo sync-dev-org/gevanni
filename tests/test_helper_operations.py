@@ -34,7 +34,6 @@ def record(tmp_path):
         provider="example",
         submitted_at="2026-12-01T12:00:00+00:00",
         completed_at="2026-12-01T12:01:00+00:00",
-        secrets=["secret-token"],
     )
 
 
@@ -76,10 +75,9 @@ def test_record_retains_task_inputs_and_accepts_recorded_hashes_without_reading_
         input_files=inputs,
         submitted_at="sent",
         completed_at="done",
-        secrets=["secret-token"],
     )
     assert payload["app_id"] == job.app_id
-    assert payload["parameters"] == {**job.parameters, "seed": 19, "prompt": "[REDACTED]"}
+    assert payload["parameters"] == {**job.parameters, "seed": 19}
     assert payload["input_files"] == inputs
     assert payload["results"] == [
         {
@@ -88,7 +86,7 @@ def test_record_retains_task_inputs_and_accepts_recorded_hashes_without_reading_
             "reference": {
                 "request_id": "accepted",
                 "model": "example-image",
-                "status_url": "https://provider.test/[REDACTED]",
+                "status_url": "https://provider.test/secret-token",
                 "cancel_url": None,
                 "can_fetch": True,
                 "can_cancel": True,
@@ -98,7 +96,7 @@ def test_record_retains_task_inputs_and_accepts_recorded_hashes_without_reading_
             "seed": 19,
             "submitted_at": "sent",
             "completed_at": "done",
-            "metadata": {"seed": 19, "token": "[REDACTED]"},
+            "metadata": {"seed": 19, "token": "secret-token"},
         }
     ]
     assert payload["generator"] == {
@@ -112,7 +110,146 @@ def test_record_retains_task_inputs_and_accepts_recorded_hashes_without_reading_
     report = write_result_json(payload, path=target)
     assert report.paths == (target,) and (not report.warnings)
     assert json.loads(target.read_text(encoding="utf-8")) == payload
+    payload["input_files"][1]["input"]["filename"] = "edited"
+    assert descriptor["filename"] == "original.png"
     assert result.metadata["token"] == "secret-token" and "seed" not in job.parameters
+
+
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-200")
+def test_write_result_json_uses_the_registered_model(tmp_path, registered_topaz_registry):
+    """JSON omits the registered model's signed URL without changing the supplied record."""
+    from gevanni.helper import write_result_json
+
+    (provider,) = registered_topaz_registry.all()
+    signed = "https://input.test/?signature=sample"
+    supplied = {
+        "app_id": "topaz/proteus/express",
+        "generator": {"provider": provider.name},
+        "parameters": {"source_external": {"provider": "s3", "presigned_url": signed}},
+    }
+    target = tmp_path / "record.json"
+    model = provider.model_for(supplied["app_id"])
+    report = write_result_json(supplied, path=target, model=model)
+    assert report.paths == (target,) and not report.warnings
+    assert json.loads(target.read_text(encoding="utf-8")) == {
+        **supplied,
+        "parameters": {"source_external": {"provider": "s3"}},
+    }
+    assert supplied["parameters"]["source_external"]["presigned_url"] == signed
+
+
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-200")
+@pytest.mark.req("SP-GEVANNI-97")
+@pytest.mark.parametrize("output", ["JSON", "PNG", "JPEG"])
+@pytest.mark.parametrize("case", ["missing_app_id", "validated", "shared_url", "shared_role"])
+def test_supplied_record_uses_the_registered_model(
+    tmp_path, registered_topaz_registry, output, case
+):
+    """The selected model controls each copy, even without an app ID or with shared values."""
+    from copy import deepcopy
+
+    from gevanni.helper import build_result_record, embed_result_metadata, write_result_json
+
+    (provider,) = registered_topaz_registry.all()
+    app_id = "topaz/proteus/express"
+    model = provider.model_for(app_id)
+    signed = {"provider": "s3", "presigned_url": "https://input.test/?signature=sample"}
+    role = {"role_arn": "arn:example", "external_id": "a", "duration": 60}
+    destination = {
+        "provider": "s3",
+        "bucket_name": "outputs",
+        "key": "out.mp4",
+        "aws_credentials": role,
+    }
+    parameters = {
+        "source_external": signed,
+        "destination_external": destination,
+        "source_container": "mp4",
+        "output_width": 64,
+        "output_height": 48,
+    }
+    if case == "validated":
+        validated = provider.validate(Job(app_id=app_id, parameters=parameters))
+        parameters["source_external"] = validated.source_external
+    elif case == "shared_url":
+        parameters["destination_external"] = signed
+    elif case == "shared_role":
+        parameters["source_external"] = {**destination, "key": "in.mp4"}
+
+    def expected(credentials):
+        external = {**destination, "aws_credentials": credentials}
+        return {
+            **parameters,
+            "source_external": (
+                {**external, "key": "in.mp4"} if case == "shared_role" else {"provider": "s3"}
+            ),
+            "destination_external": {"provider": "s3"} if case == "shared_url" else external,
+        }
+
+    original = deepcopy(parameters)
+    record = build_result_record(
+        Job(app_id=app_id, parameters=parameters),
+        Result("accepted", "completed"),
+        provider=provider.name,
+        model=model,
+        input_files=[],
+    )
+    assert record["parameters"] == expected(role)
+    assert parameters == original
+    if case == "missing_app_id":
+        del record["app_id"]
+
+    def write(values):
+        supplied = {**record, "parameters": values}
+        before = deepcopy(supplied)
+        if output == "JSON":
+            target = tmp_path / "record.json"
+            report = write_result_json(supplied, path=target, model=model)
+            assert report.paths == (target,) and not report.warnings
+            saved = json.loads(target.read_text(encoding="utf-8"))
+        else:
+            from test_image_metadata import read_record
+
+            embedded = embed_result_metadata(image_bytes(output), supplied, model=model)
+            assert not embedded.warnings
+            saved = read_record(embedded.data)
+        assert supplied == before
+        assert saved["results"] == record["results"]
+        return saved["parameters"]
+
+    saved = write(parameters)
+    assert saved == expected(role if output == "JSON" else {"duration": 60})
+    if case.startswith("shared"):
+        separate = {**parameters, "source_external": deepcopy(parameters["source_external"])}
+        assert saved == write(separate)
+
+
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-200")
+def test_result_record_retains_unmarked_copies_of_a_mapping(registered_topaz_registry):
+    """An omission affects only the declared location, leaving the supplied mapping intact."""
+    from collections import UserDict
+
+    from gevanni.helper import build_result_record
+
+    (provider,) = registered_topaz_registry.all()
+    source = UserDict(provider="s3", presigned_url="https://input.test/?signature=sample")
+    job = Job(
+        app_id="topaz/proteus/express", parameters={"source_external": source, "other": source}
+    )
+    record = build_result_record(
+        job,
+        Result("accepted", "completed"),
+        provider=provider.name,
+        model=provider.model_for(job.app_id),
+        input_files=[],
+    )
+    assert record["parameters"] == {"source_external": {"provider": "s3"}, "other": dict(source)}
+    assert "presigned_url" in source
+    record["parameters"]["other"]["provider"] = "edited"
+    assert source["provider"] == "s3"
 
 
 @pytest.mark.req("SP-GEVANNI-106")
@@ -168,7 +305,7 @@ def test_embedding_bytes_keeps_compressed_data_and_only_one_task(tmp_path, forma
     original = image_bytes(format)
     payload = record(tmp_path)
     payload["results"][0]["metadata"]["later_secret"] = "new-secret"
-    report = embed_result_metadata(original, payload, secrets=["new-secret"])
+    report = embed_result_metadata(original, payload)
     assert not report.warnings and report.data != original
     with pytest.importorskip("PIL.Image").open(io.BytesIO(report.data)) as image:
         image.load()
@@ -180,7 +317,7 @@ def test_embedding_bytes_keeps_compressed_data_and_only_one_task(tmp_path, forma
     assert len(embedded["results"]) == 1
     assert embedded["generator"]["provider"] == "example"
     assert {"output_dir", "slug", "version"}.isdisjoint(embedded)
-    assert "secret-token" not in json.dumps(embedded) and "new-secret" not in json.dumps(embedded)
+    assert embedded["results"][0]["metadata"]["later_secret"] == "new-secret"
     assert payload["results"][0]["metadata"]["later_secret"] == "new-secret"
     if format == "PNG":
         assert [c for c in png_chunks(original) if c[0] == b"IDAT"] == [

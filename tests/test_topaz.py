@@ -440,8 +440,7 @@ def test_topaz_error_body_retains_details_and_distinguishes_recoverable_errors(
                 )
         error = caught.value
         assert (error.code, error.retryable, error.request_id) == (code, retryable, "provider-id")
-        assert "noise" in error.message and "out of range" in error.message
-        assert "synthetic-key" not in error.message
+        assert error.message == "synthetic-key failure; noise (body): out of range"
 
     asyncio.run(exercise())
 
@@ -597,6 +596,80 @@ EXTERNAL_DESTINATIONS = {
         "s3://outputs/output.mp4",
     ),
 }
+
+
+@pytest.mark.req("SP-GEVANNI-67")
+@pytest.mark.req("SP-GEVANNI-200")
+@pytest.mark.parametrize("source_kind", ["dict", "mapping", "validated"])
+def test_topaz_observer_receives_independent_job_copies_without_signed_urls(
+    registered_topaz_registry, source_kind
+):
+    """Observers receive the retained role information and cannot modify execution values."""
+    from collections import UserDict
+
+    from gevanni.core import Job as CoreJob
+
+    (registered,) = registered_topaz_registry.all()
+    signed = "https://storage.test/input?signature=input"
+    source = {"presigned_url": signed}
+    identity = {"role_arn": "arn:example", "external_id": "a", "duration": 60}
+    job = CoreJob(
+        app_id="topaz/proteus/express",
+        parameters={
+            "source_external": UserDict(source) if source_kind == "mapping" else source,
+            "destination_external": {
+                "bucket_name": "outputs",
+                "key": "actual.mp4",
+                "aws_credentials": identity,
+            },
+            "source_container": "mp4",
+            "output_width": 64,
+            "output_height": 48,
+        },
+    )
+    if source_kind == "validated":
+        job.parameters["source_external"] = registered.validate(job).source_external
+    phases = []
+
+    def respond(request):
+        assert request.headers["X-API-Key"] == "a"
+        if request.method == "POST":
+            sent = json.loads(request.content)
+            assert sent["source"]["external"]["presignedUrl"] == signed
+            assert sent["destination"]["external"]["awsCredentials"]["externalId"] == "a"
+            return httpx.Response(200, json={"requestId": "accepted", "status": "processing"})
+        assert request.url.path == "/video/accepted/status"
+        return httpx.Response(200, json={"status": "complete", "credits": 12})
+
+    def observe(event):
+        parameters = event.job.parameters
+        assert signed not in json.dumps(parameters)
+        assert parameters["source_external"] == {}
+        assert parameters["destination_external"]["aws_credentials"] == identity
+        assert event.result.reference.request_id == "accepted"
+        parameters["destination_external"]["aws_credentials"]["external_id"] = "observer edit"
+        event.result.metadata["credits"] = 99
+        phases.append(event.kind)
+
+    async def exercise():
+        async with Session(
+            "topaz" if source_kind == "dict" else registered,
+            config=TopazConfig(api_key="a", base_url="https://topaz.test"),
+            transport=httpx.MockTransport(respond),
+            poll_interval=0,
+        ) as session:
+            result = await session.run(job, on_event=observe)
+        assert result.request_id == "accepted"
+        assert result.metadata["credits"] == 12
+        assert result.receipt.destination == "s3://outputs/actual.mp4"
+
+    asyncio.run(exercise())
+    assert phases == ["accepted", "submitted", "finished"]
+    if source_kind == "validated":
+        assert job.parameters["source_external"].presigned_url == signed
+    else:
+        assert job.parameters["source_external"] == {"presigned_url": signed}
+    assert job.parameters["destination_external"]["aws_credentials"] == identity
 
 
 @pytest.mark.req("SP-GEVANNI-47")

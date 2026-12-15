@@ -226,7 +226,7 @@ def _check_reached(model, samples):
     schema = TypeAdapter(model).core_schema
     reached = set()
     for sample in samples:
-        for _, _, branches in models._input_strings(schema, sample):
+        for _, _, branches in models._marked_parameter_paths(schema, sample, INPUT_KIND):
             for branch in branches:
                 if branch.get("metadata", {}).get(INPUT_KIND):
                     reached.update(_descriptors(branch))

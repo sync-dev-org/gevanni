@@ -5,15 +5,13 @@ from __future__ import annotations
 import itertools
 from typing import ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import FalModel, FalParameterFields
 
 
-class SoniloV11SfxSegment(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class SoniloV11SfxSegment(FalParameterFields):
     start: float = Field(
         default=0.0,
         ge=0,

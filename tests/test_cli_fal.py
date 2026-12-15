@@ -13,8 +13,8 @@ from typer.testing import CliRunner
 @pytest.mark.req("SP-GEVANNI-26")
 @pytest.mark.req("SP-GEVANNI-52")
 @pytest.mark.req("SP-GEVANNI-53")
-def test_cli_reports_both_upload_failures_without_credentials(tmp_path, monkeypatch, create_cli):
-    """The CLI reports both failed uploads without exposing a key or a temporary token."""
+def test_cli_reports_the_fallback_upload_failure(tmp_path, monkeypatch, create_cli):
+    """The CLI displays the fallback error without copying either authorization value."""
     path, requests, transport = failing_upload(tmp_path)
     monkeypatch.setenv("FAL_KEY", "test-key")
     outcome = CliRunner().invoke(create_cli(transport=transport), ["fal", "upload", str(path)])
@@ -26,10 +26,10 @@ def test_cli_reports_both_upload_failures_without_credentials(tmp_path, monkeypa
 @pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.req("SP-GEVANNI-52")
-def test_upload_cli_redacts_temporary_tokens_when_multipart_fails(
+def test_multipart_failure_does_not_copy_authentication_into_cli_output(
     tmp_path, monkeypatch, create_cli
 ):
-    """Multipart failures on the CLI redact temporary tokens acquired after the command starts."""
+    """The CLI displays a multipart failure without copying credentials from headers."""
     monkeypatch.setenv("FAL_KEY", "test-key")
     path = tmp_path / "large.bin"
     with path.open("wb") as file:
@@ -49,17 +49,17 @@ def test_upload_cli_redacts_temporary_tokens_when_multipart_fails(
                 },
             )
         assert str(request.url) == "https://multipart.test/files/upload/multipart"
-        return httpx.Response(503, json={"detail": "Unavailable synthetic-cdn-token test-key"})
+        assert request.headers["Authorization"] == "Bearer synthetic-cdn-token"
+        return httpx.Response(503, json={"detail": "Upload unavailable"})
 
     outcome = CliRunner().invoke(
         create_cli(transport=httpx.MockTransport(respond)), ["fal", "upload", str(path)]
     )
     assert outcome.exit_code == 1
     assert outcome.stdout == ""
-    assert "Unavailable" in outcome.stderr
+    assert "Upload unavailable" in outcome.stderr
     assert "test-key" not in outcome.stderr
     assert "synthetic-cdn-token" not in outcome.stderr
-    assert "[REDACTED]" in outcome.stderr
     assert len(requests) == 2
 
 

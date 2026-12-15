@@ -7,15 +7,25 @@ import re
 import tempfile
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import nullcontext
+from copy import deepcopy
 from dataclasses import asdict, dataclass
 from importlib.metadata import version
 from math import ceil, sqrt
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import TypeAdapter
 
-from gevanni.core import InputFile, InputResolver, Job, LocalFile, Result, input_mime, redact_value
+from gevanni.core import (
+    InputFile,
+    InputResolver,
+    Job,
+    LocalFile,
+    Model,
+    Result,
+    default_registry,
+    input_mime,
+)
 from gevanni.helper._image_metadata import ExifCapacityError, ExifPreservationError, embed_metadata
 
 __all__ = [
@@ -339,15 +349,43 @@ def _input_identity(descriptor):
     return (descriptor.get("digest"), descriptor.get("filename"), descriptor.get("mime_type"))
 
 
+def _default_record_model(record: Mapping[str, Any]) -> type[Model]:
+    app_id = record.get("app_id")
+    if not isinstance(app_id, str):
+        return Model
+    generator = record.get("generator")
+    provider = generator.get("provider") if isinstance(generator, Mapping) else None
+    return next(
+        (
+            candidate.models[app_id]
+            for candidate in default_registry().all()
+            if (provider is None or provider == candidate.name) and app_id in candidate.models
+        ),
+        Model,
+    )
+
+
+def _record_for_destination(
+    record: Mapping[str, Any], target: Literal["record", "image"], model: type[Model] | None
+) -> dict[str, Any]:
+    written = dict(record)
+    parameters = written.get("parameters")
+    if isinstance(parameters, Mapping | Model):
+        if model is None:
+            model = _default_record_model(written)
+        written["parameters"] = model.parameters_for_writeback(parameters, target=target)
+    return written
+
+
 def build_result_record(
     job: Job,
     result: Result,
     *,
     provider: str,
+    model: type[Model] | None = None,
     submitted_at: str | None = None,
     completed_at: str | None = None,
     input_files: Iterable[Mapping[str, Any]] | None = None,
-    secrets: Iterable[str] = (),
     input_resolver: InputResolver | None = None,
 ) -> dict[str, Any]:
     """Build one task's replay record using core values and no output settings.
@@ -355,58 +393,60 @@ def build_result_record(
     Supply recorded ``input_files`` to avoid opening inputs again. Otherwise,
     local inputs are hashed relative to ``job.base_dir``; borrowed files use
     their permanent filename, MIME and digest. Explicit timestamps override result
-    metadata. Known secret values must be supplied; credentials are never read.
+    metadata. Fields declared for omission are left out of the written record.
+    Pass the selected `model` when the provider uses a caller-supplied registry.
     The returned record and its seed are independent of the caller's objects.
     """
     if input_files is None:
         parameters, input_files = _persistent_parameters(job, input_resolver)
-        job = job.model_copy(update={"parameters": parameters})
-    parameters = job.model_dump(mode="json")["parameters"]
+    else:
+        parameters = dict(job.parameters)
     seed = result.metadata.get("seed", parameters.get("seed"))
     if job.resolved_inputs is None and seed is not None:
         parameters.setdefault("seed", seed)
-    return redact_value(
-        {
-            "app_id": job.app_id,
-            "parameters": parameters,
-            "input_files": [dict(item) for item in input_files],
-            "results": [
-                {
-                    "request_id": result.request_id,
-                    "status": result.status,
-                    "reference": asdict(result.reference) if result.reference is not None else None,
-                    "seed": seed,
-                    "submitted_at": submitted_at or result.metadata.get("submitted_at"),
-                    "completed_at": completed_at or result.metadata.get("completed_at"),
-                    "metadata": result.metadata,
-                }
-            ],
-            "generator": {
-                "name": "gevanni",
-                "version": version("gevanni"),
-                "provider": provider,
-                "model": job.app_id,
-            },
+    record = {
+        "app_id": job.app_id,
+        "parameters": parameters,
+        "input_files": [deepcopy(dict(item)) for item in input_files],
+        "results": [
+            {
+                "request_id": result.request_id,
+                "status": result.status,
+                "reference": asdict(result.reference) if result.reference is not None else None,
+                "seed": seed,
+                "submitted_at": submitted_at or result.metadata.get("submitted_at"),
+                "completed_at": completed_at or result.metadata.get("completed_at"),
+                "metadata": deepcopy(result.metadata),
+            }
+        ],
+        "generator": {
+            "name": "gevanni",
+            "version": version("gevanni"),
+            "provider": provider,
+            "model": job.app_id,
         },
-        tuple(secrets),
-    )
+    }
+    return _record_for_destination(record, "record", model)
 
 
 def write_result_json(
-    record: Mapping[str, Any], *, path: Path, secrets: Iterable[str] = ()
+    record: Mapping[str, Any], *, path: Path, model: type[Model] | None = None
 ) -> HelperReport:
     """Write one generation's supplied record to a caller-selected JSON file.
 
     Input spelling and descriptors are retained. This operation does not append
     other generations or discover any destination from the record.
+    Pass the selected `model` when the provider uses a caller-supplied registry.
     """
-    secrets = tuple(secrets)
     return _write(
         path,
         "result JSON",
         lambda: (
             json.dumps(
-                redact_value(dict(record), secrets), ensure_ascii=False, allow_nan=False, indent=2
+                _record_for_destination(record, "record", model),
+                ensure_ascii=False,
+                allow_nan=False,
+                indent=2,
             )
             + "\n"
         ).encode("utf-8"),
@@ -414,16 +454,19 @@ def write_result_json(
 
 
 def embed_result_metadata(
-    data: bytes, record: Mapping[str, Any], *, secrets: Iterable[str] = ()
+    data: bytes, record: Mapping[str, Any], *, model: type[Model] | None = None
 ) -> EmbeddingReport:
     """Return PNG/JPEG bytes containing one task's record, without filesystem writes.
 
     PNG uses iTXt keyword ``gevanni``; JPEG uses ASCII JSON in Exif UserComment.
     The record carries ``schema: gevanni.result`` and ``schema_version: 4``.
     Compressed image data stays unchanged. On failure, return the original bytes
-    and a safe warning with no file path. Known secrets are redacted again here.
+    and a safe warning with no file path. Pass the selected `model` when the
+    provider uses a caller-supplied registry.
     """
     try:
-        return EmbeddingReport(embed_metadata(data, redact_value(dict(record), tuple(secrets))))
+        return EmbeddingReport(
+            embed_metadata(data, _record_for_destination(record, "image", model))
+        )
     except Exception as error:
         return EmbeddingReport(data, (_warning(error, "image metadata"),))

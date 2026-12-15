@@ -197,15 +197,37 @@ failures through `TransportError.kind`. Failures after acceptance carry
 `AcceptedInteractionError.request_id`, `status`, `result`, and `cause`.
 Catch all library exceptions with `GevanniError`. Provider failures and cancellations
 are returned in `Result.status` rather than raised as exceptions.
-Results, events, and exceptions redact known secrets.
+gevanni uses configured API keys and access tokens for authentication. It leaves
+them out of the output it constructs and preserves provider-returned codes,
+messages, and metadata.
 
 The optional `on_event` argument to `Session.run` is a synchronous or asynchronous
 callable that receives a `GenerationEvent`. `accepted` reports when the acceptance
 ID becomes known; `submitted` reports when the creation request, including uploads,
 has finished sending; `finished` reports when the result or exception is final.
 Callers can associate events with their own generation records through a closure.
-`Session.register_secrets(values)` adds secrets to redact, and `Session.secrets`
-returns a copy of that set.
+Each notification includes a copy of the job with the model's omitted fields removed.
+
+Applications writing their own job records can use the selected model's
+`parameters_for_writeback` method. It creates an independent JSON copy of
+partial or validated parameters and omits the fields declared for the destination.
+Use `target="record"` for job and JSON records and `target="image"` for embedded
+metadata. To inspect the locations of omitted fields in a JSON mapping, use
+`excluded_parameter_paths` with the same target.
+Call the record helpers with the job or record and call `validation_error` with
+the exception alone. Use the typed exceptions from `Session` for provider failures.
+
+```python
+from gevanni.core import default_registry
+
+provider = next(provider for provider in default_registry().all() if provider.name == "topaz")
+model = provider.model_for("topaz/proteus/express")
+parameters = {
+    "source_external": {"presigned_url": "https://example.invalid/clip?signature=example"}
+}
+
+written = model.parameters_for_writeback(parameters, target="record")
+```
 
 Python applications can construct a `gevanni.server.JobService` with a result
 sink and an optional provider configuration source. Use `validate_job`,
@@ -225,9 +247,9 @@ to the public operations in `gevanni.helper`.
 | `write_contact_sheet(paths, path=..., mime_types=...)` | A JPEG arranging two or more still images at half their dimensions |
 | `write_thumbnail(source, path=..., mime_type=...)` | A JPEG with a maximum long edge of 1024px |
 | `write_comparison(source, output, path=..., source_mime=..., output_mime=...)` | A JPEG with centered square crops of the input and output side by side |
-| `build_result_record(job, result, provider=..., secrets=...)` | A record for reproducing one generation |
-| `write_result_json(record, path=..., secrets=...)` | A JSON file containing the supplied generation record |
-| `embed_result_metadata(data, record, secrets=...)` | PNG/JPEG bytes with the record embedded |
+| `build_result_record(job, result, provider=...)` | A record of one generation |
+| `write_result_json(record, path=...)` | A JSON file containing the supplied generation record |
+| `embed_result_metadata(data, record)` | PNG/JPEG bytes with the record embedded |
 
 ```python
 from pathlib import Path
@@ -237,6 +259,10 @@ from gevanni.helper import write_thumbnail
 report = write_thumbnail(Path("artifact.png"), path=Path("preview.jpg"))
 ```
 
+For a custom registry or a record without `app_id`, pass the selected model class
+as `model=` to `build_result_record`, `write_result_json`, and `embed_result_metadata`.
+The helpers use the default registry only when you omit `model=`.
+
 Treat source paths as read-only and choose a separate path
 for helper output. Helpers that create files return `HelperReport.paths` and
 `warnings` without changing the original generation status.
@@ -244,13 +270,16 @@ Image helpers use OpenCV from the `media` extra, and embedding uses Pillow.
 They return warnings when the extra is missing or an image cannot be processed.
 
 Embedded metadata uses `schema: "gevanni.result"` and `schema_version: 4`.
-The record contains the job needed to reproduce the task that created the image,
+The record contains the job used for the task that created the image,
 the seed, submission and completion times, input sha256 digests and descriptors,
 the provider reference and metadata, and `generator`.
 `generator` contains `name: "gevanni"`, the package `version`, `provider`, and `model`.
 ASCII JSON is stored in PNG iTXt under the keyword `gevanni`, or in JPEG Exif
-`UserComment`. Compressed image data is not re-encoded, and secrets and temporary
-materialized paths are excluded. If size or format prevents embedding, the original
+`UserComment`. Embedding preserves compressed image data. The record uses permanent
+input identifiers and omits fields declared by the model. Topaz omits `presigned_url`
+from all written job records and omits `role_arn` and `external_id` from image
+metadata. Supply any omitted values needed for a new generation before resubmitting
+the job. If size or format prevents embedding, the original
 bytes and a warning are returned. The service caches the bytes after embedding.
 
 | Record format | `schema_version` | Main structure |
@@ -259,6 +288,7 @@ bytes and a warning are returned. The service caches the bytes after embedding.
 | v0.15.0 embedded metadata | `1` | `input_files` with path and store inputs |
 | Old storage format from v0.16.0 onward | `2` | `input_files` with path and store inputs |
 | Job / task / artifact records | `3` | One task's record, without output destination settings |
+| Current embedded metadata | `4` | One task's record with permanent input identifiers |
 
 ## Use the REST API
 
@@ -766,8 +796,8 @@ Credentials remain in files managed by gcloud; gevanni reads ADC through `google
 It refreshes access tokens before requests as needed, including during long generation
 waits. gevanni does not write credentials to files or a keychain.
 Set the Gemini generation API key in `GEMINI_API_KEY` in the environment of the process
-that starts `gevanni serve`. The service redacts API keys and access tokens from responses,
-and the CLI displays those responses.
+that starts `gevanni serve`. The service uses provider credentials for authentication
+and preserves the response details supplied by providers.
 `validate`, fal `upload`, and Topaz `estimate` and `credits` are also REST clients of
 the service. Pass fal and Topaz credentials to the `gevanni serve` process as well.
 

@@ -272,6 +272,108 @@ def test_rest_validation_rejects_local_paths_without_disclosing_provider_keys(
     assert key not in response.text
 
 
+def _assert_topaz_job_rejected(tmp_path, payload, location):
+    from server_fixtures import standard_app
+
+    from gevanni.core import TopazConfig
+
+    sent = []
+
+    def respond(request):
+        sent.append(request.method)
+        return httpx.Response(400, json={"message": "invalid rate"})
+
+    app = standard_app(
+        tmp_path,
+        provider_config=lambda _: TopazConfig(api_key="a", base_url="https://provider.test"),
+        transport=httpx.MockTransport(respond),
+    )
+    # Send an overflowing JSON number without converting it to a quoted string.
+    body = json.dumps(payload).replace("Infinity", "1e999")
+    route = "/api/providers/topaz/jobs"
+    with TestClient(app) as client:
+        responses = [
+            client.post(url, content=body, headers={"content-type": "application/json"})
+            for url in (f"{route}/validate", route)
+        ]
+    assert [response.status_code for response in responses] == [422, 422]
+    for response in responses:
+        error = response.json()["error"]
+        assert error["type"] == "job_validation"
+        (issue,) = error["issues"]
+        assert issue["location"] == location
+        assert issue["message"] and "input" not in issue
+    assert sent == []
+
+
+@pytest.mark.req("SP-GEVANNI-66")
+@pytest.mark.req("SP-GEVANNI-74")
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("rate", ["inf", "1e999", "-inf", "NaN"])
+def test_nonfinite_frame_rates_are_rejected_before_acceptance(tmp_path, topaz_express_job, rate):
+    """Validation and submission reject a rate that would make job status unreadable."""
+    topaz_express_job["parameters"]["output_frame_rate"] = rate
+    _assert_topaz_job_rejected(tmp_path, topaz_express_job, ["output_frame_rate"])
+
+
+@pytest.mark.req("SP-GEVANNI-66")
+@pytest.mark.req("SP-GEVANNI-74")
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("rate", [float("inf"), float("nan")])
+def test_overridden_nonfinite_parameter_is_rejected(tmp_path, topaz_express_job, rate):
+    """The submitted job must remain readable even if every cell replaces the original rate."""
+    topaz_express_job["parameters"]["output_frame_rate"] = rate
+    topaz_express_job["matrix_axes"] = {
+        "mode": "cartesian",
+        "axes": [{"field": "output_frame_rate", "values": [24]}],
+    }
+    _assert_topaz_job_rejected(tmp_path, topaz_express_job, ["parameters", "output_frame_rate"])
+
+
+@pytest.mark.req("SP-GEVANNI-66")
+@pytest.mark.req("SP-GEVANNI-74")
+@pytest.mark.req("SP-GEVANNI-165")
+def test_overridden_nonfinite_matrix_column_is_rejected(tmp_path, topaz_express_job):
+    """A later column cannot hide a non-finite number in the submitted matrix."""
+    topaz_express_job["matrix_axes"] = {
+        "mode": "cartesian",
+        "axes": [
+            {
+                "fields": ["output_frame_rate", "output_frame_rate"],
+                "value_set": [[float("-inf"), 24]],
+            }
+        ],
+    }
+    _assert_topaz_job_rejected(
+        tmp_path, topaz_express_job, ["matrix_axes", "axes", 0, "value_set", 0, 0]
+    )
+
+
+@pytest.mark.req("SP-GEVANNI-66")
+@pytest.mark.req("SP-GEVANNI-74")
+@pytest.mark.req("SP-GEVANNI-165")
+def test_overridden_nonfinite_nested_axis_number_is_rejected(tmp_path, topaz_express_job):
+    """A non-finite number in an unused axis value is located within the original object."""
+    topaz_express_job["matrix_axes"] = {
+        "mode": "cartesian",
+        "axes": [
+            {
+                "field": "source_external",
+                "values": [{"aws_credentials": {"duration": float("inf")}}],
+            },
+            {
+                "field": "source_external",
+                "values": [topaz_express_job["parameters"]["source_external"]],
+            },
+        ],
+    }
+    _assert_topaz_job_rejected(
+        tmp_path,
+        topaz_express_job,
+        ["matrix_axes", "axes", 0, "values", 0, "aws_credentials", "duration"],
+    )
+
+
 class RecordingOperations:
     def __init__(self, service):
         self.service = service
@@ -287,6 +389,93 @@ class RecordingOperations:
     async def get_job(self, job_id, *, principal):
         self.calls.append(("get_job", principal))
         return self.service.get_job(job_id)
+
+
+@pytest.mark.req("SP-GEVANNI-44")
+@pytest.mark.req("SP-GEVANNI-188")
+@pytest.mark.req("SP-GEVANNI-200")
+@pytest.mark.parametrize(
+    "duration", [{}, {"duration": None}, {"duration": 60}], ids=["omitted", "null", "seconds"]
+)
+def test_job_and_axis_keep_only_the_supplied_credential_fields(
+    tmp_path, registered_topaz_registry, http_boundary, monkeypatch, duration
+):
+    """GET and job.json preserve omitted and explicit fields. Only resolved tasks add defaults."""
+    from collections import UserDict
+
+    from gevanni_cli import Client
+
+    from gevanni.core import Job, TopazConfig
+
+    (provider,) = registered_topaz_registry.all()
+    app_id = "topaz/proteus/express"
+    monkeypatch.setattr(provider.model_for(app_id), "poll_interval", 0)
+    credentials = {"role_arn": "arn:example", "external_id": "a", **duration}
+    expected = {"bucket_name": "outputs", "key": "out.mp4", "aws_credentials": credentials}
+    parameters = {
+        "source_external": {"presigned_url": "https://files.test/clip?signature=sample"},
+        "source_container": "mp4",
+        "output_width": 64,
+        "output_height": 48,
+        "destination_external": expected,
+    }
+    validated = provider.validate(Job(app_id=app_id, parameters=parameters))
+    sent = []
+
+    def respond(request):
+        if request.method == "POST":
+            sent.append(json.loads(request.content))
+            return httpx.Response(200, json={"requestId": "accepted", "status": "processing"})
+        return httpx.Response(200, json={"status": "complete"})
+
+    http_boundary(respond)
+
+    done = asyncio.Event()
+    service = JobService(
+        result_sink=discard,
+        registry=registered_topaz_registry,
+        provider_config=lambda _: TopazConfig(api_key="a", base_url="https://provider.test"),
+        on_attempt=lambda event: done.set() if event.phase == "finished" else None,
+    )
+
+    async def exercise(operations):
+        app = create_app(
+            job_service=service,
+            operations=operations,
+            authenticate=standard_authenticate,
+            authorize=standard_authorize,
+        )
+        async with Client("http://service.test", transport=httpx.ASGITransport(app=app)) as client:
+            for mapping in (dict, UserDict):
+                destination = mapping(
+                    expected, aws_credentials=validated.destination_external.aws_credentials
+                )
+                axis = {"field": "destination_external", "values": [destination]}
+                payload = {
+                    "app_id": app_id,
+                    "parameters": {**parameters, "destination_external": destination},
+                    "matrix_axes": {"mode": "cartesian", "axes": [axis]},
+                }
+                done.clear()
+                accepted = await service.submit(provider.name, payload)
+                await asyncio.wait_for(done.wait(), 6)
+                status = await client.get_job(accepted.job_id)
+                assert status["status"] == "completed"
+                await client.export_job(accepted.job_id, out=tmp_path)
+                saved = json.loads((tmp_path / accepted.job_id / "job.json").read_text())
+                assert saved["job"] == status["job"] == accepted.job
+                assert saved["job"]["parameters"]["destination_external"] == expected
+                assert saved["job"]["matrix_axes"]["axes"][0]["values"] == [expected]
+                (task,) = saved["tasks"]
+                assert task["label"] == {"destination_external": expected}
+                assert task["parameters"]["destination_external"] == {
+                    "provider": "s3",
+                    **expected,
+                    "aws_credentials": {"duration": None, **credentials},
+                }
+        assert sent[0] == sent[1]
+
+    asyncio.run(exercise(RecordingOperations(service)))
 
 
 @pytest.mark.req("SP-GEVANNI-176")

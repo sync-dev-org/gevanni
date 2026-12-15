@@ -3,7 +3,6 @@
 import asyncio
 import base64
 import json
-import os
 
 import httpx
 import pytest
@@ -15,7 +14,6 @@ from gevanni.core import (
     APIError,
     GeminiConfig,
     GevanniError,
-    JobValidationError,
     Media,
     Model,
     Provider,
@@ -49,15 +47,6 @@ class ExampleProvider(Provider):
             message=detail.get("message"),
             retryable=status_code == 429 or 500 <= status_code < 600,
         )
-
-    @classmethod
-    def known_secrets(cls):
-        key = os.environ.get("EXAMPLE_API_KEY", "")
-        return {key} if key else set()
-
-    @classmethod
-    def config_secrets(cls, config):
-        return {config.api_key} if isinstance(config, ExampleConfig) and config.api_key else set()
 
     async def headers(self, method, url):
         return {"X-Example-Key": self._config.api_key}
@@ -137,27 +126,9 @@ def test_declared_provider_settings_assemble_sessions_without_provider_branches(
             [artifact] = result.artifacts
             assert artifact.mime_type == "image/png"
             assert await artifact_bytes(artifact) == b"PNG"
-            assert expected_key in session.secrets
 
     asyncio.run(exercise())
     assert len(requests) == 1
-
-
-@pytest.mark.req("SP-GEVANNI-35")
-@pytest.mark.req("SP-GEVANNI-39")
-def test_declared_config_secrets_redact_validation_before_authentication(monkeypatch):
-    """Validation needs no authentication and redacts explicitly supplied secrets."""
-    monkeypatch.delenv("EXAMPLE_API_KEY", raising=False)
-    monkeypatch.delenv("EXAMPLE_BASE_URL", raising=False)
-    session = Session(ExampleProvider)
-    job = Job(app_id=ExampleModel.app_id, parameters={"prompt": "Draw"})
-    assert session.validate(job).app_id == ExampleModel.app_id
-    key = "synthetic-private-key"
-    session = Session(ExampleProvider, config=ExampleConfig(api_key=key))
-    with pytest.raises(JobValidationError) as caught:
-        session.validate(Job(app_id=ExampleModel.app_id, parameters={"prompt": f"invalid:{key}"}))
-    assert key not in str(caught.value.issues)
-    assert "[REDACTED]" in caught.value.issues[0].message
 
 
 @pytest.mark.req("SP-GEVANNI-37")
@@ -184,8 +155,8 @@ def test_declared_configuration_rejects_another_provider_type_before_transport()
 
 @pytest.mark.req("SP-GEVANNI-39")
 @pytest.mark.parametrize("explicit", [False, True])
-def test_declared_provider_secrets_redact_http_failures(monkeypatch, explicit):
-    """A provider's environment and explicit secrets are removed from typed API failures."""
+def test_custom_provider_error_details_are_preserved(monkeypatch, explicit):
+    """Custom providers return typed HTTP failures with their original detail."""
     key = "synthetic-private-key"
     monkeypatch.setenv("EXAMPLE_API_KEY", key if not explicit else "unused-environment-key")
 
@@ -203,8 +174,8 @@ def test_declared_provider_secrets_redact_http_failures(monkeypatch, explicit):
                     session, Job(app_id=ExampleModel.app_id, parameters={"prompt": "Draw"})
                 )
             assert caught.value.status_code == 400
-            assert caught.value.code == "bad-[REDACTED]"
-            assert caught.value.message == "[REDACTED]"
+            assert caught.value.code == f"bad-{key}"
+            assert caught.value.message == key
 
     asyncio.run(exercise())
 

@@ -1,6 +1,5 @@
 import asyncio
 import json
-from dataclasses import asdict
 
 import httpx
 import pytest
@@ -326,9 +325,9 @@ def test_status_retries_follow_openai_errors_and_retain_the_public_details(statu
             runner = Runner(OpenAIProvider(client, config=OpenAIConfig().resolved()))
             with pytest.raises(httpx.HTTPStatusError) as caught:
                 await runner.fetch("resp-1")
-            from gevanni.core.errors import public_error
+            from gevanni.core.errors import _operation_error
 
-            error = public_error(caught.value, ())
+            error = _operation_error(caught.value)
             assert isinstance(error, APIError)
             assert (error.status_code, error.code, error.message, error.request_id) == (
                 status,
@@ -400,8 +399,8 @@ def test_optional_or_unknown_error_fields_are_safe(body, code, message, retryabl
 @pytest.mark.req("SP-GEVANNI-39")
 @pytest.mark.req("SP-GEVANNI-49")
 @pytest.mark.parametrize("kind", ["completed", "http_error", "accepted_error"])
-def test_credentials_are_removed_from_results_exceptions_and_saved_files(tmp_path, kind):
-    """Both supplied and environment credentials are removed even when the API echoes them."""
+def test_provider_facts_are_preserved_in_results_exceptions_and_json(tmp_path, kind):
+    """Provider-supplied facts keep their original values in results, exceptions and JSON."""
     from gevanni.core.providers.openai import OpenAIConfig
 
     secrets = ("openai-test-secret", "explicit-key")
@@ -429,12 +428,10 @@ def test_credentials_are_removed_from_results_exceptions_and_saved_files(tmp_pat
         ) as session:
             if kind == "completed":
                 result = await run_task(session, question())
-                assert "[REDACTED]" in repr(result.metadata)
-                assert all(secret not in repr(asdict(result)) for secret in secrets)
+                assert echoed in repr(result.metadata)
                 for artifact in result.artifacts:
                     data = (await artifact_bytes(artifact)).decode()
-                    assert all(secret not in data for secret in secrets)
-                    assert "[REDACTED]" in data
+                    assert echoed in data
                 return
             with pytest.raises(
                 AcceptedInteractionError if kind == "accepted_error" else APIError
@@ -444,11 +441,15 @@ def test_credentials_are_removed_from_results_exceptions_and_saved_files(tmp_pat
             if kind == "accepted_error":
                 assert error.request_id == "resp-1"
                 assert error.status == "in_progress"
-                assert all(secret not in repr(asdict(error.result)) for secret in secrets)
+                assert echoed in repr(error.result.metadata)
                 error = error.cause
             assert isinstance(error, APIError)
-            assert "[REDACTED]" in error.message
-            assert all(secret not in repr(vars(error)) + str(error) for secret in secrets)
+            assert (error.code, error.message, error.request_id) == (
+                f"code-{echoed}",
+                echoed,
+                f"request-{echoed}",
+            )
+            assert echoed not in str(error)
             assert not (tmp_path / "output").exists()
 
     asyncio.run(exercise())

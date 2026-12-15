@@ -296,7 +296,11 @@ def test_submission_failure_preserves_acceptance_only_after_an_id_is_obtained(ac
             assert error.result.provider_status == "queued"
             error = error.cause
         assert isinstance(error, APIError)
-        assert (error.status_code, error.code, error.message) == (400, "UPLOAD", "[REDACTED]")
+        assert (error.status_code, error.code, error.message) == (
+            400,
+            "UPLOAD",
+            "synthetic-private-key",
+        )
 
     asyncio.run(exercise())
     assert len(requests) == (2 if accepted else 1)
@@ -388,8 +392,8 @@ def test_result_capabilities_apply_to_the_generation_not_the_provider():
 
 @pytest.mark.req("SP-GEVANNI-49")
 @pytest.mark.parametrize("fail_poll", [False, True])
-def test_metadata_and_references_are_retained_and_redacted_recursively(fail_poll):
-    """Seed, expiry and request metadata survive polling while all returned strings hide secrets."""
+def test_metadata_and_references_are_retained_without_changing_their_values(fail_poll):
+    """Seed, expiry, nested metadata and the typed reference survive polling."""
     from gevanni.core import AcceptedInteractionError
 
     def respond(request):
@@ -425,11 +429,12 @@ def test_metadata_and_references_are_retained_and_redacted_recursively(fail_poll
         assert result.metadata["seed"] == 42
         assert result.metadata["expires_at"] == "2030-01-01"
         assert result.metadata["request_id"] == "provider-1"
-        assert result.metadata["nested"] == [{"[REDACTED]": "prefix:[REDACTED]"}]
-        assert result.reference.status_url == "https://provider.test/[REDACTED]/status"
+        assert result.metadata["nested"] == [
+            {"synthetic-private-key": "prefix:synthetic-private-key"}
+        ]
+        assert result.reference.status_url == "https://provider.test/synthetic-private-key/status"
         if not fail_poll:
             assert result.metadata["usage"] == {"tokens": 5}
-        assert "synthetic-private-key" not in repr(result)
 
     asyncio.run(exercise())
 
@@ -464,7 +469,10 @@ def test_external_receipt_is_returned_or_saved_without_media(tmp_path, stored):
             assert (result.status, result.artifacts) == ("completed", ())
             assert isinstance(result.receipt, ExternalReceipt)
             assert result.receipt.destination == "s3://bucket/output"
-            assert result.receipt.metadata == {"etag": "etag-1", "credential": "[REDACTED]"}
+            assert result.receipt.metadata == {
+                "etag": "etag-1",
+                "credential": "synthetic-private-key",
+            }
             assert result.metadata["seed"] == 42
             assert not hasattr(result.receipt, "file_path")
         if not stored:
@@ -510,16 +518,16 @@ def test_completed_without_media_or_receipt_is_an_accepted_failure():
             {
                 "text": "日本語\ntranscript",
                 "words": [{"start": 0, "end": 1.25}],
-                "[REDACTED]": "prefix:[REDACTED]",
+                "synthetic-private-key": "prefix:synthetic-private-key",
                 "empty": None,
             },
         ),
-        ("日本語\nanswer synthetic-private-key", "日本語\nanswer [REDACTED]"),
+        ("日本語\nanswer synthetic-private-key", "日本語\nanswer synthetic-private-key"),
         *[(value, value) for value in (False, 0, "", [], {}, None)],
     ],
 )
-def test_value_only_completion_returns_lossless_redacted_json(tmp_path, stored, value, expected):
-    """Any present JSON value becomes one artifact, preserving structure and hiding secrets."""
+def test_value_only_completion_returns_lossless_json(tmp_path, stored, value, expected):
+    """Any present JSON value becomes one artifact with the same keys, types and values."""
 
     async def exercise():
         async with Session(
@@ -536,7 +544,6 @@ def test_value_only_completion_returns_lossless_redacted_json(tmp_path, stored, 
             content = await artifact_bytes(artifact)
         assert list(tmp_path.iterdir()) == []
         assert json.loads(content) == expected
-        assert b"synthetic-private-key" not in content
 
     asyncio.run(exercise())
 
@@ -861,10 +868,8 @@ def test_provider_requires_reference_for_bare_id_but_rest_uses_typed_model(cli_s
 
 @pytest.mark.req("SP-GEVANNI-49")
 @pytest.mark.req("SP-GEVANNI-50")
-def test_cli_returns_receipts_and_preserves_the_output_without_result_metadata(
-    tmp_path, create_cli
-):
-    """The CLI adds an external receipt and keeps result metadata in the library only."""
+def test_cli_returns_receipts_and_task_metadata(tmp_path, create_cli):
+    """The CLI writes an external receipt and preserves metadata on the task's result."""
     from gevanni.core import ProviderRegistry
 
     registry = ProviderRegistry()
@@ -895,4 +900,6 @@ def test_cli_returns_receipts_and_preserves_the_output_without_result_metadata(
         }
     ]
     assert payload["tasks"][0]["provider_result"]["metadata"]["seed"] == 42
-    assert "synthetic-private-key" not in result.stdout
+    assert payload["tasks"][0]["provider_result"]["metadata"]["credential"] == (
+        "synthetic-private-key"
+    )

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from starlette.concurrency import run_in_threadpool
 
 from gevanni.core import Job as CoreJob
-from gevanni.core import Session, parameter_secrets, validation_error
+from gevanni.core import Session, validation_error
 from gevanni.server.failures import ProviderConfigurationError
 from gevanni.server.rest import RestInputs
 from gevanni.server.schema import Job
@@ -38,7 +38,7 @@ def _estimate_parameters(provider, inputs: RestInputs):
         parameters = provider.validate(job, input_resolver=inputs.input_resolver)
         return job, parameters
     except ValueError as error:
-        raise validation_error(error, provider.known_secrets()) from None
+        raise validation_error(error) from None
 
 
 async def estimate_job(job_service, provider, inputs: RestInputs, *, principal):
@@ -51,8 +51,7 @@ async def estimate_job(job_service, provider, inputs: RestInputs, *, principal):
             try:
                 await run_in_threadpool(provider.prepare_estimate, parameters)
             except ValueError as invalid:
-                secrets = provider.known_secrets() | parameter_secrets(parameters)
-                raise validation_error(invalid, secrets) from None
+                raise validation_error(invalid) from None
         raise
     async with session:
         return await session.estimate(job, parameters=parameters)

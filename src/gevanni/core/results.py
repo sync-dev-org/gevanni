@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, aclosing
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, Literal
-
-from gevanni.core.redaction import redact
 
 
 @dataclass(frozen=True)
@@ -79,55 +77,6 @@ class Result:
     def __post_init__(self) -> None:
         if self.reference is None:
             object.__setattr__(self, "reference", InteractionReference(self.request_id))
-
-
-def redact_value(value: Any, secrets: Iterable[str]) -> Any:
-    if isinstance(value, str):
-        return redact(value, secrets)
-    if isinstance(value, dict):
-        return {
-            redact_value(key, secrets): redact_value(item, secrets) for key, item in value.items()
-        }
-    if isinstance(value, list | tuple):
-        return type(value)(redact_value(item, secrets) for item in value)
-    return value
-
-
-def redact_reference(
-    reference: InteractionReference, secrets: Iterable[str]
-) -> InteractionReference:
-    return replace(
-        reference,
-        **{
-            name: redact_value(getattr(reference, name), secrets)
-            for name in (
-                "request_id",
-                "model",
-                "status_url",
-                "cancel_url",
-                "external_destination",
-                "deployment_id",
-            )
-        },
-    )
-
-
-def redact_result(result: Result, secrets: Iterable[str]) -> Result:
-    receipt = result.receipt
-    if receipt is not None:
-        receipt = replace(
-            receipt,
-            destination=redact(receipt.destination, secrets),
-            metadata=redact_value(receipt.metadata, secrets),
-        )
-    return replace(
-        result,
-        request_id=redact_value(result.request_id, secrets),
-        reference=redact_reference(result.reference, secrets),
-        provider_status=redact_value(result.provider_status, secrets),
-        metadata=redact_value(result.metadata, secrets),
-        receipt=receipt,
-    )
 
 
 @dataclass(frozen=True)

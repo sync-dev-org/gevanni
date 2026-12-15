@@ -788,16 +788,15 @@ def test_retryable_status_is_retried_but_creation_is_never_replayed():
 
 
 @pytest.mark.req("SP-GEVANNI-39")
-def test_validation_and_api_failures_redact_explicit_and_environment_keys(monkeypatch):
-    """Known secrets stay out of input diagnostics and typed HTTP error details."""
+def test_validation_and_api_failures_keep_their_reported_values(monkeypatch):
+    """Validation reports the user's filename and typed failures keep the provider's details."""
     key = "synthetic-private-key"
     monkeypatch.setenv("FAL_KEY", key)
     with pytest.raises(JobValidationError) as caught:
         Session("fal").validate(
             Job(app_id=EDIT, parameters={"prompt": "Edit", "image_urls": [f"missing-{key}.png"]})
         )
-    assert key not in str(caught.value.issues)
-    assert "[REDACTED]" in str(caught.value.issues)
+    assert f"missing-{key}.png" in str(caught.value.issues)
 
     async def exercise():
         async with Session(
@@ -811,8 +810,8 @@ def test_validation_and_api_failures_redact_explicit_and_environment_keys(monkey
         ) as session:
             with pytest.raises(APIError) as caught:
                 await run_task(session, Job(app_id=TEXT, parameters={"prompt": "Draw"}))
-            assert caught.value.code == "[REDACTED]"
-            assert caught.value.message == "invalid [REDACTED]"
+            assert caught.value.code == key
+            assert caught.value.message == f"invalid {key}"
 
     asyncio.run(exercise())
 
@@ -1071,7 +1070,7 @@ def test_unconfirmed_cancellation_with_invalid_json_retains_the_http_failure(ope
 
 
 def failing_upload(tmp_path):
-    """Both upload endpoints report a failure and echo synthetic credentials."""
+    """Both upload endpoints report a failure while receiving their own authorization."""
     path = tmp_path / "sample.png"
     path.write_bytes(b"PNG")
     requests = []
@@ -1089,11 +1088,13 @@ def failing_upload(tmp_path):
                 },
             )
         if request.url.host == "v3.fal.media":
-            return httpx.Response(503, json={"detail": "CDN busy synthetic-cdn-token"})
+            assert request.headers["Authorization"] == "Bearer synthetic-cdn-token"
+            return httpx.Response(503, json={"detail": "CDN busy"})
         assert request.url.path == "/storage/upload/initiate"
+        assert request.headers["Authorization"] == "Key test-key"
         return httpx.Response(
             400,
-            json={"detail": "Invalid storage type test-key", "type": "invalid_storage"},
+            json={"detail": "Invalid storage type", "type": "invalid_storage"},
             headers={"X-Fal-Request-Id": "fallback-request"},
         )
 
@@ -1101,12 +1102,9 @@ def failing_upload(tmp_path):
 
 
 def assert_upload_failures(message, requests):
-    assert "fal_v3" in message
-    assert "CDN busy" in message
     assert "Invalid storage type" in message
     assert "test-key" not in message
     assert "synthetic-cdn-token" not in message
-    assert "[REDACTED]" in message
     assert [request.method for request in requests] == ["POST", "POST", "POST"]
 
 
@@ -1114,8 +1112,8 @@ def assert_upload_failures(message, requests):
 @pytest.mark.req("SP-GEVANNI-26")
 @pytest.mark.req("SP-GEVANNI-52")
 @pytest.mark.req("SP-GEVANNI-53")
-def test_library_reports_both_upload_failures_without_credentials(tmp_path):
-    """The library reports the fallback failure with the request ID and hides both keys."""
+def test_library_reports_the_typed_fallback_upload_failure(tmp_path):
+    """The library preserves the fallback HTTP error and its request ID."""
     path, requests, transport = failing_upload(tmp_path)
 
     async def exercise():

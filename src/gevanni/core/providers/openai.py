@@ -285,15 +285,6 @@ class OpenAIProvider(Provider):
         "incomplete": "incomplete",
     }
 
-    @classmethod
-    def known_secrets(cls) -> set[str]:
-        key = os.environ.get("OPENAI_API_KEY", "")
-        return {key} if key else set()
-
-    @classmethod
-    def config_secrets(cls, config: Any) -> set[str]:
-        return {config.api_key} if isinstance(config, OpenAIConfig) and config.api_key else set()
-
     async def headers(self, method: str, url: str) -> dict[str, str]:
         config = self._config if self._config is not None else OpenAIConfig().resolved()
         return {"Authorization": f"Bearer {config.api_key}"}

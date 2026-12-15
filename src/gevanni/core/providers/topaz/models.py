@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 
 from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import InputFile, LocalFile, materialize
-from gevanni.core.models import Model
+from gevanni.core.models import Model, _ExcludeFromWriteback
 
 
 class TopazModel(Model):
@@ -244,8 +244,8 @@ _VIDEO_BITRATE_PATTERN = re.compile(r"([0-9]+)([km])")
 class S3Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    role_arn: str
-    external_id: str
+    role_arn: Annotated[str, _ExcludeFromWriteback(("image",))]
+    external_id: Annotated[str, _ExcludeFromWriteback(("image",))]
     duration: int | None = Field(default=None, ge=1)
 
     def to_api_payload(self) -> dict[str, Any]:
@@ -259,7 +259,7 @@ class ExternalStorage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     provider: Literal["s3"] = "s3"
-    presigned_url: str | None = None
+    presigned_url: Annotated[str | None, _ExcludeFromWriteback(("record", "image"))] = None
     bucket_name: str | None = None
     key: str | None = None
     aws_credentials: S3Credentials | None = None
@@ -313,14 +313,6 @@ class ExternalStorage(BaseModel):
         if self.presigned_url is not None:
             return ("presigned_url", self.presigned_url)
         return ("assume_role", self.provider, self.bucket_name or "", self.key or "")
-
-    def configured_secret_values(self) -> tuple[str, ...]:
-        values: list[str] = []
-        if self.presigned_url is not None:
-            values.append(self.presigned_url)
-        if self.aws_credentials is not None:
-            values.extend([self.aws_credentials.role_arn, self.aws_credentials.external_id])
-        return tuple(values)
 
 
 class VideoJobConfig(TopazModel):

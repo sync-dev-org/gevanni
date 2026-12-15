@@ -1,7 +1,7 @@
 """Deliver one provider result while the job owns all artifact streams."""
 
 from asyncio import CancelledError, create_task, shield, to_thread, wait
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, aclosing, suppress
 from copy import deepcopy
 from dataclasses import replace
@@ -14,6 +14,7 @@ from gevanni.core import (
     InputResolver,
     InteractionReference,
     Job,
+    Model,
     Provider,
     Result,
     input_mime,
@@ -61,7 +62,7 @@ async def file_work(function, *args, **kwargs):
 
 
 async def generation_record(
-    job: Job, result: Result, *, provider: str, secrets: Iterable[str], input_files=None
+    job: Job, result: Result, *, provider: str, model: type[Model], input_files=None
 ) -> dict:
     try:
         return await file_work(
@@ -69,7 +70,7 @@ async def generation_record(
             job,
             result,
             provider=provider,
-            secrets=secrets,
+            model=model,
             input_files=input_files,
         )
     except Exception:
@@ -83,30 +84,29 @@ def recovery_record(
     provider: type[Provider],
     reference: InteractionReference,
     input_resolver: InputResolver | None,
-    secrets: Iterable[str],
-):
+) -> tuple[dict | None, type[Model] | None]:
     if record is None or input_resolver is None:
-        return None
+        return None, None
     reported_model = result.reference.model if result.reference is not None else None
     app_id = reference.model or reported_model or record.get("app_id")
     parameters = record.get("parameters")
     inputs, results = record.get("input_files"), record.get("results")
     if not isinstance(app_id, str) or not app_id or not isinstance(parameters, dict):
-        return None
+        return None, None
     if not isinstance(inputs, list) or not all(_permanent_input(entry) for entry in inputs):
-        return None
+        return None, None
     if not isinstance(results, list) or len(results) != 1 or not isinstance(results[0], dict):
-        return None
+        return None, None
     prior = results[0]
     submitted_at = prior.get("submitted_at")
     if not isinstance(submitted_at, str) or not submitted_at:
-        return None
+        return None, None
     generator = record.get("generator", {})
     saved_reference = prior.get("reference")
     if saved_reference is None:
         saved_reference = {}
     if not isinstance(generator, dict) or not isinstance(saved_reference, dict):
-        return None
+        return None, None
     # A fetch can report a model different from the requested one. Keep both
     # constraints and compare generation IDs only, not HTTP IDs in metadata.
     if (
@@ -118,24 +118,26 @@ def recovery_record(
         or prior.get("request_id") not in (None, reference.request_id)
         or saved_reference.get("request_id") not in (None, reference.request_id)
     ):
-        return None
+        return None, None
     job = Job(app_id=app_id, parameters=parameters)
     try:
-        provider.validate(job, input_resolver=input_resolver)
+        validated_parameters = provider.validate(job, input_resolver=input_resolver)
     except Exception:
         # The result can still be received if the original inputs cannot be verified.
-        return None
+        return None, None
     identities = [entry["input"] for entry in inputs]
     if any(entry.written not in identities for entry in job.resolved_inputs or ()):
-        return None
-    return build_result_record(
+        return None, None
+    model = type(validated_parameters)
+    written = build_result_record(
         job,
         result,
         provider=provider.name,
+        model=model,
         input_files=inputs,
         submitted_at=submitted_at,
-        secrets=secrets,
     )
+    return written, model
 
 
 def _permanent_input(entry) -> bool:
@@ -182,10 +184,10 @@ async def deliver(
     sink: ResultSink,
     result: Result,
     *,
+    model: type[Model] | None,
     identity: AttemptIdentity | None = None,
     record: dict | None = None,
     client_metadata: dict | None = None,
-    secrets: Iterable[str] = (),
 ) -> ResultAcknowledgement:
     artifacts = []
     warnings = []
@@ -193,7 +195,7 @@ async def deliver(
         if record is not None and _image(artifact):
             async with artifact.open() as chunks:
                 data = b"".join([chunk async for chunk in chunks])
-            report = await to_thread(embed_result_metadata, data, record, secrets=secrets)
+            report = await to_thread(embed_result_metadata, data, record, model=model)
             warnings.extend(report.warnings)
             artifact = Artifact(artifact.mime_type, report.data, artifact.extension_hint)
         artifacts.append(_ArtifactRead(artifact))

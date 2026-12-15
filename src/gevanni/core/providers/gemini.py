@@ -2,7 +2,7 @@
 
 import os
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from pydantic import Field
 
@@ -95,19 +95,10 @@ class GeminiProvider(GoogleInteractionsProvider):
         )
     }
 
-    @classmethod
-    def config_secrets(cls, config: Any) -> set[str]:
-        return {config.api_key} if isinstance(config, GeminiConfig) and config.api_key else set()
-
     async def headers(self, method: str, url: str) -> dict[str, str]:
         if self._config is None:
             return await super().headers(method, url)
         return {"x-goog-api-key": self._config.api_key}
-
-    @classmethod
-    def known_secrets(cls) -> set[str]:
-        key = os.environ.get("GEMINI_API_KEY", "")
-        return {key} if key else set()
 
     @classmethod
     def connection(cls) -> tuple[str, dict[str, str]]:

@@ -20,7 +20,6 @@ from gevanni.core import (
     ProviderRegistry,
     Session,
     default_registry,
-    redact_value,
     validation_error,
 )
 from gevanni.server.capacity import UnitCapacity
@@ -235,8 +234,7 @@ class JobService:
             _Task(unit.spec, AttemptIdentity(job_id, unit.spec.number, uuid4().hex))
             for unit in units
         )
-        secrets = set().union(*(unit.secrets for unit in units))
-        written = redact_value(public_job(job, inputs), secrets)
+        written = public_job(job, inputs, type(units[0].parameters))
         if on_inputs_accepted is not None:
             on_inputs_accepted(
                 job_id,
@@ -308,21 +306,20 @@ class JobService:
             result = await session.fetch(reference)
             acknowledgement = None
             if result.status == "completed":
-                record = recovery_record(
+                record, model = recovery_record(
                     origin.record if origin else None,
                     result,
                     provider=provider_type,
                     reference=reference,
                     input_resolver=input_resolver,
-                    secrets=session.secrets,
                 )
                 acknowledgement = await deliver(
                     self._sink,
                     result,
+                    model=model,
                     identity=origin.identity if origin else None,
                     record=record,
                     client_metadata=origin.client_metadata if origin else None,
-                    secrets=session.secrets,
                 )
             return RecoveryResult(result_info(result), acknowledgement)
 
@@ -479,21 +476,22 @@ class JobService:
         task.provider_finished = True
         task.changed.set()
         if result.status == "completed":
+            model = type(unit.parameters)
             record = await generation_record(
                 unit.record_job or unit.job,
                 result,
                 provider=job.provider.name,
-                secrets=session.secrets | unit.secrets,
+                model=model,
                 input_files=unit.record_inputs,
             )
             task.input_files = tuple(record.get("input_files", ()))
             task.acknowledgement = await deliver(
                 self._sink,
                 result,
+                model=model,
                 identity=task.identity,
                 record=record,
                 client_metadata=job.client_metadata,
-                secrets=session.secrets,
             )
         if result.status == "not_submitted":
             task.cancellation = CancellationResult(status="not_submitted")

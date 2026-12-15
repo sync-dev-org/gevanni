@@ -22,4 +22,4 @@ def cells(job: Job) -> Iterator[tuple[dict[str, Any], dict[str, Any] | None]]:
             for field, value in zip(axis.parameter_fields, values, strict=True)
         }
         replacements = {key: value for key, value in label.items() if value is not None}
-        yield deepcopy({**job.parameters, **replacements}), deepcopy(label)
+        yield deepcopy({**job.parameters, **replacements}), label

@@ -17,7 +17,7 @@ from google.auth.credentials import Credentials
 from google.auth.transport.requests import Request
 from pydantic import Field, model_validator
 
-from gevanni.core.errors import FieldRuleError
+from gevanni.core.errors import FieldRuleError, GevanniError
 from gevanni.core.http import BaseURL, RestClient
 from gevanni.core.inputs import input_mime
 from gevanni.core.jobs import Job
@@ -171,16 +171,6 @@ class VertexAIProvider(GoogleInteractionsProvider):
         self.interactions_path = f"{self._location_path}/interactions"
         self._credentials: Credentials | None = config.credentials
         self._auth_lock = threading.Lock()
-
-    @classmethod
-    def config_secrets(cls, config: Any) -> set[str]:
-        if (
-            isinstance(config, VertexAIConfig)
-            and config.credentials is not None
-            and config.credentials.token
-        ):
-            return {config.credentials.token}
-        return set()
 
     @staticmethod
     def _generate_speech_body(parameters: VertexFlashTTS) -> dict[str, Any]:
@@ -448,10 +438,6 @@ class VertexAIProvider(GoogleInteractionsProvider):
         return await super().create(job, parameters)
 
     @classmethod
-    def known_secrets(cls) -> set[str]:
-        return set()
-
-    @classmethod
     def credentials_configured(cls, config: VertexAIConfig | None = None) -> bool:
         try:
             resolved = cls.resolve_config(config)
@@ -474,19 +460,16 @@ class VertexAIProvider(GoogleInteractionsProvider):
             return self._locked_authentication_headers(method, url)
 
     def _locked_authentication_headers(self, method: str, url: str) -> dict[str, str]:
-        if self._credentials is None:
-            self._credentials, _ = google.auth.default(
-                scopes=["https://www.googleapis.com/auth/cloud-platform"]
-            )
-        credentials = self._credentials
-        if credentials.token:
-            self.secrets.add(credentials.token)
         headers: dict[str, str] = {}
         try:
-            credentials.before_request(Request(), method, url, headers)
-        finally:
-            if credentials.token:
-                self.secrets.add(credentials.token)
+            if self._credentials is None:
+                self._credentials, _ = google.auth.default(
+                    scopes=["https://www.googleapis.com/auth/cloud-platform"]
+                )
+            self._credentials.before_request(Request(), method, url, headers)
+        except Exception:
+            # Authentication errors can include the credential service's response or tokens.
+            raise GevanniError("Could not obtain Agent Platform credentials") from None
         return headers
 
     async def headers(self, method: str, url: str) -> dict[str, str]:

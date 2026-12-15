@@ -142,7 +142,7 @@ def test_same_parsed_error_controls_retries_and_final_public_attributes(
     shape, status, body, headers, code, message, retryable, wait
 ):
     """A parsed provider failure controls retry eligibility and is reused for the public error."""
-    from gevanni.core.errors import public_error
+    from gevanni.core.errors import _operation_error
     from gevanni.core.http import RestClient, RetryPolicy
 
     (requests, calls, delays) = ([], [], [])
@@ -165,7 +165,7 @@ def test_same_parsed_error_controls_retries_and_final_public_attributes(
         ) as client:
             with pytest.raises(httpx.HTTPStatusError) as caught:
                 await client.request("GET", "status", retry=True)
-            error = public_error(caught.value, ())
+            error = _operation_error(caught.value)
             assert isinstance(error, APIError)
             assert (
                 error.code,
@@ -182,17 +182,18 @@ def test_same_parsed_error_controls_retries_and_final_public_attributes(
 
 @pytest.mark.req("SP-GEVANNI-39")
 @pytest.mark.req("SP-GEVANNI-52")
-def test_parsed_error_attributes_and_accepted_causes_redact_provider_secrets(monkeypatch):
-    """New request IDs and provider details are redacted even inside accepted failures."""
+@pytest.mark.req("SP-GEVANNI-200")
+def test_accepted_failure_preserves_provider_error_details_and_request_ids(monkeypatch):
+    """An ordinary character in an API key does not change an accepted failure's facts."""
     from gevanni.core import AcceptedInteractionError
     from gevanni.core.errors import HTTPErrorDetails
 
-    key = "synthetic-private-key"
+    key = "a"
 
     class SampleProvider(ExampleProvider):
         @staticmethod
         def parse_error(status, body, headers):
-            return HTTPErrorDetails(key, key, key, False, 2)
+            return HTTPErrorDetails("data_denied", "Data unavailable", "status-a", False, 2)
 
     def respond(request):
         if request.method == "POST":
@@ -216,9 +217,13 @@ def test_parsed_error_attributes_and_accepted_causes_redact_provider_secrets(mon
                 )
         cause = caught.value.cause
         assert isinstance(cause, APIError)
-        assert (cause.code, cause.message, cause.request_id) == ("[REDACTED]",) * 3
+        assert caught.value.reference.request_id == "accepted"
+        assert (cause.code, cause.message, cause.request_id) == (
+            "data_denied",
+            "Data unavailable",
+            "status-a",
+        )
         assert (cause.retryable, cause.retry_after) == (False, 2)
-        assert key not in str(caught.value)
 
     asyncio.run(exercise())
 
@@ -265,7 +270,7 @@ def test_google_error_codes_control_retries_and_public_failure_details(
     provider_name, status, code, retryable
 ):
     """Google parsers retry rate limits and reject quota, capability and deadline failures."""
-    from gevanni.core.errors import public_error
+    from gevanni.core.errors import _operation_error
     from gevanni.core.http import RestClient, RetryPolicy
     from gevanni.core.providers.gemini import GeminiProvider
     from gevanni.core.providers.vertex_ai import VertexAIProvider
@@ -294,7 +299,7 @@ def test_google_error_codes_control_retries_and_public_failure_details(
         ) as client:
             with pytest.raises(httpx.HTTPStatusError) as caught:
                 await client.request("GET", "status", retry=True)
-            error = public_error(caught.value, ())
+            error = _operation_error(caught.value)
             assert isinstance(error, APIError)
             assert (error.status_code, error.code, error.message, error.request_id) == (
                 status,
@@ -310,75 +315,21 @@ def test_google_error_codes_control_retries_and_public_failure_details(
 
 
 @pytest.mark.req("SP-GEVANNI-39")
-@pytest.mark.parametrize("kind", ["transport", "api", "accepted"])
-def test_repeated_public_error_redaction_preserves_types_attributes_and_secrets(kind):
-    """Repeated redaction retains typed facts and removes secrets from nested outcomes."""
-    from gevanni.core import AcceptedInteractionError, TransportError
-    from gevanni.core.errors import public_error
+def test_connection_failure_message_names_the_cause():
+    """A certificate failure identifies its cause without including the request."""
+    from ssl import SSLCertVerificationError
 
-    key = "synthetic-private-key"
-    transport = TransportError("ConnectError")
-    errors = {
-        "transport": transport,
-        "api": APIError(
-            429,
-            f"code-{key}",
-            f"message-{key}",
-            request_id=f"request-{key}",
-            retryable=True,
-            retry_after=2,
-        ),
-        "accepted": AcceptedInteractionError(
-            f"accepted-{key}", "in_progress", transport, metadata={"detail": [key]}
-        ),
-    }
-
-    def facts(value):
-        if isinstance(value, Exception):
-            return (
-                type(value),
-                value.args,
-                {name: facts(item) for (name, item) in vars(value).items()},
-            )
-        if isinstance(value, tuple):
-            return tuple(facts(item) for item in value)
-        return value
-
-    original = errors[kind]
-    once = public_error(original, {key})
-    twice = public_error(once, {key})
-    assert type(once) is type(original)
-    assert facts(twice) == facts(once)
-    assert key not in repr(facts(once))
-    if kind == "transport":
-        assert twice.kind == "ConnectError"
-    elif kind == "api":
-        assert (twice.status_code, twice.code, twice.message, twice.request_id) == (
-            429,
-            "code-[REDACTED]",
-            "message-[REDACTED]",
-            "request-[REDACTED]",
-        )
-        assert (twice.retryable, twice.retry_after) == (True, 2)
-    else:
-        cause = twice.cause if kind == "accepted" else twice.errors[0]
-        assert isinstance(cause, TransportError)
-        assert cause.kind == "ConnectError"
-
-
-@pytest.mark.req("SP-GEVANNI-39")
-def test_connection_failure_message_names_the_cause_without_secrets():
-    """A failed connection says why it failed (such as a certificate error) and hides secrets."""
     from gevanni.core import TransportError
-    from gevanni.core.errors import public_error
+    from gevanni.core.errors import _operation_error
 
     request = httpx.Request("POST", "https://gateway.test/v1beta/interactions")
     error = httpx.ConnectError(
-        "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed key-secret-1",
+        "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed",
         request=request,
     )
-    result = public_error(error, ["key-secret-1"])
+    error.__cause__ = SSLCertVerificationError("certificate verify failed")
+    result = _operation_error(error)
     assert isinstance(result, TransportError)
     assert result.kind == "ConnectError"
-    assert "CERTIFICATE_VERIFY_FAILED" in str(result)
-    assert "key-secret-1" not in str(result)
+    assert "Certificate verification failed" in str(result)
+    assert "gateway.test" not in str(result)

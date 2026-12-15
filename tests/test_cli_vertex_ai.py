@@ -504,7 +504,7 @@ def test_vertex_image_submission_failure_hides_tokens_without_retrying(
         requests.append(request)
         if failure == "transport":
             raise httpx.ReadTimeout(f"Lost response for {token}", request=request)
-        return httpx.Response(503, json={"error": {"message": f"Unavailable: {token}"}})
+        return httpx.Response(503, json={"error": {"message": "Model unavailable"}})
 
     result = CliRunner().invoke(
         create_cli(transport=httpx.MockTransport(respond)),
@@ -577,10 +577,10 @@ def test_run_refreshes_expiring_adc_token_before_next_poll(
 
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.parametrize("failure", ["http", "transport", "interpretation", "refresh"])
-def test_vertex_errors_and_recovery_output_redact_current_and_previous_tokens(
+def test_vertex_failures_preserve_accepted_ids_and_hide_authentication_details(
     write_job, raw_response, adc, failure, create_cli
 ):
-    """Diagnostics and accepted-interaction JSON hide every token used during the command."""
+    """Recovery retains the provider ID, and diagnostics do not copy token acquisition details."""
     credentials, _ = adc
     initial = credentials.token
     refreshed = "synthetic-adc-refreshed-token"
@@ -592,16 +592,18 @@ def test_vertex_errors_and_recovery_output_redact_current_and_previous_tokens(
             credentials.expiry = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=1)
             credentials.refresh_error = failure == "refresh"
             payload = raw_response("video_create")
-            payload["id"] = f"request-{initial}"
+            payload["id"] = "request-accepted"
             return httpx.Response(200, json=payload)
         if failure == "http":
             return httpx.Response(
                 401,
-                json={"error": {"code": f"denied-{initial}", "message": f"Invalid {refreshed}"}},
+                json={"error": {"code": "denied", "message": "Invalid request"}},
             )
         if failure == "transport":
-            raise httpx.ReadTimeout(f"Failed {initial}, {refreshed}", request=request)
-        return httpx.Response(200, json={"id": refreshed, "status": "completed", "steps": []})
+            raise httpx.LocalProtocolError(f"Illegal header value {refreshed}", request=request)
+        return httpx.Response(
+            200, json={"id": "request-accepted", "status": "completed", "steps": []}
+        )
 
     result = CliRunner().invoke(
         create_cli(transport=httpx.MockTransport(respond)),
@@ -612,13 +614,13 @@ def test_vertex_errors_and_recovery_output_redact_current_and_previous_tokens(
     assert initial not in result.stdout + result.stderr
     assert refreshed not in result.stdout + result.stderr
     payload = json.loads(result.stdout)
-    assert payload["tasks"][0]["provider_result"]["request_id"] == "request-[REDACTED]"
+    assert payload["tasks"][0]["provider_result"]["request_id"] == "request-accepted"
     if failure == "http":
-        assert "denied-[REDACTED]" in result.stderr
-        assert "Invalid [REDACTED]" in result.stderr
+        assert "denied" in result.stderr
+        assert "Invalid request" in result.stderr
     if failure == "refresh":
         assert len(requests) == 1
-        assert "Refresh failed" in result.stderr
+        assert "Could not obtain Agent Platform credentials" in result.stderr
 
 
 @pytest.mark.req("SP-GEVANNI-6")

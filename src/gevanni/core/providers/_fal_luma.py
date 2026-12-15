@@ -7,7 +7,7 @@ from typing import Annotated, ClassVar, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from gevanni.core.errors import FieldRuleError, reject_repeats
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import FalModel, FalParameterFields
 
 LumaRay32AspectRatio = Literal["3:4", "4:3", "1:1", "9:16", "16:9", "21:9"]
 
@@ -51,9 +51,7 @@ LUMA_RAY_32_DURATION_DESCRIPTION = (
 )
 
 
-class LumaRay32ReframeSourcePosition(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class LumaRay32ReframeSourcePosition(FalParameterFields):
     x_norm: float = Field(
         ...,
         ge=-2,
@@ -96,9 +94,7 @@ class LumaRay32EditPoseControl(BaseModel):
     )
 
 
-class LumaRay32EditDepthControl(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class LumaRay32EditDepthControl(FalParameterFields):
     enabled: bool = Field(
         default=True,
         description="Enable depth / scene-geometry conditioning for the edit.",
@@ -113,9 +109,7 @@ class LumaRay32EditDepthControl(BaseModel):
     )
 
 
-class LumaRay32EditNormalsControl(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class LumaRay32EditNormalsControl(FalParameterFields):
     enabled: bool = Field(
         default=True,
         description="Enable surface-normals conditioning for the edit.",
@@ -131,9 +125,7 @@ class LumaRay32EditNormalsControl(BaseModel):
     )
 
 
-class LumaRay32EditTrajectoryControl(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class LumaRay32EditTrajectoryControl(FalParameterFields):
     enabled: bool = Field(
         default=True,
         description="Enable motion-trajectory conditioning for the edit.",

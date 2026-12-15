@@ -3,26 +3,21 @@
 import asyncio
 import inspect
 import json
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator
 from contextlib import aclosing
+from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
 
-from gevanni.core.errors import AcceptedInteractionError, public_error
+from gevanni.core.errors import AcceptedInteractionError, _operation_error
 from gevanni.core.events import GenerationEvent, GenerationObserver
 from gevanni.core.http import _GenerationStopped, generation_submission
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
 from gevanni.core.providers.base import NO_VALUE, Interaction, Provider
-from gevanni.core.results import (
-    Artifact,
-    InteractionReference,
-    Result,
-    redact_result,
-    redact_value,
-)
+from gevanni.core.results import Artifact, InteractionReference, Result
 
 
 def _continue_interaction(
@@ -66,16 +61,24 @@ def _accepted_error(interaction: Interaction, cause: Exception) -> AcceptedInter
 
 
 async def _notify(
-    observer: GenerationObserver | None, event: GenerationEvent, secrets: Iterable[str]
+    observer: GenerationObserver | None, event: GenerationEvent, model: type[Model]
 ) -> None:
     if observer is None:
         return
-    # Give observers secret-safe copies, so their mutations cannot affect the run.
+
+    # Each observer receives a separate copy of the job and mutable result contents.
+    parameters = model.parameters_for_writeback(event.job.parameters, target="record")
+
+    result = event.result
+    if result is not None:
+        result = replace(
+            result, metadata=deepcopy(result.metadata), receipt=deepcopy(result.receipt)
+        )
     event = replace(
         event,
-        job=event.job.model_copy(update=redact_value(event.job.model_dump(), secrets)),
-        result=redact_result(event.result, secrets) if event.result is not None else None,
-        error=public_error(event.error, secrets) if event.error is not None else None,
+        job=event.job.model_copy(update={"parameters": parameters}),
+        result=result,
+        error=_operation_error(event.error) if event.error is not None else None,
     )
     try:
         pending = observer(event)
@@ -118,7 +121,7 @@ class Runner:
             else {}
         )
         interaction = None
-        event_job = job
+        model = type(parameters)
         submitted_at = datetime.now(UTC).isoformat()
 
         async def accepted(current: Interaction) -> None:
@@ -132,8 +135,8 @@ class Runner:
             )
             await _notify(
                 on_event,
-                GenerationEvent("accepted", event_job, result=result),
-                self.provider.secrets,
+                GenerationEvent("accepted", job, result=result),
+                model,
             )
 
         try:
@@ -155,13 +158,13 @@ class Runner:
                 on_event,
                 GenerationEvent(
                     "submitted",
-                    event_job,
+                    job,
                     result=replace(
                         self._public_result(interaction),
                         metadata={**interaction.metadata, "submitted_at": submitted_at},
                     ),
                 ),
-                self.provider.secrets,
+                model,
             )
             refresh = (
                 self.provider.idempotency_header is not None
@@ -177,16 +180,16 @@ class Runner:
                 result = replace(result, metadata={**result.metadata, "submitted_at": submitted_at})
             await _notify(
                 on_event,
-                GenerationEvent("finished", event_job, result=result),
-                self.provider.secrets,
+                GenerationEvent("finished", job, result=result),
+                model,
             )
             return result
         except _GenerationStopped:
             result = Result(None, "not_submitted")
             await _notify(
                 on_event,
-                GenerationEvent("finished", event_job, result=result),
-                self.provider.secrets,
+                GenerationEvent("finished", job, result=result),
+                model,
             )
             return result
         except Exception as error:
@@ -212,11 +215,11 @@ class Runner:
                 on_event,
                 GenerationEvent(
                     "finished",
-                    event_job,
+                    job,
                     result=error.result if isinstance(error, AcceptedInteractionError) else None,
                     error=error,
                 ),
-                self.provider.secrets,
+                model,
             )
             raise error from None
 
@@ -301,17 +304,14 @@ class Runner:
         return self._public_result(interaction)
 
     def _public_result(self, interaction: Interaction) -> Result:
-        return redact_result(
-            Result(
-                interaction.reference.request_id,
-                interaction.status,
-                reference=interaction.reference,
-                provider_status=interaction.provider_status,
-                metadata=interaction.metadata,
-                receipt=interaction.receipt,
-                submission=interaction.submission,
-            ),
-            self.provider.secrets,
+        return Result(
+            interaction.reference.request_id,
+            interaction.status,
+            reference=interaction.reference,
+            provider_status=interaction.provider_status,
+            metadata=deepcopy(interaction.metadata),
+            receipt=deepcopy(interaction.receipt),
+            submission=interaction.submission,
         )
 
     def _result(self, interaction: Interaction) -> Result:
@@ -327,12 +327,12 @@ class Runner:
                 raise ValueError(
                     f"Interaction {interaction.request_id} completed without model media output"
                 )
-            value = redact_value(interaction.value, self.provider.secrets)
             media = (
                 Media(
                     "application/json",
                     data=(
-                        json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+                        json.dumps(interaction.value, ensure_ascii=False, indent=2, allow_nan=False)
+                        + "\n"
                     ).encode("utf-8"),
                 ),
             )
@@ -361,4 +361,4 @@ class Runner:
                 async for chunk in chunks:
                     yield chunk
         except Exception as error:
-            raise public_error(_accepted_error(interaction, error), self.provider.secrets) from None
+            raise _operation_error(_accepted_error(interaction, error)) from None

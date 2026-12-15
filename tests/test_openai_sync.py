@@ -525,6 +525,7 @@ def test_sync_results_cannot_be_fetched_or_cancelled(tmp_path, api):
 
 @pytest.mark.req("SP-GEVANNI-81")
 @pytest.mark.req("SP-GEVANNI-53")
+@pytest.mark.req("SP-GEVANNI-200")
 @pytest.mark.parametrize("api", ["image", "edit", "transcription", "decisions"])
 def test_sync_creation_errors_are_parsed_without_retrying(tmp_path, api):
     """All synchronous creation paths preserve error details and submit only once on overload."""
@@ -560,7 +561,7 @@ def test_sync_creation_errors_are_parsed_without_retrying(tmp_path, api):
                 "failed-http",
                 True,
             )
-            assert "openai-test-secret" not in error.message
+            assert error.message == "busy openai-test-secret"
 
     asyncio.run(exercise())
     assert len(requests) == 1

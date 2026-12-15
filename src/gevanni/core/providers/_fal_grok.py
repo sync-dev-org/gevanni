@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import ClassVar, Literal, Self
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import FileURLFields
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import FalModel, FalParameterFields
 
 GrokImagineImageV20AspectRatio = Literal[
     "2:1",
@@ -191,9 +191,7 @@ class GrokImagineVideoV15LiteBaseConfig(FalModel):
     )
 
 
-class GrokImagineVideoV15LiteKeyframe(FileURLFields):
-    model_config = ConfigDict(extra="forbid")
-
+class GrokImagineVideoV15LiteKeyframe(FalParameterFields, FileURLFields):
     image_url: str = Field(
         ...,
         description="URL of the image to pin at `timestamp`.",

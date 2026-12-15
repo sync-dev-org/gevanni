@@ -7,7 +7,7 @@ from typing import ClassVar, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import FalModel, FalParameterFields
 
 
 class Ltx25AlphaGenConfig(FalModel):
@@ -53,9 +53,7 @@ class Ltx25ReframeAnchor(BaseModel):
     ] = Field(..., description="Fit and align the source video within the output frame.")
 
 
-class Ltx25ReframeRectangle(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class Ltx25ReframeRectangle(FalParameterFields):
     x: float = Field(
         ...,
         ge=0,

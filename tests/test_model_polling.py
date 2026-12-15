@@ -98,8 +98,8 @@ def test_model_timeout_can_be_overridden_for_one_session(explicit, expected):
 
 @pytest.mark.req("SP-GEVANNI-47")
 @pytest.mark.req("SP-GEVANNI-49")
-def test_external_destination_survives_polling_and_receives_recursive_redaction():
-    """Output destinations survive status updates and hide credentials in public references."""
+def test_external_destination_survives_polling():
+    """Typed references retain the external destination across status updates."""
 
     class ExternalProvider(ExampleProvider):
         def interpret(self, payload):
@@ -130,6 +130,6 @@ def test_external_destination_survives_polling_and_receives_recursive_redaction(
             result = await session.run(
                 Job(app_id=ExampleModel.app_id, parameters={"prompt": "test"})
             )
-        assert result.reference.external_destination == "s3://[REDACTED]/output"
+        assert result.reference.external_destination == "s3://test-key/output"
 
     asyncio.run(exercise())

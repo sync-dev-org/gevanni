@@ -61,6 +61,54 @@ def test_non_json_record_warns_without_replacing_existing_destination(tmp_path):
     assert target.read_bytes() == b"keep existing bytes"
 
 
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-57")
+@pytest.mark.req("SP-GEVANNI-97")
+@pytest.mark.parametrize("output", ["JSON", "PNG"])
+@pytest.mark.parametrize("case", ["dict", "mapping", "updated_model", "shared", "nan"])
+def test_nonfinite_parameters_warn_and_preserve_existing_output(
+    tmp_path, output, case, topaz_express_job
+):
+    """A frame rate or nested number outside JSON leaves the caller's file or image intact."""
+    from collections import UserDict
+
+    from gevanni.core import Job, default_registry
+    from gevanni.helper import embed_result_metadata
+
+    provider = next(p for p in default_registry().all() if p.name == "topaz")
+    app_id = topaz_express_job["app_id"]
+    parameters = {**topaz_express_job["parameters"], "output_frame_rate": float("inf")}
+    if case == "updated_model":
+        # A caller can update a validated model without revalidating its values.
+        validated = provider.validate(Job(**topaz_express_job))
+        parameters = validated.model_copy(update={"output_frame_rate": float("inf")})
+    elif case == "mapping":
+        parameters = UserDict(parameters)
+    elif case == "shared":
+        shared = {"rate": parameters.pop("output_frame_rate")}
+        parameters["values"] = [shared, shared]
+    elif case == "nan":
+        parameters["output_frame_rate"] = float("nan")
+    record = {
+        "app_id": app_id,
+        "parameters": parameters,
+        "generator": {"provider": provider.name, "model": app_id},
+        "input_files": [],
+        "results": [{}],
+    }
+    if output == "JSON":
+        path = tmp_path / "result.json"
+        path.write_bytes(b'{"keep":1}')
+        report = write_result_json(record, path=path)
+        assert report.paths == () and len(report.warnings) == 1
+        assert report.warnings[0].file_path == path
+        assert path.read_bytes() == b'{"keep":1}'
+    else:
+        original = image_bytes(output)
+        embedded = embed_result_metadata(original, record)
+        assert len(embedded.warnings) == 1 and embedded.data == original
+
+
 @pytest.mark.req("SP-GEVANNI-54")
 @pytest.mark.req("SP-GEVANNI-57")
 def test_missing_media_extra_does_not_disable_result_json(tmp_path):

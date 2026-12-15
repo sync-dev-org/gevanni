@@ -1,21 +1,16 @@
 """Structured, secret-safe exceptions for library callers."""
 
 import json
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
+from ssl import SSLCertVerificationError
 from typing import Any
 
 import httpx
 from pydantic import ValidationError
 
-from gevanni.core.redaction import redact
-from gevanni.core.results import (
-    ExternalReceipt,
-    InteractionReference,
-    Result,
-    redact_reference,
-    redact_result,
-)
+from gevanni.core.results import ExternalReceipt, InteractionReference, Result
 
 
 class GevanniError(Exception):
@@ -239,91 +234,97 @@ class AcceptedInteractionError(GevanniError, RuntimeError):
 _LIBRARY_PREFIXES = {"value_error": "Value error, ", "assertion_error": "Assertion failed, "}
 
 
-def _location(
-    parts: Iterable[str | int] | None, secrets: Iterable[str]
-) -> tuple[str | int, ...] | None:
-    """A failure that names no field has no location, whichever check raised it."""
-    location = tuple(
-        redact(part, secrets) if isinstance(part, str) else part for part in parts or ()
-    )
-    return location or None
-
-
-def _library_issues(item: Any, secrets: Iterable[str]) -> Iterator[ValidationIssue]:
+def _library_issues(item: Any) -> Iterator[ValidationIssue]:
+    location = tuple(item["loc"])
     cause = item.get("ctx", {}).get("error")
     if isinstance(cause, FieldRuleError):
-        message = redact(str(cause), secrets)
         for field in cause.fields:
-            yield ValidationIssue(_location((*item["loc"], *field), secrets), message)
+            yield ValidationIssue((*location, *field), str(cause))
         return
     message = item["msg"].removeprefix(_LIBRARY_PREFIXES.get(item["type"], ""))
-    yield ValidationIssue(_location(item["loc"], secrets), redact(message, secrets))
+    yield ValidationIssue(location or None, message)
 
 
-def validation_error(error: Exception, secrets: Iterable[str] = ()) -> JobValidationError:
+def validation_error(error: Exception) -> JobValidationError:
     if isinstance(error, ValidationError):
         issues = tuple(
             issue
             for item in error.errors(include_input=False, include_url=False)
-            for issue in _library_issues(item, secrets)
+            for issue in _library_issues(item)
         )
     elif isinstance(error, JobValidationError):
         issues = tuple(
-            ValidationIssue(_location(item.location, secrets), redact(item.message, secrets))
-            for item in error.issues
+            ValidationIssue(item.location or None, item.message) for item in error.issues
         )
     else:
-        issues = (ValidationIssue(None, redact(str(error), secrets)),)
+        issues = (ValidationIssue(None, str(error)),)
     return JobValidationError(issues)
 
 
-def public_error(error: Exception, secrets: Iterable[str]) -> GevanniError:
-    """Keep structured facts while excluding credentials from exception messages and causes."""
-    return _public_error(error, secrets)
+def _http_diagnostic(kind: type[httpx.RequestError], detail: str, *, request: httpx.Request):
+    """Attach a gevanni-authored diagnostic to a typed HTTP failure."""
+    error = kind(detail, request=request)
+    error._gevanni_detail = detail
+    return error
 
 
-def _public_error(error: Exception, secrets: Iterable[str]) -> GevanniError:
+def _connection_detail(error: httpx.ConnectError | httpx.ConnectTimeout) -> str:
+    if isinstance(error, httpx.ConnectTimeout):
+        return "Connection timed out"
+    cause = error.__cause__
+    while cause is not None:
+        if isinstance(cause, SSLCertVerificationError):
+            return "Certificate verification failed"
+        cause = cause.__cause__
+    return "Connection failed"
+
+
+def _operation_error(error: Exception) -> GevanniError:
+    """Present typed operation failures without carrying raw HTTP requests or responses."""
     if isinstance(error, AcceptedInteractionError):
-        result = redact_result(error.result, secrets)
+        result = error.result
         return AcceptedInteractionError(
             result.request_id,
-            redact(error.status, secrets),
-            public_error(error.cause, secrets),
+            error.status,
+            _operation_error(error.cause),
             reference=result.reference,
             provider_status=result.provider_status,
-            metadata=result.metadata,
-            receipt=result.receipt,
+            metadata=deepcopy(result.metadata),
+            receipt=deepcopy(result.receipt),
         )
     if isinstance(error, OperationNotSupportedError):
-        return OperationNotSupportedError(
-            error.operation, redact_reference(error.reference, secrets)
-        )
+        return OperationNotSupportedError(error.operation, error.reference)
     if isinstance(error, InteractionReferenceRequiredError):
-        return InteractionReferenceRequiredError(redact(error.request_id, secrets))
+        return InteractionReferenceRequiredError(error.request_id)
     if isinstance(error, ValidationError | JobValidationError):
-        return validation_error(error, secrets)
-    if isinstance(error, APIError | httpx.HTTPStatusError):
-        if isinstance(error, APIError):
-            status_code = error.status_code
-            details = HTTPErrorDetails(
-                error.code, error.message, error.request_id, error.retryable, error.retry_after
-            )
-        else:
-            status_code = error.response.status_code
-            details = error.details if isinstance(error, _HTTPStatusError) else HTTPErrorDetails()
+        return validation_error(error)
+    if isinstance(error, APIError):
         return APIError(
-            status_code,
-            redact(details.code, secrets) if isinstance(details.code, str) else details.code,
-            redact(details.message, secrets) if details.message is not None else None,
-            request_id=redact(details.request_id, secrets)
-            if details.request_id is not None
-            else None,
+            error.status_code,
+            error.code,
+            error.message,
+            request_id=error.request_id,
+            retryable=error.retryable,
+            retry_after=error.retry_after,
+        )
+    if isinstance(error, httpx.HTTPStatusError):
+        details = error.details if isinstance(error, _HTTPStatusError) else HTTPErrorDetails()
+        return APIError(
+            error.response.status_code,
+            details.code,
+            details.message,
+            request_id=details.request_id,
             retryable=details.retryable,
             retry_after=details.retry_after,
         )
     if isinstance(error, TransportError):
-        detail = redact(error.detail, secrets) if error.detail else None
-        return TransportError(redact(error.kind, secrets), detail)
+        return TransportError(error.kind, error.detail)
     if isinstance(error, httpx.RequestError):
-        return TransportError(type(error).__name__, redact(str(error), secrets) or None)
-    return GevanniError(redact(str(error), secrets))
+        # Raw transport messages can contain credentials from request headers or URLs.
+        detail = getattr(error, "_gevanni_detail", None)
+        if detail is None and isinstance(error, httpx.ConnectError | httpx.ConnectTimeout):
+            detail = _connection_detail(error)
+        if isinstance(error, httpx.LocalProtocolError):
+            detail = "Invalid HTTP request"
+        return TransportError(type(error).__name__, detail)
+    return GevanniError(str(error))

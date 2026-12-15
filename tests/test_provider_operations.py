@@ -57,7 +57,6 @@ def test_topaz_accessory_operations_use_explicit_session_settings(tmp_path, oper
                 await session.credits() if operation == "credits" else await session.estimate(job)
             )
             assert result == payload
-            assert session.secrets == {"session-key"}
 
     asyncio.run(exercise())
     assert len(requests) == 1
@@ -91,8 +90,8 @@ def test_estimate_rejects_express_video_before_resolving_credentials(tmp_path, m
 
 @pytest.mark.req("SP-GEVANNI-125")
 @pytest.mark.req("SP-GEVANNI-39")
-def test_credits_converts_http_failure_and_redacts_session_credentials():
-    """Accessory failures retain provider status and fields while excluding explicit keys."""
+def test_credits_preserves_provider_error_details():
+    """A credits failure retains the provider status, code and message."""
 
     def respond(request):
         return httpx.Response(401, json={"errorCode": "DENIED", "message": "Bad session-secret"})
@@ -107,15 +106,15 @@ def test_credits_converts_http_failure_and_redacts_session_credentials():
                 await session.credits()
             assert raised.value.status_code == 401
             assert raised.value.code == "DENIED"
-            assert raised.value.message == "Bad [REDACTED]"
+            assert raised.value.message == "Bad session-secret"
 
     asyncio.run(exercise())
 
 
 @pytest.mark.req("SP-GEVANNI-125")
 @pytest.mark.req("SP-GEVANNI-37")
-def test_fal_upload_uses_session_authentication_and_retains_refreshed_token(tmp_path):
-    """Core uploads caller-supplied bytes and tracks the CDN token for safe failures."""
+def test_fal_upload_uses_session_authentication_and_cdn_token(tmp_path):
+    """Core uses the configured key to obtain the CDN token and sends it on upload."""
     source = tmp_path / "input.png"
     source.write_bytes(b"image")
     calls = []
@@ -145,7 +144,6 @@ def test_fal_upload_uses_session_authentication_and_retains_refreshed_token(tmp_
             transport=httpx.MockTransport(respond),
         ) as session:
             assert await session.upload_file(source) == "https://cdn.test/input.png"
-            assert {"session-key", "cdn-token"} <= session.secrets
 
     asyncio.run(exercise())
     assert len(calls) == 2

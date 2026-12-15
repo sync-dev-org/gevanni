@@ -7,6 +7,36 @@ from cli_fixtures import create_cli as create_cli
 from server_fixtures import cli_service as cli_service
 
 
+@pytest.fixture
+def topaz_express_job():
+    """A video job that needs no local file or upload."""
+    return {
+        "app_id": "topaz/proteus/express",
+        "parameters": {
+            "source_container": "mp4",
+            "source_external": {"presigned_url": "https://source.test/in?signature=sample"},
+            "output_width": 64,
+            "output_height": 48,
+            "output_frame_rate": 24,
+        },
+    }
+
+
+@pytest.fixture
+def registered_topaz_registry():
+    """Expose the Topaz models under a name absent from the default registry."""
+    from gevanni.core import ProviderRegistry, default_registry
+
+    topaz = next(provider for provider in default_registry().all() if provider.name == "topaz")
+
+    class RegisteredProvider(topaz):
+        name = "registered-video"
+
+    registry = ProviderRegistry()
+    registry.register(RegisteredProvider)
+    return registry
+
+
 @pytest.fixture(params=["builtin", "overridden"])
 def host_mime_types(request, monkeypatch):
     """Supply host MIME tables without WebP or with conflicting file associations."""

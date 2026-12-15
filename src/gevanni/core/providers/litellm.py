@@ -3,7 +3,7 @@
 import base64
 import os
 from dataclasses import dataclass, field, replace
-from typing import Any, Self
+from typing import Self
 from urllib.parse import quote
 
 import httpx
@@ -163,15 +163,6 @@ class LiteLLMProvider(GoogleInteractionsProvider):
             GPTImage2Edit,
         )
     }
-
-    @classmethod
-    def known_secrets(cls) -> set[str]:
-        key = os.environ.get("LITELLM_API_KEY", "")
-        return {key} if key else set()
-
-    @classmethod
-    def config_secrets(cls, config: Any) -> set[str]:
-        return {config.api_key} if isinstance(config, LiteLLMConfig) and config.api_key else set()
 
     async def headers(self, method: str, url: str) -> dict[str, str]:
         config = self._config if self._config is not None else LiteLLMConfig().resolved()

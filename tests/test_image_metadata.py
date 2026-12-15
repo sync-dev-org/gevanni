@@ -55,6 +55,50 @@ def read_record(path):
         return json.loads(comment[8:].decode("ascii"))
 
 
+@pytest.mark.req("SP-GEVANNI-200")
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-97")
+@pytest.mark.parametrize("format", ["PNG", "JPEG"])
+def test_storage_fields_differ_between_json_and_embedded_records(tmp_path, format):
+    """Only images omit the AWS role and identity, while both records omit signed URLs."""
+    from gevanni.helper import build_result_record, embed_result_metadata, write_result_json
+
+    role = {"role_arn": "arn:example", "external_id": "a", "duration": 60}
+    parameters = {
+        "source_external": {"provider": "s3", "presigned_url": "https://input.test/?sign=sample"},
+        "destination_external": {
+            "provider": "s3",
+            "bucket_name": "output-a",
+            "key": "video-a.mp4",
+            "aws_credentials": role,
+        },
+    }
+    job = Job(app_id="topaz/proteus/express", parameters=parameters)
+    result = Result("accepted-a", "completed", metadata={"provider": {"detail": "a"}})
+    record = build_result_record(job, result, provider="topaz", input_files=[])
+    assert record["parameters"]["source_external"] == {"provider": "s3"}
+    # Direct helper calls also accept an older or externally supplied record.
+    supplied = {**record, "parameters": parameters}
+    sidecar = tmp_path / "record.json"
+    assert not write_result_json(supplied, path=sidecar).warnings
+    assert json.loads(sidecar.read_text()) == record
+    embedded = embed_result_metadata(image_bytes(format), supplied)
+    assert not embedded.warnings
+    saved = read_record(embedded.data)
+    assert saved["schema_version"] == 4
+    assert saved["results"] == record["results"]
+    assert saved["parameters"] == {
+        "source_external": {"provider": "s3"},
+        "destination_external": {
+            "provider": "s3",
+            "bucket_name": "output-a",
+            "key": "video-a.mp4",
+            "aws_credentials": {"duration": 60},
+        },
+    }
+    assert supplied["parameters"]["destination_external"]["aws_credentials"] == role
+
+
 def generation(tmp_path, format="PNG", **options):
     folder = tmp_path / "output/v3-1"
     folder.mkdir(parents=True)
@@ -75,7 +119,7 @@ def generation(tmp_path, format="PNG", **options):
 @pytest.mark.req("SP-GEVANNI-97")
 @pytest.mark.parametrize("format", ["PNG", "JPEG"])
 @pytest.mark.parametrize("provider", ["gemini", "vertex-ai", "fal", "topaz", "openai"])
-def test_saved_image_contains_runnable_redacted_record_without_changing_compressed_data(
+def test_saved_image_contains_replay_record_without_changing_compressed_data(
     tmp_path, format, provider
 ):
     """Images retain safe replay records and identify the generating package, provider and model."""
@@ -89,12 +133,11 @@ def test_saved_image_contains_runnable_redacted_record_without_changing_compress
         "submitted_at": "2026-11-30T01:00:00+00:00",
         "completed_at": "2026-11-30T01:01:00+00:00",
     }
-    record = build_result_record(job, result, provider=provider, secrets=["secret-token"], **times)
+    record = build_result_record(job, result, provider=provider, **times)
     report = embed_result_metadata(before, record)
     assert report.data != before and report.warnings == ()
     assert path.read_bytes() == before and (not list(path.parent.glob("*.json")))
     embedded = read_record(report.data)
-    assert "secret-token" not in json.dumps(embedded)
     assert embedded["schema"] == "gevanni.result" and embedded["schema_version"] == 4
     generator = {
         "name": "gevanni",
@@ -104,7 +147,7 @@ def test_saved_image_contains_runnable_redacted_record_without_changing_compress
     }
     assert embedded["generator"] == generator
     assert {"version", "output_dir", "slug", "iterations"}.isdisjoint(embedded)
-    assert embedded["parameters"] == {"prompt": "日本語 [REDACTED]", "seed": 37}
+    assert embedded["parameters"] == {"prompt": "日本語 secret-token", "seed": 37}
     assert embedded["results"][0]["submitted_at"] == times["submitted_at"]
     assert embedded["results"][0]["completed_at"] == times["completed_at"]
     sidecar = write_result_json(record, path=path.parent / "chosen.json").paths[0]

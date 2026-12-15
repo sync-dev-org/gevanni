@@ -42,7 +42,6 @@ depends_on = [
     "gevanni.core.providers.openai",
     "gevanni.core.providers.topaz",
     "gevanni.core.providers.vertex_ai",
-    "gevanni.core.redaction",
     "gevanni.core.registry",
     "gevanni.core.results",
     "gevanni.core.session",
@@ -50,7 +49,7 @@ depends_on = [
 
 [[modules]]
 path = "gevanni.core.errors"
-depends_on = ["gevanni.core.redaction", "gevanni.core.results"]
+depends_on = ["gevanni.core.results"]
 
 [[modules]]
 path = "gevanni.core.events"
@@ -401,10 +400,6 @@ depends_on = [
 ]
 
 [[modules]]
-path = "gevanni.core.redaction"
-depends_on = []
-
-[[modules]]
 path = "gevanni.core.registry"
 depends_on = [
     "gevanni.core.providers.base",
@@ -418,7 +413,7 @@ depends_on = [
 
 [[modules]]
 path = "gevanni.core.results"
-depends_on = ["gevanni.core.redaction"]
+depends_on = []
 
 [[modules]]
 path = "gevanni.core.runner"
@@ -443,7 +438,6 @@ depends_on = [
     "gevanni.core.jobs",
     "gevanni.core.models",
     "gevanni.core.providers.base",
-    "gevanni.core.redaction",
     "gevanni.core.registry",
     "gevanni.core.results",
     "gevanni.core.runner",
@@ -630,15 +624,9 @@ expose = [
     "^credentials_configured$",
     "^default_registry$",
     "^input_mime$",
-    "^parameter_secrets$",
     "^provider_credentials$",
     "^resolve_provider_config$",
-    "^public_error$",
     "^validation_error$",
-    "^redact$",
-    "^redact_value$",
-    "^redact_result$",
-    "^redact_reference$",
 ]
 
 [[interfaces]]

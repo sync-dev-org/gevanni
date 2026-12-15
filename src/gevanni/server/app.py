@@ -22,7 +22,6 @@ from gevanni.core import (
     JobValidationError,
     OperationNotSupportedError,
     Provider,
-    redact_value,
     validation_error,
 )
 from gevanni.server.contracts import AttemptIdentity, RecoveryOrigin
@@ -208,10 +207,7 @@ def create_app(
     app.add_middleware(_OriginMiddleware)
 
     def payload_json(payload: Any, *, status_code: int = 200, headers=None) -> JSONResponse:
-        secrets = set().union(
-            *(provider.known_secrets() for provider in job_service.registry.all())
-        )
-        return JSONResponse(redact_value(payload, secrets), status_code, headers=headers)
+        return JSONResponse(payload, status_code, headers=headers)
 
     def failure(details: dict, status_code: int, *, headers=None) -> JSONResponse:
         return payload_json({"error": details}, status_code=status_code, headers=headers)

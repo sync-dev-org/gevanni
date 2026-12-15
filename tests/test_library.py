@@ -532,8 +532,8 @@ def test_http_failures_expose_structured_safe_details(accepted):
         assert isinstance(error, APIError)
         assert (error.status_code, error.code, error.message) == (
             401,
-            "BAD_[REDACTED]",
-            "Invalid [REDACTED]",
+            f"BAD_{key}",
+            f"Invalid {key}",
         )
         assert key not in str(error)
 
@@ -581,7 +581,7 @@ def test_null_id_storage_failure_and_refresh_failure_are_safe(tmp_path):
                 await session.cancel("id")
             assert "synthetic-initial-token" not in str(caught.value)
             assert "synthetic-refreshed-token" not in str(caught.value)
-            assert "[REDACTED]" in str(caught.value)
+            assert "Could not obtain Agent Platform credentials" in str(caught.value)
         credentials.fail_refresh = False
         credentials.expiry = datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1)
         blocked = tmp_path / "output"

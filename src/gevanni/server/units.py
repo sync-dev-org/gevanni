@@ -1,7 +1,7 @@
 """Build provider operations and their display values in one validation pass."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from hashlib import file_digest
 from pathlib import Path
 from random import sample
@@ -17,8 +17,6 @@ from gevanni.core import (
     Provider,
     ValidationIssue,
     input_mime,
-    parameter_secrets,
-    redact_value,
     validation_error,
 )
 from gevanni.server.contracts import TaskSpec
@@ -35,7 +33,6 @@ class GenerationUnit:
     spec: TaskSpec
     job: Job
     parameters: Model
-    secrets: frozenset[str] = field(repr=False)
     record_job: Job | None = None
     record_inputs: tuple[dict, ...] | None = None
 
@@ -49,10 +46,7 @@ class GenerationUnit:
 
 def _portable(value, inputs: _InputPaths, location: _Location = ()):
     if isinstance(value, BaseModel):
-        return {
-            name: _portable(getattr(value, name), inputs, (*location, name))
-            for name in type(value).model_fields
-        }
+        value = value.model_dump(exclude_unset=True, by_alias=False)
     if isinstance(value, Mapping):
         return {key: _portable(item, inputs, (*location, key)) for key, item in value.items()}
     if isinstance(value, list | tuple):
@@ -115,8 +109,8 @@ def public_inputs(
         parameters = _portable(unit.job.parameters, task_inputs)
         spec = replace(
             unit.spec,
-            parameters=redact_value(_portable(unit.spec.parameters, task_inputs), unit.secrets),
-            label=redact_value(_portable(unit.spec.label, task_inputs), unit.secrets),
+            parameters=_portable(unit.spec.parameters, task_inputs),
+            label=_portable(unit.spec.label, task_inputs),
         )
         public_units.append(
             replace(
@@ -129,40 +123,27 @@ def public_inputs(
     return tuple(public_units), job_inputs
 
 
-def public_job(job: WholeJob, inputs: _InputPaths) -> dict:
-    borrowed = {
-        file: descriptor
-        for entries in inputs.values()
-        for file, descriptor in entries.items()
-        if isinstance(file, InputFile)
-    }
-    written = job.model_dump(
-        mode="json",
-        exclude_unset=True,
-        exclude={"client_metadata"},
-        fallback=lambda value: (
-            borrowed.get(value, value.descriptor or value.filename)
-            if isinstance(value, InputFile)
-            else None
-        ),
+def public_job(job: WholeJob, inputs: _InputPaths, model: type[Model]) -> dict:
+    written = job.model_dump(exclude_unset=True, exclude={"client_metadata"})
+    written["parameters"] = model.parameters_for_writeback(
+        _portable(written["parameters"], inputs), target="record"
     )
-    if not inputs:
-        return written
-    written["parameters"] = _portable(written["parameters"], inputs)
+
+    def write_axis_value(name, value):
+        values = model.parameters_for_writeback(_portable({name: value}, inputs), target="record")
+        return values.get(name)
+
     if matrix := written.get("matrix_axes"):
         for axis in matrix["axes"]:
             if axis.get("field") is not None:
-                axis["values"] = [
-                    _portable(item, inputs, (axis["field"],)) for item in axis["values"]
-                ]
+                name = axis["field"]
+                axis["values"] = [write_axis_value(name, item) for item in axis["values"]]
             else:
-                axis["value_set"] = [
-                    [
-                        _portable(item, inputs, (name,))
-                        for name, item in zip(axis["fields"], row, strict=True)
+                names = axis["fields"]
+                for row in axis["value_set"]:
+                    row[:] = [
+                        write_axis_value(name, item) for name, item in zip(names, row, strict=True)
                     ]
-                    for row in axis["value_set"]
-                ]
     return written
 
 
@@ -193,7 +174,7 @@ def expand(
         try:
             parameters = provider.validate(child, input_resolver=input_resolver)
         except ValueError as error:
-            failures = validation_error(error, provider.known_secrets()).issues
+            failures = validation_error(error).issues
             if job.matrix_axes is None:
                 raise JobValidationError(failures) from None
             issues.extend(
@@ -210,11 +191,15 @@ def expand(
                     )
                 )
             destinations.add(destination)
-        secrets = frozenset(parameter_secrets(parameters) | provider.known_secrets())
-        settled = child.model_copy(update={"parameters": _portable(parameters, {})})
-        display = redact_value(settled.model_dump(mode="json")["parameters"], secrets)
-        spec = TaskSpec(number, display, display.get(seed_field), redact_value(label, secrets))
-        units.append(GenerationUnit(spec, child, parameters, secrets))
+        model = type(parameters)
+        # Only the resolved task includes defaults that were absent from the submitted job.
+        display = model.parameters_for_writeback(
+            parameters.model_dump(by_alias=False), target="record"
+        )
+        if label is not None:
+            label = model.parameters_for_writeback(label, target="record")
+        spec = TaskSpec(number, display, display.get(seed_field), label)
+        units.append(GenerationUnit(spec, child, parameters))
 
     if issues:
         raise JobValidationError(tuple(issues))

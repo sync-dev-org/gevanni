@@ -526,17 +526,18 @@ def test_forwarded_error_preserves_upstream_http_status_and_safe_details(
             forwarded = await client.request(method, path, **kwargs)
             assert forwarded.status_code == status, forwarded.text
             assert forwarded.json() == expected.json()
-            assert SECRET not in forwarded.text
+            if failure == "provider":
+                assert forwarded.json()["error"]["message"] == f"Rejected {SECRET}"
+            else:
+                assert SECRET not in forwarded.text
             assert operations.calls == [("owner", method, path)]
 
     asyncio.run(exercise())
 
 
 @pytest.mark.req("SP-GEVANNI-74")
-def test_forwarded_errors_use_the_embedded_routes_secret_redaction(
-    monkeypatch, http_boundary, tmp_path
-):
-    """An upstream error object receives the same redaction as other REST errors."""
+def test_forwarded_errors_keep_the_upstream_payload(monkeypatch, http_boundary, tmp_path):
+    """The embedded routes preserve the error object returned by the upstream server."""
     monkeypatch.setenv("TOPAZ_API_KEY", SECRET)
 
     def respond(request):
@@ -569,7 +570,7 @@ def test_forwarded_errors_use_the_embedded_routes_secret_redaction(
                 assert response.status_code == 502, response.text
                 assert response.json()["error"] == {
                     "type": "api_error",
-                    "message": "Rejected [REDACTED]",
+                    "message": f"Rejected {SECRET}",
                 }
 
     asyncio.run(exercise())

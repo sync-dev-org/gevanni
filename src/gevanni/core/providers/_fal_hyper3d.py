@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Annotated, ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from gevanni.core.errors import FieldRuleError, reject_repeats
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import FalModel, FalParameterFields
 
 
 class _LowpolyConfig(FalModel):
@@ -149,8 +149,7 @@ class Hyper3dLowpolyTextTo3dConfig(_LowpolyGenerationConfig):
     )
 
 
-class Hyper3dRigHierarchyNode(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class Hyper3dRigHierarchyNode(FalParameterFields):
     name: str = Field(
         ...,
         min_length=1,

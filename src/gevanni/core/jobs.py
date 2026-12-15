@@ -82,20 +82,3 @@ class Job(ModelJobFields):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     parameters: dict[str, Any]
-
-
-def parameter_secrets(value: Any) -> set[str]:
-    if isinstance(value, BaseModel):
-        values = (
-            set(value.configured_secret_values())
-            if hasattr(value, "configured_secret_values")
-            else set()
-        )
-        return values.union(
-            *(parameter_secrets(getattr(value, n)) for n in type(value).model_fields)
-        )
-    if isinstance(value, Mapping):
-        return set().union(*(parameter_secrets(item) for item in value.values()))
-    if isinstance(value, list | tuple):
-        return set().union(*(parameter_secrets(item) for item in value))
-    return set()

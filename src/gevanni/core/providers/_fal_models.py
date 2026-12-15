@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validat
 
 from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import FileURLFields, is_file_url_field
-from gevanni.core.models import Model, map_input_strings
+from gevanni.core.models import _PARAMETER_CONFIG, Model, map_input_strings
 
 ImageSizePreset = Literal[
     "square_hd", "square", "portrait_4_3", "portrait_16_9", "landscape_4_3", "landscape_16_9"
@@ -37,6 +37,12 @@ def _local_input_paths(value: Any, *, url_field: bool = False):
             yield from _local_input_paths(item, url_field=url_field)
     elif url_field and _is_local_input(value):
         yield Path(value)
+
+
+class FalParameterFields(BaseModel):
+    """Nested parameters share the numeric constraints of a generation model."""
+
+    model_config = _PARAMETER_CONFIG
 
 
 class FalModel(Model, FileURLFields):

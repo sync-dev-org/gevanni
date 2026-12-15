@@ -27,6 +27,54 @@ def video_parameters(source="input.mp4", **updates):
     }
 
 
+@pytest.mark.req("SP-GEVANNI-200")
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ("record", {("source_external", "presigned_url")}),
+        (
+            "image",
+            {
+                ("source_external", "presigned_url"),
+                ("destination_external", "aws_credentials", "role_arn"),
+                ("destination_external", "aws_credentials", "external_id"),
+            },
+        ),
+    ],
+)
+def test_external_storage_fields_can_be_located_in_partial_job_parameters(target, expected):
+    """A consumer can locate omitted Topaz fields before validating a job or matrix cell."""
+    model = TopazProvider.models["topaz/proteus/express"]
+    parameters = {
+        "source_external": {"presigned_url": "https://input.test/video?signature=sample"},
+        "destination_external": {
+            "provider": "s3",
+            "bucket_name": "outputs",
+            "key": "video.mp4",
+            "aws_credentials": {"role_arn": "arn:example", "external_id": "a", "duration": 90},
+        },
+    }
+
+    assert set(model.excluded_parameter_paths(parameters, target=target)) == expected
+    assert not Bloom2.excluded_parameter_paths(parameters, target=target)
+
+
+@pytest.mark.req("SP-GEVANNI-200")
+def test_written_parameters_omit_only_declared_fields_in_independent_json_copies():
+    """The same input can appear in a declared field and in unrelated data without losing either."""
+    from types import MappingProxyType
+
+    model = TopazProvider.model_for("topaz/proteus/express")
+    signed = {"provider": "s3", "presigned_url": "https://input.test/?signature=sample"}
+    source = MappingProxyType(signed)
+    parameters = {"source_external": source, "other": [source, source]}
+    written = model.parameters_for_writeback(parameters, target="record")
+    assert written == {"source_external": {"provider": "s3"}, "other": [signed, signed]}
+    written["other"][0]["provider"] = "edited"
+    assert written["other"][1]["provider"] == signed["provider"] == "s3"
+    assert "presigned_url" in signed
+
+
 @pytest.mark.req("SP-GEVANNI-43")
 @pytest.mark.req("SP-GEVANNI-25")
 def test_bloom_defaults_and_form_preserve_seed_and_sources(tmp_path):

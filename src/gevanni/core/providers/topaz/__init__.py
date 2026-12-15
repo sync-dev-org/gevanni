@@ -113,15 +113,6 @@ class TopazProvider(Provider):
         source = parameters.source_file
         return (*paths, source) if isinstance(source, Path) else paths
 
-    @classmethod
-    def known_secrets(cls) -> set[str]:
-        key = os.environ.get("TOPAZ_API_KEY", "")
-        return {key} if key else set()
-
-    @classmethod
-    def config_secrets(cls, config: Any) -> set[str]:
-        return {config.api_key} if isinstance(config, TopazConfig) and config.api_key else set()
-
     async def headers(self, method: str, url: str) -> dict[str, str]:
         return {"X-API-Key": self._config.api_key, "Accept": "application/json"}
 
@@ -251,9 +242,6 @@ class TopazProvider(Provider):
         on_accepted: AcceptanceObserver | None = None,
     ) -> Interaction:
         source_external = parameters.source_external if parameters.express else None
-        for storage in (source_external, parameters.destination_external):
-            if storage is not None:
-                self.secrets.update(storage.configured_secret_values())
         payload = (
             parameters.to_create_express_request_payload()
             if parameters.express

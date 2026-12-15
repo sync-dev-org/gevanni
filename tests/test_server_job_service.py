@@ -102,6 +102,269 @@ async def discard(delivery):
     return ResultAcknowledgement()
 
 
+@pytest.mark.req("SP-GEVANNI-165")
+def test_job_validation_rejects_infinite_frame_rates(topaz_express_job):
+    """The Python job service rejects an infinite frame rate before returning a task."""
+    from gevanni.server import JobService
+
+    topaz_express_job["parameters"]["output_frame_rate"] = float("inf")
+    with pytest.raises(JobValidationError) as caught:
+        JobService(result_sink=discard).validate_job("topaz", topaz_express_job)
+    (issue,) = caught.value.issues
+    assert issue.location == ("parameters", "output_frame_rate")
+
+
+@pytest.mark.req("SP-GEVANNI-44")
+@pytest.mark.req("SP-GEVANNI-191")
+@pytest.mark.req("SP-GEVANNI-200")
+@pytest.mark.parametrize("case", ["single", "group", "shared", "mapping"])
+def test_matrix_labels_and_jobs_omit_signed_urls_for_python_values(registered_topaz_registry, case):
+    """Validated values and shared mappings retain the same public fields as separate dicts."""
+    from collections import UserDict
+    from copy import deepcopy
+
+    from gevanni.core import Job
+    from gevanni.server import JobService
+
+    (provider,) = registered_topaz_registry.all()
+    app_id = "topaz/proteus/express"
+    url = "https://files.test/video?signature=example"
+    signed = {"provider": "s3", "presigned_url": url}
+    parameters = {
+        "source_external": signed,
+        "destination_external": dict(signed),
+        "source_container": "mp4",
+        "output_width": 64,
+        "output_height": 48,
+    }
+
+    def no_config(_):
+        raise ValueError("Stop before sending the request")
+
+    service = JobService(
+        result_sink=discard, registry=registered_topaz_registry, provider_config=no_config
+    )
+
+    async def exercise(source, destination):
+        if case == "single":
+            axis = {"field": "source_external", "values": [source]}
+        else:
+            axis = {
+                "fields": ["source_external", "destination_external"],
+                "value_set": [[source, destination]],
+            }
+        payload = {
+            "app_id": app_id,
+            "parameters": parameters,
+            "matrix_axes": {"mode": "cartesian", "axes": [axis]},
+        }
+        (spec,) = service.validate_job(provider.name, payload)
+        accepted = await service.submit(provider.name, payload)
+        await asyncio.sleep(0)
+        latest = service.get_job(accepted.job_id)
+        expected_label = {"source_external": {"provider": "s3"}}
+        if case != "single":
+            expected_label["destination_external"] = {"provider": "s3"}
+        for task in (spec, accepted.tasks[0], latest.tasks[0]):
+            assert task.label == expected_label
+            assert task.parameters == spec.parameters
+            for name in ("source_external", "destination_external"):
+                assert "presigned_url" not in task.parameters[name]
+        assert accepted.job == latest.job
+        assert url not in json.dumps(latest.job)
+        return spec, latest.job
+
+    async def compare():
+        expected = await exercise(dict(signed), dict(signed))
+        if case in ("single", "group"):
+            value = provider.validate(Job(app_id=app_id, parameters=parameters)).source_external
+        elif case == "mapping":
+            value = UserDict(signed)
+        else:
+            value = signed
+        original = deepcopy(value)
+        assert await exercise(value, signed) == expected
+        assert value == original
+        assert signed["presigned_url"] == url
+
+    asyncio.run(compare())
+
+
+@pytest.mark.req("SP-GEVANNI-56")
+@pytest.mark.req("SP-GEVANNI-97")
+@pytest.mark.req("SP-GEVANNI-192")
+@pytest.mark.req("SP-GEVANNI-200")
+@pytest.mark.parametrize("operation", ["generate", "recover"])
+@pytest.mark.parametrize("source_kind", ["signed_url", "assume_role"])
+def test_generation_records_use_the_registered_models_declarations(
+    http_boundary, monkeypatch, registered_topaz_registry, operation, source_kind
+):
+    """A custom registry's model controls omissions in delivered records and embedded images."""
+    from test_image_metadata import image_bytes, read_record
+
+    from gevanni.core import TopazConfig
+    from gevanni.server import AttemptIdentity, JobService, RecoveryOrigin, ResultAcknowledgement
+
+    (topaz,) = registered_topaz_registry.all()
+    app_id = "topaz/proteus/express"
+    monkeypatch.setattr(topaz.model_for(app_id), "poll_interval", 0)
+    source = {"provider": "s3"}
+    if source_kind == "signed_url":
+        source["presigned_url"] = "https://files.test/input?signature=synthetic"
+        written = embedded = {"provider": "s3"}
+    else:
+        source.update(
+            bucket_name="inputs",
+            key="clip.mp4",
+            aws_credentials={"role_arn": "arn:example", "external_id": "example", "duration": 60},
+        )
+        written = source
+        embedded = {**source, "aws_credentials": {"duration": 60}}
+    parameters = {
+        "source_external": source,
+        "source_container": "mp4",
+        "output_width": 64,
+        "output_height": 48,
+    }
+    payload = {"app_id": app_id, "parameters": parameters}
+    png = image_bytes()
+
+    def respond(request):
+        if request.url.host == "files.test":
+            assert request.url.path == "/artifact.png"
+            return httpx.Response(200, content=png)
+        if request.method == "POST":
+            assert request.url.path == "/video/express"
+            return httpx.Response(200, json={"requestId": "accepted", "status": "processing"})
+        assert request.url.path == "/video/accepted/status"
+        return httpx.Response(
+            200, json={"status": "complete", "download": {"url": "https://files.test/artifact.png"}}
+        )
+
+    http_boundary(respond)
+
+    async def exercise():
+        done = asyncio.Event()
+        received = []
+
+        async def sink(delivery):
+            (artifact,) = delivery.artifacts
+            received.append((delivery, b"".join([chunk async for chunk in artifact.chunks])))
+            return ResultAcknowledgement()
+
+        service = JobService(
+            result_sink=sink,
+            registry=registered_topaz_registry,
+            provider_config=lambda _: TopazConfig(
+                api_key="synthetic-key", base_url="https://provider.test"
+            ),
+            on_attempt=lambda event: done.set() if event.phase == "finished" else None,
+        )
+        provider = topaz.name
+        (spec,) = service.validate_job(provider, payload)
+        assert "presigned_url" not in spec.parameters["source_external"]
+        if operation == "generate":
+            accepted = await service.submit(provider, payload)
+            await asyncio.wait_for(done.wait(), 6)
+            snapshot = service.get_job(accepted.job_id)
+            assert snapshot.status == "completed", snapshot.tasks[0].failure
+            for state in (accepted, snapshot):
+                assert state.job["parameters"]["source_external"] == written
+                assert state.tasks[0].parameters == spec.parameters
+        else:
+            reference = InteractionReference("accepted", model=app_id)
+            origin = RecoveryOrigin(
+                AttemptIdentity("original", 1, "attempt"),
+                {
+                    **payload,
+                    "generator": {"provider": provider, "model": app_id},
+                    "input_files": [],
+                    "results": [{"request_id": "accepted", "submitted_at": "2026-12-15T00:00:00Z"}],
+                },
+            )
+            recovered = await service.recover_result(
+                provider,
+                reference,
+                origin=origin,
+                input_resolver=lambda _: pytest.fail("The source requires no local input"),
+            )
+            assert recovered.result.status == "completed"
+
+        ((delivery, data),) = received
+        assert not delivery.warnings
+        assert delivery.record["parameters"]["source_external"] == written
+        assert read_record(data)["parameters"]["source_external"] == embedded
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-192")
+@pytest.mark.req("SP-GEVANNI-200")
+def test_external_delivery_keeps_role_fields_in_generation_record(http_boundary, monkeypatch):
+    """An external receipt delivers a record without the signed input URL or configured key."""
+    from gevanni.core import TopazConfig, default_registry
+    from gevanni.server import JobService, ResultAcknowledgement
+
+    topaz = next(provider for provider in default_registry().all() if provider.name == "topaz")
+    monkeypatch.setattr(topaz.model_for("topaz/proteus/express"), "poll_interval", 0)
+    config = TopazConfig(api_key="synthetic-topaz-key", base_url="https://provider.test")
+    source = {"presigned_url": "https://files.test/input?signature=input", "provider": "s3"}
+    destination = {
+        "provider": "s3",
+        "bucket_name": "outputs",
+        "key": "movie.mp4",
+        "aws_credentials": {"role_arn": "arn:example", "external_id": "a", "duration": 60},
+    }
+
+    def respond(request):
+        assert request.headers["X-API-Key"] == "synthetic-topaz-key"
+        if request.method == "POST":
+            assert (
+                json.loads(request.content)["source"]["external"]["presignedUrl"]
+                == source["presigned_url"]
+            )
+            return httpx.Response(200, json={"requestId": "accepted", "status": "processing"})
+        return httpx.Response(200, json={"status": "complete"})
+
+    http_boundary(respond)
+
+    async def exercise():
+        done = asyncio.Event()
+        deliveries = []
+
+        async def sink(delivery):
+            deliveries.append(delivery)
+            return ResultAcknowledgement()
+
+        service = JobService(
+            result_sink=sink,
+            provider_config=lambda _: config,
+            on_attempt=lambda event: done.set() if event.phase == "finished" else None,
+        )
+        await service.submit(
+            "topaz",
+            {
+                "app_id": "topaz/proteus/express",
+                "parameters": {
+                    "source_external": source,
+                    "source_container": "mp4",
+                    "destination_external": destination,
+                    "output_width": 64,
+                    "output_height": 48,
+                },
+            },
+        )
+        await asyncio.wait_for(done.wait(), 6)
+        (delivery,) = deliveries
+        assert delivery.result.receipt.destination == "s3://outputs/movie.mp4"
+        assert delivery.record["parameters"]["source_external"] == {"provider": "s3"}
+        assert delivery.record["parameters"]["destination_external"] == destination
+        assert delivery.record["results"][0]["reference"]["request_id"] == "accepted"
+        assert "synthetic-topaz-key" not in json.dumps(delivery.record)
+
+    asyncio.run(exercise())
+
+
 @pytest.mark.req("SP-GEVANNI-191")
 @pytest.mark.req("SP-GEVANNI-125")
 def test_public_job_runs_without_rest_database_or_digestore():
@@ -1077,6 +1340,7 @@ def test_store_capacity_reason_survives_without_the_sink_error_text(http_boundar
 @pytest.mark.req("SP-GEVANNI-187")
 @pytest.mark.req("SP-GEVANNI-191")
 @pytest.mark.req("SP-GEVANNI-192")
+@pytest.mark.req("SP-GEVANNI-200")
 @pytest.mark.parametrize("case", ["path_then_file", "file_then_path", "prompt_matches_path"])
 def test_python_job_preserves_image_order_and_prompt_through_delivery(
     tmp_path, http_boundary, case
@@ -1093,7 +1357,7 @@ def test_python_job_preserves_image_order_and_prompt_through_delivery(
     from gevanni.server import JobService, ResultAcknowledgement
 
     image = pytest.importorskip("PIL.Image")
-    source = tmp_path / "one.png"
+    source = tmp_path / "camera.png"
     source.write_bytes(image_bytes())
     second = tmp_path / "borrowed"
     second.write_bytes(image_bytes(color=(110, 120, 130)))
@@ -1121,6 +1385,7 @@ def test_python_job_preserves_image_order_and_prompt_through_delivery(
     phases = []
 
     def respond(request):
+        assert request.headers["x-goog-api-key"] == "a"
         content = json.loads(request.content)["input"][0]["content"]
         sent.append((content[0]["text"], [base64.b64decode(item["data"]) for item in content[1:]]))
         return httpx.Response(200, json=image_response(data=image_bytes()))
@@ -1143,9 +1408,7 @@ def test_python_job_preserves_image_order_and_prompt_through_delivery(
         http_boundary(respond)
         service = JobService(
             result_sink=receive,
-            provider_config=lambda _: GeminiConfig(
-                api_key="synthetic", base_url="https://provider.test"
-            ),
+            provider_config=lambda _: GeminiConfig(api_key="a", base_url="https://provider.test"),
             on_attempt=observe,
         )
         (spec,) = service.validate_job("gemini", payload, base_dir=tmp_path)

@@ -9,7 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import FileURLFields
-from gevanni.core.providers._fal_models import FalModel, limit_image_size, limit_total
+from gevanni.core.providers._fal_models import (
+    FalModel,
+    FalParameterFields,
+    limit_image_size,
+    limit_total,
+)
 
 # The modes fal's backend listed in its 422 for an unknown mode (called directly on 2026-12-10).
 MinimaxH3PromptExpansionMode = Literal["disabled", "fast", "balanced", "quality"]
@@ -183,10 +188,8 @@ class MinimaxH3ImageSize(BaseModel):
     )
 
 
-class H3ImageLoraInput(BaseModel):
+class H3ImageLoraInput(FalParameterFields):
     """A MiniMax H3-Image LoRA adapter."""
-
-    model_config = ConfigDict(extra="forbid")
 
     path: str = Field(
         ...,
@@ -393,10 +396,8 @@ class MinimaxH3TextToVideoConfig(MinimaxH3BaseConfig):
     )
 
 
-class H3LoraInput(BaseModel):
+class H3LoraInput(FalParameterFields):
     """One LoRA adapter applied to H3 video generation."""
-
-    model_config = ConfigDict(extra="forbid")
 
     path: str = Field(
         ...,
@@ -510,10 +511,8 @@ DEFAULT_H3_MAX_CAMERA_PROMPT = (
 )
 
 
-class H3MaxCameraKeyframe(BaseModel):
+class H3MaxCameraKeyframe(FalParameterFields):
     """One camera pose at a normalized point in the generated clip."""
-
-    model_config = ConfigDict(extra="forbid")
 
     time: float = Field(
         ...,
@@ -538,10 +537,8 @@ class H3MaxCameraKeyframe(BaseModel):
     )
 
 
-class H3MaxCameraPoses(BaseModel):
+class H3MaxCameraPoses(FalParameterFields):
     """Per-frame camera-to-world matrices, e.g. Blender matrix_world."""
-
-    model_config = ConfigDict(extra="forbid")
 
     convention: Literal["blender", "opencv"] = Field(
         ...,

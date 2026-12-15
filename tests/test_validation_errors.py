@@ -72,6 +72,54 @@ def test_builtin_field_failures_keep_their_location_and_wording():
 
 
 @pytest.mark.req("SP-GEVANNI-165")
+def test_provider_rejects_an_infinite_output_frame_rate(topaz_express_job):
+    """Topaz validation identifies an infinite output frame rate in a Python job."""
+    topaz_express_job["parameters"]["output_frame_rate"] = float("inf")
+    with pytest.raises(ValidationError) as caught:
+        PROVIDERS["topaz"].validate(Job(**topaz_express_job))
+    (issue,) = validation_error(caught.value).issues
+    assert issue.location == ("output_frame_rate",)
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("app_id", "parameters", "location"),
+    [
+        (
+            "sonilo/v1.1/video-to-sound-effects",
+            {"video_url": "https://source.test/in.mp4", "segments": [{"end": "1e999"}]},
+            ("segments", 0, "end"),
+        ),
+        (
+            "hyper3d/rigging",
+            {
+                "model_url": "https://source.test/in.glb",
+                "bone_template": "custom",
+                "hierarchy": [{"name": "root", "parent": -1, "transform": [1, "-inf"]}],
+            },
+            ("hierarchy", 0, "transform", 1),
+        ),
+        (
+            "minimax/h3-max/camera-controls",
+            {
+                "image_url": "https://source.test/in.png",
+                "prompt_expansion_mode": "balanced",
+                "camera_trajectory": [
+                    {"time": 0, "azimuth": 0, "elevation": 0, "distance": 1},
+                    {"time": 1, "azimuth": "NaN", "elevation": 0, "distance": 1},
+                ],
+            },
+            ("camera_trajectory", 1, "azimuth"),
+        ),
+    ],
+)
+def test_nonfinite_nested_numbers_identify_the_exact_field(app_id, parameters, location):
+    """A non-finite number in a fal parameter identifies its field and array indices."""
+    (issue,) = _fal_issues(app_id, parameters)
+    assert issue.location == location
+
+
+@pytest.mark.req("SP-GEVANNI-165")
 @pytest.mark.parametrize("names", [("first", "second"), ("left_url", "right_urls")])
 def test_rule_names_each_field_once_for_its_locations_and_its_message(names):
     """A rule gives each field name once; every named field gets the same message.

@@ -20,7 +20,13 @@ from uuid import uuid4
 import httpx
 import truststore
 
-from gevanni.core.errors import HTTPErrorDetails, _HTTPStatusError, default_error_parser
+from gevanni.core.errors import (
+    HTTPErrorDetails,
+    _connection_detail,
+    _http_diagnostic,
+    _HTTPStatusError,
+    default_error_parser,
+)
 
 
 class _GenerationStopped(BaseException):
@@ -158,7 +164,9 @@ class _Download:
         try:
             count = int(length) if identity and length.isascii() and length.isdecimal() else None
         except ValueError:
-            raise httpx.ReadError("Invalid artifact length", request=response.request) from None
+            raise _http_diagnostic(
+                httpx.ReadError, "Invalid artifact length", request=response.request
+            ) from None
 
         if not self.sent and response.status_code == 200:
             # Before delivery even the length and tag may change on a full retry.
@@ -182,7 +190,9 @@ class _Download:
                 and ("Content-Length" not in headers or count == size - first)
             ):
                 return type(self)(url, self.sent, size, etag)
-        raise httpx.ReadError("Unexpected artifact response", request=response.request)
+        raise _http_diagnostic(
+            httpx.ReadError, "Unexpected artifact response", request=response.request
+        )
 
 
 def _content_range(response: httpx.Response) -> tuple[int, int, int]:
@@ -199,7 +209,7 @@ def _content_range(response: httpx.Response) -> tuple[int, int, int]:
         except ValueError:
             # A decimal field may exceed Python's integer conversion limit.
             pass
-    raise httpx.ReadError("Invalid artifact range", request=response.request)
+    raise _http_diagnostic(httpx.ReadError, "Invalid artifact range", request=response.request)
 
 
 class RestClient:
@@ -316,10 +326,14 @@ class RestClient:
         for attempt in range(attempts):
             remaining = deadline - self._clock()
             if remaining <= 0:
-                raise httpx.TimeoutException("HTTP request deadline exceeded", request=template)
+                raise _http_diagnostic(
+                    httpx.TimeoutException, "HTTP request deadline exceeded", request=template
+                )
             if budget is not None:
                 if budget.remaining == 0:
-                    raise httpx.RequestError("Artifact request limit exceeded", request=template)
+                    raise _http_diagnostic(
+                        httpx.RequestError, "Artifact request limit exceeded", request=template
+                    )
                 budget.remaining -= 1
             request = httpx.Request(
                 template.method,
@@ -418,12 +432,15 @@ class RestClient:
                         break
                     next_request = response.next_request
                     if create and not can_create_retry and next_request.method == request.method:
-                        raise httpx.RequestError(
+                        raise _http_diagnostic(
+                            httpx.RequestError,
                             "A creation redirect requires a declared idempotency header",
                             request=response.request,
                         )
                     if len(history) >= self._client.max_redirects:
-                        raise httpx.TooManyRedirects("Too many redirects", request=response.request)
+                        raise _http_diagnostic(
+                            httpx.TooManyRedirects, "Too many redirects", request=response.request
+                        )
                     history.append(response)
                     # A 303 GET is a separate status request. Retrying it must not
                     # replay the creation POST which has already been accepted.
@@ -443,8 +460,9 @@ class RestClient:
                 yield response
         except (httpx.ConnectError, httpx.ConnectTimeout) as error:
             if self._inferred_scheme_variable and self._provider_origin(request.url):
-                raise type(error)(
-                    f"{error} If this endpoint uses HTTP, set "
+                raise _http_diagnostic(
+                    type(error),
+                    f"{_connection_detail(error)}. If this endpoint uses HTTP, set "
                     f"{self._inferred_scheme_variable} to a URL starting with http://.",
                     request=error.request,
                 ) from None
@@ -452,8 +470,8 @@ class RestClient:
         except TimeoutError:
             if not timeout.expired():
                 raise
-            raise httpx.TimeoutException(
-                "HTTP request deadline exceeded", request=request
+            raise _http_diagnostic(
+                httpx.TimeoutException, "HTTP request deadline exceeded", request=request
             ) from None
         finally:
             if response is not None:
@@ -537,8 +555,8 @@ class RestClient:
             async with asyncio.timeout(remaining):
                 return await anext(chunks, None)
         except TimeoutError:
-            raise httpx.ReadTimeout(
-                "Artifact read deadline exceeded", request=response.request
+            raise _http_diagnostic(
+                httpx.ReadTimeout, "Artifact read deadline exceeded", request=response.request
             ) from None
 
     async def download_chunks(
@@ -569,8 +587,10 @@ class RestClient:
                         if chunk is None:
                             if download.size in (None, download.sent):
                                 return
-                            raise httpx.ReadError(
-                                "Incomplete artifact response", request=response.request
+                            raise _http_diagnostic(
+                                httpx.ReadError,
+                                "Incomplete artifact response",
+                                request=response.request,
                             )
                         end = download.sent + len(chunk)
                         # A declared range does not frame the body. Verify EOF before
@@ -590,7 +610,9 @@ class RestClient:
                         failure = error
                         break
                     if excess:
-                        raise httpx.ReadError("Excess artifact data", request=response.request)
+                        raise _http_diagnostic(
+                            httpx.ReadError, "Excess artifact data", request=response.request
+                        )
                     download.sent = end
                     yield chunk
                     if final:

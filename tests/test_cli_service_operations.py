@@ -204,14 +204,14 @@ def test_accessory_commands_report_unavailable_service_without_provider_credenti
 @pytest.mark.req("SP-GEVANNI-39")
 @pytest.mark.req("SP-GEVANNI-74")
 @pytest.mark.parametrize("failure", ["api", "transport"])
-def test_provider_operation_routes_keep_safe_failure_types(cli_service, monkeypatch, failure):
-    """Immediate provider failures retain HTTP fields or transport kind without secret values."""
+def test_provider_operation_routes_keep_typed_failure_details(cli_service, monkeypatch, failure):
+    """Immediate failures retain the provider's HTTP details or the transport kind."""
     key = "synthetic-topaz-secret"
     monkeypatch.setenv("TOPAZ_API_KEY", key)
 
     def respond(request):
         if failure == "transport":
-            raise httpx.ReadError(f"connection interrupted {key}", request=request)
+            raise httpx.ReadError("connection interrupted", request=request)
         return httpx.Response(
             401, json={"errorCode": f"UNAUTHORIZED-{key}", "message": f"Invalid key {key}"}
         )
@@ -223,15 +223,18 @@ def test_provider_operation_routes_keep_safe_failure_types(cli_service, monkeypa
     assert error["type"] == ("api_error" if failure == "api" else "transport_error")
     if failure == "api":
         assert error["status_code"] == 401
-        assert error["code"] == "UNAUTHORIZED-[REDACTED]"
-        assert error["message"] == "Invalid key [REDACTED]"
+        assert error["code"] == f"UNAUTHORIZED-{key}"
+        assert error["message"] == f"Invalid key {key}"
     else:
         assert error["kind"] == "ReadError"
-    assert key not in response.text
+        assert key not in response.text
     result = CliRunner().invoke(cli_app(), ["topaz", "credits", "--server", service.url])
     assert result.exit_code == 1
     assert ("HTTP 401" if failure == "api" else "ReadError") in result.stderr
-    assert key not in result.stdout + result.stderr
+    if failure == "api":
+        assert f"Invalid key {key}" in result.stderr
+    else:
+        assert key not in result.stdout + result.stderr
 
 
 @pytest.mark.req("SP-GEVANNI-100")
