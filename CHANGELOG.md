@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.50.3
+
+### Bug fixes
+
+- `gevanni.core.input_mime` now identifies `.3gp` as `video/3gpp`, `.3g2` as
+  `video/3gpp2`, `.apng` as `image/apng`, and `.jfif` as `image/jpeg`. A
+  `.3gp` video in `videos` and a `.jfif` or `.apng` image in `images` now pass
+  validation on `gev gemini` and `gev vertex-ai`.
+- gevanni now uses the same extension-to-MIME table on every supported Python
+  version (3.12 and later) and every OS. Reading the extension from a filename
+  still follows the running Python's `mimetypes`. Extensions that Python 3.12
+  did not know, such as `.jp2`, `.mkv`, `.mka`, `.flac`, and
+  `.m4a`, are now identified on Python 3.12 too.
+- Extensions that gevanni already identified keep the same MIME type, including
+  `.wav` (`audio/x-wav`), `.avi` (`video/x-msvideo`), and `.rtf`
+  (`application/rtf`).
+
 ## 0.50.2
 
 ### Bug fixes

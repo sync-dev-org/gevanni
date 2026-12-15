@@ -370,7 +370,7 @@ def test_transcription_uploads_audio_and_saves_the_entire_json_value(tmp_path, e
     assert parts["model"].get_payload(decode=True) == b"gpt-transcribe"
     assert parts["file"].get_payload(decode=True) == b"RIFF-audio"
     assert parts["file"].get_filename() == "speech.wav"
-    assert parts["file"].get_content_type() in {"audio/wav", "audio/x-wav"}
+    assert parts["file"].get_content_type() == "audio/x-wav"
     assert ("response_format" in parts) is explicit_format
     if explicit_format:
         assert parts["response_format"].get_payload(decode=True) == b"json"

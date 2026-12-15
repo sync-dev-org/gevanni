@@ -62,6 +62,29 @@ def image_cli(monkeypatch, create_cli):
     return (invoke, requests)
 
 
+@pytest.mark.req("SP-GEVANNI-60")
+@pytest.mark.parametrize("provider", ["gemini", "vertex-ai"])
+def test_image_job_validates_local_media_by_filename(tmp_path, write_job, image_cli, provider):
+    """Both commands accept 3GPP video and APNG and JFIF images and reject text as video."""
+    for filename in ("clip.3gp", "animation.apng", "photo.jfif", "notes.txt"):
+        (tmp_path / filename).write_bytes(filename.encode())
+    parameters = {
+        "prompt": "Draw a scene from the references",
+        "images": ["animation.apng", "photo.jfif"],
+        "videos": ["clip.3gp"],
+    }
+    invoke, requests = image_cli
+    model = "gemini-nano-banana-2.1"
+
+    valid = invoke(provider, "validate", write_job(model, parameters))
+    assert valid.exit_code == 0, valid.output
+
+    invalid = invoke(provider, "validate", write_job(model, parameters | {"videos": ["notes.txt"]}))
+    assert invalid.exit_code == 1, invalid.output
+    assert "videos[0]" in invalid.stderr and "video file" in invalid.stderr
+    assert requests == []
+
+
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-60")
 @pytest.mark.req("SP-GEVANNI-25")
