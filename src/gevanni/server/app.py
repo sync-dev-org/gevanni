@@ -89,13 +89,18 @@ class _Reference(BaseModel):
         if provider == "topaz" and not self.model:
             raise _InvalidReference("Add the Topaz model to the typed reference.")
         fields = self.model_dump(exclude={"status_url", "cancel_url"})
-        if provider == "topaz" and self.external_destination:
+        if provider == "topaz" and (raw_destination := self.external_destination):
             try:
-                destination = urlsplit(self.external_destination)
+                destination = urlsplit(raw_destination)
             except ValueError:
                 raise _InvalidReference(
                     "Supply the external destination URL without credentials."
                 ) from None
+            if destination.scheme == "s3":
+                authority, separator, key = raw_destination.partition("://")[2].partition("/")
+                if separator and authority == destination.netloc:
+                    # The S3 reference stores the literal object key after the bucket.
+                    destination = destination._replace(path=f"/{key}")
             fields["external_destination"] = destination._replace(
                 netloc=destination.netloc.rpartition("@")[2], query="", fragment=""
             ).geturl()

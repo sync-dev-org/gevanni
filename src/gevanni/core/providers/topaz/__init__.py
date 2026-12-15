@@ -380,7 +380,10 @@ class TopazProvider(Provider):
                     "access_mode": "assume_role" if location.scheme == "s3" else "presigned_url",
                 }
                 if location.scheme == "s3":
-                    descriptor.update(bucket_name=location.netloc, key=location.path.lstrip("/"))
+                    authority, separator, key = destination.partition("://")[2].partition("/")
+                    if not separator or authority != location.netloc:
+                        key = location.path.lstrip("/")
+                    descriptor.update(bucket_name=location.netloc, key=key)
                 receipt = ExternalReceipt(destination, metadata=descriptor)
             else:
                 try:

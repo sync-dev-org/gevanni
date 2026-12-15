@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.50.2
+
+### Bug fixes
+
+- Topaz jobs that write to an S3 destination (`destination_external` with
+  `bucket_name` and `key`) now return the receipt with the key exactly as the
+  job wrote it, including `#`, `?`, `%`, spaces, and a leading `/`. Before
+  this fix, a key such as `abc#2.mp4` or `abc?2.mp4` came back as `abc`. The
+  same applies when the standard server recovers a finished generation from a
+  typed reference whose `external_destination` is an `s3://` reference.
+- Signed URL destinations (`presigned_url`) are handled as before.
+
 ## 0.50.1
 
 ### Bug fixes
