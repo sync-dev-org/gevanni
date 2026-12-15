@@ -218,6 +218,44 @@ def test_embedded_job_status_prefers_result_and_event_references(has_result_refe
     assert task["request_id"] == expected.request_id
 
 
+@pytest.mark.req("SP-GEVANNI-182")
+@pytest.mark.req("SP-GEVANNI-186")
+@pytest.mark.req("SP-GEVANNI-195")
+@pytest.mark.parametrize(
+    ("attempt_ids", "event_groups"),
+    [
+        pytest.param(("1", "2"), ((0,), (1,)), id="one-event-per-attempt"),
+        pytest.param(("1", "1", "2", "2"), ((0, 1), (2, 3)), id="consecutive-events"),
+        pytest.param(("2", "1", "2"), ((0, 2), (1,)), id="interleaved-events"),
+    ],
+)
+def test_embedded_job_responses_keep_events_in_their_attempts(attempt_ids, event_groups):
+    """REST and SSE return attempts by first appearance and every event in its original order."""
+    events = tuple(
+        AttemptEvent(
+            AttemptIdentity("recorded-job", 1, attempt_id),
+            "accepted",
+            f"2001-02-03T04:05:0{index}+00:00",
+            "running",
+            replace(RECORDED_REFERENCE, request_id=f"r{attempt_id}"),
+        )
+        for index, attempt_id in enumerate(attempt_ids)
+    )
+    url = "/api/jobs/recorded-job"
+    with recorded_job_client(events=events) as client:
+        status = client.get(url).raise_for_status().json()
+        stream = client.get(f"{url}/events").raise_for_status()
+
+    assert sse_data(stream)[-1] == status
+    (task,) = status["tasks"]
+    assert task["attempts"] == [
+        {"id": attempt_ids[group[0]], "events": [asdict(events[index]) for index in group]}
+        for group in event_groups
+    ]
+    assert task["request_id"] == f"r{attempt_ids[-1]}"
+    assert task["reference"] == asdict(events[-1].reference)
+
+
 @pytest.mark.req("SP-GEVANNI-176")
 def test_recovery_accepts_the_reference_from_embedded_job_status():
     """A client can submit the recorded reference directly to the recovery route."""

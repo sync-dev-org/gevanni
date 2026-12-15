@@ -38,6 +38,10 @@ def _failure(failure: JobFailure | None) -> dict | None:
 
 def _task(task: TaskSnapshot, job_id: str) -> dict:
     events = [asdict(event) for event in task.events]
+    events_by_attempt: dict[str, list[dict]] = {}
+    for event in events:
+        events_by_attempt.setdefault(event["identity"]["attempt_id"], []).append(event)
+
     result = asdict(task.result) if task.result is not None else None
     reference = result["reference"] if result is not None else None
     if reference is None:
@@ -63,9 +67,10 @@ def _task(task: TaskSnapshot, job_id: str) -> dict:
         "input_files": list(task.input_files),
         "seed": task.seed,
         "status": task.status,
-        "attempts": [{"id": events[0]["identity"]["attempt_id"], "events": events}]
-        if events
-        else [],
+        "attempts": [
+            {"id": attempt_id, "events": attempt_events}
+            for attempt_id, attempt_events in events_by_attempt.items()
+        ],
         "request_id": reference["request_id"] if reference else None,
         "reference": reference,
         "provider_result": result,

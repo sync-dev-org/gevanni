@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.50.4
+
+### Bug fixes
+
+- The REST and SSE responses of the public app factory (`create_app`) now list
+  each attempt of a task separately in `attempts`, one entry per
+  `identity.attempt_id`, in the order each attempt first appears. Each entry
+  keeps its own events and reference. A task with one attempt, or with no
+  events, returns the same response as before.
+
 ## 0.50.3
 
 ### Bug fixes
