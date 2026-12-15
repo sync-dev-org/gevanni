@@ -120,15 +120,24 @@ class TopazProvider(Provider):
     def parse_error(status_code: int, body: Any, headers: Mapping[str, str]) -> HTTPErrorDetails:
         body = body if isinstance(body, dict) else {}
         code = body.get("errorCode")
+        code = code if isinstance(code, str) and code else None
         message = body.get("message")
         parts = [message] if isinstance(message, str) and message else []
         errors = body.get("errors")
         if isinstance(errors, list):
-            parts.extend(
-                f"{error.get('path', '')} ({error.get('location', '')}): {error.get('msg', '')}"
-                for error in errors
-                if isinstance(error, dict)
-            )
+            for error in errors:
+                if not isinstance(error, dict):
+                    continue
+                path, location, detail = (
+                    value if isinstance(value, str) else ""
+                    for value in (error.get("path"), error.get("location"), error.get("msg"))
+                )
+                if path or location or detail:
+                    parts.append(f"{path} ({location}): {detail}")
+        request_ids = (headers.get("x-request-id"), body.get("requestId"))
+        request_id = next(
+            (value for value in request_ids if isinstance(value, str) and value), None
+        )
         permanent = {
             "INSUFFICIENT_CREDITS",
             "CREDIT_DIFFERENCE",
@@ -139,9 +148,9 @@ class TopazProvider(Provider):
             "NOT_FOUND",
         }
         return HTTPErrorDetails(
-            code=code if isinstance(code, str) else None,
+            code=code,
             message="; ".join(parts) or None,
-            request_id=headers.get("x-request-id") or body.get("requestId"),
+            request_id=request_id,
             retryable=code not in permanent and (status_code == 429 or 500 <= status_code < 600),
         )
 

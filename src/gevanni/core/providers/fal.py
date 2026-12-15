@@ -940,20 +940,35 @@ class FalProvider(Provider):
         headers = {key.lower(): value for key, value in headers.items()}
         body = body if isinstance(body, dict) else {}
         detail = body.get("detail")
-        code = body.get("error_type") or headers.get("x-fal-error-type") or body.get("type")
+        detail_codes: tuple[object, ...] = ()
         message = None
         if isinstance(detail, str):
-            message = detail
+            message = detail or None
         elif isinstance(detail, list):
             errors = [item for item in detail if isinstance(item, dict)]
-            code = next((item["type"] for item in errors if "type" in item), code)
+            detail_codes = tuple(item.get("type") for item in errors)
+            messages = (item.get("msg") for item in errors)
             message = (
-                "; ".join(item["msg"] for item in errors if isinstance(item.get("msg"), str))
-                or None
+                "; ".join(value for value in messages if isinstance(value, str) and value) or None
             )
         elif isinstance(detail, dict):
-            code = detail.get("type", detail.get("code", code))
-            message = detail.get("msg", detail.get("message"))
+            detail_codes = (detail.get("type"), detail.get("code"))
+            messages = (detail.get("msg"), detail.get("message"))
+            message = next((value for value in messages if isinstance(value, str) and value), None)
+        code_candidates = (
+            *detail_codes,
+            body.get("error_type"),
+            headers.get("x-fal-error-type"),
+            body.get("type"),
+        )
+        code = next(
+            (
+                value
+                for value in code_candidates
+                if type(value) is int or (isinstance(value, str) and value)
+            ),
+            None,
+        )
         retry_header = headers.get("x-fal-needs-retry", "").strip().lower()
         retryable = (
             retry_header in {"true", "1"}

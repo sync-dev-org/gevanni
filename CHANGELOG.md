@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.49.1
+
+### Bug fixes
+
+- fal.ai and Topaz HTTP failures whose error body carries a non-string `code`,
+  `message`, or request ID (for example an object or a list) now raise
+  `APIError` with the HTTP status and the retry classification preserved.
+  Values of an unexpected type are left out, so `APIError.code` is a string, an
+  integer, or `None`, and `APIError.message` and `APIError.request_id` are
+  strings or `None`.
+
+## 0.49.0
 
 ### Breaking changes
 

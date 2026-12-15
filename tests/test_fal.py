@@ -748,6 +748,119 @@ def test_error_parser_returns_provider_details_and_retry_decisions(
     assert "private" not in (details.message or "")
 
 
+@pytest.mark.req("SP-GEVANNI-39")
+@pytest.mark.req("SP-GEVANNI-52")
+@pytest.mark.parametrize(
+    ("status", "retryable"), [(400, False), (401, False), (429, True), (503, True)]
+)
+@pytest.mark.parametrize("list_detail", [False, True], ids=["object", "array"])
+@pytest.mark.parametrize(
+    ("invalid_code", "invalid_message"),
+    [({"value": "bad"}, {}), (["bad"], []), (1.5, 42), (True, False), (None, None), ("", "")],
+    ids=["object", "array", "number", "boolean", "null", "empty"],
+)
+def test_generation_error_omits_unusable_provider_details(
+    status, retryable, list_detail, invalid_code, invalid_message
+):
+    """Unusable fal details leave the same HTTP status, retry decision and request ID."""
+    valid = {"type": "rejected", "msg": "Request rejected"}
+    invalid = {
+        "type": invalid_code,
+        "code": invalid_code,
+        "msg": invalid_message,
+        "message": invalid_message,
+    }
+    bodies = iter(
+        [
+            {"detail": [valid] if list_detail else valid},
+            {"detail": [invalid] if list_detail else invalid, "error_type": invalid_code},
+        ]
+    )
+
+    def respond(request):
+        assert request.method == "POST"
+        return httpx.Response(status, json=next(bodies), headers={"X-Fal-Request-ID": "http-1"})
+
+    async def exercise():
+        async with Session(
+            "fal",
+            config=FalConfig(api_key="test-key", base_url="https://queue.test"),
+            transport=httpx.MockTransport(respond),
+        ) as session:
+            for expected in [("rejected", "Request rejected"), (None, None)]:
+                with pytest.raises(APIError) as caught:
+                    await run_task(session, Job(app_id=TEXT, parameters={"prompt": "Draw"}))
+                error = caught.value
+                assert (error.status_code, error.retryable, error.request_id) == (
+                    status,
+                    retryable,
+                    "http-1",
+                )
+                assert (error.code, error.message) == expected
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-39")
+@pytest.mark.req("SP-GEVANNI-52")
+@pytest.mark.parametrize(
+    ("body", "headers", "code", "message"),
+    [
+        pytest.param(
+            {"error_type": [], "type": "body-type", "detail": {"type": {}, "msg": []}},
+            {"X-Fal-Error-Type": "header-type"},
+            "header-type",
+            None,
+            id="header-fallback",
+        ),
+        pytest.param(
+            {
+                "error_type": "body-type",
+                "detail": {"type": True, "code": 0, "msg": "", "message": "Rejected"},
+            },
+            {},
+            0,
+            "Rejected",
+            id="detail-fallback",
+        ),
+        pytest.param(
+            {
+                "error_type": "body-type",
+                "detail": [
+                    None,
+                    {"type": {}, "msg": ""},
+                    {"type": 7, "msg": "First"},
+                    {"msg": "Second"},
+                ],
+            },
+            {},
+            7,
+            "First; Second",
+            id="array-fallback",
+        ),
+        pytest.param(
+            {"error_type": 0, "detail": ""},
+            {"X-Fal-Error-Type": "header-type"},
+            0,
+            None,
+            id="zero-error-type",
+        ),
+        pytest.param(
+            {"error_type": True, "type": "body-type", "detail": "Rejected"},
+            {"X-Fal-Error-Type": ""},
+            "body-type",
+            "Rejected",
+            id="body-type-fallback",
+        ),
+    ],
+)
+def test_error_parser_selects_usable_fal_details(body, headers, code, message):
+    """The fal parser skips unusable candidates and preserves the types of valid details."""
+    details = FalProvider.parse_error(400, body, httpx.Headers(headers))
+    assert (details.code, details.message) == (code, message)
+    assert type(details.code) is type(code)
+
+
 @pytest.mark.req("SP-GEVANNI-53")
 def test_retryable_status_is_retried_but_creation_is_never_replayed():
     """The shared HTTP client retries declared transient polls and submits each creation once."""

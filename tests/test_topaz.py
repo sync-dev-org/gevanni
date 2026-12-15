@@ -445,6 +445,86 @@ def test_topaz_error_body_retains_details_and_distinguishes_recoverable_errors(
     asyncio.run(exercise())
 
 
+@pytest.mark.req("SP-GEVANNI-39")
+@pytest.mark.req("SP-GEVANNI-52")
+@pytest.mark.parametrize(
+    ("status", "retryable"), [(400, False), (401, False), (429, True), (503, True)]
+)
+@pytest.mark.parametrize(
+    "invalid_value",
+    [{"value": "bad"}, ["bad"], 42, True, None, ""],
+    ids=["object", "array", "number", "boolean", "null", "empty"],
+)
+def test_topaz_error_omits_unusable_details(config, status, retryable, invalid_value):
+    """Unusable error details leave the HTTP status and retry decision intact."""
+    bodies = iter(
+        [
+            {"errorCode": "REJECTED", "message": "Request rejected", "requestId": "body-id"},
+            {
+                "errorCode": invalid_value,
+                "message": invalid_value,
+                "requestId": invalid_value,
+                "errors": [dict.fromkeys(("path", "location", "msg"), invalid_value)],
+            },
+        ]
+    )
+
+    def respond(request):
+        assert request.method == "POST"
+        return httpx.Response(status, json=next(bodies), headers={"X-Request-ID": ""})
+
+    async def exercise():
+        async with Session(
+            TopazProvider, config=config, transport=httpx.MockTransport(respond)
+        ) as session:
+            job = Job(app_id="topaz/bloom-2", parameters={"source_id": "source"})
+            for expected in [("REJECTED", "Request rejected", "body-id"), (None, None, None)]:
+                with pytest.raises(APIError) as caught:
+                    await run_task(session, job)
+                error = caught.value
+                assert (error.status_code, error.retryable) == (status, retryable)
+                assert (error.code, error.message, error.request_id) == expected
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-39")
+@pytest.mark.req("SP-GEVANNI-52")
+def test_topaz_error_keeps_text_from_partially_usable_details(config):
+    """Text fields survive a malformed detail, and the header supplies the request ID."""
+
+    def respond(request):
+        return httpx.Response(
+            400,
+            json={
+                "errorCode": "INVALID_INPUT",
+                "message": "Invalid parameters",
+                "requestId": "body-id",
+                "errors": [
+                    {"path": ["noise"], "location": "body", "msg": "out of range"},
+                    None,
+                    {"path": "strength", "location": "body", "msg": "required"},
+                ],
+            },
+            headers={"X-Request-ID": "header-id"},
+        )
+
+    async def exercise():
+        async with Session(
+            TopazProvider, config=config, transport=httpx.MockTransport(respond)
+        ) as session:
+            with pytest.raises(APIError) as caught:
+                await run_task(
+                    session, Job(app_id="topaz/bloom-2", parameters={"source_id": "source"})
+                )
+        assert caught.value.request_id == "header-id"
+        assert caught.value.message == (
+            "Invalid parameters;  (body): out of range; strength (body): required"
+        )
+
+    asyncio.run(exercise())
+
+
 @pytest.mark.req("SP-GEVANNI-51")
 def test_video_with_an_opaque_download_url_uses_the_recorded_output_container(tmp_path, config):
     """An opaque video download is saved using the container in the request's destination record."""
