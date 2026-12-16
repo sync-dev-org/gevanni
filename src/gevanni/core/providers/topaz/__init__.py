@@ -52,7 +52,7 @@ class TopazConfig:
 
     def resolved(self) -> "TopazConfig":
         key = self.api_key if self.api_key is not None else os.environ.get("TOPAZ_API_KEY", "")
-        if not key:
+        if not key.strip():
             raise ValueError("TOPAZ_API_KEY is required")
         base = BaseURL.from_env(
             "TOPAZ_BASE_URL", "https://api.topazlabs.com", override=self.base_url

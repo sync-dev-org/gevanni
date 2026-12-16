@@ -329,6 +329,13 @@ class JobService:
         ) as session:
             return result_info(await session.cancel(reference))
 
+    async def stop_submissions(self, job_id: str) -> JobSnapshot:
+        """Stop unsent tasks while letting generations already started finish."""
+        job = self._jobs[job_id]
+        job.stop.set()
+        await self._capacity.wake()
+        return job.snapshot()
+
     async def cancel_job(self, job_id: str) -> JobSnapshot:
         """Prevent queued tasks from sending and cancel provider operations when possible."""
         job = self._jobs[job_id]
@@ -417,6 +424,7 @@ class JobService:
                 status = await self._execute(job, task, unit)
             else:
                 status = "not_submitted"
+            if status == "not_submitted" and job.cancellation is not None:
                 task.cancellation = CancellationResult(status=status)
             task.status = status
             task.session = None
@@ -430,17 +438,18 @@ class JobService:
                 job.provider.name, job.principal, job.job_id, unit.spec.number
             )
             started_at = now()
+            session_or_error: Session | ProviderConfigurationError
             try:
-                session = await self._settings.open_session(job.provider, request)
-            except ProviderConfigurationError:
-                await self._notify(self._transition(task, "started", task.status, at=started_at))
-                raise
+                session_or_error = await self._settings.open_session(job.provider, request)
+            except ProviderConfigurationError as error:
+                session_or_error = error
             await self._notify(self._transition(task, "started", task.status, at=started_at))
             if job.stop.is_set():
-                task.cancellation = CancellationResult(status="not_submitted")
                 return "not_submitted"
+            if isinstance(session_or_error, ProviderConfigurationError):
+                raise session_or_error
 
-            async with session:
+            async with session_or_error as session:
                 task.session = session
                 return await self._generate(job, task, unit, session)
         except asyncio.CancelledError:
@@ -482,13 +491,11 @@ class JobService:
                 record=record,
                 client_metadata=job.client_metadata,
             )
-        if result.status == "not_submitted":
-            task.cancellation = CancellationResult(status="not_submitted")
-        elif (
-            job.stop.is_set()
+        if (
+            job.cancellation is not None
             and task.cancellation is None
             and not result.request_id
-            and result.status != "cancelled"
+            and result.status not in {"cancelled", "not_submitted"}
         ):
             task.cancellation = CancellationResult(
                 failure=_failure(

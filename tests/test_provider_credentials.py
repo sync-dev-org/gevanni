@@ -30,16 +30,16 @@ def isolated_credentials(tmp_path, monkeypatch):
 
 @pytest.mark.req("SP-GEVANNI-137")
 @pytest.mark.parametrize("provider", API_KEYS)
-@pytest.mark.parametrize("value", [None, "", "synthetic-provider-key"])
+@pytest.mark.parametrize("value", [None, "", " \t ", "synthetic-provider-key"])
 def test_provider_credentials_report_current_nonempty_api_keys(
     isolated_credentials, monkeypatch, provider, value
 ):
-    """Only providers with a nonempty API key are configured, and changes are read each time."""
+    """Only providers with a nonblank API key are configured, and changes are read each time."""
     expected = dict.fromkeys((p.name for p in core.default_registry().all()), False)
     assert core.provider_credentials() == expected
     if value is not None:
         monkeypatch.setenv(API_KEYS[provider], value)
-    expected[provider] = bool(value)
+    expected[provider] = bool(value and value.strip())
     assert core.provider_credentials() == expected
     monkeypatch.delenv(API_KEYS[provider], raising=False)
     expected[provider] = False

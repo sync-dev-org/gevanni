@@ -1296,6 +1296,377 @@ def test_cancellation_during_input_upload_prevents_the_generation_request(http_b
     asyncio.run(exercise())
 
 
+@pytest.fixture
+def pause_task():
+    reached, release = asyncio.Event(), asyncio.Event()
+
+    async def pause():
+        reached.set()
+        await release.wait()
+
+    return pause, reached, release
+
+
+@pytest.mark.req("SP-GEVANNI-102")
+@pytest.mark.req("SP-GEVANNI-191")
+@pytest.mark.parametrize("stage", ["configuration", "input_upload"])
+def test_stop_submissions_prevents_generation_during_preparation(
+    http_boundary, tmp_path, pause_task, stage
+):
+    """Stopping during configuration or input upload leaves the generation unsent."""
+    from gevanni.core import InputFile
+    from gevanni.server import JobService, JobSnapshot
+
+    pause, reached, release = pause_task
+    generation_requests = []
+    payload = job()
+    if stage == "input_upload":
+        source = tmp_path / "input.png"
+        source.write_bytes(b"input")
+        payload = {
+            "app_id": EDIT_MODEL,
+            "parameters": {
+                "prompt": "Bird",
+                "image_urls": [InputFile(source, "input.png", "image/png")],
+            },
+        }
+
+    async def config(_):
+        if stage == "configuration":
+            await pause()
+        return UPLOAD_CONFIG
+
+    async def respond(request):
+        if request.url.path.endswith("/storage/auth/token"):
+            return upload_token()
+        if request.url.host == "v3.fal.media":
+            await pause()
+            return httpx.Response(200, json={"access_url": "https://files.test/input"})
+        generation_requests.append(request)
+        return fal_response(request)
+
+    http_boundary(respond)
+
+    async def exercise():
+        done = asyncio.Event()
+        service = JobService(
+            result_sink=discard,
+            provider_config=config,
+            on_attempt=lambda event: done.set() if event.phase == "finished" else None,
+        )
+        async with asyncio.timeout(8):
+            accepted = await service.submit("fal", payload)
+            await reached.wait()
+            pending = await service.stop_submissions(accepted.job_id)
+            assert isinstance(pending, JobSnapshot) and pending.job_id == accepted.job_id
+            release.set()
+            await done.wait()
+        (task,) = service.get_job(accepted.job_id).tasks
+        assert generation_requests == []
+        assert task.status == "not_submitted"
+        assert task.result is None or task.result.request_id is None
+        assert task.cancellation is None
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-102")
+@pytest.mark.req("SP-GEVANNI-191")
+def test_stop_submissions_ends_task_when_configuration_source_then_fails(http_boundary, pause_task):
+    """A task stopped during configuration finishes unsent even if the configuration fails."""
+    from gevanni.server import JobService
+
+    pause, reached, release = pause_task
+    requests = []
+
+    async def config(_):
+        await pause()
+        raise RuntimeError("Configuration source unavailable")
+
+    def respond(request):
+        requests.append(request)
+        return fal_response(request)
+
+    http_boundary(respond)
+
+    async def exercise():
+        done = asyncio.Event()
+        observed = []
+
+        def observe(event):
+            observed.append(event)
+            if event.phase == "finished":
+                done.set()
+
+        service = JobService(result_sink=discard, provider_config=config, on_attempt=observe)
+        async with asyncio.timeout(8):
+            accepted = await service.submit("fal", job())
+            await reached.wait()
+            await service.stop_submissions(accepted.job_id)
+            release.set()
+            await done.wait()
+        (task,) = service.get_job(accepted.job_id).tasks
+        assert requests == []
+        assert task.status == "not_submitted"
+        assert task.failure is None
+        assert task.cancellation is None
+        assert task.events == tuple(observed)
+        assert [event.phase for event in observed] == ["started", "finished"]
+
+    asyncio.run(exercise())
+
+
+async def stop_during_generation(provider, config, payload, pause_task, *, pause_sink=False):
+    from gevanni.server import JobService, ResultAcknowledgement
+
+    pause, reached, release = pause_task
+    done = asyncio.Event()
+    received = []
+
+    async def sink(delivery):
+        if pause_sink:
+            await pause()
+        for artifact in delivery.artifacts:
+            received.append(b"".join([chunk async for chunk in artifact.chunks]))
+        return ResultAcknowledgement()
+
+    service = JobService(
+        result_sink=sink,
+        provider_config=lambda _: config,
+        on_attempt=lambda event: done.set() if event.phase == "finished" else None,
+    )
+    async with asyncio.timeout(8):
+        accepted = await service.submit(provider, payload)
+        await reached.wait()
+        await service.stop_submissions(accepted.job_id)
+        assert not done.is_set()
+        release.set()
+        await done.wait()
+    (task,) = service.get_job(accepted.job_id).tasks
+    assert task.status == "completed"
+    assert task.acknowledgement is not None
+    assert task.cancellation is None
+    return task, received
+
+
+@pytest.mark.req("SP-GEVANNI-102")
+@pytest.mark.req("SP-GEVANNI-191")
+@pytest.mark.parametrize("stage", ["response", "polling", "delivery"])
+def test_stop_submissions_lets_fal_finish_and_deliver(http_boundary, pause_task, stage):
+    """Fal generation and delivery finish when the stop arrives after sending."""
+    pause, reached, _ = pause_task
+    requests = []
+
+    async def respond(request):
+        requests.append(request)
+        if stage == "response" and request.method == "POST":
+            await pause()
+        if stage == "polling" and request.url.path.endswith("/status") and not reached.is_set():
+            await pause()
+            return httpx.Response(200, json={"status": "IN_PROGRESS"})
+        return fal_response(request)
+
+    http_boundary(respond)
+    task, received = asyncio.run(
+        stop_during_generation("fal", CONFIG, job(), pause_task, pause_sink=stage == "delivery")
+    )
+    assert [event.phase for event in task.events] == [
+        "started",
+        "accepted",
+        "submitted",
+        "finished",
+    ]
+    assert task.result.request_id == "r1"
+    assert received == [b"generated", b"generated"]
+    assert not any(request.url.path.endswith("/cancel") for request in requests)
+
+
+@pytest.mark.req("SP-GEVANNI-102")
+@pytest.mark.req("SP-GEVANNI-191")
+def test_stop_submissions_lets_topaz_finish_accepted_upload(
+    http_boundary, tmp_path, pause_task, monkeypatch
+):
+    """Once Topaz accepts a generation, its upload and delivery finish."""
+    from test_topaz import video_parameters
+
+    from gevanni.core import TopazConfig
+
+    topaz = next(provider for provider in default_registry().all() if provider.name == "topaz")
+    monkeypatch.setattr(topaz.model_for("topaz/proteus"), "poll_interval", 0)
+    pause, _, _ = pause_task
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video input")
+    requests = []
+
+    async def respond(request):
+        requests.append((request.method, request.url.path))
+        if request.url.path == "/video/":
+            return httpx.Response(200, json={"requestId": "r1"})
+        if request.url.path.endswith("/accept"):
+            return httpx.Response(200, json={"urls": ["https://files.test/input"]})
+        if request.method == "PUT":
+            assert request.content == source.read_bytes()
+            await pause()
+            return httpx.Response(200, headers={"ETag": '"part"'})
+        if request.url.path.endswith("/complete-upload/"):
+            return httpx.Response(204)
+        if request.url.path.endswith("/status"):
+            return httpx.Response(
+                200, json={"status": "complete", "download": {"url": "https://files.test/out.mp4"}}
+            )
+        assert request.url.path == "/out.mp4"
+        return httpx.Response(200, content=b"video output")
+
+    http_boundary(respond)
+    task, received = asyncio.run(
+        stop_during_generation(
+            "topaz",
+            TopazConfig(api_key="fake", base_url="https://provider.test"),
+            {"app_id": "topaz/proteus", "parameters": video_parameters(source)},
+            pause_task,
+        )
+    )
+    assert [event.phase for event in task.events] == [
+        "started",
+        "accepted",
+        "submitted",
+        "finished",
+    ]
+    assert received == [b"video output"]
+    assert requests == [
+        ("POST", "/video/"),
+        ("PATCH", "/video/r1/accept"),
+        ("PUT", "/input"),
+        ("PATCH", "/video/r1/complete-upload/"),
+        ("GET", "/video/r1/status"),
+        ("GET", "/out.mp4"),
+    ]
+
+
+@pytest.mark.req("SP-GEVANNI-102")
+@pytest.mark.req("SP-GEVANNI-191")
+def test_stop_submissions_leaves_synchronous_result_without_cancellation(http_boundary, pause_task):
+    """A synchronous response reaches the sink without acquiring a cancellation result."""
+    from gevanni.core import OpenAIConfig
+
+    pause, _, _ = pause_task
+    requests = []
+
+    async def respond(request):
+        requests.append((request.method, request.url.path))
+        await pause()
+        return httpx.Response(
+            200, json={"data": [{"b64_json": "aW1hZ2U="}], "output_format": "png"}
+        )
+
+    http_boundary(respond)
+    task, received = asyncio.run(
+        stop_during_generation(
+            "openai",
+            OpenAIConfig(api_key="fake", base_url="https://provider.test"),
+            job(app_id="gpt-image-2"),
+            pause_task,
+        )
+    )
+    assert task.result.request_id is None
+    assert received == [b"image"]
+    assert requests == [("POST", "/images/generations")]
+
+
+@pytest.mark.req("SP-GEVANNI-102")
+@pytest.mark.req("SP-GEVANNI-191")
+def test_stop_submissions_returns_from_started_observer_before_sending(http_boundary):
+    """The started observer can stop its own task without waiting for it to finish."""
+    from gevanni.server import JobService
+
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return fal_response(request)
+
+    http_boundary(respond)
+
+    async def exercise():
+        done = asyncio.Event()
+        stopped = []
+
+        async def observe(event):
+            if event.phase == "started":
+                stopped.append(await service.stop_submissions(event.identity.job_id))
+            elif event.phase == "finished":
+                done.set()
+
+        service = JobService(
+            result_sink=discard, provider_config=lambda _: CONFIG, on_attempt=observe
+        )
+        async with asyncio.timeout(8):
+            accepted = await service.submit("fal", job())
+            await done.wait()
+        assert stopped and stopped[0].job_id == accepted.job_id
+        assert requests == []
+        (task,) = service.get_job(accepted.job_id).tasks
+        assert task.status == "not_submitted" and task.cancellation is None
+        with pytest.raises(KeyError, match="missing"):
+            await service.stop_submissions("missing")
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-102")
+@pytest.mark.req("SP-GEVANNI-191")
+def test_stop_submissions_releases_queued_tasks_and_allows_later_cancellation(http_boundary):
+    """Stopping drains queued work and later cancellation reaches only the accepted generation."""
+    from gevanni.server import JobService
+
+    requests = []
+
+    async def respond(request):
+        requests.append(request)
+        if request.url.path.endswith("/status"):
+            await asyncio.Future()
+        return fal_response(request)
+
+    http_boundary(respond)
+
+    async def exercise():
+        submitted, queue_finished = asyncio.Event(), asyncio.Event()
+
+        def observe(event):
+            if event.phase == "submitted":
+                submitted.set()
+            if event.phase == "finished" and event.identity.task_number == 2:
+                queue_finished.set()
+
+        service = JobService(
+            result_sink=discard,
+            provider_config=lambda _: CONFIG,
+            on_attempt=observe,
+            max_concurrency=1,
+        )
+        async with asyncio.timeout(8):
+            accepted = await service.submit("fal", job(iterations=2))
+            await submitted.wait()
+            await service.stop_submissions(accepted.job_id)
+            await queue_finished.wait()
+            running, queued = service.get_job(accepted.job_id).tasks
+            assert running.status == "in_progress" and running.cancellation is None
+            assert queued.status == "not_submitted" and queued.cancellation is None
+            assert [request.method for request in requests if request.method != "GET"] == ["POST"]
+            cancelled = await service.cancel_job(accepted.job_id)
+        assert [task.status for task in cancelled.tasks] == ["cancelled", "not_submitted"]
+        assert cancelled.tasks[0].cancellation.status == "cancelled"
+        assert [request.method for request in requests if request.method != "GET"] == [
+            "POST",
+            "PUT",
+        ]
+        assert [request.url.path for request in requests if request.method == "PUT"] == [
+            "/alibaba/qwen-image-3/requests/r1/cancel"
+        ]
+
+    asyncio.run(exercise())
+
+
 @pytest.mark.req("SP-GEVANNI-177")
 @pytest.mark.req("SP-GEVANNI-192")
 def test_store_capacity_reason_survives_without_the_sink_error_text(http_boundary):

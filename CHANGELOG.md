@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.52.0
+
+### Features
+
+- Python applications can call `JobService.stop_submissions(job_id)` to stop
+  unsent tasks as `not_submitted`. The call returns a job snapshot without
+  waiting for tasks to finish. Generations already started continue through
+  result delivery.
+
+### Bug fixes
+
+- Topaz treats a whitespace-only `TOPAZ_API_KEY` as missing.
+
 ## 0.51.0
 
 ### Features

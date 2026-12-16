@@ -228,9 +228,13 @@ written = model.parameters_for_writeback(parameters, target="record")
 
 Python applications can construct a `gevanni.server.JobService` with a result
 sink and an optional provider configuration source. Use `validate_job`,
-`submit`, `get_job`, and `cancel_job` to work with a whole job. The result sink
-reads each artifact stream and returns a `ResultAcknowledgement` after receiving
-the complete result.
+`submit`, and `get_job` to validate, run, and inspect a whole job. Await
+`stop_submissions(job_id)` to stop unsent tasks as `not_submitted` and receive
+the current job snapshot without waiting for tasks to finish. Generations
+that have already started continue through delivery. Use `cancel_job(job_id)`
+to also request provider cancellation for accepted generations still in progress.
+The result sink reads each artifact stream and returns a `ResultAcknowledgement`
+after receiving the complete result.
 
 ## Optional helpers
 
