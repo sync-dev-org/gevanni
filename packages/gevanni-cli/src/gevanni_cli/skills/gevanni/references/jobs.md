@@ -10,9 +10,8 @@ Start with [../examples/image.json](../examples/image.json) for a Gemini image:
 }
 ```
 
-Choose the app ID from `gev PROVIDER models`. Inspect its parameter schema in the
-Playground Models screen or the REST schema endpoint described in
-[workflow.md](workflow.md). Fields for images, audio, video, editing, and external
+Choose the app ID from `gev PROVIDER models`. Use `gev PROVIDER schema MODEL`
+to inspect its parameters. Fields for images, audio, video, editing, and external
 outputs vary by model; the example above is not a universal parameter schema.
 
 Optional job fields are `iterations` (default 1), `max_concurrency` (default 8),

@@ -4,23 +4,67 @@ The `gev` command and a Python client library for the gevanni REST API. The only
 
 ## Run gev
 
-Set `GEVANNI_SERVER_URL` to your gevanni-webui backend URL, or pass `--server`
-to select an endpoint for one command.
+Install the CLI and the standard gevanni server from PyPI in your Python
+environment.
 
 ```sh
+python -m pip install 'gevanni[server]' gevanni-cli
+```
+
+For this example, set `GEMINI_API_KEY` in the server's environment before
+starting it. Listing models and validating jobs work without the key.
+
+```sh
+gevanni serve --root ./workspace
+```
+
+In a second terminal with the same Python environment active, set the server
+URL and list providers and models.
+
+```sh
+export GEVANNI_SERVER_URL=http://127.0.0.1:8716
 gev providers
 gev gemini models
+```
+
+Pass `--server URL` to select an endpoint for one command. Save this image job
+as `job.json`.
+
+```json
+{
+  "app_id": "gemini-nano-banana-2.1",
+  "parameters": {"prompt": "A friendly robot in a sunlit workshop"}
+}
+```
+
+```sh
 gev gemini validate -c job.json
 gev gemini run -c job.json --out ./generated
 ```
+
+`run` saves the generated files and `job.json` under `./generated/JOB_ID/`.
 
 Put local paths in the model's file input fields. `validate` and `run` resolve
 relative paths from the job JSON's directory and upload those files before they
 send the job. To prepare an input explicitly, run `gev PROVIDER upload-input FILE`
 and put the returned `input` object in the job.
 
-Use `gev PROVIDER fetch --job-id JOB_ID` to inspect current task states. Use
-`retry` to recover results that a provider already accepted.
+Use `gev PROVIDER --help` to see other operations. Run `gev skill install` after
+installing or updating the CLI to use its bundled Claude Code Skill.
+
+## Job history and recovery
+
+The standard server's job IDs expire when its process stops. Artifact URLs
+remain valid for 24 hours after the server finishes writing the files. Durable
+job history requires a gevanni-webui backend. In a setup with that backend,
+set `GEVANNI_SERVER_URL` to its API URL. `delete --job-id` removes one history
+record when the server keeps history. The standard server reports that it has
+no history record to delete.
+
+Use `gev PROVIDER fetch --job-id JOB_ID` to inspect current task states. After
+a standard server restart, use `retry` with a saved `job.json` that contains the
+provider reference, or pass the provider reference directly. Recovery works
+while the provider can still return the result.
 
 ```sh
 gev fal retry --job-record ./generated/JOB_ID/job.json
@@ -28,14 +72,12 @@ gev fal retry --job-id JOB_ID --task 2 --out ./generated
 gev fal retry --reference '{"request_id":"REQUEST_ID","model":"fal-ai/MODEL"}'
 ```
 
-The first two forms save files in the original job directory and update
-`job.json`. Omit `--task` to recover the job's unsaved tasks with typed
-references. The third form uses the fields returned by the provider and writes
+`--job-record` saves files beside the record and updates it. With `--job-id`, the
+server must still know the job, and the command saves files and `job.json` under
+the job ID in the output directory. Omit `--task` to recover unsaved tasks with
+typed references. `--reference` uses the fields returned by the provider and writes
 the artifacts and `result.json` in `request-<SHA-256 of the UTF-8 request_id>/`.
 Recovery preserves existing artifacts and never submits a new job.
-
-Use `gev PROVIDER --help` to see other operations. Run `gev skill install` after
-installing or updating the CLI to use its bundled Claude Code Skill.
 
 ## Use the Python client
 

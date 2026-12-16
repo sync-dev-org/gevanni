@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.51.0
+
+### Features
+
+- `gev` now supports the standard server (`gevanni serve`) as a documented
+  destination, alongside a gevanni-webui backend. With `gevanni[server]` and
+  `gevanni-cli` from PyPI, set `GEVANNI_SERVER_URL=http://127.0.0.1:8716` to
+  generate and save files. The READMEs, `gev --help`, and the bundled Claude Code
+  skill describe this setup. Run `gev skill install` again to update the skill.
+- The standard server keeps no durable job history. Its job IDs expire when the
+  process stops, and artifact URLs last 24 hours. Use `gev <provider> retry` with a
+  saved `job.json` or a provider reference to recover accepted results after a
+  restart.
+
+### Bug fixes
+
+- `gev <provider> delete` no longer prints `Job deleted` when the server has no
+  record to delete. Against the standard server it now says that no record was
+  deleted because the server has no job history. The exit code is still 0.
+
 ## 0.50.4
 
 ### Bug fixes

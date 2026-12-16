@@ -1,11 +1,35 @@
 # Service, models, and generation
 
-## Select the backend
+## Connect to a server
 
-Check `gev --version` and `gev --help`. Set `GEVANNI_SERVER_URL` to the
-gevanni-webui backend URL provided for the installation. Use a command's
-`--server` option when you need to select a specific backend for that invocation.
-The server performing generation holds the provider credentials.
+Check `gev --version` and `gev --help`. For a local standard server, install
+`gevanni[server]` and `gevanni-cli` in your Python environment. Set the provider
+credentials in the server's environment, for example `GEMINI_API_KEY` for Gemini.
+
+```bash
+python -m pip install 'gevanni[server]' gevanni-cli
+gevanni serve --root ./workspace
+```
+
+In a second terminal with the same Python environment active, set the server
+URL and list providers.
+
+```bash
+export GEVANNI_SERVER_URL=http://127.0.0.1:8716
+gev providers
+```
+
+If the user already has a gevanni-webui backend, use its API URL. Pass
+`--server URL` to select an endpoint for one command.
+
+### Job history and recovery
+
+Job IDs from the standard server expire when its process stops. Artifact URLs
+remain valid for 24 hours after the server finishes writing the files. Durable
+job history requires a gevanni-webui backend. On the standard server, `delete`
+reports that there is no history record to delete. After a restart, `retry` can
+recover results from a saved `job.json` containing the provider reference, or
+from the provider reference itself, while the provider can still return them.
 
 ## Choose a model
 
@@ -13,20 +37,21 @@ The server performing generation holds the provider credentials.
 
 ```bash
 gev PROVIDER models
+gev PROVIDER schema MODEL
 ```
 
-The command shows the models returned by the configured backend. The WebUI
-Models page shows input and parameter fields for the selected model and can export
-job JSON. Image generation and editing can use different app IDs. Select an
+Use the model's app ID for `MODEL`. The schema shows its input and parameter
+fields. Image generation and editing can use different app IDs. Select an
 editing model when supplying source images.
 
 ## Validate, submit, and retrieve
 
-Write a job using [jobs.md](jobs.md), then validate it through the service:
+Use [jobs.md](jobs.md) to write `job.json`. For a Gemini image, start with the
+[bundled example](../examples/image.json).
 
 ```bash
 gev gemini validate -c job.json
-gev gemini run -c job.json
+gev gemini run -c job.json --out ./generated
 ```
 
 Use the chosen provider in place of `gemini`. Validation does not call a provider

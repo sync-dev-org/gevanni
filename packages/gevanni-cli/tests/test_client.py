@@ -547,7 +547,8 @@ def test_failed_artifact_stream_leaves_no_partial_export(tmp_path):
 @pytest.mark.req("SP-GEVANNI-159")
 @pytest.mark.req("SP-GEVANNI-174")
 @pytest.mark.req("SP-GEVANNI-198")
-def test_cli_and_client_can_delete_a_job_from_a_retired_provider(monkeypatch):
+@pytest.mark.parametrize("deleted", [True, None], ids=["deleted", "empty-response"])
+def test_cli_and_client_can_delete_a_job_from_a_retired_provider(monkeypatch, capsys, deleted):
     """Historical job operations use the backend's job endpoint without provider discovery."""
     from gevanni_cli import Client
 
@@ -557,11 +558,14 @@ def test_cli_and_client_can_delete_a_job_from_a_retired_provider(monkeypatch):
         requests.append((request.method, request.url.path))
         if request.url.path == "/api/providers":
             return httpx.Response(200, json={"providers": ["current-provider"]})
-        return httpx.Response(204)
+        if deleted is None:
+            return httpx.Response(204)
+        return httpx.Response(200, json={"deleted": deleted})
 
     invoke = invoke_backend(monkeypatch, respond)
     monkeypatch.setenv("GEVANNI_SERVER_URL", "https://backend.example")
     assert invoke(["retired-provider", "delete", "--job-id", "historical-job"]) == 0
+    assert capsys.readouterr().out == "Job deleted: historical-job\n"
 
     async def delete():
         async with Client("https://backend.example") as client:

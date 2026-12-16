@@ -1,7 +1,7 @@
 # Recover from failures
 
-- **Cannot connect:** confirm the gevanni-webui backend URL. Set
-  `GEVANNI_SERVER_URL` or pass `--server` on the operation.
+- **Cannot connect:** confirm the URL of the [configured server](workflow.md#connect-to-a-server).
+  Set `GEVANNI_SERVER_URL` or pass `--server URL` on the operation.
 - **Provider authentication failure:** check the provider credentials on the
   server performing generation.
 - **Invalid app ID, parameter, or input:** inspect `gev PROVIDER models` and the
@@ -17,8 +17,8 @@
 
 ## Recover accepted results
 
-Use the saved record after a backend restart, the service job ID while the
-backend still holds the job, or the typed provider reference on its own.
+Use a saved record containing the provider reference, the service job ID while
+the server still knows the job, or the typed provider reference on its own.
 
 ```sh
 gev fal retry --job-record generated/JOB_ID/job.json

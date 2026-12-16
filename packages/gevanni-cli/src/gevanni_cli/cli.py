@@ -63,7 +63,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "  gev PROVIDER validate -c job.json   Check a job before sending it.\n"
             "  gev PROVIDER run -c job.json        Generate and save artifacts.\n"
             "  gev skill --help                   Manage the bundled Claude Code skill.\n\n"
-            "Set GEVANNI_SERVER_URL or pass --server URL."
+            "Set GEVANNI_SERVER_URL or pass --server URL. "
+            "Connect to the standard server (gevanni serve) or a gevanni-webui backend."
         ),
     )
     parser.add_argument("--version", action="version", version=f"gev {version('gevanni-cli')}")
@@ -104,7 +105,7 @@ _POLL_INTERVAL = 0.25
 
 def _server_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "--server", metavar="URL", help="Backend URL (overrides GEVANNI_SERVER_URL)."
+        "--server", metavar="URL", help="Server URL (overrides GEVANNI_SERVER_URL)."
     )
 
 
@@ -135,8 +136,11 @@ def _provider_parser(provider: str) -> argparse.ArgumentParser:
         "cancel": "Request cancellation of unfinished tasks.",
         "retry": "Recover results the provider already accepted, without submitting a job.",
         "delete": (
-            "Delete the record for one job. Original files are preserved in the artifact store. "
-            "If the job is running, cancel it or wait for it to finish."
+            "Request deletion of the history record for one job. "
+            "The standard server has no job history to delete. "
+            "Original files are preserved in the artifact store. "
+            "If the server refuses deletion while the job is running, cancel it or wait for it "
+            "to finish."
         ),
         "download": "Download one artifact to a new local filename.",
         "export": "Save a job's artifacts and job.json under a local output directory.",
@@ -376,8 +380,14 @@ async def _run_remote(options: argparse.Namespace, server: str) -> int:
                 case "cancel":
                     return _report(await client.cancel_job(identifier), cancel=True)
                 case "delete":
-                    await client.delete_job(identifier)
-                    print(f"Job deleted: {identifier}")
+                    result = await client.delete_job(identifier)
+                    if result.get("deleted") is False:
+                        print(
+                            f"No record deleted for job {identifier}. "
+                            "The server has no job history."
+                        )
+                    else:
+                        print(f"Job deleted: {identifier}")
                 case "export":
                     for path in await client.export_job(identifier, out=options.out):
                         print(path)
@@ -409,7 +419,7 @@ def _remote(options: argparse.Namespace) -> int:
         return 1
     server = options.server if options.server is not None else os.environ.get("GEVANNI_SERVER_URL")
     if not server:
-        print("Set the backend URL with --server URL or GEVANNI_SERVER_URL.", file=sys.stderr)
+        print("Set the server URL with --server URL or GEVANNI_SERVER_URL.", file=sys.stderr)
         return 1
     try:
         return asyncio.run(_run_remote(options, server))

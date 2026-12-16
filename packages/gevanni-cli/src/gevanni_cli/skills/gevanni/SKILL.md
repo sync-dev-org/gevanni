@@ -6,8 +6,9 @@ description: Generate or process images, video, speech, music, and other media w
 # Use gevanni
 
 Use the installed `gev` CLI to carry out the user's media request. Read
-[references/workflow.md](references/workflow.md) for connection setup, model discovery,
-job submission, and artifact retrieval. Read [references/jobs.md](references/jobs.md)
+[references/workflow.md](references/workflow.md) to connect to a standard
+gevanni server or a gevanni-webui backend, choose a model, submit jobs, and
+save generated files. Read [references/jobs.md](references/jobs.md)
 when writing a job, and [references/recovery.md](references/recovery.md) when an
 operation fails or waiting is interrupted. A minimal image job is in
 [examples/image.json](examples/image.json).
@@ -19,5 +20,5 @@ state and `retry` to recover accepted results. Report the confirmed task
 states and downloaded file paths, including any incomplete tasks.
 
 Keep secrets out of job files, command arguments, and reports. Help works offline.
-Model discovery, validation, and generation use the configured backend. Use `gev --help` and operation help to check
-the installed version's commands before acting on unfamiliar options.
+Model discovery, validation, and generation use the configured server. Check
+`gev --help` and operation help before using unfamiliar options.

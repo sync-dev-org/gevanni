@@ -22,9 +22,10 @@ def wait_until_finished(service, identifier):
 
 
 @pytest.mark.req("SP-GEVANNI-159")
+@pytest.mark.req("SP-GEVANNI-174")
 @pytest.mark.parametrize("provider", [provider.name for provider in default_registry().all()])
 def test_delete_help_explains_scope_and_recovery_for_each_provider(provider):
-    """Every provider explains one-job deletion, preserved files, and how to handle busy jobs."""
+    """Help explains job history, preserved files, and how to handle busy jobs."""
     result = CliRunner().invoke(cli_app(), [provider, "delete", "--help"], terminal_width=240)
     assert result.exit_code == 0, result.output
     output = " ".join(result.stdout.split()).lower()
@@ -32,6 +33,7 @@ def test_delete_help_explains_scope_and_recovery_for_each_provider(provider):
         "--job-id",
         "--server",
         "one job",
+        "standard server has no job history to delete",
         "store",
         "files",
         "preserved",
@@ -71,7 +73,7 @@ def test_delete_requires_one_nonempty_job_id_without_contacting_service(
 def test_gev_delete_on_standard_server_preserves_the_job_and_artifacts(
     cli_service, monkeypatch, raw_response
 ):
-    """The installed command accepts a standard server with no durable job record to delete."""
+    """The command reports that the standard server has no job history to delete."""
     import httpx
 
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-service-key")
@@ -93,6 +95,9 @@ def test_gev_delete_on_standard_server_preserves_the_job_and_artifacts(
         cli_app(), ["gemini", "delete", "--job-id", accepted["id"], "--server", service.url]
     )
     assert result.exit_code == 0, result.output
+    assert accepted["id"] in result.stdout
+    assert "no job history" in result.stdout.lower()
+    assert "Job deleted:" not in result.stdout
     models = CliRunner().invoke(cli_app(), ["gemini", "models", "--server", service.url])
     assert models.exit_code == 0, models.output
     assert "gemini-nano-banana-2.1" in models.stdout.splitlines()

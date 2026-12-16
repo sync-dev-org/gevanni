@@ -35,22 +35,22 @@ Requires Python 3.12 or later.
 
 ### Install from PyPI
 
-Install the `server` extra to run the standard REST and SSE service.
-With pip, run the following in the Python environment you intend to use:
+To use `gev` with the standard REST and SSE service, install both packages in
+your Python environment.
 
 ```bash
-pip install 'gevanni[server]'
+python -m pip install 'gevanni[server]' gevanni-cli
 ```
 
-Install `gev` as a separate uv tool:
+To make `gev` available outside that environment, install it as a uv tool, then
+open a new terminal.
 
 ```bash
 uv tool install gevanni-cli
 uv tool update-shell
 ```
 
-Open a new terminal after updating PATH. Set `GEVANNI_SERVER_URL` to the URL of
-your gevanni-webui backend. Use `gev --help` to see the available commands.
+Follow [Use the CLI](#use-the-cli) to start the server and generate a file.
 
 To import the generation library from Python, install `gevanni` in the
 environment that runs your Python code. To use image helpers or read Topaz
@@ -74,9 +74,6 @@ uv tool update-shell
 
 To include the `media` extra, replace `[server]` with `[server,media]`.
 Installing from a wheel still requires network access to download dependencies.
-
-The Windows installer is developed and distributed separately in
-[gevanni-installer](https://github.com/sync-dev-org/gevanni-installer).
 
 ## Claude Code skill
 
@@ -404,12 +401,6 @@ the current working directory.
 To save a single artifact, read its task and artifact numbers from the job
 and use `gev <provider> download --help` to see the available options.
 
-## Use the WebUI
-
-The separate gevanni-webui backend provides the browser interface and manages
-durable job records. Configure its generation connection to use the standard
-service, then point `gev` at the backend when you want it to retain the results.
-
 ## Access from another machine on your tailnet
 
 You can access the standard server's REST API, inputs, and generated files from
@@ -487,20 +478,63 @@ reject a request whose `Origin` header has been stripped.
 
 ## Use the CLI
 
-Install `gevanni-cli` and set `GEVANNI_SERVER_URL` to the URL of your
-gevanni-webui backend. Pass `--server <URL>` on an operation to override that
-setting. Commands that need a connection fail with configuration instructions
-when both settings are missing. The server performing generation holds the
-provider credentials.
-
-Start with `gev --help` and `gev <provider> --help`. The `models` command lists
-the models available through the configured backend. To find parameter fields,
-use the model's JSON Schema on the backend.
+Install `gevanni[server]` and `gevanni-cli` from PyPI as shown above. For this
+example, set `GEMINI_API_KEY` in the server's environment before starting it.
+Model discovery and validation work without the key.
 
 ```bash
+gevanni serve --root ./workspace
+```
+
+In a second terminal with the same Python environment active, point `gev` at
+the server and find a model.
+
+```bash
+export GEVANNI_SERVER_URL=http://127.0.0.1:8716
+gev providers
 gev gemini models
+```
+
+Pass `--server URL` to override `GEVANNI_SERVER_URL` for one command. Commands
+that need a connection show configuration instructions when both settings are
+missing. Use `gev gemini schema MODEL` to check a model's input fields.
+
+Save this image job as `job.json`.
+
+```json
+{
+  "app_id": "gemini-nano-banana-2.1",
+  "parameters": {"prompt": "A friendly robot in a sunlit workshop"}
+}
+```
+
+```bash
 gev gemini validate -c job.json
 gev gemini run -c job.json --out ./generated
+```
+
+`run` prints the accepted job ID, waits for processing, and saves the generated
+files and `job.json` under `./generated/JOB_ID/`. Use `gev --help` or
+`gev <provider> --help` for available operations.
+
+### Job history and recovery
+
+Job IDs from the standard server expire when the server process stops. Each
+artifact URL remains valid for 24 hours after the server finishes writing the
+file. Durable job history and the browser interface require a gevanni-webui
+backend. In a setup with that backend, point `gev` at its API URL.
+
+After a standard server restart, use `retry` with a saved `job.json` that contains
+the provider reference, or pass the provider reference directly. Recovery works
+while the provider can still return the result.
+
+`delete --job-id` removes one job's history record on a server that keeps it.
+The standard server reports that there is no history record to delete. Deleting
+a record leaves the original artifacts in place. If the backend refuses deletion
+while the job is running, cancel the job or wait for it to finish, then retry the
+deletion.
+
+```bash
 gev gemini fetch --job-id JOB_ID
 gev gemini retry --job-record ./generated/JOB_ID/job.json
 gev gemini cancel --job-id JOB_ID
@@ -508,7 +542,6 @@ gev gemini export --job-id JOB_ID --out ./exported
 gev gemini delete --job-id JOB_ID
 ```
 
-`run` prints the job ID returned by the backend and waits for processing.
 `--iterations` and `--max-concurrency` override the values in the job JSON.
 Ctrl-C ends the wait. Use the returned job ID with `fetch` to check the job or
 with `cancel` to request cancellation. Use `retry` to recover output the
@@ -516,9 +549,7 @@ provider already accepted. It accepts a saved `--job-record`, a live
 `--job-id`, or a typed JSON `--reference`. Use `gev PROVIDER retry --help`
 for examples and output locations.
 
-`delete --job-id` removes a job's history record. The original artifacts stay
-in storage. If the backend rejects deletion while the job is processing,
-cancel the job or wait for it to finish, then delete the record.
+### Jobs with file inputs
 
 Put a local file path in the model's input field. `gev validate` and `gev run`
 upload the file to the configured backend before sending the job. Relative
