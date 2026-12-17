@@ -31,6 +31,20 @@ tasks:
 }
 ```
 
+An axis can also set several fields together. Each entry in `value_set` lists
+one value per field, in the order of `fields`. A `null` value keeps that field's
+value from `parameters`. This axis creates two tasks:
+
+```json
+{"fields": ["prompt", "aspect_ratio"], "value_set": [["Day", "16:9"], ["Night", null]]}
+```
+
+`client_metadata` is an optional top-level JSON object. `gev` sends it with the
+job, and the backend passes it to where results are stored. It is not sent to
+the provider or written to generation records. Its meaning depends on the
+backend, so add it only when the user or backend documentation says which keys
+to use.
+
 Write local paths in the model's file input fields, including matrix values.
 The `validate` and `run` commands resolve relative paths from the directory containing
 the job JSON and upload the files before sending the job. Absolute paths work
@@ -40,6 +54,10 @@ returned `input` object into a job for the same backend. Keep its `cache_id`,
 
 For a fal model that requires a CDN URL, `gev fal upload image.png` prints the
 local path and CDN URL as TSV. Put the URL in a field that accepts it.
+
+For Topaz, `gev topaz estimate -c job.json` estimates the job's cost before you
+run it, and `gev topaz credits` shows the available credits. Neither command
+creates a job.
 
 Do not add `output_dir`, `slug`, or output `version` to generation jobs. The
 service stores artifacts; download or export them after generation. Validate with

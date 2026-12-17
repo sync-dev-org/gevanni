@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.54.0
+
+### Features
+
+- The bundled Claude Code skill now explains Topaz `estimate` and `credits`,
+  the optional `client_metadata` job field, and matrix axes that set several
+  fields with `fields` and `value_set`. Run `gev skill install` after upgrading
+  `gevanni-cli` to update an installed skill.
+
 ## 0.53.0
 
 ### Features
