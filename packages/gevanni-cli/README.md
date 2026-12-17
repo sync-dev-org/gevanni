@@ -82,13 +82,17 @@ Recovery preserves existing artifacts and never submits a new job.
 ## Use the Python client
 
 ```python
+import json
 from pathlib import Path
 
 from gevanni_cli import Client
 
 
-async def submit_and_inspect(server_url, api_key, job, metadata):
+async def submit_and_inspect(server_url, api_key, metadata):
+    job_file = Path("job.json")
+    job = json.loads(job_file.read_text(encoding="utf-8"))
     async with Client(server_url, api_key=api_key) as client:
+        job = await client.upload_job_inputs("gemini", job, base_dir=job_file.parent)
         await client.validate_job("gemini", job, client_metadata=metadata)
         accepted = await client.submit_job("gemini", job, client_metadata=metadata)
         return await client.get_job(accepted["id"])
@@ -98,6 +102,10 @@ async def export(server_url, api_key, job_id):
     async with Client(server_url, api_key=api_key) as client:
         return await client.export_job(job_id, out=Path("generated"))
 ```
+
+`upload_job_inputs` returns a new job with local file paths replaced by upload
+descriptors. It resolves relative paths against `base_dir`, which defaults to
+the current working directory.
 
 `iter_events(job_id)` yields JSON snapshots from one SSE connection. After
 a disconnect, call `get_job(job_id)` before subscribing again.

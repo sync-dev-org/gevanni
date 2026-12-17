@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.53.0
+
+### Features
+
+- Python applications can call `gevanni_cli.Client.upload_job_inputs` to
+  upload a job's local files and get a new job ready to validate or submit.
+  `gev` uses the same method.
+
 ## 0.52.0
 
 ### Features

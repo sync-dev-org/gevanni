@@ -3,15 +3,15 @@
 import json
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
+from functools import partial
 from pathlib import Path
 from typing import Any, BinaryIO
 from urllib.parse import quote
 
 import httpx
 
+from gevanni_cli._inputs import JSONObject, field_name, replace_local_inputs
 from gevanni_cli._output import export_snapshot
-
-type JSONObject = dict[str, Any]
 
 _INPUT_UPLOAD_PATH = "api/uploads"
 
@@ -28,20 +28,13 @@ class ServiceError(ValueError):
         self.status_code = status_code
 
 
-def _field_name(location: list[str | int]) -> str:
-    name = ""
-    for part in location:
-        name += f"[{part}]" if isinstance(part, int) else f".{part}" if name else part
-    return name
-
-
 def _error_message(error: JSONObject) -> str:
     if error.get("type") == "accepted_interaction" and isinstance(error.get("cause"), dict):
         return _error_message(error["cause"])
     if isinstance(error.get("issues"), list):
         lines = []
         for issue in error["issues"]:
-            field = _field_name(issue.get("location") or [])
+            field = field_name(issue.get("location") or [])
             message = issue["message"]
             lines.append(f"{field}: {message}" if field else message)
         return "\n".join(lines)
@@ -149,6 +142,29 @@ class Client:
     async def upload_input(self, file: Path) -> JSONObject:
         """Upload a local input and return the backend's input descriptor response."""
         return await self._upload(_INPUT_UPLOAD_PATH, file)
+
+    async def upload_job_inputs(
+        self, provider: str, job: JSONObject, *, base_dir: Path | str | None = None
+    ) -> JSONObject:
+        """Return a copy of the job with local inputs replaced by upload descriptors.
+
+        Relative paths use base_dir, which defaults to the current working directory.
+        """
+        # Round-trip through JSON so each field has its own mutable containers.
+        prepared = json.loads(json.dumps(job))
+        model = prepared.get("app_id")
+        if not isinstance(model, str) or not model:
+            return prepared
+        directory = Path.cwd() if base_dir is None else Path(base_dir).expanduser().absolute()
+        try:
+            schema = await self.get_schema(provider, model)
+        except ServiceError as error:
+            if error.status_code == 404:
+                raise ValueError(f"Unknown model or model schema unavailable: {error}") from error
+            raise
+        upload = partial(self._upload_file, _INPUT_UPLOAD_PATH)
+        await replace_local_inputs(prepared, schema, directory, upload)
+        return prepared
 
     async def validate_job(
         self, provider: str, job: JSONObject, *, client_metadata: JSONObject | None = None

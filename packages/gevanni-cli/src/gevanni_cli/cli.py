@@ -11,7 +11,6 @@ from pathlib import Path
 
 import httpx
 
-from gevanni_cli._inputs import upload_job_inputs
 from gevanni_cli._output import write_artifact
 from gevanni_cli._recovery import retry
 from gevanni_cli._skill_cli import install_skill, uninstall_skill
@@ -309,7 +308,9 @@ async def _run_remote(options: argparse.Namespace, server: str) -> int:
     try:
         async with Client(server) as client:
             if operation in {"validate", "run"}:
-                await upload_job_inputs(client, options.provider, job, options.config)
+                job = await client.upload_job_inputs(
+                    options.provider, job, base_dir=options.config.expanduser().parent
+                )
             if (
                 operation == "upload-input"
                 and options.provider not in (await client.list_providers())["providers"]

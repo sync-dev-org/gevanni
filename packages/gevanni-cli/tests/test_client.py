@@ -4,6 +4,9 @@ import asyncio
 import hashlib
 import json
 import os
+from copy import deepcopy
+from email import policy
+from email.parser import BytesParser
 
 import httpx
 import pytest
@@ -104,6 +107,200 @@ def invoke_backend(monkeypatch, backend):
 
     monkeypatch.setattr(httpx, "AsyncClient", connect)
     return cli.main
+
+
+@pytest.mark.req("SP-GEVANNI-198")
+@pytest.mark.req("SP-GEVANNI-187")
+def test_cli_and_public_client_upload_and_submit_the_same_job(tmp_path, monkeypatch):
+    """Both entry points send the same uploads and job without changing the caller's job."""
+    from gevanni_cli import Client
+
+    job_dir = tmp_path / "jobs"
+    job_dir.mkdir()
+    filenames = ["single.png", "array.png", "axis.png", "group.png"]
+    for filename in filenames:
+        (job_dir / filename).write_bytes(filename.encode())
+    (tmp_path / "single.png").write_bytes(b"different file in the working directory")
+    monkeypatch.chdir(tmp_path)
+
+    url = "https://example.test/image.png"
+    job = {
+        **JOB,
+        "parameters": {"image": "single.png", "images": ["array.png", "single.png", url]},
+        "matrix_axes": {
+            "mode": "cartesian",
+            "axes": [
+                {"field": "image", "values": ["axis.png"]},
+                {"fields": ["images", "prompt"], "value_set": [[["group.png"], "Example"]]},
+            ],
+        },
+    }
+    original = deepcopy(job)
+    job_file = job_dir / "job.json"
+    job_file.write_text(json.dumps(job), encoding="utf-8")
+    uploads = {name: {"cache_id": name, "filename": name} for name in filenames}
+    requests = []
+    backend = Backend()
+
+    def respond(request):
+        path = request.url.path
+        if path == "/api/providers/sample/schema":
+            requests.append((request.method, path, request.url.params["model"]))
+            file = {"format": "path"}
+            return httpx.Response(
+                200, json={"properties": {"image": file, "images": {"items": file}}}
+            )
+        if path == "/api/uploads":
+            message = BytesParser(policy=policy.default).parsebytes(
+                f"Content-Type: {request.headers['content-type']}\r\n\r\n".encode()
+                + request.content
+            )
+            [part] = message.iter_parts()
+            assert part.get_param("name", header="content-disposition") == "file"
+            filename = part.get_filename()
+            requests.append(
+                (
+                    request.method,
+                    path,
+                    filename,
+                    part.get_content_type(),
+                    part.get_payload(decode=True),
+                )
+            )
+            return httpx.Response(201, json={"input": uploads[filename]})
+        if path == "/api/providers/sample/jobs":
+            requests.append((request.method, path, json.loads(request.content)))
+        return backend(request)
+
+    server = "https://backend.example"
+
+    async def submit():
+        async with Client(server, transport=httpx.MockTransport(respond)) as client:
+            prepared = await client.upload_job_inputs("sample", job, base_dir=job_dir)
+            assert prepared is not job
+            await client.submit_job("sample", prepared)
+
+    asyncio.run(submit())
+    assert job == original
+    assert requests == [
+        ("GET", "/api/providers/sample/schema", JOB["app_id"]),
+        *[
+            ("POST", "/api/uploads", name, "application/octet-stream", name.encode())
+            for name in filenames
+        ],
+        (
+            "POST",
+            "/api/providers/sample/jobs",
+            {
+                **JOB,
+                "parameters": {
+                    "image": uploads["single.png"],
+                    "images": [uploads["array.png"], uploads["single.png"], url],
+                },
+                "matrix_axes": {
+                    "mode": "cartesian",
+                    "axes": [
+                        {"field": "image", "values": [uploads["axis.png"]]},
+                        {
+                            "fields": ["images", "prompt"],
+                            "value_set": [[[uploads["group.png"]], "Example"]],
+                        },
+                    ],
+                },
+            },
+        ),
+    ]
+    public_requests = requests.copy()
+    requests.clear()
+    invoke = invoke_backend(monkeypatch, respond)
+    assert (
+        invoke(["sample", "run", "-c", str(job_file), "--server", server, "--out", str(tmp_path)])
+        == 0
+    )
+    assert requests == public_requests
+
+
+@pytest.mark.req("SP-GEVANNI-198")
+def test_job_upload_replaces_only_file_fields_when_they_share_a_list(tmp_path, monkeypatch):
+    """A shared list in a file field, a text field and metadata is uploaded only as a file input."""
+    from gevanni_cli import Client
+
+    (tmp_path / "in.bin").write_bytes(b"input bytes")
+    files = ["in.bin"]
+    job = {
+        **JOB,
+        "parameters": {"images": files, "captions": files},
+        "client_metadata": {"original_paths": files},
+    }
+    serialized = json.dumps(job)
+    job_file = tmp_path / "job.json"
+    job_file.write_text(serialized, encoding="utf-8")
+    backend = Backend()
+
+    def respond(request):
+        if request.url.path == "/api/providers/sample/schema":
+            return httpx.Response(
+                200,
+                json={
+                    "properties": {
+                        "images": {"items": {"format": "path"}},
+                        "captions": {"items": {"type": "string"}},
+                    }
+                },
+            )
+        return backend(request)
+
+    server = "https://backend.example"
+
+    async def submit():
+        async with Client(server, transport=httpx.MockTransport(respond)) as client:
+            prepared = await client.upload_job_inputs("sample", job, base_dir=tmp_path)
+            await client.submit_job("sample", prepared)
+
+    asyncio.run(submit())
+    invoke = invoke_backend(monkeypatch, respond)
+    assert (
+        invoke(["sample", "run", "-c", str(job_file), "--server", server, "--out", str(tmp_path)])
+        == 0
+    )
+    assert job == json.loads(serialized)
+    library_job, cli_job = [
+        body for _, path, _, body in backend.requests if path == "/api/providers/sample/jobs"
+    ]
+    assert library_job == cli_job
+    assert cli_job == {
+        **JOB,
+        "parameters": {"images": [{"digest": "sha256:asset"}], "captions": ["in.bin"]},
+        "client_metadata": {"original_paths": ["in.bin"]},
+    }
+
+
+@pytest.mark.req("SP-GEVANNI-198")
+@pytest.mark.req("SP-GEVANNI-38")
+def test_public_client_resolves_relative_job_inputs_from_the_working_directory(
+    tmp_path, monkeypatch
+):
+    """A relative input uses the working directory when the caller omits base_dir."""
+    from gevanni_cli import Client
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "in.bin").write_bytes(b"input bytes")
+    job = {**JOB, "parameters": {"image": "in.bin"}}
+    backend = Backend()
+
+    def respond(request):
+        if request.url.path == "/api/providers/sample/schema":
+            return httpx.Response(200, json={"properties": {"image": {"format": "path"}}})
+        return backend(request)
+
+    async def prepare():
+        async with Client(
+            "https://backend.example", transport=httpx.MockTransport(respond)
+        ) as client:
+            return await client.upload_job_inputs("sample", job)
+
+    prepared = asyncio.run(prepare())
+    assert prepared["parameters"]["image"] == {"digest": "sha256:asset"}
 
 
 @pytest.mark.req("SP-GEVANNI-187")

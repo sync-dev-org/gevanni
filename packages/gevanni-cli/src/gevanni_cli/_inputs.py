@@ -1,18 +1,25 @@
 """Resolve and upload the local files declared by a backend's model schema."""
 
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import ExitStack
 from errno import ENAMETOOLONG
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
-from gevanni_cli.client import _INPUT_UPLOAD_PATH, Client, JSONObject, ServiceError, _field_name
+type JSONObject = dict[str, Any]
 
 type _Location = tuple[str | int, ...]
 type _InputValue = tuple[_Location, str]
 
 _DESCRIPTOR_FIELDS = {"digest", "filename", "mime_type"}
 _URL_PREFIXES = ("http://", "https://", "data:")
+
+
+def field_name(location: Sequence[str | int]) -> str:
+    name = ""
+    for part in location:
+        name += f"[{part}]" if isinstance(part, int) else f".{part}" if name else part
+    return name
 
 
 def _variants(field: JSONObject, definitions: JSONObject) -> Iterator[JSONObject]:
@@ -86,7 +93,7 @@ def _job_input_values(job: JSONObject, schema: JSONObject) -> Iterator[_InputVal
 
 
 def _read_error(location: _Location, value: str, error: Exception) -> ValueError:
-    field = _field_name(location)
+    field = field_name(location)
     reason = error.strerror if isinstance(error, OSError) and error.strerror else str(error)
     return ValueError(f"{field}: Could not read local input {value!r}: {reason}")
 
@@ -101,18 +108,13 @@ def _is_input_file(path: Path) -> bool:
         return False
 
 
-async def upload_job_inputs(client: Client, provider: str, job: JSONObject, job_file: Path) -> None:
-    """Replace each local file with the upload descriptor after checking every file."""
-    model = job.get("app_id")
-    if not isinstance(model, str) or not model:
-        return
-    try:
-        schema = await client.get_schema(provider, model)
-    except ServiceError as error:
-        if error.status_code == 404:
-            raise ValueError(f"Unknown model or model schema unavailable: {error}") from error
-        raise
-    directory = job_file.expanduser().parent
+async def replace_local_inputs(
+    job: JSONObject,
+    schema: JSONObject,
+    directory: Path,
+    upload: Callable[[str, BinaryIO], Awaitable[JSONObject]],
+) -> None:
+    """Open all local inputs before uploading them and replacing paths in the job."""
     files: dict[Path, tuple[str, BinaryIO, _Location, str]] = {}
     paths = {}
     descriptors = {}
@@ -134,7 +136,7 @@ async def upload_job_inputs(client: Client, provider: str, job: JSONObject, job_
 
         for canonical, (filename, source, location, value) in files.items():
             try:
-                result = await client._upload_file(_INPUT_UPLOAD_PATH, filename, source)
+                result = await upload(filename, source)
                 descriptors[canonical] = result["input"]
             except OSError as error:
                 raise _read_error(location, value, error) from None
