@@ -244,15 +244,32 @@ def job_local_path(value: str | PathLike[str], base_dir: Path) -> Path:
     return base_dir / path
 
 
+UNREADABLE_LOCAL_FILE_MESSAGE = (
+    "The local file in {0} exists but cannot be read. "
+    "Grant read permission to the file or write the path to a readable file in {0}."
+)
+
+
+class UnreadableLocalFileError(OSError):
+    """An existing local file could not be opened for reading."""
+
+
 def resolve_local_path(value: str | PathLike[str], base_dir: Path) -> Path | None:
-    """Find an existing local file while keeping its written filename for MIME lookup."""
+    """Find a readable local file while keeping its written filename for MIME lookup."""
     try:
         path = job_local_path(value, base_dir).absolute()
-        if path.is_file():
-            return path
+        if not path.is_file():
+            return None
     except (OSError, RuntimeError, ValueError):
-        pass
-    return None
+        return None
+    try:
+        with path.open("rb"):
+            pass
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+        return None
+    except OSError as error:
+        raise UnreadableLocalFileError from error
+    return path
 
 
 def resolve_local(
@@ -282,19 +299,23 @@ def resolve_local(
                 raise ValueError(f"Local input file does not exist: {path}")
             resolved.append(path)
             continue
-        if local := resolve_local_path(written if isinstance(written, str) else path, base_dir):
-            resolved.append(local)
-            continue
+        try:
+            local = resolve_local_path(written if isinstance(written, str) else path, base_dir)
+        except UnreadableLocalFileError:
+            template = UNREADABLE_LOCAL_FILE_MESSAGE.format("{field}")
+        else:
+            if local is not None:
+                resolved.append(local)
+                continue
+            template = (
+                "{field} does not resolve to an existing local file. "
+                "Correct the file path in {field}."
+            )
         location = (index,) if multiple else ()
         field = (info.field_name or "input") + "".join(f"[{i}]" for i in location)
         errors.append(
             {
-                "type": PydanticCustomError(
-                    "local_file",
-                    "{field} does not resolve to an existing local file. "
-                    "Correct the file path in {field}.",
-                    {"field": field},
-                ),
+                "type": PydanticCustomError("local_file", template, {"field": field}),
                 "loc": location,
                 "input": path,
             }

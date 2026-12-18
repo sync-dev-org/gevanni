@@ -30,6 +30,7 @@ from pydantic import (
 from gevanni.core import (
     APIError,
     FalConfig,
+    GeminiConfig,
     HiggsfieldConfig,
     InputFile,
     Job,
@@ -566,6 +567,90 @@ _FAL_KLING = "kling/v4/flash/reference-to-video"
 _FAL_CONFIG = FalConfig(api_key="synthetic", base_url="https://provider.test")
 _HIGGS_CONFIG = HiggsfieldConfig(api_key="synthetic:synthetic", base_url="https://provider.test")
 _TOPAZ_CONFIG = TopazConfig(api_key="synthetic", base_url="https://provider.test")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    "provider,model,config,location,missing_hint",
+    [
+        (
+            "topaz",
+            "topaz/bloom-creative",
+            _TOPAZ_CONFIG,
+            ("source_path",),
+            "For a public URL, leave source_path empty and fill in source_url.",
+        ),
+        (
+            "fal",
+            _FAL_EDIT,
+            _FAL_CONFIG,
+            ("image_urls", 1),
+            "no file exists at missing.png. Write a URL",
+        ),
+        (
+            "gemini",
+            "gemini-nano-banana-2.1",
+            GeminiConfig(api_key="synthetic", base_url="https://provider.test"),
+            ("images", 1),
+            "images[1] does not resolve to an existing local file.",
+        ),
+        (
+            "higgs",
+            _HIGGS_EDIT,
+            _HIGGS_CONFIG,
+            ("image_urls", 1),
+            "Write a valid public URL or correct the file path in image_urls[1].",
+        ),
+    ],
+    ids=["topaz", "fal", "gemini", "higgs"],
+)
+def test_local_inputs_need_read_permission(
+    tmp_path, provider, model, config, location, missing_hint, remove_read_permission
+):
+    """Readable paths pass and missing or unreadable paths identify the field before HTTP."""
+    source = tmp_path / "source.png"
+    source.write_bytes(b"source")
+    first = tmp_path / "first.png"
+    first.write_bytes(b"first")
+    field = location[0]
+
+    def job_with(reference):
+        if len(location) == 2:
+            parameters = {"prompt": "Bird", field: [first.name, reference]}
+        else:
+            parameters = {field: reference}
+        return Job.from_mapping({"app_id": model, "parameters": parameters}, base_dir=tmp_path)
+
+    session = Session(provider)
+    job = job_with(source.name)
+    session.validate(job)
+    assert any(item.location == location and item.file == source for item in job.resolved_inputs)
+
+    with pytest.raises(JobValidationError) as missing:
+        session.validate(job_with("missing.png"))
+    (missing_issue,) = missing.value.issues
+    assert missing_issue.location == location
+    assert missing_hint in missing_issue.message
+
+    def respond(request):
+        pytest.fail(f"Unexpected provider request: {request.method} {request.url}")
+
+    async def run():
+        async with Session(provider, config=config, transport=httpx.MockTransport(respond)) as live:
+            with pytest.raises(JobValidationError) as caught:
+                await live.run(job)
+        return caught.value.issues
+
+    remove_read_permission(source)
+    with pytest.raises(JobValidationError) as unreadable:
+        session.validate(job)
+    (issue,) = unreadable.value.issues
+    assert issue.location == location
+    label = field if len(location) == 1 else f"{field}[{location[1]}]"
+    assert label in issue.message
+    assert "exists but cannot be read" in issue.message
+    assert "read permission" in issue.message and "path to a readable file" in issue.message
+    assert asyncio.run(run()) == (issue,)
 
 
 @pytest.mark.req("SP-GEVANNI-39")

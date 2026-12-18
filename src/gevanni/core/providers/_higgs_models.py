@@ -22,8 +22,10 @@ from pydantic_core import PydanticCustomError, PydanticKnownError, core_schema
 from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import (
     INPUT_KIND,
+    UNREADABLE_LOCAL_FILE_MESSAGE,
     LocalFile,
     ReferenceKind,
+    UnreadableLocalFileError,
     input_mime,
     is_http_url,
     resolve_local_path,
@@ -96,7 +98,13 @@ def _resolve_input(value, info: ValidationInfo):
             raise PydanticCustomError("higgs_media", "Invalid public URL")
     if isinstance(value, str | Path):
         base_dir = (info.context or {}).get("base_dir") or Path.cwd()
-        if path := resolve_local_path(value, base_dir):
+        try:
+            path = resolve_local_path(value, base_dir)
+        except UnreadableLocalFileError:
+            raise PydanticCustomError(
+                "unreadable_local_file", UNREADABLE_LOCAL_FILE_MESSAGE, {"0": info.field_name}
+            ) from None
+        if path is not None:
             return path
         raise PydanticCustomError("higgs_media", "Cannot resolve local file")
     return value
@@ -130,16 +138,22 @@ class HiggsfieldModel(Model):
         except ValidationError as error:
             # Only the enclosing model knows the full field names and array indices.
             items = error.errors(include_url=False)
-            if not any(item["type"] == "higgs_media" for item in items):
-                raise
+            converted = False
             for item in items:
                 if item["type"] == "higgs_media":
-                    rule = FieldRuleError(
+                    template = (
                         "{0} must be a public HTTP or HTTPS URL or an existing local file. "
-                        "Write a valid public URL or correct the file path in {0}.",
-                        item["loc"],
+                        "Write a valid public URL or correct the file path in {0}."
                     )
-                    item.update(type="value_error", loc=(), ctx={"error": rule})
+                elif item["type"] == "unreadable_local_file":
+                    template = UNREADABLE_LOCAL_FILE_MESSAGE
+                else:
+                    continue
+                rule = FieldRuleError(template, item["loc"])
+                item.update(type="value_error", loc=(), ctx={"error": rule})
+                converted = True
+            if not converted:
+                raise
             raise ValidationError.from_exception_data(error.title, items) from None
         for source in resolved_inputs(model, {}, set(), set()):
             mime = input_mime(source.file)

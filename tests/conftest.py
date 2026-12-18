@@ -2,12 +2,33 @@ import base64
 import json
 import mimetypes
 import os
+import stat
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from cli_fixtures import create_cli as create_cli
 from server_fixtures import cli_service as cli_service
+
+
+@pytest.fixture
+def remove_read_permission(request):
+    """Remove a file's permissions for the test and restore its original mode afterward."""
+
+    def remove(path):
+        if os.name != "posix":
+            pytest.skip("This test requires POSIX file permissions")
+        original_mode = stat.S_IMODE(path.stat().st_mode)
+        path.chmod(0o000)
+        request.addfinalizer(lambda: path.chmod(original_mode))
+        try:
+            with path.open("rb"):
+                pass
+        except PermissionError:
+            return
+        pytest.skip("This process can open files with mode 000")
+
+    return remove
 
 
 @pytest.fixture

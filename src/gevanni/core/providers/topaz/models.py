@@ -12,8 +12,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 
 from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import (
+    UNREADABLE_LOCAL_FILE_MESSAGE,
     InputFile,
     LocalFile,
+    UnreadableLocalFileError,
     is_http_url,
     job_local_path,
     materialize,
@@ -93,7 +95,10 @@ class ImageJobConfig(TopazModel):
         if not isinstance(value, str | PathLike):
             return value
         base_dir = Path((info.context or {}).get("base_dir") or Path.cwd())
-        resolved = resolve_local_path(value, base_dir)
+        try:
+            resolved = resolve_local_path(value, base_dir)
+        except UnreadableLocalFileError:
+            raise ValueError(UNREADABLE_LOCAL_FILE_MESSAGE.format(info.field_name)) from None
         if resolved is None:
             field = info.field_name
             raise ValueError(
@@ -413,16 +418,31 @@ class VideoJobConfig(TopazModel):
             self.source_path if isinstance(self.source_path, InputFile) else Path(self.source_path)
         )
 
+    def _validated_source_file(self) -> LocalFile | None:
+        source = self.source_file
+        if not isinstance(source, Path):
+            return source
+        try:
+            resolved = resolve_local_path(source, Path.cwd())
+        except UnreadableLocalFileError:
+            raise FieldRuleError(UNREADABLE_LOCAL_FILE_MESSAGE, "source_path") from None
+        if resolved is None:
+            raise FieldRuleError(
+                "{0} does not resolve to an existing local file. Correct the file path in {0}.",
+                "source_path",
+            )
+        return resolved
+
     @model_validator(mode="after")
     def autofill_source_metadata(self) -> VideoJobConfig:
-        source = self.source_file
+        source = self._validated_source_file()
         if source is None:
             raise ValueError("source_path is required")
 
         if not self._needs_source_metadata_autofill():
             return self
 
-        if not source.exists():
+        if isinstance(source, InputFile) and not source.exists():
             raise ValueError(f"{source}: source_path does not exist")
 
         if self.source_container is None:
@@ -643,10 +663,10 @@ class ExpressVideoJobConfig(VideoJobConfig):
                     "source_external",
                 )
             return self
-        source = self.source_file
+        source = self._validated_source_file()
         if source is None:
             raise FieldRuleError.one_of("source_path", "source_external")
-        if not source.exists():
+        if isinstance(source, InputFile) and not source.exists():
             raise ValueError(f"{source}: source_path does not exist")
         if self.source_container is None:
             object.__setattr__(self, "source_container", _container_from_path(source))

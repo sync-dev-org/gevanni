@@ -121,8 +121,10 @@ def input_examples(provider, app_id, schema, audio_file):
     if {"keyframes", "keyframe_indexes"} <= schema["properties"].keys():
         yield base | {"keyframes": ["https://input.test/image.png"], "keyframe_indexes": [0]}
     if provider.name == "topaz" and "source_container" in schema["properties"]:
+        video_file = audio_file.with_suffix(".mp4")
+        video_file.write_bytes(b"video source")
         yield base | {
-            "source_path": "input.mp4",
+            "source_path": str(video_file),
             "source_container": "mp4",
             "source_size": 12,
             "duration": 1,
@@ -132,8 +134,6 @@ def input_examples(provider, app_id, schema, audio_file):
             "input_height": 24,
         }
         if "source_external" in schema["properties"]:
-            video_file = audio_file.with_suffix(".mp4")
-            video_file.write_bytes(b"video")
             yield base | {
                 "source_external": {"presigned_url": "https://input.test/source.mp4"},
                 "source_container": "mp4",

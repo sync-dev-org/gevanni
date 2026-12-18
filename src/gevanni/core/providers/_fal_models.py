@@ -17,8 +17,10 @@ from pydantic import (
 
 from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import (
+    UNREADABLE_LOCAL_FILE_MESSAGE,
     FileURLFields,
     ReferenceKind,
+    UnreadableLocalFileError,
     http_reference_kind,
     is_file_url_field,
     resolve_local_path,
@@ -94,16 +96,20 @@ class FalModel(Model, FileURLFields):
                     location,
                 )
             else:
-                path = resolve_local_path(reference, base_dir)
-                if path is not None:
-                    return str(path)
-                rule = FieldRuleError(
-                    "{0} must be a public http or https URL or the path of an existing local "
-                    "file, but no file exists at {value}. Write a URL, or fix the path "
-                    "of the file in {0}.",
-                    location,
-                    value=reference,
-                )
+                try:
+                    path = resolve_local_path(reference, base_dir)
+                except UnreadableLocalFileError:
+                    rule = FieldRuleError(UNREADABLE_LOCAL_FILE_MESSAGE, location)
+                else:
+                    if path is not None:
+                        return str(path)
+                    rule = FieldRuleError(
+                        "{0} must be a public http or https URL or the path of an existing local "
+                        "file, but no file exists at {value}. Write a URL, or fix the path "
+                        "of the file in {0}.",
+                        location,
+                        value=reference,
+                    )
             issues.append(
                 {
                     "type": "value_error",

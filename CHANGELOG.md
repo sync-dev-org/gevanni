@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.62.0
+
+### Breaking changes
+
+- `gev topaz` video models, normal and Express, reject a `source_path` with
+  no file before anything is sent, even when the job already gives the source
+  metadata (`source_container`, `source_size`, frame count, frame rate and
+  size). The error names `source_path` and asks you to correct the path.
+
+### Bug fixes
+
+- `gevanni.core` rejects a local input file that exists but cannot be opened
+  for reading (for example mode `000`) before anything is sent, in every
+  provider's local file fields: the Gemini API, Agent Platform, OpenAI and
+  litellm file fields, `gev fal` and `gev higgs` URL or path fields, and
+  `gev topaz` `source_path` for image and video models. The error names the
+  field, including the list index, and asks you to grant read permission or
+  write the path to a readable file.
+
 ## 0.61.0
 
 ### Breaking changes

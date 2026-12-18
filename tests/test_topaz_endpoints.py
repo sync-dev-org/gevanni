@@ -81,6 +81,47 @@ def test_regular_video_models_reject_express_sources(tmp_path, app_id):
     )
 
 
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("app_id", ["topaz/proteus", "topaz/proteus/express"])
+@pytest.mark.parametrize("unreadable", [False, True], ids=["missing", "unreadable"])
+def test_video_submission_rejects_an_unusable_local_source(
+    tmp_path, app_id, unreadable, remove_read_permission
+):
+    """Both video endpoints locate unusable files before sending, even with full metadata."""
+    source = tmp_path / "video.mp4"
+    source.write_bytes(b"input")
+    parameters = video_parameters(source, source_path=source.name)
+    session = Session("topaz")
+    job = Job.from_mapping({"app_id": app_id, "parameters": parameters}, base_dir=tmp_path)
+    assert session.validate(job).app_id == app_id
+
+    if unreadable:
+        remove_read_permission(source)
+        hints = ("exists but cannot be read", "read permission", "path to a readable file")
+    else:
+        parameters["source_path"] = "missing.mp4"
+        job = Job.from_mapping({"app_id": app_id, "parameters": parameters}, base_dir=tmp_path)
+        hints = ("existing local file", "Correct the file path in source_path")
+
+    def respond(request):
+        pytest.fail(f"Unexpected provider request: {request.method} {request.url}")
+
+    async def run():
+        config = TopazConfig(api_key="synthetic", base_url="https://topaz.test")
+        async with Session("topaz", config=config, transport=httpx.MockTransport(respond)) as live:
+            with pytest.raises(JobValidationError) as caught:
+                await live.run(job)
+        return caught.value.issues
+
+    with pytest.raises(JobValidationError) as validated:
+        session.validate(job)
+    (issue,) = validated.value.issues
+    assert issue.location == ("source_path",)
+    assert "source_path" in issue.message
+    assert all(hint in issue.message for hint in hints)
+    assert asyncio.run(run()) == (issue,)
+
+
 @pytest.mark.req("SP-GEVANNI-61")
 @pytest.mark.req("SP-GEVANNI-47")
 @pytest.mark.parametrize("app_id", ENDPOINT_MODELS)

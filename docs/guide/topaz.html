@@ -98,7 +98,7 @@ gevanni serve</code></pre>
 }</code></pre>
       <ul>
         <li>入力は、<code>source_path</code> (手元の file の path か <code>input</code> の object)、<code>source_url</code>、<code>source_id</code> のうち、ちょうど一つを書きます。</li>
-        <li><code>topaz/bloom-2</code> の <code>source_url</code> は、HTTP か HTTPS の URL の構文を満たす値だけを受け付けます。<code>source_path</code> は、読める手元の file を指す必要があります。満たさない値は、provider へ送る前に、欄の位置を示す誤りになります。</li>
+        <li>画像の model の <code>source_url</code> は、HTTP か HTTPS の URL の構文を満たす値だけを受け付けます。<code>source_path</code> は、読める手元の file を指す必要があります。満たさない値は、provider へ送る前に、欄の位置を示す誤りになります。</li>
         <li><code>seed</code> の既定は、Bloom 2 が 2、Bloom Creative と Bloom Realism が 1 です。</li>
         <li>画像の API が返す credits の消費量は、結果の metadata に残ります。</li>
       </ul>
@@ -116,6 +116,7 @@ gevanni serve</code></pre>
       <ul>
         <li>server は、Topaz の <code>video/</code> へ要求を送った後に、預かった動画を Topaz へ転送します。</li>
         <li>入力の大きさ、frame rate、frame の数、長さ、file の大きさ、container は、job に書いた値をそのまま使い、書いていない値を、upload された動画と元の file の名前から補います。動画の情報を読むには <code>media</code> extra が要ります。全ての情報を job に書いた時は、<code>media</code> extra が無くても検証できます。</li>
+        <li>手元の <code>source_path</code> は、通常の model でも express の model でも、読める手元の file を指す必要があります。無い file と読み取りの権限が無い file は、動画の情報を全て job に書いた時も、provider へ送る前に <code>source_path</code> の位置を示す誤りになります。</li>
         <li>server は、画像を 2 秒ごとに最長 1800 秒、動画を 15 秒ごとに最長 64800 秒、状態を問い合わせて完了を待ちます。</li>
       </ul>
 
@@ -162,7 +163,7 @@ gev topaz credits</code></pre>
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.61.0 の挙動を説明しています。</p>
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.62.0 の挙動を説明しています。</p>
     <nav aria-label="関連する場所">
       <a href="../index.html">紹介ページ</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

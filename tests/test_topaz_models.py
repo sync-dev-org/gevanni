@@ -11,7 +11,14 @@ from gevanni.core.providers.topaz.models import Bloom2, Proteus
 from gevanni.server import Job
 
 
-def video_parameters(source="input.mp4", **updates):
+@pytest.fixture
+def video_source(tmp_path):
+    source = tmp_path / "input.mp4"
+    source.write_bytes(b"video source")
+    return source
+
+
+def video_parameters(source, **updates):
     return {
         "source_path": str(source),
         "source_container": "mp4",
@@ -131,14 +138,14 @@ def test_uploaded_video_container_uses_original_filename(tmp_path, model):
     path = tmp_path / "opaque"
     path.write_bytes(b"video")
     source = InputFile(path, "input.mp4", "video/mp4")
-    parameters = video_parameters(source_path=source)
+    parameters = video_parameters(path, source_path=source)
     del parameters["source_container"]
     validated = TopazProvider.validate(Job(app_id=model, parameters=parameters))
     assert validated.source_container == "mp4"
 
 
 @pytest.mark.req("SP-GEVANNI-25")
-def test_proteus_sends_source_output_filters_and_external_storage(tmp_path):
+def test_proteus_sends_source_output_filters_and_external_storage(video_source):
     """Proteus maps validated inputs and output settings into the video API request."""
     external = {
         "bucket_name": "outputs",
@@ -148,13 +155,15 @@ def test_proteus_sends_source_output_filters_and_external_storage(tmp_path):
     job = Job.from_mapping(
         {
             "app_id": "topaz/proteus",
-            "parameters": video_parameters(destination_external=external, noise=0.5),
+            "parameters": video_parameters(
+                video_source.name, destination_external=external, noise=0.5
+            ),
         },
-        base_dir=tmp_path,
+        base_dir=video_source.parent,
     )
     model = TopazProvider.validate(job)
     assert isinstance(model, Proteus)
-    assert model.source_file == tmp_path / "input.mp4"
+    assert model.source_file == video_source
     payload = model.to_create_request_payload()
     assert payload["source"] == {
         "container": "mp4",
@@ -198,10 +207,10 @@ def test_proteus_sends_source_output_filters_and_external_storage(tmp_path):
         {"destination_external": {"bucket_name": "missing-credentials"}},
     ],
 )
-def test_proteus_rejects_invalid_filters_codecs_and_external_storage(updates):
+def test_proteus_rejects_invalid_filters_codecs_and_external_storage(video_source, updates):
     """Video validation preserves model ranges and the dependent output and storage rules."""
     with pytest.raises(ValidationError):
-        Proteus(**video_parameters(**updates))
+        Proteus(**video_parameters(video_source, **updates))
 
 
 @pytest.mark.req("SP-GEVANNI-25")
@@ -228,7 +237,9 @@ def test_local_video_metadata_is_read_from_a_real_video_without_overwriting_valu
 
 
 @pytest.mark.req("SP-GEVANNI-25")
-def test_missing_media_extra_only_blocks_metadata_that_needs_video_decoding(monkeypatch, tmp_path):
+def test_missing_media_extra_only_blocks_metadata_that_needs_video_decoding(
+    monkeypatch, video_source
+):
     """Explicit video metadata validates without OpenCV and absent metadata explains the extra."""
     original_import = builtins.__import__
 
@@ -238,11 +249,10 @@ def test_missing_media_extra_only_blocks_metadata_that_needs_video_decoding(monk
         return original_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", without_cv2)
-    Session(TopazProvider).validate(Job(app_id="topaz/proteus", parameters=video_parameters()))
-    source = tmp_path / "input.mp4"
-    source.write_bytes(b"video")
+    job = Job(app_id="topaz/proteus", parameters=video_parameters(video_source))
+    Session(TopazProvider).validate(job)
     with pytest.raises(ValueError, match="gevanni\\[media\\]"):
-        Proteus(source_path=str(source), output_width=64, output_height=48)
+        Proteus(source_path=str(video_source), output_width=64, output_height=48)
 
 
 @pytest.mark.req("SP-GEVANNI-26")

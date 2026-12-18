@@ -32,6 +32,17 @@ def parameters_for(app_id, **updates):
     return {**MODELS[app_id]["cases"][0]["parameters"], **updates}
 
 
+@pytest.fixture
+def migration_job(tmp_path):
+    """Supply the readable source file named in the captured video parameters."""
+    (tmp_path / "input.mp4").write_bytes(b"video source")
+
+    def job(app_id, parameters):
+        return Job.from_mapping({"app_id": app_id, "parameters": parameters}, base_dir=tmp_path)
+
+    return job
+
+
 def schema_properties(app_id):
     contract = MODELS[app_id]
     return {**REFERENCE["common"][contract["family"]]["properties"], **contract["properties"]}
@@ -56,23 +67,25 @@ def range_violations():
 
 @pytest.mark.req("SP-GEVANNI-61")
 @pytest.mark.parametrize("app_id", MODELS)
-def test_session_validates_migrated_models_offline(app_id, monkeypatch):
+def test_session_validates_migrated_models_offline(app_id, monkeypatch, migration_job):
     """The library validates Topaz models and rejects out-of-range inputs without a key."""
     monkeypatch.delenv("TOPAZ_API_KEY", raising=False)
     parameters = parameters_for(app_id)
     session = Session(TopazProvider)
-    assert session.validate(Job(app_id=app_id, parameters=parameters)).app_id == app_id
+    assert session.validate(migration_job(app_id, parameters)).app_id == app_id
     field = "creativity" if MODELS[app_id]["family"] == "image" else "output_width"
     parameters[field] = 0
     with pytest.raises(JobValidationError):
-        session.validate(Job(app_id=app_id, parameters=parameters))
+        session.validate(migration_job(app_id, parameters))
 
 
 @pytest.mark.req("SP-GEVANNI-61")
 @pytest.mark.req("SP-GEVANNI-106")
 @pytest.mark.req("SP-GEVANNI-161")
 @pytest.mark.parametrize("app_id", MODELS)
-def test_migrated_model_schema_preserves_settings_and_endpoint_source_requirements(app_id):
+def test_migrated_model_schema_preserves_settings_and_endpoint_source_requirements(
+    app_id, migration_job
+):
     """Topazx settings remain; regular video requires a local or stored source."""
     contract = MODELS[app_id]
     common = REFERENCE["common"][contract["family"]]
@@ -90,7 +103,7 @@ def test_migrated_model_schema_preserves_settings_and_endpoint_source_requiremen
     else:
         expected["source_path"]["anyOf"] = [path_options[0], STORED_INPUT_SCHEMA, *path_options[1:]]
     parameters = parameters_for(app_id)
-    model = TopazProvider.validate(Job(app_id=app_id, parameters=parameters))
+    model = TopazProvider.validate(migration_job(app_id, parameters))
     for name, field in expected.items():
         if "default" in field and name not in parameters:
             assert getattr(model, name) == field["default"], name
@@ -114,9 +127,9 @@ def test_migrated_model_schema_preserves_settings_and_endpoint_source_requiremen
 
 @pytest.mark.req("SP-GEVANNI-61")
 @pytest.mark.parametrize("app_id,case", CASES)
-def test_migrated_model_preserves_default_and_configured_api_requests(app_id, case):
+def test_migrated_model_preserves_default_and_configured_api_requests(app_id, case, migration_job):
     """The original model codes, optional fields and output settings reach the same API payload."""
-    model = TopazProvider.validate(Job(app_id=app_id, parameters=case["parameters"]))
+    model = TopazProvider.validate(migration_job(app_id, case["parameters"]))
     payload = (
         model.to_form_fields()
         if MODELS[app_id]["family"] == "image"
@@ -127,12 +140,12 @@ def test_migrated_model_preserves_default_and_configured_api_requests(app_id, ca
 
 @pytest.mark.req("SP-GEVANNI-61")
 @pytest.mark.parametrize("app_id,field,value", list(range_violations()))
-def test_migrated_models_reject_values_outside_topazx_parameter_limits(app_id, field, value):
+def test_migrated_models_reject_values_outside_topazx_parameter_limits(
+    app_id, field, value, migration_job
+):
     """Each range, enum and prompt length restriction rejects a violation in that field."""
     with pytest.raises(ValidationError) as caught:
-        TopazProvider.validate(
-            Job(app_id=app_id, parameters=parameters_for(app_id, **{field: value}))
-        )
+        TopazProvider.validate(migration_job(app_id, parameters_for(app_id, **{field: value})))
     assert any(error["loc"][0] == field for error in caught.value.errors())
 
 
@@ -183,10 +196,10 @@ def test_bloom_creative_requires_every_grain_setting(missing):
         ("topaz/starlight-mini", {"keep_original": False}),
     ],
 )
-def test_model_variants_reject_parameters_belonging_to_other_models(app_id, updates):
+def test_model_variants_reject_parameters_belonging_to_other_models(app_id, updates, migration_job):
     """Realism, HQ and Mini reject options supported only by sibling models."""
     with pytest.raises(ValidationError) as caught:
-        TopazProvider.validate(Job(app_id=app_id, parameters=parameters_for(app_id, **updates)))
+        TopazProvider.validate(migration_job(app_id, parameters_for(app_id, **updates)))
     assert caught.value.errors()[0]["type"] == "extra_forbidden"
 
 
@@ -209,10 +222,12 @@ def test_model_variants_reject_parameters_belonging_to_other_models(app_id, upda
         {"source_external": {"presigned_url": "https://storage.test/source.mp4"}},
     ],
 )
-def test_video_models_preserve_shared_output_and_external_storage_validation(app_id, updates):
+def test_video_models_preserve_shared_output_and_external_storage_validation(
+    app_id, updates, migration_job
+):
     """New video models retain codec, bitrate, resolution, audio and storage dependencies."""
     with pytest.raises(ValidationError):
-        TopazProvider.validate(Job(app_id=app_id, parameters=parameters_for(app_id, **updates)))
+        TopazProvider.validate(migration_job(app_id, parameters_for(app_id, **updates)))
 
 
 @pytest.mark.req("SP-GEVANNI-61")
