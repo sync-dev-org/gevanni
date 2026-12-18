@@ -1,6 +1,8 @@
 import json
 import mimetypes
+import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from cli_fixtures import create_cli as create_cli
@@ -72,3 +74,111 @@ def write_job(tmp_path):
         return path
 
     return write
+
+
+@pytest.fixture(
+    params=[
+        pytest.param(("~/x", "home/x"), id="home"),
+        pytest.param(("~gevanni-test-user/x", "gevanni-test-user/x"), id="named-home"),
+        pytest.param(("~gevanni-missing-user/x", None), id="unknown-user"),
+        pytest.param(("./~gevanni-literal/x", "job/~gevanni-literal/x"), id="explicit-relative"),
+        pytest.param(("dir/~gevanni-literal", "job/dir/~gevanni-literal"), id="nested-tilde"),
+        pytest.param(("~gevanni-literal/x", None), id="unknown-user-with-relative-file"),
+    ]
+)
+def local_path_case(request, tmp_path, monkeypatch):
+    """Create distinct files with the same relative and home spellings."""
+    reference, relative = request.param
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    if os.name == "nt":
+        monkeypatch.setenv("USERPROFILE", str(home))
+        monkeypatch.setenv("USERNAME", "home" if relative == "gevanni-test-user/x" else "current")
+    else:
+        import pwd
+
+        def getpwnam(user):
+            if user != "gevanni-test-user":
+                raise KeyError(user)
+            return SimpleNamespace(pw_dir=str(tmp_path / user))
+
+        monkeypatch.setattr(pwd, "getpwnam", getpwnam)
+
+    def create(suffix=".png"):
+        for file in (
+            "home/x",
+            "gevanni-test-user/x",
+            "job/~gevanni-literal/x",
+            "job/dir/~gevanni-literal",
+        ):
+            path = tmp_path / f"{file}{suffix}"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(file.encode())
+        expected = tmp_path / f"{relative}{suffix}" if relative else None
+        return reference + suffix, expected, tmp_path / "job"
+
+    return create
+
+
+@pytest.fixture(
+    params=[
+        ("gemini", "gemini-nano-banana-2.1", ("images", 1), ".png"),
+        ("vertex-ai", "gemini-nano-banana-2.1", ("images", 1), ".png"),
+        ("gemini", "lyria-3-pro-preview", ("images", 1), ".png"),
+        ("vertex-ai", "lyria-3-pro-preview", ("images", 1), ".png"),
+        ("openai", "gpt-image-2/edit", ("image",), ".png"),
+        ("openai", "gpt-image-2/edit", ("image", 1), ".png"),
+        ("litellm", "gemini-nano-banana-2.1/edit", ("image",), ".png"),
+        ("litellm", "gemini-nano-banana-2.1/edit", ("image", 1), ".png"),
+        ("fal", "alibaba/qwen-image-3/edit", ("image_urls", 1), ".png"),
+        ("fal", "kling/v4/flash/reference-to-video", ("elements", 0, "frontal_image_url"), ".png"),
+        ("higgs", "xai/grok-imagine-image-2.0", ("image_urls", 1), ".png"),
+        ("topaz", "topaz/bloom-2", ("source_path",), ".png"),
+        ("topaz", "topaz/proteus", ("source_path",), ".mp4"),
+        ("topaz", "topaz/proteus/express", ("source_path",), ".mp4"),
+        ("gemini", "gemini-nano-banana-2.1", ("videos", 1), ".mp4"),
+        ("vertex-ai", "gemini-nano-banana-2.1", ("documents", 1), ".pdf"),
+        ("openai", "gpt-transcribe", ("file",), ".mp3"),
+    ],
+    ids=lambda case: f"{case[0]}-{case[1]}-{'.'.join(map(str, case[2]))}",
+)
+def local_path_job(request, local_path_case):
+    """Put the same path cases into the job fields that declare local inputs."""
+    provider, app_id, location, suffix = request.param
+    reference, expected, directory = local_path_case(suffix)
+    field = location[0]
+    if len(location) == 3:
+        assert location[1] == 0
+        parameters = {field: [{location[2]: reference}]}
+    elif len(location) == 2:
+        assert location[1] == 1
+        first = directory / f"first{suffix}"
+        first.write_bytes(b"first")
+        parameters = {field: [first.name, reference]}
+    else:
+        parameters = {field: reference}
+    if field not in {"source_path", "file"}:
+        parameters["prompt"] = "Bird"
+    if field == "source_path" and suffix == ".mp4":
+        parameters.update(
+            source_container="mp4",
+            source_size=1024,
+            duration=1,
+            frame_count=24,
+            frame_rate=24,
+            input_width=32,
+            input_height=24,
+            output_width=64,
+            output_height=48,
+        )
+    label = "".join(
+        f"[{part}]" if isinstance(part, int) else f".{part}" for part in location
+    ).removeprefix(".")
+    return (
+        provider,
+        {"app_id": app_id, "parameters": parameters},
+        directory,
+        location,
+        label,
+        expected,
+    )

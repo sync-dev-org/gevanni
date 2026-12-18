@@ -15,6 +15,7 @@ from gevanni.core.inputs import (
     InputFile,
     LocalFile,
     is_http_url,
+    job_local_path,
     materialize,
     resolve_local_path,
 )
@@ -30,8 +31,15 @@ class TopazModel(Model):
         # Only paths are resolved. The field type rejects other values at source_path.
         if not isinstance(value, str | PathLike):
             return value
-        base_dir = (info.context or {}).get("base_dir", Path.cwd())
-        return str((Path(base_dir) / Path(value)).resolve())
+        base_dir = Path((info.context or {}).get("base_dir", Path.cwd()))
+        try:
+            path = job_local_path(value, base_dir)
+        except RuntimeError:
+            raise ValueError(
+                "Could not determine the home directory for the file in source_path. "
+                "Correct the file path in source_path."
+            ) from None
+        return str(path.resolve())
 
     @model_validator(mode="after")
     def stored_media_type(self) -> Self:
@@ -163,7 +171,7 @@ class Bloom2(ImageJobConfig):
         if not isinstance(value, str | PathLike):
             return value
         base_dir = Path((info.context or {}).get("base_dir") or Path.cwd())
-        resolved = resolve_local_path(Path(value), base_dir)
+        resolved = resolve_local_path(value, base_dir)
         if resolved is None:
             field = info.field_name
             raise ValueError(

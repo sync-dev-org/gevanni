@@ -59,7 +59,7 @@ class MediaParameters(Model):
         default_factory=list, json_schema_extra={"ui": {"important": True}}
     )
 
-    local_media = field_validator("images", "videos")(resolve_local)
+    local_media = field_validator("images", "videos", mode="wrap")(resolve_local)
 
     @model_validator(mode="after")
     def media_kinds(self) -> Self:
@@ -107,7 +107,7 @@ class ImageParameters(MediaParameters):
         default=None, json_schema_extra={"ui": {"important": True}}
     )
 
-    local_pdfs = field_validator("documents")(resolve_local)
+    local_pdfs = field_validator("documents", mode="wrap")(resolve_local)
 
     @model_validator(mode="after")
     def document_kinds(self) -> Self:
@@ -244,7 +244,7 @@ class MusicParameters(Model):
         default_factory=list, json_schema_extra={"ui": {"important": True}}
     )
 
-    local_images = field_validator("images")(resolve_local)
+    local_images = field_validator("images", mode="wrap")(resolve_local)
 
     @model_validator(mode="after")
     def image_kinds(self) -> Self:

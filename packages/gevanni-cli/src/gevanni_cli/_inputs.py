@@ -145,7 +145,10 @@ async def replace_local_inputs(
             if _HTTP_URL_PREFIX.match(value):
                 continue
             try:
-                path = directory / Path(value).expanduser()
+                path = Path(value)
+                if value.startswith("~"):
+                    path = path.expanduser()
+                path = directory / path
                 if not _is_input_file(path):
                     if value.startswith("data:"):
                         continue

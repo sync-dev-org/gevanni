@@ -299,6 +299,39 @@ def test_record_uses_permanent_identifiers_for_local_and_borrowed_inputs(tmp_pat
     assert str(borrowed) not in json.dumps(payload)
 
 
+@pytest.mark.req("SP-GEVANNI-210")
+def test_record_identifies_the_file_selected_by_the_written_path(local_path_case):
+    """The record uses the selected file's digest or identifies the field of an unknown home."""
+    from gevanni.core import JobValidationError, Session
+    from gevanni.helper import build_result_record
+
+    reference, expected, directory = local_path_case()
+    job = Job.from_mapping(
+        {
+            "app_id": "gemini-nano-banana-2.1",
+            "parameters": {"prompt": "Bird", "images": [reference]},
+        },
+        base_dir=directory,
+    )
+
+    if expected is None:
+        with pytest.raises(JobValidationError) as caught:
+            build_result_record(job, Result("id", "completed"), provider="gemini")
+        (issue,) = caught.value.issues
+        assert issue.location == ("images", 0)
+        assert "images[0]" in issue.message
+        return
+
+    digest = hashlib.sha256(expected.read_bytes()).hexdigest()
+    descriptor = {"digest": f"sha256:{digest}", "filename": expected.name, "mime_type": "image/png"}
+    result = Result("id", "completed")
+    record = build_result_record(job, result, provider="gemini")
+    assert record["parameters"]["images"] == [descriptor]
+    assert record["input_files"] == [{"input": descriptor, "sha256": digest}]
+    Session("gemini").validate(job)
+    assert build_result_record(job, result, provider="gemini") == record
+
+
 @pytest.mark.req("SP-GEVANNI-97")
 @pytest.mark.parametrize("format", ["PNG", "JPEG"])
 def test_embedding_bytes_keeps_compressed_data_and_only_one_task(tmp_path, format):

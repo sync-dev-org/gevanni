@@ -81,7 +81,7 @@ class GeminiImageEdit(GeminiImage):
                     raise ValidationError.from_exception_data(error.title, [issue]) from None
             raise
 
-    reference_images = field_validator("image")(resolve_local)
+    reference_images = field_validator("image", mode="wrap")(resolve_local)
 
     @model_validator(mode="after")
     def edit_images(self) -> Self:

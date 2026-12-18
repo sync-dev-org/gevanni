@@ -625,27 +625,6 @@ def test_topaz_reports_the_unusable_source_before_http(tmp_path, location, refer
 
 
 @pytest.mark.req("SP-GEVANNI-61")
-@pytest.mark.req("SP-GEVANNI-187")
-@pytest.mark.parametrize("prefix", ["", "./"])
-def test_bloom_resolves_a_relative_source_path_with_a_literal_tilde(tmp_path, prefix):
-    """Bloom accepts a job-relative path whose first directory starts with a tilde."""
-    directory = "~gevanni-nonexistent-test-user-q24"
-    source = tmp_path / directory / "source.png"
-    source.parent.mkdir()
-    source.write_bytes(b"image")
-    reference = f"{prefix}{directory}/{source.name}"
-    job = Job.from_mapping(
-        {"app_id": "topaz/bloom-2", "parameters": {"source_path": reference}}, base_dir=tmp_path
-    )
-
-    Session("topaz").validate(job)
-    (entry,) = job.resolved_inputs
-    assert entry.location == ("source_path",)
-    assert entry.file == source
-    assert entry.written == reference
-
-
-@pytest.mark.req("SP-GEVANNI-61")
 @pytest.mark.req("SP-GEVANNI-200")
 def test_bloom_passes_the_signed_source_url_as_written():
     """Bloom sends the full URL, including the original authority and signature spelling."""
@@ -797,42 +776,50 @@ def test_file_only_inputs_report_the_unusable_path(
 
 @pytest.mark.req("SP-GEVANNI-165")
 @pytest.mark.req("SP-GEVANNI-187")
-@pytest.mark.parametrize(
-    "provider,model,field",
-    [
-        ("gemini", "gemini-nano-banana-2.1", "images"),
-        ("vertex-ai", "gemini-nano-banana-2.1", "images"),
-        ("openai", "gpt-image-2/edit", "image"),
-        ("litellm", "gemini-nano-banana-2.1/edit", "image"),
-        ("fal", _FAL_EDIT, "image_urls"),
-        ("higgs", _HIGGS_EDIT, "image_urls"),
-    ],
-)
-def test_media_paths_keep_explicit_tilde_directories(tmp_path, provider, model, field):
-    """Media inputs accept explicit relative paths and locate unusable tilde references."""
-    (tmp_path / "plain.png").write_bytes(b"reference")
-    directory = tmp_path / "~gevanni-review-q24"
-    directory.mkdir()
-    (directory / "source.png").write_bytes(b"reference")
-    relative = f"{directory.name}/source.png"
-    session = Session(provider)
+@pytest.mark.req("SP-GEVANNI-210")
+def test_core_resolves_the_job_file_selected_by_the_written_path(local_path_job):
+    """Core validates the selected file or names the field of an unknown home."""
+    provider, payload, directory, location, label, expected = local_path_job
+    job = Job.from_mapping(payload, base_dir=directory)
+    if expected is None:
+        with pytest.raises(JobValidationError) as caught:
+            Session(provider).validate(job)
+        (issue,) = caught.value.issues
+        assert issue.location == location
+        assert label in issue.message
+        assert "path" in issue.message and "file" in issue.message
+        return
 
-    def validate(reference):
-        job = Job.from_mapping(
-            {"app_id": model, "parameters": {"prompt": "Bird", field: ["plain.png", reference]}},
-            base_dir=tmp_path,
-        )
-        return session.validate(job)
+    Session(provider).validate(job)
+    entry = next(item for item in job.resolved_inputs if item.location == location)
+    written = payload["parameters"]
+    for part in location:
+        written = written[part]
+    assert entry.written == written
+    assert entry.file == expected.resolve()
 
-    assert validate(f"./{relative}").app_id == model
 
-    unknown = relative
-    if provider not in {"fal", "higgs"}:
-        assert validate(relative).app_id == model
-        unknown = f"{directory.name}/missing.png"
-    with pytest.raises(JobValidationError) as caught:
-        validate(unknown)
-    (issue,) = caught.value.issues
-    assert issue.location == (field, 1)
-    assert f"{field}[1]" in issue.message
-    assert "path" in issue.message and "file" in issue.message
+@pytest.mark.req("SP-GEVANNI-100")
+def test_python_job_accepts_local_inputs_from_a_single_pass_iterable(tmp_path):
+    """A Python job can supply the images through an iterable wrapping a one-shot iterator."""
+
+    class SinglePass:
+        def __init__(self, items):
+            self.items = iter(items)
+
+        def __iter__(self):
+            return self.items
+
+    source = tmp_path / "image.png"
+    source.write_bytes(b"image")
+    job = Job.from_mapping(
+        {
+            "app_id": "gemini-nano-banana-2.1",
+            "parameters": {"prompt": "Bird", "images": SinglePass([source.name])},
+        },
+        base_dir=tmp_path,
+    )
+
+    Session("gemini").validate(job)
+    (entry,) = job.resolved_inputs
+    assert entry.file == source.resolve()

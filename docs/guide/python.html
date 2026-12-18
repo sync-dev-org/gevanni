@@ -156,8 +156,8 @@ session = Session("topaz", config=TopazConfig(api_key="...", base_url="https://a
       <h3 id="inputs">手元の入力を渡す</h3>
       <p>手元の入力は、path か、<code>digest</code>、元の <code>filename</code>、<code>mime_type</code> を持つ object で書けます。object の入力を使う時は、<code>Session</code> の <code>input_resolver</code> に、object ごとに読める <code>gevanni.core.InputFile</code> を返す関数を渡します。path は、操作が終わるまで読める状態に保ってください。生成の記録には、入力の原本を表す値だけが残ります。</p>
       <ul>
-        <li><code>gevanni.core</code> が <code>~</code> を利用者の home として読むのは、fal.ai と Higgsfield の URL の欄 (<code>image_urls</code> など) に書いた、<code>~</code> で始まる path だけです。ほかの欄 (Gemini API と Agent Platform の <code>images</code>、Topaz の <code>source_path</code> など) の <code>~</code> と、<code>./~name/file.png</code> のように <code>~</code> で始まらない path は、JSON の file の directory か <code>base_dir</code> からの相対 path として読みます。</li>
-        <li>読めない path (無い file、自分を指す symlink、長すぎる file 名、fal.ai と Higgsfield の欄の存在しない利用者の <code>~user</code> など) と、構文の誤った HTTP か HTTPS の URL (英字の port、空白を含む host など) は、<code>Session.validate</code> でも <code>Session.run</code> でも、provider へ送る前に <code>JobValidationError</code> になります。各 issue は、欄の位置 (list の添字を含む) と直し方を持ちます。</li>
+        <li><code>gevanni.core</code> は、どの provider の欄でも、<code>~</code> で始まる path (<code>~/ref.png</code>、<code>~user/ref.png</code>) を利用者の home の下の path として読みます。<code>./~name/file.png</code> のように <code>~</code> で始まらない path は、JSON の file の directory か <code>base_dir</code> からの相対 path として読みます。<code>gev</code> も同じ規則で読みます。</li>
+        <li>読めない path (無い file、自分を指す symlink、長すぎる file 名、存在しない利用者の <code>~user</code> など) と、構文の誤った HTTP か HTTPS の URL (英字の port、空白を含む host など) は、<code>Session.validate</code> でも <code>Session.run</code> でも、provider へ送る前に <code>JobValidationError</code> になります。各 issue は、欄の位置 (list の添字を含む) と直し方を持ちます。</li>
       </ul>
 
       <h3 id="writeback">自分で記録を書く</h3>
@@ -284,7 +284,7 @@ report = write_thumbnail(Path("artifact.png"), path=Path("preview.jpg"))</code><
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.59.0 の挙動を説明しています。</p>
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.60.0 の挙動を説明しています。</p>
     <nav aria-label="関連する場所">
       <a href="../index.html">紹介ページ</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.60.0
+
+### Breaking changes
+
+- `gev`, `gevanni.core` and `gevanni.helper` read a `~` in a local media path
+  by one rule for every provider: text that starts with `~` expands to a home
+  directory, and any other text is a path relative to the job. In the Gemini
+  API, Agent Platform, OpenAI, litellm and Topaz fields, `gevanni.core` now
+  expands `~/file.png`, and `~name/file.png` names the home of the user
+  `name`. To read a directory named `~name` next to the job, write
+  `./~name/file.png`.
+
+### Bug fixes
+
+- `gev` reads `./~name/file.png` as a path relative to the job instead of the
+  home of the user `name`, as `gevanni.core` does.
+
 ## 0.59.0
 
 ### Breaking changes

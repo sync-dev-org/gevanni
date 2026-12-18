@@ -20,9 +20,11 @@ from gevanni.core import (
     InputFile,
     InputResolver,
     Job,
+    JobValidationError,
     LocalFile,
     Model,
     Result,
+    ValidationIssue,
     default_registry,
     input_mime,
 )
@@ -311,7 +313,7 @@ def _persistent_parameters(job: Job, input_resolver: InputResolver | None):
         )
         return descriptor
 
-    def visit(value, *, file_input=False):
+    def visit(value, location=(), *, file_input=False):
         if isinstance(value, InputFile):
             return describe(value, value.filename)
         if isinstance(value, dict):
@@ -322,13 +324,34 @@ def _persistent_parameters(job: Job, input_resolver: InputResolver | None):
                         value, context={"input_resolver": input_resolver}
                     )
                 return describe(file, file.filename)
-            return {key: visit(item, file_input=_file_field(key)) for key, item in value.items()}
+            return {
+                key: visit(item, (*location, key), file_input=_file_field(key))
+                for key, item in value.items()
+            }
         if isinstance(value, list | tuple):
-            return [visit(item, file_input=file_input) for item in value]
+            return [
+                visit(item, (*location, index), file_input=file_input)
+                for index, item in enumerate(value)
+            ]
         if isinstance(value, Path):
-            return describe((job.base_dir / value.expanduser()).resolve(), value.name)
+            return describe((job.base_dir / value).resolve(), value.name)
         if file_input and isinstance(value, str) and value:
-            path = job.base_dir / Path(value).expanduser()
+            path = Path(value)
+            if value.startswith("~"):
+                try:
+                    path = path.expanduser()
+                except RuntimeError:
+                    field = "".join(
+                        f"[{part}]" if isinstance(part, int) else f".{part}" for part in location
+                    ).removeprefix(".")
+                    raise JobValidationError(
+                        (
+                            ValidationIssue(
+                                location, f"Could not determine the home directory in {field}."
+                            ),
+                        )
+                    ) from None
+            path = job.base_dir / path
             if _remote_reference(value):
                 try:
                     # A path-looking URI can still be a literal local filename.

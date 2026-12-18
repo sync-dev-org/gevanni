@@ -113,7 +113,7 @@ class GPTImageEditModel(GPTImageModel):
         )
     )
 
-    local_images = field_validator("image")(resolve_local)
+    local_images = field_validator("image", mode="wrap")(resolve_local)
 
     @model_validator(mode="after")
     def valid_edit_inputs(self) -> Self:

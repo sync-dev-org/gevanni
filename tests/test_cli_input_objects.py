@@ -30,6 +30,37 @@ def recorded_cli_service(monkeypatch, cli_service):
     return cli_service, posts
 
 
+@pytest.mark.req("SP-GEVANNI-210")
+def test_cli_uploads_the_job_file_selected_by_the_written_path(
+    local_path_job, recorded_cli_service
+):
+    """CLI validation uploads the selected file or names the field of an unknown home."""
+    provider, job, directory, location, label, expected = local_path_job
+    create, posts = recorded_cli_service
+    job_file = directory / "job.json"
+    job_file.write_text(json.dumps(job), encoding="utf-8")
+    service = create()
+
+    result = CliRunner().invoke(
+        cli_app(), [provider, "validate", "-c", str(job_file), "--server", service.url]
+    )
+    if expected is None:
+        assert result.exit_code != 0
+        assert f"parameters.{label}:" in result.output
+        assert not posts
+        return
+
+    assert result.exit_code == 0, result.output
+    assert posts[-1][0] == f"/api/providers/{provider}/jobs/validate"
+    descriptor = posts[-1][1]["parameters"]
+    for part in location:
+        descriptor = descriptor[part]
+    assert descriptor["filename"] == expected.name
+    uploads = [body for path, body in posts if path == "/api/uploads"]
+    assert len(uploads) == (2 if len(location) == 2 else 1)
+    assert b"\r\n\r\n" + expected.read_bytes() + b"\r\n" in uploads[-1]
+
+
 @pytest.mark.req("SP-GEVANNI-38")
 @pytest.mark.req("SP-GEVANNI-187")
 @pytest.mark.skipif(os.name == "nt", reason="Windows does not allow colons in filenames")

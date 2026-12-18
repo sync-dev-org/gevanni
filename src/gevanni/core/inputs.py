@@ -2,14 +2,16 @@
 
 import re
 from collections.abc import Callable, Mapping
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, suppress
 from copy import copy
 from dataclasses import dataclass
+from itertools import tee
+from os import PathLike
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Tag, ValidationError, ValidationInfo
+from pydantic import BaseModel, Tag, ValidationError, ValidationInfo, ValidatorFunctionWrapHandler
 from pydantic_core import InitErrorDetails, PydanticCustomError, core_schema
 
 from gevanni.core.media import extension_for_mime, mime_for_filename
@@ -234,14 +236,18 @@ def input_mime(value: LocalFile) -> str | None:
     return value.mime_type if isinstance(value, InputFile) else mime_for_filename(value.name)
 
 
-def resolve_local_path(value: str | Path, base_dir: Path) -> Path | None:
+def job_local_path(value: str | PathLike[str], base_dir: Path) -> Path:
+    """Interpret written paths relative to the job, expanding an initial tilde."""
+    path = Path(value)
+    if isinstance(value, str) and value.startswith("~"):
+        path = path.expanduser()
+    return base_dir / path
+
+
+def resolve_local_path(value: str | PathLike[str], base_dir: Path) -> Path | None:
     """Find an existing local file, expanding a leading tilde in the supplied text."""
-    expand_user = isinstance(value, str) and value.startswith("~")
     try:
-        path = Path(value)
-        if expand_user:
-            path = path.expanduser()
-        path = (base_dir / path).resolve()
+        path = job_local_path(value, base_dir).resolve()
         if path.is_file():
             return path
     except (OSError, RuntimeError, ValueError):
@@ -250,23 +256,33 @@ def resolve_local_path(value: str | Path, base_dir: Path) -> Path | None:
 
 
 def resolve_local(
-    value: LocalFile | list[LocalFile] | None, info: ValidationInfo
+    value: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
 ) -> LocalFile | list[LocalFile] | None:
-    """Resolve local-only fields and keep each path's index in the validation errors."""
-    if value is None:
+    """Resolve local-only fields from the supplied spelling, preserving error indices."""
+    original = value
+    if type(value) not in (list, tuple, set, frozenset) and not isinstance(
+        value, str | bytes | bytearray | Mapping | InputFile
+    ):
+        # Share one traversal of a Python iterable that may yield its items only once.
+        # Leave values that cannot be iterated to the field validator.
+        with suppress(Exception):
+            value, original = tee(value)
+    parsed = handler(value)
+    if parsed is None:
         return None
     base_dir = (info.context or {}).get("base_dir") or Path.cwd()
-    multiple = isinstance(value, list)
-    paths = value if multiple else [value]
+    multiple = isinstance(parsed, list)
+    paths = parsed if multiple else (parsed,)
+    originals = original if multiple else (original,)
     resolved: list[LocalFile] = []
     errors: list[InitErrorDetails] = []
-    for index, path in enumerate(paths):
+    for index, (path, written) in enumerate(zip(paths, originals, strict=True)):
         if isinstance(path, InputFile):
             if not path.is_file():
                 raise ValueError(f"Local input file does not exist: {path}")
             resolved.append(path)
             continue
-        if local := resolve_local_path(path, base_dir):
+        if local := resolve_local_path(written if isinstance(written, str) else path, base_dir):
             resolved.append(local)
             continue
         location = (index,) if multiple else ()

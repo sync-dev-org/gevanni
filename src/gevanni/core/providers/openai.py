@@ -215,7 +215,7 @@ class GPTTranscribe(Model):
     file: LocalFile
     response_format: Literal["json"] = "json"
 
-    local_audio = field_validator("file")(resolve_local)
+    local_audio = field_validator("file", mode="wrap")(resolve_local)
 
     @model_validator(mode="after")
     def supported_audio(self) -> Self:
