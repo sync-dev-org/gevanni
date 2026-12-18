@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.57.0
+
+### Breaking changes
+
+- When a request fails, `gevanni_cli.Client` reports communication failures as
+  `ServiceConnectionError`, unusable successful responses as
+  `ServiceResponseError`, and unsuccessful HTTP statuses as `ServiceError`.
+  Import all three from `gevanni_cli`. Replace `except httpx.RequestError`
+  with `except ServiceConnectionError` for failures during transmission or
+  receipt of a response.
+  Replace `except json.JSONDecodeError` for malformed successful responses
+  and `except ServiceError` for unexpected SSE media types with
+  `except ServiceResponseError`. `ValueError` still catches
+  `ServiceError` and `ServiceResponseError`. Handle `ServiceConnectionError`
+  separately and resubmit only when `request_not_sent` is `True` for the
+  submission itself. This flag applies to one HTTP request. If only
+  `Client` shutdown fails, the original exception still propagates.
+- Configure backends and proxies to honor `Accept-Encoding: identity`
+  because `gevanni_cli.Client` now rejects encoded responses.
+
 ## 0.56.0
 
 ### Features

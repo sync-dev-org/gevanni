@@ -93,6 +93,86 @@ class RecoveryBackend:
                 pytest.fail(f"Unexpected request: {request.method} {request.url.path}")
 
 
+@pytest.mark.req("SP-GEVANNI-199")
+@pytest.mark.req("SP-GEVANNI-201")
+@pytest.mark.parametrize("status_received", [False, True])
+def test_retry_reports_a_lost_response_after_one_recovery_post(
+    tmp_path, monkeypatch, capsys, status_received
+):
+    """A lost response to provider recovery reports the failed retrieval and exits with code 1."""
+    calls = []
+
+    class InterruptedRejection(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'{"error":'
+            raise httpx.RemoteProtocolError("recovery response lost")
+
+    def respond(request):
+        calls.append((request.method, request.url.path))
+        if status_received:
+            return httpx.Response(409, stream=InterruptedRejection())
+        raise httpx.ReadError("recovery response lost")
+
+    invoke = invoke_backend(monkeypatch, respond)
+    assert (
+        invoke(
+            [
+                "sample",
+                "retry",
+                "--reference",
+                json.dumps(REFERENCE),
+                "--out",
+                str(tmp_path),
+                "--server",
+                "http://127.0.0.1",
+            ]
+        )
+        == 1
+    )
+    assert calls == [("POST", "/api/providers/sample/recover")]
+    error = capsys.readouterr().err
+    assert "Provider result: Could not retrieve the result from the backend." in error
+    assert "response lost" not in error
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.req("SP-GEVANNI-199")
+@pytest.mark.req("SP-GEVANNI-201")
+def test_retry_reports_a_connection_failure_if_job_lookup_is_cut_off(tmp_path, monkeypatch, capsys):
+    """A cut-off job lookup identifies the job and exits before sending a recovery POST."""
+    calls = []
+
+    class InterruptedRejection(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'{"error":'
+            raise httpx.RemoteProtocolError("incomplete response body")
+
+    def respond(request):
+        calls.append((request.method, request.url.path))
+        return httpx.Response(404, stream=InterruptedRejection())
+
+    invoke = invoke_backend(monkeypatch, respond)
+    assert (
+        invoke(
+            [
+                "sample",
+                "retry",
+                "--job-id",
+                JOB_ID,
+                "--out",
+                str(tmp_path),
+                "--server",
+                "http://127.0.0.1",
+            ]
+        )
+        == 1
+    )
+    assert calls == [("GET", f"/api/jobs/{JOB_ID}")]
+    error = capsys.readouterr().err
+    assert f"Job ID: {JOB_ID}" in error and "Cannot connect to the backend" in error
+    assert "Supply a saved job record" not in error
+
+
 @pytest.mark.req("SP-GEVANNI-174")
 @pytest.mark.req("SP-GEVANNI-176")
 @pytest.mark.req("SP-GEVANNI-198")
@@ -578,3 +658,34 @@ def test_retry_leaves_no_final_artifact_when_atomic_publication_is_unavailable(
     assert list(directory.iterdir()) == []
     assert invoke(args) == 0
     assert (directory / "1.glb").read_bytes() == ARTIFACT
+
+
+@pytest.mark.req("SP-GEVANNI-199")
+@pytest.mark.req("SP-GEVANNI-201")
+def test_retry_preserves_cancellation_when_removing_staged_artifacts(tmp_path, monkeypatch):
+    """A staging directory cleanup error cannot turn a cancelled recovery into an exit code."""
+    from tempfile import TemporaryDirectory
+
+    cleanup = TemporaryDirectory.cleanup
+    cleaned = []
+    backend = RecoveryBackend()
+
+    def fail_cleanup(directory):
+        cleanup(directory)
+        cleaned.append(directory.name)
+        raise OSError("cleanup failed")
+
+    def respond(request):
+        if request.method == "GET":
+            raise asyncio.CancelledError("interrupted")
+        return backend(request)
+
+    monkeypatch.setattr(TemporaryDirectory, "cleanup", fail_cleanup)
+    invoke = invoke_backend(monkeypatch, respond)
+    args = ["sample", "retry", "--reference", json.dumps(REFERENCE), "--out", str(tmp_path)]
+    with pytest.raises(asyncio.CancelledError, match="interrupted"):
+        invoke([*args, "--server", "http://127.0.0.1"])
+    assert len(cleaned) == 1
+    assert [(method, url) for method, url, *_ in backend.calls] == [
+        ("POST", "http://127.0.0.1/api/providers/sample/recover")
+    ]

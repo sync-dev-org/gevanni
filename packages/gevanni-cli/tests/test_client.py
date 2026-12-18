@@ -1,6 +1,7 @@
 """The client and gev command share the REST, SSE and local output contracts."""
 
 import asyncio
+import gzip
 import hashlib
 import json
 import os
@@ -713,19 +714,23 @@ def test_failed_download_reports_the_accepted_job_without_transport_details(
 
 @pytest.mark.req("SP-GEVANNI-45")
 @pytest.mark.req("SP-GEVANNI-188")
+@pytest.mark.req("SP-GEVANNI-201")
 def test_failed_artifact_stream_leaves_no_partial_export(tmp_path):
-    """An interrupted download removes only the output created by the export attempt."""
-    from gevanni_cli import Client
+    """An interrupted download reports a connection failure and removes its partial output."""
+    from gevanni_cli import Client, ServiceConnectionError
 
     class Interrupted(httpx.AsyncByteStream):
         async def __aiter__(self):
             yield b"incomplete content"
             raise httpx.ReadError("Interrupted")
 
+    backend = Backend()
+
     def respond(request):
         if request.url.path.endswith("/artifacts/1"):
+            backend.requests.append((request.method, request.url.path, None, None))
             return httpx.Response(200, stream=Interrupted())
-        return Backend()(request)
+        return backend(request)
 
     async def export():
         async with Client(
@@ -735,10 +740,203 @@ def test_failed_artifact_stream_leaves_no_partial_export(tmp_path):
 
     other = tmp_path / "existing.txt"
     other.write_text("keep", encoding="utf-8")
-    with pytest.raises(httpx.ReadError, match="Interrupted"):
+    with pytest.raises(ServiceConnectionError) as failure:
         asyncio.run(export())
+    assert failure.value.request_not_sent is False
+    assert isinstance(failure.value.__cause__, httpx.ReadError)
+    assert [(method, path) for method, path, *_ in backend.requests] == [
+        ("GET", "/api/jobs/accepted-id"),
+        ("GET", "/api/jobs/accepted-id/tasks/1/artifacts/1"),
+    ]
     assert list(tmp_path.iterdir()) == [other]
     assert other.read_text(encoding="utf-8") == "keep"
+
+
+@pytest.mark.req("SP-GEVANNI-66")
+@pytest.mark.req("SP-GEVANNI-183")
+@pytest.mark.req("SP-GEVANNI-201")
+def test_run_does_not_submit_again_after_losing_the_acceptance(tmp_path, monkeypatch, capsys):
+    """A lost acceptance gives a connection diagnostic and exit code 1 after one POST."""
+    calls = []
+
+    def respond(request):
+        calls.append((request.method, request.url.path))
+        if request.method == "POST":
+            raise httpx.ReadError("the POST arrived but its response was lost")
+        return httpx.Response(200, json={})
+
+    invoke = invoke_backend(monkeypatch, respond)
+    config = tmp_path / "job.json"
+    config.write_text(json.dumps(JOB), encoding="utf-8")
+    server = "http://127.0.0.1:1"
+    assert invoke(["sample", "run", "-c", str(config), "--server", server]) == 1
+    assert calls == [
+        ("GET", "/api/providers/sample/schema"),
+        ("POST", "/api/providers/sample/jobs"),
+    ]
+    error = capsys.readouterr().err
+    assert server in error and "--server" in error and "GEVANNI_SERVER_URL" in error
+    assert "Job accepted" not in error and "response was lost" not in error
+
+
+@pytest.mark.req("SP-GEVANNI-183")
+@pytest.mark.req("SP-GEVANNI-201")
+def test_run_reports_a_connection_failure_if_schema_rejection_is_cut_off(
+    tmp_path, monkeypatch, capsys
+):
+    """A cut-off schema response gets the connection diagnostic before any job is sent."""
+    calls = []
+
+    class InterruptedRejection(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'{"error":'
+            raise httpx.RemoteProtocolError("incomplete response body")
+
+    def respond(request):
+        calls.append((request.method, request.url.path))
+        return httpx.Response(404, stream=InterruptedRejection())
+
+    invoke = invoke_backend(monkeypatch, respond)
+    config = tmp_path / "job.json"
+    config.write_text(json.dumps(JOB), encoding="utf-8")
+    assert invoke(["sample", "run", "-c", str(config), "--server", "http://127.0.0.1"]) == 1
+    assert calls == [("GET", "/api/providers/sample/schema")]
+    error = capsys.readouterr().err
+    assert "Cannot connect to the backend" in error
+    assert "Unknown model" not in error
+
+
+def run_with_events(tmp_path, monkeypatch, event_response, *, lose_status=False):
+    backend = Backend()
+    calls = []
+
+    def respond(request):
+        calls.append((request.method, request.url.path))
+        assert request.headers["accept-encoding"] == "identity"
+        if request.url.path.endswith("/events"):
+            return event_response()
+        if lose_status and request.url.path == "/api/jobs/accepted-id":
+            raise httpx.ReadError("lost status")
+        return backend(request)
+
+    invoke = invoke_backend(monkeypatch, respond)
+    config = tmp_path / "job.json"
+    config.write_text(json.dumps(JOB), encoding="utf-8")
+    args = ["sample", "run", "-c", str(config), "--out", str(tmp_path)]
+    return invoke([*args, "--server", "http://127.0.0.1"]), calls
+
+
+@pytest.mark.req("SP-GEVANNI-66")
+@pytest.mark.req("SP-GEVANNI-182")
+@pytest.mark.req("SP-GEVANNI-188")
+@pytest.mark.req("SP-GEVANNI-198")
+@pytest.mark.req("SP-GEVANNI-201")
+@pytest.mark.parametrize(
+    "events",
+    [
+        "disconnect",
+        "truncated-rejection",
+        "wrong-media-type",
+        "unavailable",
+        "plain-sse",
+        "gzip-sse",
+        "gzip-json",
+    ],
+)
+def test_run_reads_job_status_and_saves_results_after_sse(tmp_path, monkeypatch, capsys, events):
+    """After SSE ends or is unavailable, gev exports the accepted job without a new POST."""
+
+    class InterruptedEvents(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'data: {"status":"running"}\n\n'
+            raise httpx.ReadError("lost event connection")
+
+    class InterruptedRejection(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'{"error":'
+            raise httpx.RemoteProtocolError("incomplete response body")
+
+    def event_response():
+        if events == "unavailable":
+            return httpx.Response(406)
+        if events == "truncated-rejection":
+            return httpx.Response(409, stream=InterruptedRejection())
+        if events == "disconnect":
+            return httpx.Response(
+                200, headers={"content-type": "text/event-stream"}, stream=InterruptedEvents()
+            )
+        if events in {"plain-sse", "gzip-sse"}:
+            headers = {"content-type": "text/event-stream"}
+            body = b'data: {"status":"completed"}\n\n'
+        else:
+            headers = {"content-type": "application/json"}
+            body = b"{}"
+        if events.startswith("gzip-"):
+            headers["content-encoding"] = "gzip"
+            body = gzip.compress(body)
+        return httpx.Response(200, headers=headers, stream=httpx.ByteStream(body))
+
+    code, calls = run_with_events(tmp_path, monkeypatch, event_response)
+    assert code == 0
+    assert calls == [
+        ("GET", "/api/providers/sample/schema"),
+        ("POST", "/api/providers/sample/jobs"),
+        ("GET", "/api/jobs/accepted-id/events"),
+        ("GET", "/api/jobs/accepted-id"),
+        ("GET", "/api/jobs/accepted-id/tasks/1/artifacts/1"),
+    ]
+    output = capsys.readouterr()
+    assert "Job accepted: accepted-id" in output.err
+    assert json.loads(output.out)["id"] == "accepted-id"
+    record = tmp_path / "accepted-id" / "job.json"
+    assert json.loads(record.read_text(encoding="utf-8"))["id"] == "accepted-id"
+    assert (record.parent / "1-1.glb").read_bytes() == ARTIFACT
+
+
+@pytest.mark.req("SP-GEVANNI-66")
+@pytest.mark.req("SP-GEVANNI-182")
+@pytest.mark.req("SP-GEVANNI-198")
+@pytest.mark.req("SP-GEVANNI-201")
+@pytest.mark.parametrize(
+    ("failure", "diagnostic"),
+    [
+        ("invalid-event", "SSE data"),
+        ("rejection", "409"),
+        ("connect", "Cannot connect"),
+        ("status", "Cannot connect"),
+    ],
+)
+def test_run_reports_event_and_status_failures_without_retrying(
+    tmp_path, monkeypatch, capsys, failure, diagnostic
+):
+    """gev reports invalid events, rejected requests and failed connections with the job ID."""
+
+    def event_response():
+        if failure == "rejection":
+            return httpx.Response(409, json={})
+        if failure == "connect":
+            raise httpx.ConnectError("connection refused")
+        if failure == "status":
+            return httpx.Response(200, json={})
+        return httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, content=b"data: []\n\n"
+        )
+
+    code, calls = run_with_events(
+        tmp_path, monkeypatch, event_response, lose_status=failure == "status"
+    )
+    assert code == 1
+    expected = [
+        ("GET", "/api/providers/sample/schema"),
+        ("POST", "/api/providers/sample/jobs"),
+        ("GET", "/api/jobs/accepted-id/events"),
+    ]
+    if failure == "status":
+        expected.append(("GET", "/api/jobs/accepted-id"))
+    assert calls == expected
+    error = capsys.readouterr().err
+    assert "Job accepted: accepted-id" in error and diagnostic in error
+    assert not (tmp_path / "accepted-id").exists()
 
 
 @pytest.mark.req("SP-GEVANNI-159")
@@ -770,3 +968,52 @@ def test_cli_and_client_can_delete_a_job_from_a_retired_provider(monkeypatch, ca
 
     asyncio.run(delete())
     assert requests == [("DELETE", "/api/jobs/historical-job")] * 2
+
+
+@pytest.mark.req("SP-GEVANNI-183")
+@pytest.mark.req("SP-GEVANNI-198")
+@pytest.mark.req("SP-GEVANNI-201")
+def test_fetch_reports_connection_and_job_if_only_client_exit_fails(monkeypatch, capsys):
+    """gev identifies the backend and the job if the client fails to close after a fetch."""
+    backend = Backend()
+
+    async def fail_close(self):
+        raise httpx.NetworkError("transport detail")
+
+    monkeypatch.setattr(httpx.MockTransport, "aclose", fail_close)
+    invoke = invoke_backend(monkeypatch, backend)
+    server = "http://127.0.0.1"
+    assert invoke(["sample", "fetch", "--job-id", "accepted-id", "--server", server]) == 1
+    output = capsys.readouterr()
+    assert "completed" in output.out
+    assert "accepted-id" in output.err and server in output.err
+    assert "--server" in output.err and "GEVANNI_SERVER_URL" in output.err
+    assert "transport detail" not in output.err
+    assert [(method, path) for method, path, *_ in backend.requests] == [
+        ("GET", "/api/jobs/accepted-id")
+    ]
+
+
+@pytest.mark.req("SP-GEVANNI-182")
+@pytest.mark.req("SP-GEVANNI-201")
+def test_run_preserves_event_processing_failure_when_closing_stream(tmp_path, monkeypatch, capsys):
+    """A missing status in an event stops the job monitor even if the response fails to close."""
+
+    class Event(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"data: {}\n\n"
+
+        async def aclose(self):
+            raise httpx.ReadError("interrupted")
+
+    def response():
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Event())
+
+    code, calls = run_with_events(tmp_path, monkeypatch, response)
+    assert code == 1
+    assert "status" in capsys.readouterr().err
+    assert calls == [
+        ("GET", "/api/providers/sample/schema"),
+        ("POST", "/api/providers/sample/jobs"),
+        ("GET", "/api/jobs/accepted-id/events"),
+    ]

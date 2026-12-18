@@ -205,7 +205,10 @@ async def submit_and_export(server_url):
         </table>
       </div>
       <ul>
-        <li>接続先が成功でない status を返した時、method は <code>gevanni_cli.ServiceError</code> を送出します。<code>ServiceError</code> は <code>ValueError</code> の子で、<code>status_code</code> を持ちます。</li>
+        <li>要求の失敗は、<code>gevanni_cli</code> から import できる三つの例外で分かれます。接続先が成功でない status を返した時は <code>ServiceError</code> (<code>status_code</code> を持ちます。本文が読めなくても status は分かります)、status を得る前か成功の応答を受け取る途中で通信が失敗した時は <code>ServiceConnectionError</code>、成功の status の応答が読める形でない時 (JSON でない本文、job の ID の無い受付の応答、違う media type の SSE、符号化された本文など) は <code>ServiceResponseError</code> (<code>status_code</code> を持ちます) です。<code>ServiceError</code> と <code>ServiceResponseError</code> は <code>ValueError</code> の子です。</li>
+        <li>job を送る要求が <code>ServiceConnectionError</code> になった時は、その要求の <code>request_not_sent</code> が <code>True</code> の時だけ送り直してください。この値は一回の HTTP の要求についての値で、既定の transport が要求を送る前に接続を作れなかった時だけ <code>True</code> になります。<code>False</code> の時は接続先が job を受け付けた可能性があるので、job の ID が分かっていれば <code>get_job</code> で状態を確かめます。</li>
+        <li>client は符号化しない本文を求め (<code>Accept-Encoding: identity</code>)、符号化された成功の応答を <code>ServiceResponseError</code> にします。間に proxy を置く時は、この header を守る設定にしてください。</li>
+        <li>失敗や取り消しが起きた後に応答、<code>Client</code>、file を閉じる処理が失敗しても、先の失敗と取り消しがそのまま届きます。閉じる処理だけが失敗した時は、その失敗が届きます。<code>transport=</code> に渡す実装は、通信の失敗を <code>httpx.RequestError</code> の子 (<code>httpx.ReadError</code> など) で知らせてください。それ以外の例外は変換されずにそのまま届きます。</li>
         <li><code>Client(server_url, api_key=...)</code> に空でない <code>api_key</code> を渡すと、Bearer の header でそのまま送ります。HTTP の client が送れない値 (末尾の空白、改行、ASCII でない文字など) の時は、要求の前に <code>gevanni_cli.InvalidAPIKeyError</code> (<code>ValueError</code> の子) を送出します。標準 server はこの header を読みません。</li>
         <li>認証情報を応答、エラー、SSE の知らせに含めないのは、接続先の責任です。client は、job の ID、path、診断の文に key と同じ語が含まれていても、その文を書き換えません。</li>
       </ul>

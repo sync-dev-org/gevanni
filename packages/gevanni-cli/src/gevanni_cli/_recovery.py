@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 
 from gevanni_cli._output import job_destination, write_recovery
-from gevanni_cli.client import Client, ServiceError
+from gevanni_cli.client import _CLI_CONNECTION_ERRORS, Client, ServiceError, _ErrorBodyReadFailure
 
 _DUPLICATE_GENERATION = (
     "The provider may have accepted the generation. Sending the job again may create "
@@ -144,7 +144,7 @@ async def _recover(
                 print(path)
             if receipt := outcome["result"].get("receipt"):
                 print(json.dumps(receipt, ensure_ascii=False))
-    except httpx.RequestError:
+    except _CLI_CONNECTION_ERRORS:
         print(f"{label}: Could not retrieve the result from the backend.", file=sys.stderr)
         return 1
     except (OSError, ValueError, KeyError, TypeError, httpx.InvalidURL) as error:
@@ -179,7 +179,7 @@ async def retry(
         try:
             snapshot = await client.get_job(job_id)
         except ServiceError as error:
-            if error.status_code != 404:
+            if error.status_code != 404 or isinstance(error, _ErrorBodyReadFailure):
                 raise
             raise ValueError(
                 f"{error} Supply a saved job record with --job-record or a typed reference "

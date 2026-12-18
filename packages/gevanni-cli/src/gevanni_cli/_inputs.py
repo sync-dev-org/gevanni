@@ -2,9 +2,12 @@
 
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import ExitStack
+from dataclasses import dataclass
 from errno import ENAMETOOLONG
 from pathlib import Path
 from typing import Any, BinaryIO
+
+from gevanni_cli._cleanup import TransferResource
 
 type JSONObject = dict[str, Any]
 
@@ -98,6 +101,24 @@ def _read_error(location: _Location, value: str, error: Exception) -> ValueError
     return ValueError(f"{field}: Could not read local input {value!r}: {reason}")
 
 
+@dataclass
+class JobInput:
+    """Let HTTPX stream the open file and identify failures of the read itself."""
+
+    source: BinaryIO
+    location: _Location
+    value: str
+
+    def read(self, size: int = -1) -> bytes:
+        try:
+            return self.source.read(size)
+        except OSError as error:
+            raise _read_error(self.location, self.value, error) from None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.source, name)
+
+
 def _is_input_file(path: Path) -> bool:
     try:
         return path.is_file()
@@ -112,10 +133,10 @@ async def replace_local_inputs(
     job: JSONObject,
     schema: JSONObject,
     directory: Path,
-    upload: Callable[[str, BinaryIO], Awaitable[JSONObject]],
+    upload: Callable[[str, JobInput], Awaitable[JSONObject]],
 ) -> None:
     """Open all local inputs before uploading them and replacing paths in the job."""
-    files: dict[Path, tuple[str, BinaryIO, _Location, str]] = {}
+    files: dict[Path, tuple[str, JobInput]] = {}
     paths = {}
     descriptors = {}
     with ExitStack() as sources:
@@ -128,18 +149,15 @@ async def replace_local_inputs(
                     raise ValueError("no regular file at this path")
                 canonical = path.resolve()
                 if canonical not in files:
-                    source = sources.enter_context(path.open("rb"))
-                    files[canonical] = path.name, source, location, value
+                    source = sources.enter_context(TransferResource(path.open("rb")))
+                    files[canonical] = path.name, JobInput(source, location, value)
             except (OSError, RuntimeError, ValueError) as error:
                 raise _read_error(location, value, error) from None
             paths[location] = canonical
 
-        for canonical, (filename, source, location, value) in files.items():
-            try:
-                result = await upload(filename, source)
-                descriptors[canonical] = result["input"]
-            except OSError as error:
-                raise _read_error(location, value, error) from None
+        for canonical, (filename, source) in files.items():
+            result = await upload(filename, source)
+            descriptors[canonical] = result["input"]
 
     for location, path in paths.items():
         parent = job

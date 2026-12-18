@@ -5,16 +5,24 @@ import asyncio
 import json
 import os
 import sys
-from contextlib import aclosing
 from importlib.metadata import version
 from pathlib import Path
 
 import httpx
 
+from gevanni_cli._cleanup import ClosingIterator
 from gevanni_cli._output import write_artifact
 from gevanni_cli._recovery import retry
 from gevanni_cli._skill_cli import install_skill, uninstall_skill
-from gevanni_cli.client import Client, ServiceError, _error_message
+from gevanni_cli.client import (
+    _CLI_CONNECTION_ERRORS,
+    Client,
+    ServiceConnectionError,
+    ServiceError,
+    _error_message,
+    _ErrorBodyReadFailure,
+    _UnexpectedEventStream,
+)
 
 _SKILL_HELP = """Destination: <CLAUDE_CONFIG_DIR>/skills/gevanni, or ~/.claude/skills/gevanni.
 Install and uninstall work offline.
@@ -98,7 +106,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 _ACTIVE = {"queued", "pending", "accepted", "waiting", "running", "in_progress"}
-_NO_SSE = {200, 404, 405, 406, 501}
+_NO_SSE = {404, 405, 406, 501}
 _POLL_INTERVAL = 0.25
 
 
@@ -257,16 +265,19 @@ async def _wait_for_job(client: Client, job_id: str) -> dict:
     while True:
         if use_sse:
             try:
-                async with aclosing(client.iter_events(job_id)) as events:
+                async with ClosingIterator(client.iter_events(job_id)) as events:
                     async for snapshot in events:
                         if snapshot["status"] not in _ACTIVE:
                             break
+            except (ServiceConnectionError, _ErrorBodyReadFailure) as error:
+                if not error._read_interrupted:
+                    raise
+            except _UnexpectedEventStream:
+                use_sse = False
             except ServiceError as error:
                 if error.status_code not in _NO_SSE:
                     raise
                 use_sse = False
-            except (httpx.ReadError, httpx.ReadTimeout, httpx.RemoteProtocolError):
-                pass
         snapshot = await client.get_job(job_id)
         if snapshot["status"] not in _ACTIVE:
             return snapshot
@@ -337,6 +348,8 @@ async def _run_remote(options: argparse.Namespace, server: str) -> int:
                                 _print_json(result)
                             else:
                                 print(f"{file}\t{result['url']}")
+                        except _CLI_CONNECTION_ERRORS:
+                            raise
                         except (OSError, ValueError) as error:
                             print(f"{file}: {error}", file=sys.stderr)
                             failed = True
@@ -354,10 +367,10 @@ async def _run_remote(options: argparse.Namespace, server: str) -> int:
                     snapshot = await _wait_for_job(client, identifier)
                     try:
                         await client.export_job(identifier, out=options.out, snapshot=snapshot)
-                    except (OSError, ValueError, httpx.RequestError) as error:
+                    except (OSError, ValueError, *_CLI_CONNECTION_ERRORS) as error:
                         reason = (
                             "Artifact download failed"
-                            if isinstance(error, httpx.RequestError)
+                            if isinstance(error, _CLI_CONNECTION_ERRORS)
                             else str(error)
                         )
                         print(
@@ -406,7 +419,7 @@ async def _run_remote(options: argparse.Namespace, server: str) -> int:
         if identifier:
             print(f"Stopped waiting. Job ID: {identifier}", file=sys.stderr)
         raise
-    except httpx.RequestError:
+    except _CLI_CONNECTION_ERRORS:
         if identifier:
             print(f"Job ID: {identifier}", file=sys.stderr)
         raise
@@ -426,7 +439,7 @@ def _remote(options: argparse.Namespace) -> int:
         return asyncio.run(_run_remote(options, server))
     except KeyboardInterrupt:
         return 130
-    except httpx.RequestError:
+    except _CLI_CONNECTION_ERRORS:
         print(
             f"Cannot connect to the backend at {server}. Check --server or GEVANNI_SERVER_URL.",
             file=sys.stderr,

@@ -5,11 +5,13 @@ import json
 import mimetypes
 import os
 import re
-from collections.abc import AsyncGenerator, Callable
-from contextlib import aclosing, contextmanager, suppress
+from collections.abc import AsyncGenerator, Callable, Iterable
+from contextlib import contextmanager
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory, gettempdir
 from typing import Any
+
+from gevanni_cli._cleanup import ClosingIterator, TransferResource, preserve_failure
 
 if os.name == "nt":
     import msvcrt
@@ -22,19 +24,25 @@ _INPUT_IDS = {"digest", "input_id", "cache_id"}
 _INPUT_TEMPORARY = {"cache_id", "path", "local_path", "internal_path"}
 
 
+def _remove_files(paths: Iterable[Path], failure: BaseException) -> None:
+    for path in paths:
+        with preserve_failure(failure, removing=path):
+            path.unlink(missing_ok=True)
+
+
 async def write_artifact(path: Path, chunks: AsyncGenerator[bytes, None]) -> str:
     digest = hashlib.sha256()
     created = False
     try:
-        async with aclosing(chunks) as incoming:
-            with path.open("xb") as destination:
+        async with ClosingIterator(chunks) as incoming:
+            with TransferResource(path.open("xb")) as destination:
                 created = True
                 async for chunk in incoming:
                     destination.write(chunk)
                     digest.update(chunk)
-    except BaseException:
+    except BaseException as failure:
         if created:
-            path.unlink(missing_ok=True)
+            _remove_files([path], failure)
         raise
     return digest.hexdigest()
 
@@ -154,10 +162,9 @@ async def export_snapshot(
             created_paths.append(path)
             target.write(contents)
         return [*paths, path]
-    except BaseException:
-        for path in reversed(created_paths):
-            path.unlink(missing_ok=True)
-        with suppress(OSError):
+    except BaseException as failure:
+        _remove_files(reversed(created_paths), failure)
+        with preserve_failure(failure, removing=destination):
             destination.rmdir()
         raise
 
@@ -241,7 +248,7 @@ async def write_recovery(
             f"Cannot save a recovery in a symbolic link at {destination.absolute()}"
         )
     record_path = destination / ("job.json" if snapshot is not None else "result.json")
-    with TemporaryDirectory(dir=destination) as directory:
+    with TransferResource(TemporaryDirectory(dir=destination)) as directory:
         staged = Path(directory)
         artifacts = []
         numbers = set()
@@ -282,8 +289,7 @@ async def write_recovery(
                     _replace_record(record_path, response["result"])
                 else:
                     _update_recovered_task(record_path, snapshot, task_number, artifacts)
-            except BaseException:
-                for path in created:
-                    path.unlink(missing_ok=True)
+            except BaseException as failure:
+                _remove_files(created, failure)
                 raise
     return [*(destination / artifact["filename"] for artifact in artifacts), record_path]
