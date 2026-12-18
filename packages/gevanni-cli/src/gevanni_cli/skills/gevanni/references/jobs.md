@@ -15,14 +15,15 @@ to inspect its parameters. Fields for images, audio, video, editing, and externa
 outputs vary by model; the example above is not a universal parameter schema.
 
 Optional job fields are `iterations` (default 1), `max_concurrency` (default 8),
-and `matrix_axes`. For example, two prompt choices repeated twice create four
-tasks:
+and `matrix_axes`. Without `matrix_axes`, `iterations` repeats the same
+generation as separate tasks. With `matrix_axes`, each cell of the axes becomes
+one task and `iterations` is treated as 1. For example, two prompt choices
+create two tasks:
 
 ```json
 {
   "app_id": "gemini-nano-banana-2.1",
   "parameters": {"prompt": "Day"},
-  "iterations": 2,
   "max_concurrency": 4,
   "matrix_axes": {
     "mode": "cartesian",

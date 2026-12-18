@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.55.0
+
+### Features
+
+- Google's Nano Banana 3 image model is available as `gemini-nano-banana-3`
+  in `gev gemini`, `gev vertex-ai` and `gev litellm` (with
+  `gemini-nano-banana-3/edit` for editing through litellm), and as
+  `google/nano-banana-3` and `google/nano-banana-3/edit` in `gev fal`.
+  `image_size` (and fal's `resolution`) accepts `8K` for this model. Run
+  `gev skill install` after upgrading `gevanni-cli` to update an installed
+  skill.
+
+### Fixes
+
+- The bundled Claude Code skill now says that a job with `matrix_axes` creates
+  one task per cell and treats `iterations` as 1.
+
 ## 0.54.0
 
 ### Features

@@ -293,6 +293,8 @@ from gevanni.core.providers._fal_mureka import (
 from gevanni.core.providers._fal_nano_banana import (
     NanoBanana2Config,
     NanoBanana2EditConfig,
+    NanoBanana3Config,
+    NanoBanana3EditConfig,
     NanoBanana21Config,
     NanoBanana21EditConfig,
     NanoBananaConfig,
@@ -650,6 +652,8 @@ class FalProvider(Provider):
                 NanoBananaLiteEditConfig,
                 NanoBanana21Config,
                 NanoBanana21EditConfig,
+                NanoBanana3Config,
+                NanoBanana3EditConfig,
                 ElevenLabsSoundEffectsV3Config,
                 FlashvsrPlusConfig,
                 HappyHorseImageToVideoConfig,

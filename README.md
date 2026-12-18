@@ -17,6 +17,7 @@ TTS, and music responses without streaming.
 | Model | `gev gemini` | `gev vertex-ai` |
 |---|---|---|
 | `gemini-nano-banana-2.1` (image) | Interactions API | `generateContent` (synchronous) |
+| `gemini-nano-banana-3` (image) | Interactions API | `generateContent` (synchronous) |
 | `gemini-omni-1.2-flash` (video) | Interactions API | Interactions API |
 | `gemini-3-pro-image` (image) | Interactions API | `generateContent` (synchronous) |
 | `gemini-3.1-flash-image` (image) | Interactions API | `generateContent` (synchronous) |
@@ -599,6 +600,7 @@ Image options for both subcommands:
 | Model | `aspect_ratio` | `image_size` | Video input (`videos`) |
 |---|---|---|---|
 | `gemini-nano-banana-2.1` | 14 ratios | `1K`, `2K`, `4K` | Yes |
+| `gemini-nano-banana-3` | 14 ratios | `1K`, `2K`, `4K`, `8K` | Yes |
 | `gemini-3-pro-image` | 14 ratios | `1K`, `2K`, `4K` | No |
 | `gemini-3.1-flash-image` | 14 ratios | `"512"`, `1K`, `2K`, `4K` | Yes |
 | `gemini-3.1-flash-lite-image` | 14 ratios | `1K` | Yes |
@@ -941,7 +943,7 @@ use the same parameter fields, defaults, and value ranges as `gev gemini` and
 `gev openai`, respectively. Nano Banana generation accepts `prompt`, `n`
 (1–10, default 1), and optional `aspect_ratio` and `image_size` fields. The two optional
 fields accept the same values as the corresponding `gev gemini` model.
-`image_size` accepts `1K`, `2K`, or `4K` for Nano Banana and Pro Image, and only
+`image_size` accepts `1K`, `2K`, `4K`, or `8K` for Nano Banana 3, `1K`, `2K`, or `4K` for Nano Banana and Pro Image, and only
 `1K` for Flash Lite Image. Its `/edit` models also require `image`, containing 1–16
 uploaded PNG, JPEG, or WebP files. Supplied dimensions are sent as JSON fields for
 generation and multipart fields for editing; omitted dimensions are left out.
@@ -949,6 +951,7 @@ generation and multipart fields for editing; omitted dimensions are left out.
 | Model | API used | Subcommand with the same definition |
 |---|---|---|
 | `gemini-nano-banana-2.1` (image) | Images API generation | — |
+| `gemini-nano-banana-3` (image) | Images API generation | — |
 | `gemini-3-pro-image` (image) | Images API generation | — |
 | `gemini-3.1-flash-lite-image` (image) | Images API generation | — |
 | `gemini-omni-1.2-flash` (video) | Interactions API | `gev gemini` |

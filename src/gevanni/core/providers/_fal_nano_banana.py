@@ -742,3 +742,40 @@ class NanoBanana21EditConfig(NanoBanana21Common):
         if not (self.image_urls or self.video_url or self.pdf_url):
             raise FieldRuleError.one_of("image_urls", "video_url", "pdf_url")
         return self
+
+
+class NanoBanana3Common(NanoBanana21Common):
+    """Shared parameters for Nano Banana 3 text and edit endpoints."""
+
+    resolution: Literal["1K", "2K", "4K", "8K"] = Field(
+        default="1K",
+        description="The resolution of the image to generate.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    background: Literal["auto", "transparent", "opaque"] = Field(
+        default="auto",
+        description=(
+            "Background of the generated image. Use `transparent` with "
+            '`output_format: "png"` for an image with an alpha channel.'
+        ),
+    )
+    enable_image_search: bool = Field(
+        default=False,
+        description="Enable Google Image Search for the image generation task.",
+    )
+
+
+class NanoBanana3Config(NanoBanana3Common):
+    app_id: ClassVar[str] = "google/nano-banana-3"
+
+
+class NanoBanana3EditConfig(NanoBanana3Common, NanoBanana21EditConfig):
+    app_id: ClassVar[str] = "google/nano-banana-3/edit"
+    mask_url: str | None = Field(
+        default=None,
+        description=(
+            "Optional binary PNG mask with the same size as the first image in "
+            "`image_urls`. White pixels mark the area to edit and black pixels the "
+            "area to keep."
+        ),
+    )

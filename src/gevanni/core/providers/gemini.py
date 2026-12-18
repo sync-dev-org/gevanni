@@ -18,6 +18,7 @@ from gevanni.core.providers._google import (
     FlashLiteImage,
     GoogleInteractionsProvider,
     NanoBanana,
+    NanoBanana3,
     OmniFlash,
     ProImage,
 )
@@ -82,6 +83,7 @@ class GeminiProvider(GoogleInteractionsProvider):
         model.app_id: model
         for model in (
             NanoBanana,
+            NanoBanana3,
             OmniFlash,
             ProImage,
             FlashImage,

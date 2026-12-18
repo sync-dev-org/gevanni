@@ -9,6 +9,11 @@ dependencies = [
     "httpx>=0.27",
 ]
 
+[project.urls]
+Homepage = "https://sync-dev-org.github.io/gevanni/"
+Documentation = "https://sync-dev-org.github.io/gevanni/guide/"
+Repository = "https://github.com/sync-dev-org/gevanni"
+
 [project.scripts]
 gev = "gevanni_cli.cli:main"
 

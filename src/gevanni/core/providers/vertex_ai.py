@@ -29,6 +29,7 @@ from gevanni.core.parameters import (
     FlashLiteImageParameters,
     ImageParameters,
     MusicParameters,
+    NanoBanana3Parameters,
     ProImageParameters,
     TTSParameters,
 )
@@ -84,6 +85,10 @@ class VertexImage(ImageParameters):
 
 class VertexNanoBanana(VertexImage):
     app_id = "gemini-nano-banana-2.1"
+
+
+class VertexNanoBanana3(NanoBanana3Parameters, VertexImage):
+    app_id = "gemini-nano-banana-3"
 
 
 class VertexProImage(ProImageParameters, VertexImage):
@@ -145,6 +150,7 @@ class VertexAIProvider(GoogleInteractionsProvider):
         model.app_id: model
         for model in (
             VertexNanoBanana,
+            VertexNanoBanana3,
             VertexProImage,
             VertexFlashImage,
             VertexFlashLiteImage,

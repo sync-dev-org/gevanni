@@ -19,6 +19,7 @@ from gevanni.core.parameters import (
     ImageParameters,
     MediaParameters,
     MusicParameters,
+    NanoBanana3Parameters,
     ProImageParameters,
     TTSParameters,
 )
@@ -37,6 +38,10 @@ class GeminiModel(MediaParameters):
 class NanoBanana(ImageParameters, GeminiModel):
     app_id = "gemini-nano-banana-2.1"
     output_type = "image"
+
+
+class NanoBanana3(NanoBanana3Parameters, NanoBanana):
+    app_id = "gemini-nano-banana-3"
 
 
 class ProImage(ProImageParameters, NanoBanana):

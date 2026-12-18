@@ -26,6 +26,7 @@ ImageAspectRatio = Literal[
     "4:1",
 ]
 ImageSize = Literal["1K", "2K", "4K"]
+NanoBanana3ImageSize = Literal["1K", "2K", "4K", "8K"]
 FlashLiteImageSize = Literal["1K"]
 
 
@@ -125,6 +126,12 @@ class ImageParameters(MediaParameters):
     def document_kinds(self) -> Self:
         _check_media_kinds(self, "documents")
         return self
+
+
+class NanoBanana3Parameters(ImageParameters):
+    image_size: NanoBanana3ImageSize | None = Field(
+        default=None, json_schema_extra={"ui": {"important": True}}
+    )
 
 
 class ProImageParameters(ImageParameters):

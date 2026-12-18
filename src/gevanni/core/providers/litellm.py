@@ -14,7 +14,12 @@ from gevanni.core.inputs import LocalFile
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
-from gevanni.core.parameters import FlashLiteImageSize, ImageAspectRatio, ImageSize
+from gevanni.core.parameters import (
+    FlashLiteImageSize,
+    ImageAspectRatio,
+    ImageSize,
+    NanoBanana3ImageSize,
+)
 from gevanni.core.providers._google import GoogleInteractionsProvider, OmniFlash
 from gevanni.core.providers._openai import (
     GPTImage2,
@@ -77,6 +82,13 @@ class NanoBanana(GeminiImage):
     app_id = "gemini-nano-banana-2.1"
 
 
+class NanoBanana3(GeminiImage):
+    app_id = "gemini-nano-banana-3"
+    image_size: NanoBanana3ImageSize | None = Field(
+        default=None, json_schema_extra={"ui": {"important": True}}
+    )
+
+
 class ProImage(GeminiImage):
     app_id = "gemini-3-pro-image"
 
@@ -88,6 +100,13 @@ class FlashLiteImage(GeminiImage):
 
 class NanoBananaEdit(GeminiImageEdit):
     app_id = NanoBanana.app_id + "/edit"
+
+
+class NanoBanana3Edit(GeminiImageEdit):
+    app_id = NanoBanana3.app_id + "/edit"
+    image_size: NanoBanana3ImageSize | None = Field(
+        default=None, json_schema_extra={"ui": {"important": True}}
+    )
 
 
 class ProImageEdit(GeminiImageEdit):
@@ -149,6 +168,7 @@ class LiteLLMProvider(GoogleInteractionsProvider):
         model.app_id: model
         for model in (
             NanoBanana,
+            NanoBanana3,
             ProImage,
             FlashLiteImage,
             LiteLLMOmniFlash,
@@ -156,6 +176,7 @@ class LiteLLMProvider(GoogleInteractionsProvider):
             GPTImage25Flare,
             GPTImage2,
             NanoBananaEdit,
+            NanoBanana3Edit,
             ProImageEdit,
             FlashLiteImageEdit,
             GPTImage25SunburstEdit,

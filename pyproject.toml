@@ -14,6 +14,11 @@ dependencies = [
     "truststore>=0.10",
 ]
 
+[project.urls]
+Homepage = "https://sync-dev-org.github.io/gevanni/"
+Documentation = "https://sync-dev-org.github.io/gevanni/guide/"
+Repository = "https://github.com/sync-dev-org/gevanni"
+
 [project.scripts]
 gevanni = "gevanni.cli:app"
 
