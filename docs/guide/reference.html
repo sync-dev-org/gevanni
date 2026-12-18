@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>command と環境変数 | gevanni ドキュメント</title>
+  <meta name="description" content="gev と gevanni serve の全ての操作と option、終了の code、gevanni が読む環境変数の一覧。">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="guide">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="masthead">
+    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
+      gevanni
+    </a>
+    <nav aria-label="サイトの案内">
+      <a href="index.html">ドキュメント</a>
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="guide-layout">
+    <aside class="toc" aria-label="ドキュメントの目次">
+      <details open>
+        <summary>目次</summary>
+        <p class="toc-group">はじめに</p>
+        <ul>
+          <li><a href="index.html">gevanni とは</a></li>
+          <li><a href="install.html">インストール</a></li>
+          <li><a href="first-generation.html">最初の生成</a></li>
+        </ul>
+        <p class="toc-group">job と結果</p>
+        <ul>
+          <li><a href="jobs.html">job の書き方</a></li>
+          <li><a href="results.html">結果の受け取り</a></li>
+          <li><a href="recovery.html">中断からの回収</a></li>
+        </ul>
+        <p class="toc-group">provider</p>
+        <ul>
+          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="gemini.html">Gemini API</a></li>
+          <li><a href="vertex-ai.html">Agent Platform</a></li>
+          <li><a href="openai.html">OpenAI</a></li>
+          <li><a href="fal.html">fal.ai</a></li>
+          <li><a href="topaz.html">Topaz</a></li>
+          <li><a href="litellm.html">LiteLLM</a></li>
+        </ul>
+        <p class="toc-group">組み込みと運用</p>
+        <ul>
+          <li><a href="python.html">Python から使う</a></li>
+          <li><a href="rest-api.html">REST の API と SSE</a></li>
+          <li><a href="remote.html">別の machine から使う</a></li>
+          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+        </ul>
+        <p class="toc-group">参照</p>
+        <ul>
+          <li><a href="reference.html" aria-current="page">command と環境変数</a></li>
+        </ul>
+      </details>
+    </aside>
+
+    <main id="main" class="doc">
+      <h1>command と環境変数</h1>
+      <p class="lede">この page は、<code>gev</code> と <code>gevanni serve</code> の全ての操作と option、gevanni が読む環境変数を一覧にします。各 command の例とエラーの回避は、<code>--help</code> でも確かめられます。</p>
+
+      <h2 id="gev">gev<a class="anchor" href="#gev" aria-label="この節へのリンク">#</a></h2>
+      <p><code>gev</code> は、<code>gevanni-cli</code> の command です。<code>gev --version</code> は version を、<code>gev --help</code> と <code>gev PROVIDER --help</code> は使い方を表示します。ヘルプは server に繋がずに読めます。</p>
+      <ul>
+        <li>server を呼ぶ全ての操作は、<code>--server URL</code> を受け付けます。<code>--server</code> は環境変数 <code>GEVANNI_SERVER_URL</code> より優先します。</li>
+        <li><code>PROVIDER</code> は <code>gemini</code>、<code>vertex-ai</code>、<code>openai</code>、<code>fal</code>、<code>topaz</code>、<code>litellm</code> のどれかです。</li>
+      </ul>
+
+      <h3 id="gev-common">全ての provider の操作</h3>
+      <dl class="commands">
+        <dt><code>gev providers</code></dt>
+        <dd><p>server が扱える provider の名前を表示します。</p></dd>
+        <dt><code>gev gemini models</code></dt>
+        <dd><p>model の ID を表示します。</p></dd>
+        <dt><code>gev gemini schema gemini-nano-banana-2.1</code></dt>
+        <dd><p>model の欄の JSON Schema を表示します。</p><p>option: <code>MODEL</code> (必須)</p></dd>
+        <dt><code>gev gemini upload-input reference.png</code></dt>
+        <dd><p>手元の file を server へ upload し、<code>input</code> の object を表示します。</p><p>option: <code>FILE</code> (一つ以上)</p></dd>
+        <dt><code>gev gemini validate -c job.json</code></dt>
+        <dd><p>job を検証します。手元の入力の file は先に upload します。</p><p>option: <code>-c</code>、<code>--config</code> (必須)</p></dd>
+        <dt><code>gev gemini run -c job.json --out ./generated</code></dt>
+        <dd><p>job を送り、終わるまで待ち、生成物と <code>job.json</code> を書き出します。</p><p>option: <code>-c</code>、<code>--config</code> (必須)、<code>--out DIR</code>、<code>-n</code>、<code>--iterations N</code>、<code>--max-concurrency N</code></p></dd>
+        <dt><code>gev gemini fetch --job-id JOB_ID</code></dt>
+        <dd><p>job と task の今の状態を表示します。</p><p>option: <code>--job-id</code> (必須)</p></dd>
+        <dt><code>gev gemini cancel --job-id JOB_ID</code></dt>
+        <dd><p>終わっていない task の取り消しを頼みます。</p><p>option: <code>--job-id</code> (必須)</p></dd>
+        <dt><code>gev gemini retry --job-record ./generated/JOB_ID/job.json</code></dt>
+        <dd><p>provider が受け付けた生成の結果を回収します。生成を送りません。</p><p>option: <code>--job-record PATH</code>、<code>--job-id JOB_ID</code>、<code>--reference JSON</code> のどれか一つ。<code>--task NUMBER</code>、<code>--out DIR</code></p></dd>
+        <dt><code>gev gemini delete --job-id JOB_ID</code></dt>
+        <dd><p>job の履歴を持つ接続先に、記録の削除を頼みます。</p><p>option: <code>--job-id</code> (必須)</p></dd>
+        <dt><code>gev gemini download --job-id JOB_ID --task 1 --artifact 1 --output image.jpg</code></dt>
+        <dd><p>一つの生成物を、新しい file に書きます。</p><p>option: <code>--job-id</code>、<code>--task</code>、<code>--artifact</code>、<code>--output</code> (全て必須)</p></dd>
+        <dt><code>gev gemini export --job-id JOB_ID --out ./generated</code></dt>
+        <dd><p>job の生成物と <code>job.json</code> を、<code>--out</code> の下の job の ID の directory に書き出します。その directory が既にある時は、何も書かずに失敗します。</p><p>option: <code>--job-id</code> (必須)、<code>--out DIR</code></p></dd>
+      </dl>
+      <p><code>--out</code> を省くと、今の作業 directory を使います。<code>retry</code> の <code>--task</code> は <code>--reference</code> と、<code>--out</code> は <code>--job-record</code> と一緒に使えません。</p>
+
+      <h3 id="gev-provider">provider に固有の操作</h3>
+      <dl class="commands">
+        <dt><code>gev fal upload reference.png reference.mp4</code></dt>
+        <dd><p>手元の file を fal.ai の CDN へ upload し、path と URL を tab 区切りで表示します。</p><p>option: <code>FILE</code> (一つ以上)</p></dd>
+        <dt><code>gev topaz estimate -c job.json</code></dt>
+        <dd><p>Topaz の job の費用を見積もります。</p><p>option: <code>-c</code>、<code>--config</code> (必須)</p></dd>
+        <dt><code>gev topaz credits</code></dt>
+        <dd><p>Topaz の使える credits を表示します。</p></dd>
+      </dl>
+
+      <h3 id="gev-skill">Skill の操作</h3>
+      <dl class="commands">
+        <dt><code>gev skill install</code></dt>
+        <dd><p>同梱の Claude Code の Skill を入れるか、新しい内容に置き換えます。</p></dd>
+        <dt><code>gev skill uninstall</code></dt>
+        <dd><p><code>gev</code> が入れた Skill を外します。</p></dd>
+      </dl>
+
+      <h3 id="exit-codes">終了の code</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">code</th><th scope="col">意味</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>0</code></th><td>成功した。</td></tr>
+            <tr><th scope="row"><code>1</code></th><td>検証、通信、保存、入力の失敗。接続先の URL が無い時も <code>1</code> です。</td></tr>
+            <tr><th scope="row"><code>2</code></th><td><code>run</code> と <code>fetch</code> で、<code>failed</code> や <code>cancelled</code> などで終わった task がある。<code>cancel</code> で、取り消し、完了、未送信のどれでもない task がある。<code>retry</code> で、回収した生成がまだ完了していない。どの command でも、引数が誤っている (必須の option が無い、値が正の整数でない、<code>retry</code> に三つの入力のどれも無いなど)。引数の誤りでは、<code>gev</code> は使い方と理由を標準エラー出力に表示し、server に繋ぎません。</td></tr>
+            <tr><th scope="row"><code>130</code></th><td>Ctrl-C で止めた。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="serve">gevanni serve<a class="anchor" href="#serve" aria-label="この節へのリンク">#</a></h2>
+      <pre><code>gevanni serve --root ./workspace --port 8716 --max-concurrency 8</code></pre>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">option</th><th scope="col">既定</th><th scope="col">意味</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>--root</code></th><td><code>~/.gevanni</code></td><td>server の作業の directory です。</td></tr>
+            <tr><th scope="row"><code>--host</code></th><td><code>127.0.0.1</code></td><td>待ち受ける address です。</td></tr>
+            <tr><th scope="row"><code>--port</code></th><td><code>8716</code></td><td>待ち受ける TCP の port です。<code>gev</code> の <code>--server</code> か <code>GEVANNI_SERVER_URL</code> と合わせます。</td></tr>
+            <tr><th scope="row"><code>--max-concurrency</code></th><td><code>8</code></td><td>全ての job を通じて同時に動かす task の上限です。job ごとの <code>max_concurrency</code> にも従います。結果の回収も同じ上限を使います。</td></tr>
+            <tr><th scope="row"><code>--cache-dir</code></th><td><code>&lt;root&gt;/cache</code></td><td>入力と生成物の cache の directory です。</td></tr>
+            <tr><th scope="row"><code>--cache-max-bytes</code></th><td>10 GiB</td><td>cache の容量の上限 (byte) です。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li>task は、provider での処理、画像への記録の埋め込み、cache への受け渡しの間、同時の数の枠を一つ使います。</li>
+        <li>入力と生成物の file は、書き終えてから 24 時間で期限が来ます。</li>
+        <li>server は、Ctrl-C で止めるまで動き続けます。server を止めても、provider の側の処理は続くことがあります。</li>
+        <li>root に書けない時は、<code>--root</code> を省いて <code>~/.gevanni</code> を使うか、書ける directory を選びます。server の依存が無い時は、<code>gevanni[server]</code> を入れます。</li>
+      </ul>
+
+      <h2 id="environment">環境変数<a class="anchor" href="#environment" aria-label="この節へのリンク">#</a></h2>
+      <h3 id="env-client">gev が読む環境変数</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">環境変数</th><th scope="col">意味</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>GEVANNI_SERVER_URL</code></th><td><code>gev</code> の接続先の URL です (例 <code>http://127.0.0.1:8716</code>)。<code>--server</code> が優先します。</td></tr>
+            <tr><th scope="row"><code>CLAUDE_CONFIG_DIR</code></th><td>ある時、<code>gev skill install</code> は <code>&lt;CLAUDE_CONFIG_DIR&gt;/skills/gevanni/</code> に Skill を入れます。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="env-server">server が読む環境変数</h3>
+      <p>次の環境変数は、<code>gevanni serve</code> を起動する process (または <code>gevanni.core</code> を使う Python の process) に置きます。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">環境変数</th><th scope="col">subcommand</th><th scope="col">意味</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>GEMINI_API_KEY</code></th><td><code>gemini</code></td><td>Gemini API の API キー</td></tr>
+            <tr><th scope="row"><code>GOOGLE_GEMINI_BASE_URL</code></th><td><code>gemini</code></td><td>接続先 (既定 <code class="wrap">https://generativelanguage.googleapis.com</code>)</td></tr>
+            <tr><th scope="row"><code>GOOGLE_CLOUD_PROJECT</code></th><td><code>vertex-ai</code></td><td>Google Cloud の project の ID (必須)</td></tr>
+            <tr><th scope="row"><code>GOOGLE_CLOUD_LOCATION</code></th><td><code>vertex-ai</code></td><td>location (既定 <code>global</code>)</td></tr>
+            <tr><th scope="row"><code>GOOGLE_VERTEX_BASE_URL</code></th><td><code>vertex-ai</code></td><td>接続先 (既定 <code class="wrap">https://aiplatform.googleapis.com</code>)</td></tr>
+            <tr><th scope="row"><code>GOOGLE_APPLICATION_CREDENTIALS</code></th><td><code>vertex-ai</code></td><td>ADC の資格情報の file。無い時は gcloud が置く既定の file を使います</td></tr>
+            <tr><th scope="row"><code>OPENAI_API_KEY</code></th><td><code>openai</code></td><td>OpenAI の API キー</td></tr>
+            <tr><th scope="row"><code>OPENAI_BASE_URL</code></th><td><code>openai</code></td><td>接続先 (既定 <code class="wrap">https://api.openai.com/v1</code>)</td></tr>
+            <tr><th scope="row"><code>FAL_KEY</code></th><td><code>fal</code></td><td>fal.ai の API キー</td></tr>
+            <tr><th scope="row"><code>FAL_QUEUE_RUN_HOST</code></th><td><code>fal</code></td><td>queue API の接続先 (既定 <code>queue.</code> と <code>FAL_RUN_HOST</code> の host)</td></tr>
+            <tr><th scope="row"><code>FAL_RUN_HOST</code></th><td><code>fal</code></td><td>fal.ai の host (既定 <code>fal.run</code>)</td></tr>
+            <tr><th scope="row"><code>TOPAZ_API_KEY</code></th><td><code>topaz</code></td><td>Topaz Labs の API キー</td></tr>
+            <tr><th scope="row"><code>TOPAZ_BASE_URL</code></th><td><code>topaz</code></td><td>画像、動画、account の接続先 (既定 <code class="wrap">https://api.topazlabs.com</code>)</td></tr>
+            <tr><th scope="row"><code>LITELLM_API_KEY</code></th><td><code>litellm</code></td><td>LiteLLM の proxy が発行した API キー</td></tr>
+            <tr><th scope="row"><code>LITELLM_BASE_URL</code></th><td><code>litellm</code></td><td>proxy の接続先 (必須。既定は無し)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>接続先の値に scheme が無い時は <code>https://</code> を補います。値の扱いは <a href="providers.html#credentials">provider の選び方</a>にあります。</p>
+
+      <nav class="pager" aria-label="前後のページ">
+        <a class="prev" href="claude-code.html"><span>前のページ</span>Claude Code の Skill</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.56.0 の挙動を説明しています。</p>
+    <nav aria-label="関連する場所">
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
+      <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>
+    </nav>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

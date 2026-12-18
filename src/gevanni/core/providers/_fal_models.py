@@ -23,6 +23,19 @@ ImageSizePreset = Literal[
     "square_hd", "square", "portrait_4_3", "portrait_16_9", "landscape_4_3", "landscape_16_9"
 ]
 
+
+def require_png_for_transparency(model: BaseModel) -> None:
+    """Enforce the endpoint's PNG requirement for transparent output."""
+    if model.background == "transparent" and model.output_format != "png":
+        raise FieldRuleError(
+            '{0} "transparent" requires {1} "png", but {1} is "{format}". '
+            'Set {1} to "png", or choose another {0}.',
+            "background",
+            "output_format",
+            format=model.output_format,
+        )
+
+
 T = TypeVar("T")
 # Omission retains the Python default used by payload serialization. Explicit
 # inputs use the inner schema, so Pydantic reports its normal field type error.

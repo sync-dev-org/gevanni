@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LiteLLM | gevanni ドキュメント</title>
+  <meta name="description" content="gev litellm で LiteLLM の proxy を通して Gemini と GPT Image の画像、Omni の動画を使う方法。">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="guide">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="masthead">
+    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
+      gevanni
+    </a>
+    <nav aria-label="サイトの案内">
+      <a href="index.html">ドキュメント</a>
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="guide-layout">
+    <aside class="toc" aria-label="ドキュメントの目次">
+      <details open>
+        <summary>目次</summary>
+        <p class="toc-group">はじめに</p>
+        <ul>
+          <li><a href="index.html">gevanni とは</a></li>
+          <li><a href="install.html">インストール</a></li>
+          <li><a href="first-generation.html">最初の生成</a></li>
+        </ul>
+        <p class="toc-group">job と結果</p>
+        <ul>
+          <li><a href="jobs.html">job の書き方</a></li>
+          <li><a href="results.html">結果の受け取り</a></li>
+          <li><a href="recovery.html">中断からの回収</a></li>
+        </ul>
+        <p class="toc-group">provider</p>
+        <ul>
+          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="gemini.html">Gemini API</a></li>
+          <li><a href="vertex-ai.html">Agent Platform</a></li>
+          <li><a href="openai.html">OpenAI</a></li>
+          <li><a href="fal.html">fal.ai</a></li>
+          <li><a href="topaz.html">Topaz</a></li>
+          <li><a href="litellm.html" aria-current="page">LiteLLM</a></li>
+        </ul>
+        <p class="toc-group">組み込みと運用</p>
+        <ul>
+          <li><a href="python.html">Python から使う</a></li>
+          <li><a href="rest-api.html">REST の API と SSE</a></li>
+          <li><a href="remote.html">別の machine から使う</a></li>
+          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+        </ul>
+        <p class="toc-group">参照</p>
+        <ul>
+          <li><a href="reference.html">command と環境変数</a></li>
+        </ul>
+      </details>
+    </aside>
+
+    <main id="main" class="doc">
+      <h1>LiteLLM (<code>gev litellm</code>)</h1>
+      <p class="lede"><code>gev litellm</code> は、LiteLLM の proxy を通して model を呼びます。LiteLLM の proxy は provider の資格情報を自分で持ち、利用者に自分の API キーを発行して、Google と OpenAI の API の形で中継します。</p>
+
+      <h2 id="setup">準備<a class="anchor" href="#setup" aria-label="この節へのリンク">#</a></h2>
+      <p><code>gev litellm</code> は既定の接続先を持ちません。proxy が発行した API キーと proxy の接続先の両方を、server の process の環境変数に置きます。</p>
+      <pre><code>export LITELLM_API_KEY='&lt;proxy-issued-api-key&gt;'
+export LITELLM_BASE_URL=https://litellm.example.com
+gevanni serve</code></pre>
+      <p>REST の API の provider の一覧は、二つの値がどちらも空でなく、接続先が URL として成り立つ時だけ、<code>litellm</code> の認証情報が揃っていると返します。<code>LITELLM_BASE_URL</code> に scheme を書かない時は <code>https://</code> を補います。proxy が http で動いている時は、<code>http://</code> から書きます。</p>
+
+      <h2 id="models">model<a class="anchor" href="#models" aria-label="この節へのリンク">#</a></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">model</th><th scope="col">送る API の形</th><th scope="col">同じ定義を持つ subcommand</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>gemini-nano-banana-2.1</code> (画像)</th><td>OpenAI の Images API の生成</td><td>無し</td></tr>
+            <tr><th scope="row"><code>gemini-nano-banana-3</code> (画像)</th><td>OpenAI の Images API の生成</td><td>無し</td></tr>
+            <tr><th scope="row"><code>gemini-3-pro-image</code> (画像)</th><td>OpenAI の Images API の生成</td><td>無し</td></tr>
+            <tr><th scope="row"><code>gemini-3.1-flash-lite-image</code> (画像)</th><td>OpenAI の Images API の生成</td><td>無し</td></tr>
+            <tr><th scope="row"><code>gemini-omni-1.2-flash</code> (動画)</th><td>Google の Interactions API</td><td><code>gev gemini</code></td></tr>
+            <tr><th scope="row"><code>gpt-image-2.5-sunburst</code> (画像)</th><td>OpenAI の Images API</td><td><code>gev openai</code></td></tr>
+            <tr><th scope="row"><code>gpt-image-2.5-flare</code> (画像)</th><td>OpenAI の Images API</td><td><code>gev openai</code></td></tr>
+            <tr><th scope="row"><code>gpt-image-2</code> (画像)</th><td>OpenAI の Images API</td><td><code>gev openai</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>画像の各 model には、ID の後ろに <code>/edit</code> を付けた編集の model もあります (<code>gemini-nano-banana-2.1/edit</code>、<code>gpt-image-2/edit</code> など)。生成の model は入力の画像の欄を持たず、常に <code>images/generations</code> を呼びます。編集の model は入力の画像を必須とし、常に <code>images/edits</code> を呼びます。provider へ送る model の名前には <code>/edit</code> を付けません。</p>
+
+      <h2 id="nano-banana">Nano Banana と Pro Image<a class="anchor" href="#nano-banana" aria-label="この節へのリンク">#</a></h2>
+      <pre><code class="language-json" data-job="litellm">{
+  "app_id": "gemini-nano-banana-2.1",
+  "parameters": {
+    "prompt": "A white teapot on an oak table, morning light",
+    "n": 2,
+    "aspect_ratio": "3:2",
+    "image_size": "2K"
+  }
+}</code></pre>
+      <ul>
+        <li>欄は <code>prompt</code>、生成する枚数 <code>n</code> (1 から 10、既定 1)、<code>aspect_ratio</code>、<code>image_size</code> です。</li>
+        <li><code>aspect_ratio</code> と <code>image_size</code> は省略でき、<code>gev gemini</code> の同じ名前の model と同じ値を受け付けます。<code>image_size</code> は、Nano Banana 3 (<code>gemini-nano-banana-3</code>) では <code>1K</code>、<code>2K</code>、<code>4K</code>、<code>8K</code>、Nano Banana 2.1 と Pro Image では <code>1K</code>、<code>2K</code>、<code>4K</code>、Flash Lite Image では <code>1K</code> だけです。</li>
+        <li>二つの欄は、書いた時だけ要求に入ります (生成は JSON の body、編集は multipart の欄)。</li>
+        <li>編集の model (<code>gemini-nano-banana-3/edit</code> など) は、参照の画像 <code>image</code> (PNG、JPEG、WebP の手元の file か <code>input</code> の object を 1 から 16 個) を必須とします。</li>
+      </ul>
+      <p>次の job は、Nano Banana 3 で 8K の画像を一枚作ります。その次の job は、手元の画像を Nano Banana 2.1 で編集します。</p>
+      <pre><code class="language-json" data-job="litellm">{
+  "app_id": "gemini-nano-banana-3",
+  "parameters": {
+    "prompt": "A detailed map of a small harbor town, hand-drawn style",
+    "aspect_ratio": "21:9",
+    "image_size": "8K"
+  }
+}</code></pre>
+      <pre><code class="language-json" data-job="litellm">{
+  "app_id": "gemini-nano-banana-2.1/edit",
+  "parameters": {
+    "prompt": "Change the table to white marble",
+    "image": ["teapot.png"]
+  }
+}</code></pre>
+
+      <h2 id="omni-gpt-image">Omni と GPT Image<a class="anchor" href="#omni-gpt-image" aria-label="この節へのリンク">#</a></h2>
+      <p>Omni の model は <a href="gemini.html#video"><code>gev gemini</code></a> の、GPT Image の model は <a href="openai.html#image"><code>gev openai</code></a> の同じ名前の model と、同じ欄、既定値、値の範囲、検証で受け付けます。GPT Image の編集では、手元の path か <code>input</code> の object を <code>image</code> に、URL を <code>images</code> に書き、どちらか一方を書きます。</p>
+
+      <h2 id="routing">proxy への送り方<a class="anchor" href="#routing" aria-label="この節へのリンク">#</a></h2>
+      <ul>
+        <li>Interactions API の形の model は、<code>&lt;LITELLM_BASE_URL&gt;/v1beta/interactions</code> へ送り、API キーを header <code>x-goog-api-key</code> で渡します。</li>
+        <li>gevanni は、作成の応答の header <code>x-litellm-model-id</code> (受け付けた deployment の ID) を <code>reference</code> の値に残します。状態の取得と取り消しでは、その ID を query の <code>model</code> と header <code>x-litellm-model</code> の両方で添えます。server を再起動した後も同じです。ID が残っていない時は、生成した model の名前を添えます。</li>
+        <li>Images API の形の model は、<code>&lt;LITELLM_BASE_URL&gt;/v1/images/generations</code> と <code>&lt;LITELLM_BASE_URL&gt;/v1/images/edits</code> へ送り、<code>Authorization: Bearer</code> で認証します。</li>
+      </ul>
+
+      <h2 id="recovery">回収<a class="anchor" href="#recovery" aria-label="この節へのリンク">#</a></h2>
+      <p>Omni の動画は受理の ID を持つので、<code>retry</code> で回収できます。<code>--reference</code> で回収する時は、<code>request_id</code> に加えて <code>deployment_id</code> か <code>model</code> が要ります。Python から <code>fetch</code> と <code>cancel</code> を呼ぶ時は、生成の結果の <code>result.reference</code> を渡します。request の ID だけでは生成した model が決まらないので、ID だけの取得と取り消しは拒まれます。</p>
+
+      <nav class="pager" aria-label="前後のページ">
+        <a class="prev" href="topaz.html"><span>前のページ</span>Topaz</a>
+        <a class="next" href="python.html"><span>次のページ</span>Python から使う</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.56.0 の挙動を説明しています。</p>
+    <nav aria-label="関連する場所">
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
+      <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>
+    </nav>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

@@ -11,6 +11,7 @@ pytest.importorskip("python_multipart")
 
 GOOGLE_IMAGES = {
     "gemini-nano-banana-2.1": {"images", "videos", "aspect_ratio", "image_size"},
+    "gemini-nano-banana-3": {"images", "videos", "aspect_ratio", "image_size"},
     "gemini-3-pro-image": {"images", "aspect_ratio", "image_size"},
     "gemini-3.1-flash-image": {"images", "videos", "aspect_ratio", "image_size"},
     "gemini-3.1-flash-lite-image": {"images", "videos", "aspect_ratio"},
@@ -34,6 +35,7 @@ OPENAI_IMAGES = (
 IMAGE_CONTROLS = {"n", "size", "quality"}
 LITELLM_IMAGES = {
     "gemini-nano-banana-2.1": {"n", "aspect_ratio", "image_size"},
+    "gemini-nano-banana-3": {"n", "aspect_ratio", "image_size"},
     "gemini-3-pro-image": {"n", "aspect_ratio", "image_size"},
     "gemini-3.1-flash-lite-image": {"n", "aspect_ratio"},
     "gpt-image-2.5-sunburst": IMAGE_CONTROLS,

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>別の machine から使う | gevanni ドキュメント</title>
+  <meta name="description" content="Tailscale Serve と grants で、tailnet の別の端末から標準 server の REST の API と生成物を使う方法。">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="guide">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="masthead">
+    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
+      gevanni
+    </a>
+    <nav aria-label="サイトの案内">
+      <a href="index.html">ドキュメント</a>
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="guide-layout">
+    <aside class="toc" aria-label="ドキュメントの目次">
+      <details open>
+        <summary>目次</summary>
+        <p class="toc-group">はじめに</p>
+        <ul>
+          <li><a href="index.html">gevanni とは</a></li>
+          <li><a href="install.html">インストール</a></li>
+          <li><a href="first-generation.html">最初の生成</a></li>
+        </ul>
+        <p class="toc-group">job と結果</p>
+        <ul>
+          <li><a href="jobs.html">job の書き方</a></li>
+          <li><a href="results.html">結果の受け取り</a></li>
+          <li><a href="recovery.html">中断からの回収</a></li>
+        </ul>
+        <p class="toc-group">provider</p>
+        <ul>
+          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="gemini.html">Gemini API</a></li>
+          <li><a href="vertex-ai.html">Agent Platform</a></li>
+          <li><a href="openai.html">OpenAI</a></li>
+          <li><a href="fal.html">fal.ai</a></li>
+          <li><a href="topaz.html">Topaz</a></li>
+          <li><a href="litellm.html">LiteLLM</a></li>
+        </ul>
+        <p class="toc-group">組み込みと運用</p>
+        <ul>
+          <li><a href="python.html">Python から使う</a></li>
+          <li><a href="rest-api.html">REST の API と SSE</a></li>
+          <li><a href="remote.html" aria-current="page">別の machine から使う</a></li>
+          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+        </ul>
+        <p class="toc-group">参照</p>
+        <ul>
+          <li><a href="reference.html">command と環境変数</a></li>
+        </ul>
+      </details>
+    </aside>
+
+    <main id="main" class="doc">
+      <h1>別の machine から使う</h1>
+      <p class="lede">標準 server は <code>127.0.0.1</code> で待ち受けたまま、同じ host の Tailscale Serve を HTTPS の入口にして、tailnet の別の machine に REST の API、入力、生成物を渡せます。接続を許す端末は、Tailscale の grants で自分の端末に絞ります。</p>
+      <div class="callout">
+        <p>同じ host の localhost から使う時は、この page の設定は要りません。<a href="first-generation.html">最初の生成</a>の手順で使えます。Tailscale の入口を足しても、localhost の CLI、script、browser に、認証や token や追加の設定は要りません。</p>
+      </div>
+
+      <h2 id="grants">接続を許す端末を grants で絞る<a class="anchor" href="#grants" aria-label="この節へのリンク">#</a></h2>
+      <p>tailnet の policy の grants で、接続を許す端末と、server の host の TCP 443 を指定します。次の例は、一台の端末だけに許します。<code>hosts</code> の三つの例の IP を、許す端末、gevanni の host、許さない試験用の端末の Tailscale の IP に置き換え、grants と tests を既存の policy に足してください。</p>
+      <pre><code class="language-json">{
+  "hosts": {
+    "client-device": "100.100.100.10",
+    "gevanni-host": "100.100.100.20",
+    "other-device": "100.100.100.30"
+  },
+  "grants": [
+    {
+      "src": ["client-device"],
+      "dst": ["gevanni-host"],
+      "ip": ["tcp:443"]
+    }
+  ],
+  "tests": [
+    {"src": "client-device", "proto": "tcp", "accept": ["gevanni-host:443"]},
+    {"src": "other-device", "proto": "tcp", "deny": ["gevanni-host:443"]}
+  ]
+}</code></pre>
+      <ul>
+        <li>grants と既存の ACL は足し合わされます。この狭い grant を足しても、ほかの規則が許す広い接続は取り消されません。全てを許す規則を含む policy の全体で、許す端末が繋がり、許さない端末が拒まれることを tests で確かめてください。</li>
+        <li><code>tests</code> の <code>deny</code> は、接続が拒まれることの確認で、接続を止める規則ではありません。</li>
+        <li>詳しくは、Tailscale の <a href="https://tailscale.com/docs/features/access-control/grants/grants-explained">grants の仕組み</a>、<a href="https://tailscale.com/docs/reference/syntax/grants">grants の書き方</a>、<a href="https://tailscale.com/docs/reference/syntax/policy-file#tests">policy の tests</a> にあります。</li>
+      </ul>
+
+      <h2 id="serve">Tailscale Serve を設定する<a class="anchor" href="#serve" aria-label="この節へのリンク">#</a></h2>
+      <p><code>gevanni serve</code> を動かしている host で、次を実行します。Tailscale が HTTPS を有効にするように求めた時は、その案内に従います。</p>
+      <pre><code>tailscale serve --bg --https=443 http://127.0.0.1:8716
+tailscale serve status</code></pre>
+      <ul>
+        <li><code>tailscale serve status</code> が示す HTTPS の URL が、tailnet からの入口です。</li>
+        <li><code>gevanni serve</code> の port を変えた時は、Serve の転送先も合わせて変えます。</li>
+        <li><code>--bg</code> を付けた Serve は、host を再起動した後も転送を再開します。gevanni の process は別に起動してください。</li>
+        <li>command の詳細は、Tailscale の <a href="https://tailscale.com/docs/reference/tailscale-cli/serve">Tailscale Serve の文書</a>にあります。</li>
+      </ul>
+
+      <h2 id="client">別の端末から使う<a class="anchor" href="#client" aria-label="この節へのリンク">#</a></h2>
+      <p>許した端末には、<code>gevanni-cli</code> だけを入れれば足ります。provider の API キーは、server の host の <code>gevanni serve</code> の process が持ちます。<code>HOST.TAILNET.ts.net</code> は、<code>tailscale serve status</code> が示す URL の host に置き換えます。</p>
+      <pre><code>python -m pip install gevanni-cli
+export GEVANNI_SERVER_URL=https://HOST.TAILNET.ts.net
+gev providers</code></pre>
+      <p>browser では、同じ URL の <code>/docs</code> で API の説明を開けます。許す端末から API と file に繋がること、許さない端末から拒まれることを確かめてください。</p>
+
+      <h2 id="limits">扱わない使い方<a class="anchor" href="#limits" aria-label="この節へのリンク">#</a></h2>
+      <p>標準 server は、Tailscale を通らない LAN から REST の API に繋ぐ使い方と、server 自身が管理する認証、token、証明書を扱いません。状態を変える browser の要求に対する <code>Origin</code> の照合は、localhost と tailnet で同じ規則を使います (<a href="rest-api.html#origin">browser からの要求</a>)。</p>
+
+      <nav class="pager" aria-label="前後のページ">
+        <a class="prev" href="rest-api.html"><span>前のページ</span>REST の API と SSE</a>
+        <a class="next" href="claude-code.html"><span>次のページ</span>Claude Code の Skill</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.56.0 の挙動を説明しています。</p>
+    <nav aria-label="関連する場所">
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
+      <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>
+    </nav>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

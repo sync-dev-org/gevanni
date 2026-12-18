@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Python から使う | gevanni ドキュメント</title>
+  <meta name="description" content="gevanni.core、gevanni_cli.Client、gevanni.server、gevanni.helper を Python の program から使う方法。">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="guide">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="masthead">
+    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
+      gevanni
+    </a>
+    <nav aria-label="サイトの案内">
+      <a href="index.html">ドキュメント</a>
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="guide-layout">
+    <aside class="toc" aria-label="ドキュメントの目次">
+      <details open>
+        <summary>目次</summary>
+        <p class="toc-group">はじめに</p>
+        <ul>
+          <li><a href="index.html">gevanni とは</a></li>
+          <li><a href="install.html">インストール</a></li>
+          <li><a href="first-generation.html">最初の生成</a></li>
+        </ul>
+        <p class="toc-group">job と結果</p>
+        <ul>
+          <li><a href="jobs.html">job の書き方</a></li>
+          <li><a href="results.html">結果の受け取り</a></li>
+          <li><a href="recovery.html">中断からの回収</a></li>
+        </ul>
+        <p class="toc-group">provider</p>
+        <ul>
+          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="gemini.html">Gemini API</a></li>
+          <li><a href="vertex-ai.html">Agent Platform</a></li>
+          <li><a href="openai.html">OpenAI</a></li>
+          <li><a href="fal.html">fal.ai</a></li>
+          <li><a href="topaz.html">Topaz</a></li>
+          <li><a href="litellm.html">LiteLLM</a></li>
+        </ul>
+        <p class="toc-group">組み込みと運用</p>
+        <ul>
+          <li><a href="python.html" aria-current="page">Python から使う</a></li>
+          <li><a href="rest-api.html">REST の API と SSE</a></li>
+          <li><a href="remote.html">別の machine から使う</a></li>
+          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+        </ul>
+        <p class="toc-group">参照</p>
+        <ul>
+          <li><a href="reference.html">command と環境変数</a></li>
+        </ul>
+      </details>
+    </aside>
+
+    <main id="main" class="doc">
+      <h1>Python から使う</h1>
+      <p class="lede">gevanni は、Python の program から三つの入口で使えます。provider を直接呼ぶ <code>gevanni.core</code>、job を実行する部品と REST の route を組み込む <code>gevanni.server</code>、server を呼ぶ client library <code>gevanni_cli.Client</code> です。画像と file の操作には <code>gevanni.helper</code> を使います。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">やりたいこと</th><th scope="col">使う入口</th><th scope="col">入れる物</th></tr></thead>
+          <tbody>
+            <tr><td>一回の生成を、server を介さずに provider へ送る</td><td><code>gevanni.core</code></td><td><code>gevanni</code></td></tr>
+            <tr><td>動いている server に job を送り、結果を受け取る</td><td><code>gevanni_cli.Client</code></td><td><code>gevanni-cli</code></td></tr>
+            <tr><td>job の展開と実行を自分の program に組み込む</td><td><code>gevanni.server</code></td><td><code>gevanni</code></td></tr>
+            <tr><td>REST と SSE の route を自分の program に組み込む</td><td><code>gevanni.server</code></td><td><code>gevanni[server]</code></td></tr>
+            <tr><td>thumbnail や contact sheet を作り、生成の記録を書く</td><td><code>gevanni.helper</code></td><td><code>gevanni</code>。画像を扱う操作は <code>gevanni[media]</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>package の root の <code>gevanni</code> は、公開の名前を持ちません。<code>gevanni.core</code>、<code>gevanni.server</code>、<code>gevanni.helper</code> から import します。</p>
+
+      <h2 id="core">gevanni.core で一回の生成を送る<a class="anchor" href="#core" aria-label="この節へのリンク">#</a></h2>
+      <pre><code class="language-python">from pathlib import Path
+
+from gevanni.core import Job, Session
+
+
+async def generate():
+    job = Job.from_mapping(
+        {
+            "app_id": "gemini-nano-banana-2.1",
+            "parameters": {"prompt": "A friendly robot in a sunlit workshop"},
+        },
+        base_dir=Path.cwd(),
+    )
+    async with Session("gemini") as session:
+        validation = session.validate(job)  # 認証情報も network も使わない
+        result = await session.run(job)
+        for artifact in result.artifacts:
+            async with artifact.open() as chunks:
+                data = b"".join([chunk async for chunk in chunks])
+            print(artifact.mime_type, len(data))
+        return validation, result</code></pre>
+      <ul>
+        <li><code>gevanni.core.Job</code> は、一回の生成の <code>app_id</code> と <code>parameters</code> を持ちます。<code>Job.from_json(Path("job.json"))</code> と <code>Job.from_mapping(..., base_dir=...)</code> は同じ検証を行います。入力の相対 path は、JSON の file の directory か、渡した <code>base_dir</code> から解決します。</li>
+        <li><code>Session</code> は <code>async with</code> で開いて閉じます。同じ event loop の複数の task で共有できます。認証情報と HTTP の client は最初の要求で用意し、session を閉じる時に client を閉じます。</li>
+        <li><code>iterations</code> と <code>matrix_axes</code> の展開は <code>gevanni.server</code> の役目で、<code>gevanni.core</code> は一回の生成を扱います。<code>gevanni.core</code> は、server の job の ID、task の番号、生成物の順番を付けません。</li>
+      </ul>
+
+      <h3 id="result">結果、取得、取り消し</h3>
+      <ul>
+        <li><code>await session.run(job)</code> は、完了まで状態を問い合わせて <code>Result</code> を返します。</li>
+        <li><code>await session.fetch(result.reference)</code> は、状態を一回だけ取得します。<code>fetch(..., wait=True)</code> は完了まで待ちます。</li>
+        <li><code>await session.cancel(result.reference)</code> は、記録した参照の値で取り消しを頼みます。</li>
+        <li>ID だけで問い合わせ先が決まる provider では、参照の値の代わりに ID の文字列も受け付けます。同期の API の参照の値で取得や取り消しを求めると、その操作が使えないことを示す例外になります。</li>
+        <li><code>Result</code> は、<code>status</code>、<code>None</code> になりうる <code>request_id</code>、参照の値 <code>reference</code>、provider の <code>metadata</code>、外部の保存先への出力の受領 <code>receipt</code>、生成された順の <code>artifacts</code> を持ちます。各 artifact は、読み取りの stream、MIME、provider が示した拡張子 (<code>extension_hint</code>) を持ちます。</li>
+        <li>Lyria の歌詞と説明は、音声と並ぶ <code>text/plain</code> の artifact になります。provider が file を返さず値だけを返した時は、その値が <code>application/json</code> の artifact になります。file、値、外部の保存先への出力のどれも無い完了の応答は、失敗として扱います。</li>
+      </ul>
+
+      <h3 id="config">認証情報と接続先を渡す</h3>
+      <p>認証情報と接続先は、provider ごとの設定の型で渡せます。渡した項目が環境変数より優先し、渡さない項目は環境変数から読みます。Google の資格情報を渡さない時は、ADC の通常の探索を使います。</p>
+      <pre><code class="language-python">from gevanni.core import Session, TopazConfig
+
+session = Session("topaz", config=TopazConfig(api_key="...", base_url="https://api.topazlabs.com"))</code></pre>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">型</th><th scope="col">項目</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>GeminiConfig</code></th><td><code>api_key</code>、<code>base_url</code></td></tr>
+            <tr><th scope="row"><code>VertexAIConfig</code></th><td><code>project</code>、<code>location</code>、<code>base_url</code>、<code>credentials</code></td></tr>
+            <tr><th scope="row"><code>OpenAIConfig</code></th><td><code>api_key</code>、<code>base_url</code></td></tr>
+            <tr><th scope="row"><code>FalConfig</code></th><td><code>api_key</code>、<code>base_url</code>、<code>upload_base_url</code> (既定 <code>https://rest.fal.ai</code>)、<code>output_expiration_seconds</code></td></tr>
+            <tr><th scope="row"><code>TopazConfig</code></th><td><code>api_key</code>、<code>base_url</code></td></tr>
+            <tr><th scope="row"><code>LiteLLMConfig</code></th><td><code>api_key</code>、<code>base_url</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><code>FalConfig</code> の <code>output_expiration_seconds</code> に正の整数を渡すと、生成の要求に出力の寿命の header を付けます。<code>upload_base_url</code> と <code>output_expiration_seconds</code> は Python の設定だけにあり、job の欄ではありません。<code>Session</code> の <code>poll_interval</code> と <code>poll_timeout</code> を渡すと、model の既定の問い合わせの間隔と期限を上書きします。</p>
+
+      <h3 id="errors">例外</h3>
+      <dl>
+        <dt><code>GevanniError</code></dt><dd>library の全ての例外の親です。</dd>
+        <dt><code>JobValidationError</code></dt><dd>検証の失敗です。<code>issues</code> に、欄の位置 (<code>location</code>) と <code>message</code> の一覧を持ちます。</dd>
+        <dt><code>APIError</code></dt><dd>provider の API の HTTP の失敗です。<code>status_code</code>、provider の <code>code</code> と <code>message</code>、<code>request_id</code>、回復しうる失敗かを示す <code>retryable</code> を持ちます。</dd>
+        <dt><code>TransportError</code></dt><dd>通信の失敗です。<code>kind</code> で種類を区別します。</dd>
+        <dt><code>AcceptedInteractionError</code></dt><dd>provider が受け付けた後の失敗です。<code>request_id</code>、最後の <code>status</code>、<code>result</code>、<code>cause</code> を持ちます。</dd>
+      </dl>
+      <p>provider が返した失敗と取り消しは、例外でなく <code>Result.status</code> で返ります。gevanni は設定から得た API キーと access token を、自分が組み立てる結果、例外、知らせに写しません。provider が返した code、message、metadata は、そのまま残します。</p>
+
+      <h3 id="events">知らせを受け取る</h3>
+      <p><code>Session.run</code> の <code>on_event</code> に、同期か非同期の callable を渡すと、<code>GenerationEvent</code> を受け取れます。<code>kind</code> は、受理の ID が分かった時の <code>accepted</code>、upload を含む作成の要求を送り終えた時の <code>submitted</code>、結果か例外が確定した時の <code>finished</code> です。closure を使うと、知らせを自分の生成の記録に対応づけられます。知らせが持つ job は写しで、model が記録に書き返さないと宣言した欄を除いています。</p>
+
+      <h3 id="inputs">手元の入力を渡す</h3>
+      <p>手元の入力は、path か、<code>digest</code>、元の <code>filename</code>、<code>mime_type</code> を持つ object で書けます。object の入力を使う時は、<code>Session</code> の <code>input_resolver</code> に、object ごとに読める <code>gevanni.core.InputFile</code> を返す関数を渡します。path は、操作が終わるまで読める状態に保ってください。生成の記録には、入力の原本を表す値だけが残ります。</p>
+
+      <h3 id="writeback">自分で記録を書く</h3>
+      <p>自分の program で job の記録を書く時は、選んだ model の <code>parameters_for_writeback</code> を使います。この method は、検証の前の parameter か検証した parameter から独立した JSON の写しを作り、書き先に対して model が宣言した欄を除きます。</p>
+      <pre><code class="language-python">from gevanni.core import default_registry
+
+provider = next(provider for provider in default_registry().all() if provider.name == "topaz")
+model = provider.model_for("topaz/proteus/express")
+parameters = {
+    "source_external": {"presigned_url": "https://example.invalid/clip?signature=example"}
+}
+
+written = model.parameters_for_writeback(parameters, target="record")</code></pre>
+      <ul>
+        <li><code>target="record"</code> は job と JSON の記録に、<code>target="image"</code> は画像に埋め込む記録に使います。上の例では、<code>written</code> から <code>presigned_url</code> が除かれます。</li>
+        <li>JSON の mapping の中で除かれる欄の位置は、同じ <code>target</code> を渡した <code>excluded_parameter_paths</code> で調べられます。</li>
+        <li>記録の helper には job か記録を渡します。例外を検証の失敗の形 (<code>JobValidationError</code>) に揃える時は、<code>gevanni.core.validation_error</code> に例外だけを渡します。provider の失敗には、<code>Session</code> が送出する型付きの例外を使います。</li>
+      </ul>
+
+      <h2 id="client">gevanni_cli.Client で server を呼ぶ<a class="anchor" href="#client" aria-label="この節へのリンク">#</a></h2>
+      <p><code>gevanni-cli</code> の client library は、<code>gev</code> と同じ操作を Python から呼べます。依存は HTTP の client だけで、<code>gevanni</code> の package を入れずに使えます。</p>
+      <pre><code class="language-python">import json
+from pathlib import Path
+
+from gevanni_cli import Client
+
+
+async def submit_and_export(server_url):
+    job_file = Path("job.json")
+    job = json.loads(job_file.read_text(encoding="utf-8"))
+    async with Client(server_url) as client:
+        job = await client.upload_job_inputs("gemini", job, base_dir=job_file.parent)
+        await client.validate_job("gemini", job)
+        accepted = await client.submit_job("gemini", job)
+        async for snapshot in client.iter_events(accepted["id"]):
+            print(snapshot["status"])
+        return await client.export_job(accepted["id"], out=Path("generated"))</code></pre>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">method</th><th scope="col">すること</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>list_providers</code>、<code>list_models</code>、<code>get_schema</code></th><td>provider、model、欄の JSON Schema を取得します。</td></tr>
+            <tr><th scope="row"><code>upload_input</code>、<code>upload_job_inputs</code></th><td>手元の file を upload します。<code>upload_job_inputs</code> は、job の中の手元の path を upload の結果に置き換えた新しい job を返します。相対 path は <code>base_dir</code> (既定は今の作業 directory) から解決します。</td></tr>
+            <tr><th scope="row"><code>validate_job</code>、<code>submit_job</code></th><td>job を検証し、送ります。どちらも <code>client_metadata</code> を受け取れます。</td></tr>
+            <tr><th scope="row"><code>get_job</code>、<code>iter_events</code></th><td>job の状態を取得します。<code>iter_events</code> は一つの SSE の接続から状態の JSON を順に返します。切れた後は <code>get_job</code> で取り直してから購読し直します。</td></tr>
+            <tr><th scope="row"><code>cancel_job</code>、<code>delete_job</code></th><td>job を取り消し、記録の削除を頼みます。</td></tr>
+            <tr><th scope="row"><code>recover_result</code>、<code>cancel_request</code></th><td><code>reference</code> の値で、受け付けられた生成の結果を回収し、取り消しを頼みます。<code>recover_result</code> の <code>origin</code> には、元の <code>job_id</code>、<code>task_number</code>、<code>attempt_id</code> を渡せ、<code>record</code> と <code>client_metadata</code> も含められます。</td></tr>
+            <tr><th scope="row"><code>download_artifact</code>、<code>export_job</code></th><td><code>download_artifact(job_id, task, number)</code> は生成物の bytes を順に返します。<code>export_job</code> は生成物と <code>job.json</code> を手元に書き、書いた path を返します。</td></tr>
+            <tr><th scope="row"><code>fal_upload</code>、<code>topaz_estimate</code>、<code>topaz_credits</code></th><td>provider に固有の操作を呼びます。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li>接続先が成功でない status を返した時、method は <code>gevanni_cli.ServiceError</code> を送出します。<code>ServiceError</code> は <code>ValueError</code> の子で、<code>status_code</code> を持ちます。</li>
+        <li><code>Client(server_url, api_key=...)</code> に空でない <code>api_key</code> を渡すと、Bearer の header でそのまま送ります。HTTP の client が送れない値 (末尾の空白、改行、ASCII でない文字など) の時は、要求の前に <code>gevanni_cli.InvalidAPIKeyError</code> (<code>ValueError</code> の子) を送出します。標準 server はこの header を読みません。</li>
+        <li>認証情報を応答、エラー、SSE の知らせに含めないのは、接続先の責任です。client は、job の ID、path、診断の文に key と同じ語が含まれていても、その文を書き換えません。</li>
+      </ul>
+
+      <h2 id="server">gevanni.server を組み込む<a class="anchor" href="#server" aria-label="この節へのリンク">#</a></h2>
+      <p><code>gevanni.server.JobService</code> は、job の検証、task への展開、実行、状態の取得、取り消しを持つ部品です。生成結果を受け取る結果の置き先 (<code>result_sink</code>) と、任意で provider の設定の供給 (<code>provider_config</code>) を渡して作ります。</p>
+      <ul>
+        <li><code>validate_job</code> は、job を受け付けずに全ての task を検証し、表示用の値を返します。</li>
+        <li><code>submit</code> は job を受け付けて実行を始め、<code>get_job</code> は今の状態を返します。</li>
+        <li><code>await stop_submissions(job_id)</code> は、まだ送っていない task を <code>not_submitted</code> にして止め、task の終わりを待たずに今の状態を返します。始まった生成は、結果の受け渡しまで続きます。</li>
+        <li><code>cancel_job(job_id)</code> は、それに加えて、受け付けられて処理中の生成の取り消しを provider に頼みます。</li>
+        <li>結果の置き先は、各 artifact の stream を読み、結果の全体を受け取った後に <code>ResultAcknowledgement</code> を返します。job の部品は、受け取りが確かめられた後にだけ task を完了にします。</li>
+        <li>同じ process の上限 (既定 8) と job ごとの <code>max_concurrency</code> は、一つの割り当ての処理で守られます。</li>
+      </ul>
+      <p><code>JobService</code> などの job の部品は、<code>server</code> extra を入れなくても import して使えます。</p>
+      <p>REST と SSE の route を自分の program に組み込む時は、<code>gevanni.server.create_app(job_service=..., operations=..., authenticate=..., authorize=...)</code> を使います。標準の構成を Python から組み立てる時は、<code>gevanni.server.create_standard_app(Path("workspace"))</code> を使います。この二つの関数には <code>server</code> extra が要ります。route は <a href="rest-api.html">REST の API と SSE</a> と同じです。</p>
+
+      <h2 id="helper">gevanni.helper<a class="anchor" href="#helper" aria-label="この節へのリンク">#</a></h2>
+      <p>server は、画像の生成物を cache に置く前に、生成の記録を埋め込みます。埋め込みには、server の環境の <code>media</code> extra が要ります。extra が無い時や、容量や形式のために埋め込めない時 (PNG と JPEG でない画像など)、server は元の bytes を cache に置き、task の <code>helper_warnings</code> に警告を残します。<code>gev</code> は、この警告を task の番号を付けて標準エラー出力に表示します。</p>
+      <p>thumbnail、contact sheet、比較の画像、結果の JSON は、client の側が必要な時に作ります。読み取り用の path と、別の出力先の path を渡します。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">操作</th><th scope="col">入力と出力</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code class="wrap">write_contact_sheet(paths, path=..., mime_types=...)</code></th><td>二枚以上の静止画を半分の大きさで並べた JPEG</td></tr>
+            <tr><th scope="row"><code class="wrap">write_thumbnail(source, path=..., mime_type=...)</code></th><td>長辺が最大 1024px の JPEG</td></tr>
+            <tr><th scope="row"><code class="wrap">write_comparison(source, output, path=..., source_mime=..., output_mime=...)</code></th><td>入力と出力の中央の正方形を並べた JPEG</td></tr>
+            <tr><th scope="row"><code class="wrap">build_result_record(job, result, provider=...)</code></th><td>一回の生成の記録</td></tr>
+            <tr><th scope="row"><code class="wrap">write_result_json(record, path=...)</code></th><td>渡した生成の記録の JSON の file</td></tr>
+            <tr><th scope="row"><code class="wrap">embed_result_metadata(data, record)</code></th><td><code>EmbeddingReport</code>。<code>data</code> は記録を埋め込んだ PNG か JPEG の bytes で、埋め込めない時は元の bytes です。<code>warnings</code> は埋め込めなかった理由を持ちます</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <pre><code class="language-python">from pathlib import Path
+
+from gevanni.helper import write_thumbnail
+
+report = write_thumbnail(Path("artifact.png"), path=Path("preview.jpg"))</code></pre>
+      <ul>
+        <li>読み取り用の path は書き換えません。file を作る操作は <code>HelperReport</code> の <code>paths</code> と <code>warnings</code> を返し、生成の結果と状態を変えません。</li>
+        <li>画像の操作は <code>media</code> extra の OpenCV を、埋め込みは Pillow を使います。file を作る操作は、extra が無い時や画像を扱えない時に、file を書かずに警告を返します。</li>
+        <li><code>embed_result_metadata</code> は file を書きません。extra が無い時や、容量や形式のために埋め込めない時は、元の bytes と警告を返します。extra が無い時の警告の文は <code>Skipped image metadata: install gevanni[media]</code> です。</li>
+        <li>埋め込む記録は <code>schema: "gevanni.result"</code> と <code>schema_version: 4</code> を持ちます。PNG では keyword <code>gevanni</code> の iTXt に UTF-8 の JSON を書き、JPEG では Exif の <code>UserComment</code> に ASCII の JSON を書きます。画像の圧縮された data は変えません。</li>
+        <li>記録は、その画像を作った task の job、seed、送った時刻と完了した時刻、入力の SHA-256 と原本を表す値、<code>reference</code> の値と metadata、<code>generator</code> (<code>name: "gevanni"</code>、package の <code>version</code>、<code>provider</code>、<code>model</code>) を持ちます。</li>
+      </ul>
+
+      <h3 id="record-versions">記録の形式の version</h3>
+      <p>以前の version の gevanni が書いた記録は、<code>schema_version</code> で見分けます。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">記録</th><th scope="col"><code>schema_version</code></th><th scope="col">主な構造</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">v0.13.0 と v0.14.0 が画像に埋め込んだ記録</th><td><code>1</code></td><td>path の入力を持つ <code>input_files</code></td></tr>
+            <tr><th scope="row">v0.15.0 が画像に埋め込んだ記録</th><td><code>1</code></td><td>path の入力と store の入力を持つ <code>input_files</code></td></tr>
+            <tr><th scope="row">v0.16.0 からの古い保存の形式</th><td><code>2</code></td><td>path の入力と store の入力を持つ <code>input_files</code></td></tr>
+            <tr><th scope="row">v0.18.0 からの job、task、artifact の記録</th><td><code>3</code></td><td>一つの task の記録。出力先の設定を持たない</td></tr>
+            <tr><th scope="row">v0.46.0 からの、今の画像に埋め込む記録</th><td><code>4</code></td><td>入力の原本を表す値を持つ、一つの task の記録</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <nav class="pager" aria-label="前後のページ">
+        <a class="prev" href="litellm.html"><span>前のページ</span>LiteLLM</a>
+        <a class="next" href="rest-api.html"><span>次のページ</span>REST の API と SSE</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.56.0 の挙動を説明しています。</p>
+    <nav aria-label="関連する場所">
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
+      <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>
+    </nav>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

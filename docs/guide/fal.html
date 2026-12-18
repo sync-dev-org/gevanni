@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>fal.ai | gevanni ドキュメント</title>
+  <meta name="description" content="gev fal で fal.ai の queue API の model を使う方法。model の探し方、入力の画像と動画、gev fal upload、回収と取り消し。">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="guide">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="masthead">
+    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
+      gevanni
+    </a>
+    <nav aria-label="サイトの案内">
+      <a href="index.html">ドキュメント</a>
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="guide-layout">
+    <aside class="toc" aria-label="ドキュメントの目次">
+      <details open>
+        <summary>目次</summary>
+        <p class="toc-group">はじめに</p>
+        <ul>
+          <li><a href="index.html">gevanni とは</a></li>
+          <li><a href="install.html">インストール</a></li>
+          <li><a href="first-generation.html">最初の生成</a></li>
+        </ul>
+        <p class="toc-group">job と結果</p>
+        <ul>
+          <li><a href="jobs.html">job の書き方</a></li>
+          <li><a href="results.html">結果の受け取り</a></li>
+          <li><a href="recovery.html">中断からの回収</a></li>
+        </ul>
+        <p class="toc-group">provider</p>
+        <ul>
+          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="gemini.html">Gemini API</a></li>
+          <li><a href="vertex-ai.html">Agent Platform</a></li>
+          <li><a href="openai.html">OpenAI</a></li>
+          <li><a href="fal.html" aria-current="page">fal.ai</a></li>
+          <li><a href="topaz.html">Topaz</a></li>
+          <li><a href="litellm.html">LiteLLM</a></li>
+        </ul>
+        <p class="toc-group">組み込みと運用</p>
+        <ul>
+          <li><a href="python.html">Python から使う</a></li>
+          <li><a href="rest-api.html">REST の API と SSE</a></li>
+          <li><a href="remote.html">別の machine から使う</a></li>
+          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+        </ul>
+        <p class="toc-group">参照</p>
+        <ul>
+          <li><a href="reference.html">command と環境変数</a></li>
+        </ul>
+      </details>
+    </aside>
+
+    <main id="main" class="doc">
+      <h1>fal.ai (<code>gev fal</code>)</h1>
+      <p class="lede"><code>gev fal</code> は、fal.ai の queue API を API キーで呼びます。画像、動画、音声、音楽、3D など、fal.ai が公開する 300 を超える model を、同じ形の job で使えます。</p>
+
+      <h2 id="setup">準備<a class="anchor" href="#setup" aria-label="この節へのリンク">#</a></h2>
+      <pre><code>export FAL_KEY='&lt;your-api-key&gt;'
+gevanni serve</code></pre>
+      <p>既定の接続先は <code>https://queue.fal.run</code> です。接続先を変える時は、環境変数 <code>FAL_QUEUE_RUN_HOST</code> に queue API の host を書きます。<code>FAL_QUEUE_RUN_HOST</code> が無い時は、<code>FAL_RUN_HOST</code> (既定 <code>fal.run</code>) の前に <code>queue.</code> を付けた host を使います。</p>
+
+      <h2 id="models">model を探す<a class="anchor" href="#models" aria-label="この節へのリンク">#</a></h2>
+      <pre><code>gev fal models
+gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
+      <p>model の ID は、fal.ai の endpoint の ID と同じです (<code>alibaba/qwen-image-3/edit</code>、<code>kling/v4/flash/reference-to-video</code> など)。欄の名前、既定値、値の範囲は model ごとに違うので、<code>schema</code> で確かめてから job を書いてください。fal.ai が廃止した endpoint の model は登録されておらず、その ID を書いた job は、送る前の検証で知らない model として拒まれます。</p>
+
+      <h2 id="image">画像の例<a class="anchor" href="#image" aria-label="この節へのリンク">#</a></h2>
+      <pre><code class="language-json" data-job="fal">{
+  "app_id": "alibaba/qwen-image-3/text-to-image",
+  "parameters": {
+    "prompt": "A small ceramic bird on a plain studio background",
+    "num_images": 2
+  }
+}</code></pre>
+      <ul>
+        <li><code>num_images</code> のように一回の要求が返す生成物の数を決める欄は、model の欄として fal.ai へ送られ、一つの task が複数の artifact を返します。<code>iterations</code> とは別に扱います。</li>
+        <li>seed の欄を宣言した model (JSON Schema の欄に <code>"ui": {"seed": true}</code> がある model) で job が seed を書かない時は、server が task ごとに異なる seed を与えます。詳しくは <a href="jobs.html#seed">自動の seed</a> にあります。</li>
+      </ul>
+
+      <h2 id="inputs">入力の画像と動画<a class="anchor" href="#inputs" aria-label="この節へのリンク">#</a></h2>
+      <p><code>image_urls</code>、<code>video_urls</code>、<code>start_image_url</code>、<code>elements</code> の中の URL の欄などは、手元の file の path、公開の URL、<code>upload-input</code> が返した <code>input</code> の object のどれでも受け付けます。job を実行する時、server は預かった file を fal.ai の CDN へ upload し、返った URL を送ります。</p>
+      <pre><code class="language-json" data-job="fal">{
+  "app_id": "alibaba/qwen-image-3/edit",
+  "parameters": {
+    "prompt": "Replace the background with a pale blue paper texture",
+    "image_urls": ["bird.png"]
+  }
+}</code></pre>
+
+      <h2 id="nano-banana-3">Nano Banana 3<a class="anchor" href="#nano-banana-3" aria-label="この節へのリンク">#</a></h2>
+      <p>Google の Nano Banana 3 は、生成の <code>google/nano-banana-3</code> と、編集の <code>google/nano-banana-3/edit</code> で使えます。二つの model は、それぞれ <code>google/nano-banana-2.1</code> と <code>google/nano-banana-2.1/edit</code> と同じ欄を持ち、次の欄が違います。</p>
+      <dl>
+        <dt><code>resolution</code></dt><dd>生成する画像の解像度です。<code>1K</code> (既定)、<code>2K</code>、<code>4K</code> に加えて、<code>8K</code> を選べます。</dd>
+        <dt><code>background</code></dt><dd>生成する画像の背景です。<code>auto</code> (既定)、<code>transparent</code>、<code>opaque</code> のどれかを書きます。</dd>
+        <dt><code>enable_image_search</code></dt><dd>生成に Google の画像検索を使うかです。既定は <code>false</code> です。</dd>
+        <dt><code>mask_url</code> (編集の model だけ)</dt><dd>編集する範囲を示す、白と黒の PNG の mask です。<code>image_urls</code> の最初の画像と同じ大きさにし、白の画素で編集する範囲を、黒の画素で残す範囲を示します。省略できます。ほかの URL の欄と同じく、手元の file の path、公開の URL、<code>input</code> の object で書けます。</dd>
+      </dl>
+      <pre><code class="language-json" data-job="fal">{
+  "app_id": "google/nano-banana-3",
+  "parameters": {
+    "prompt": "A detailed map of a small harbor town, hand-drawn style",
+    "aspect_ratio": "21:9",
+    "resolution": "8K"
+  }
+}</code></pre>
+      <pre><code class="language-json" data-job="fal">{
+  "app_id": "google/nano-banana-3/edit",
+  "parameters": {
+    "prompt": "Paint the bird cobalt blue and keep everything else the same",
+    "image_urls": ["bird.png"],
+    "mask_url": "bird-mask.png"
+  }
+}</code></pre>
+      <p>編集の model は、<code>google/nano-banana-2.1/edit</code> と同じく、<code>image_urls</code>、<code>video_url</code>、<code>pdf_url</code> のどれか一つ以上を必須とします。欄の全体は <code>gev fal schema google/nano-banana-3</code> で確かめてください。</p>
+
+      <h2 id="upload">gev fal upload<a class="anchor" href="#upload" aria-label="この節へのリンク">#</a></h2>
+      <p>fal.ai の CDN の URL が欲しい時は、<code>gev fal upload</code> で手元の file を upload します。生成の job は作りません。</p>
+      <pre><code>gev fal upload reference.png reference.mp4</code></pre>
+      <ul>
+        <li><code>gev</code> は file の bytes を multipart で server へ送り、server が fal.ai へ転送します。file は server の root の外にあっても構いません。</li>
+        <li>成功した file ごとに、元の path と CDN の URL を tab で区切って標準出力に一行ずつ書きます。</li>
+        <li>個々の失敗は標準エラー出力に書き、残りの file の処理を続けます。一つでも失敗すると、終了の code は <code>1</code> です。</li>
+        <li>CDN の上の file の名前は ASCII に変換され、文字が残らない時は hash を使います。手元の file の名前は変わりません。</li>
+        <li>server は、fal.ai の REST の API (既定 <code>https://rest.fal.ai</code>) から得た短い期限の token で、fal.ai の CDN へ upload します。</li>
+        <li>100 MiB を超える file は、10 MiB ずつの multipart の upload で送ります。100 MiB 以下の file で CDN への upload が失敗した時は、fal.ai の REST の API が返す署名付きの URL への PUT に切り替えます。</li>
+      </ul>
+
+      <h2 id="recovery">回収と取り消し<a class="anchor" href="#recovery" aria-label="この節へのリンク">#</a></h2>
+      <p>fal.ai の生成は受理の ID を持つので、待機が途切れた時は <code>retry</code> で回収できます。<code>--reference</code> で回収する時は、<code>request_id</code> に加えて <code>model</code> が要ります。</p>
+      <pre><code>gev fal retry --reference '{"request_id":"REQUEST_ID","model":"alibaba/qwen-image-3/edit"}'</code></pre>
+      <p>取り消しの要求が受け付けられただけでは、完了とみなしません。gevanni は provider の状態を取り直してから、<code>cancelled</code>、処理中、またはほかの状態を返します。</p>
+
+      <nav class="pager" aria-label="前後のページ">
+        <a class="prev" href="openai.html"><span>前のページ</span>OpenAI</a>
+        <a class="next" href="topaz.html"><span>次のページ</span>Topaz</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.56.0 の挙動を説明しています。</p>
+    <nav aria-label="関連する場所">
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
+      <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>
+    </nav>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

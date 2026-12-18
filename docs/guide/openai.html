@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenAI | gevanni ドキュメント</title>
+  <meta name="description" content="gev openai で OpenAI の text、Decisions API、GPT Image の生成と編集、書き起こしを使う方法。">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="guide">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="masthead">
+    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
+      gevanni
+    </a>
+    <nav aria-label="サイトの案内">
+      <a href="index.html">ドキュメント</a>
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="guide-layout">
+    <aside class="toc" aria-label="ドキュメントの目次">
+      <details open>
+        <summary>目次</summary>
+        <p class="toc-group">はじめに</p>
+        <ul>
+          <li><a href="index.html">gevanni とは</a></li>
+          <li><a href="install.html">インストール</a></li>
+          <li><a href="first-generation.html">最初の生成</a></li>
+        </ul>
+        <p class="toc-group">job と結果</p>
+        <ul>
+          <li><a href="jobs.html">job の書き方</a></li>
+          <li><a href="results.html">結果の受け取り</a></li>
+          <li><a href="recovery.html">中断からの回収</a></li>
+        </ul>
+        <p class="toc-group">provider</p>
+        <ul>
+          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="gemini.html">Gemini API</a></li>
+          <li><a href="vertex-ai.html">Agent Platform</a></li>
+          <li><a href="openai.html" aria-current="page">OpenAI</a></li>
+          <li><a href="fal.html">fal.ai</a></li>
+          <li><a href="topaz.html">Topaz</a></li>
+          <li><a href="litellm.html">LiteLLM</a></li>
+        </ul>
+        <p class="toc-group">組み込みと運用</p>
+        <ul>
+          <li><a href="python.html">Python から使う</a></li>
+          <li><a href="rest-api.html">REST の API と SSE</a></li>
+          <li><a href="remote.html">別の machine から使う</a></li>
+          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+        </ul>
+        <p class="toc-group">参照</p>
+        <ul>
+          <li><a href="reference.html">command と環境変数</a></li>
+        </ul>
+      </details>
+    </aside>
+
+    <main id="main" class="doc">
+      <h1>OpenAI (<code>gev openai</code>)</h1>
+      <p class="lede"><code>gev openai</code> は、OpenAI の API を API キーで直接呼びます。GPT-6 系の model との text の一問一答、GPT Image 系の model による画像の生成と編集、音声の書き起こし、Decisions API を使えます。</p>
+
+      <h2 id="setup">準備<a class="anchor" href="#setup" aria-label="この節へのリンク">#</a></h2>
+      <pre><code>export OPENAI_API_KEY='&lt;your-api-key&gt;'
+gevanni serve</code></pre>
+      <p>接続先を変える時は、環境変数 <code>OPENAI_BASE_URL</code> を使います。既定は <code>https://api.openai.com/v1</code> です。</p>
+
+      <h2 id="models">model<a class="anchor" href="#models" aria-label="この節へのリンク">#</a></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">種類</th><th scope="col">model</th><th scope="col">呼ぶ API</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">text</th><td><code>gpt-6.2-astra</code>、<code>gpt-6.2-sol</code>、<code>gpt-6.1-terra</code>、<code>gpt-6.1-sol</code>、<code>gpt-6-luna</code>、<code>gpt-6-astra</code>、<code>gpt-6-sol</code>、<code>gpt-6-cyber</code></td><td>Responses API (background mode)</td></tr>
+            <tr><th scope="row">判定</th><td><code>gpt-6-luna</code> に <code>questions</code> を書いた job</td><td>Decisions API (同期)</td></tr>
+            <tr><th scope="row">画像の生成</th><td><code>gpt-image-2.6-sunburst</code>、<code>gpt-image-2.6-flare</code>、<code>gpt-image-2.5-sunburst</code>、<code>gpt-image-2.5-flare</code>、<code>gpt-image-2</code> と、日付の付いた snapshot の model</td><td>Images API の生成 (同期)</td></tr>
+            <tr><th scope="row">画像の編集</th><td>画像の生成の各 model の ID の後ろに <code>/edit</code> を付けた model (<code>gpt-image-2/edit</code> など)</td><td>Images API の編集 (同期)</td></tr>
+            <tr><th scope="row">書き起こし</th><td><code>gpt-transcribe</code></td><td>Transcriptions API (同期)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>全ての model の ID は <code>gev openai models</code> で確かめられます。同期の API の結果は受理の ID を持たないので、<a href="recovery.html#sync">retry で回収できません</a>。</p>
+
+      <h2 id="text">text の一問一答<a class="anchor" href="#text" aria-label="この節へのリンク">#</a></h2>
+      <pre><code class="language-json" data-job="openai">{
+  "app_id": "gpt-6.2-sol",
+  "parameters": {
+    "input": "Suggest three short titles for a photo series about teapots in different light."
+  }
+}</code></pre>
+      <p>server は問いを Responses API へ background mode で送り、受理の ID を <code>request_id</code> として扱って、完了まで状態を問い合わせます。完了した応答は、答えの本文と provider が返した付帯の情報を持つ JSON の生成物 (<code>application/json</code>) になります。受理の ID があるので、待機が途切れた時は <code>retry</code> で回収できます。</p>
+
+      <h2 id="decisions">Decisions API<a class="anchor" href="#decisions" aria-label="この節へのリンク">#</a></h2>
+      <p><code>gpt-6-luna</code> の job に <code>questions</code> を書くと、server は Responses API の代わりに Decisions API を呼びます。問いの種類は <code>predicate</code> (はいか、いいえ)、<code>choice</code> (選択肢から選ぶ)、<code>score</code> (段階で評価する) の三つです。</p>
+      <pre><code class="language-json" data-job="openai">{
+  "app_id": "gpt-6-luna",
+  "parameters": {
+    "input": "A white teapot on an oak table, lit by a single lamp at night.",
+    "questions": [
+      {"type": "predicate", "instructions": "Does the description mention a light source?"},
+      {"type": "choice", "instructions": "What time of day is it?", "choices": [{"value": "morning"}, {"value": "afternoon"}, {"value": "night"}]},
+      {"type": "score", "instructions": "How calm is the scene?", "levels": [{"label": "busy"}, {"label": "neutral"}, {"label": "calm"}]}
+    ]
+  }
+}</code></pre>
+      <ul>
+        <li><code>choice</code> は 2 から 255 の選択肢を、<code>score</code> は 2 から 10 の段階を持ちます。一つの job に、問いを 400 まで書けます。</li>
+        <li>生成物は、返った応答の全体 (答えの一覧、model、usage など) を持つ JSON です。</li>
+        <li>provider が一部の問いに答えを拒んだ時 (答えの <code>type</code> が <code>refusal</code>)、gevanni はその答えを残して <code>completed</code> にし、HTTP の失敗と区別します。</li>
+      </ul>
+
+      <h2 id="image">画像の生成と編集<a class="anchor" href="#image" aria-label="この節へのリンク">#</a></h2>
+      <p>生成の model は入力の画像の欄を持たず、常に生成を呼びます。編集の model は入力の画像を必須とし、常に編集を呼びます。</p>
+      <pre><code class="language-json" data-job="openai">{
+  "app_id": "gpt-image-2",
+  "parameters": {
+    "prompt": "A white teapot icon, flat illustration, transparent background",
+    "n": 2,
+    "size": "1024x1024",
+    "quality": "high",
+    "background": "transparent",
+    "output_format": "png"
+  }
+}</code></pre>
+      <pre><code class="language-json" data-job="openai">{
+  "app_id": "gpt-image-2/edit",
+  "parameters": {
+    "prompt": "Make the teapot cobalt blue and keep everything else the same",
+    "image": "teapot.png"
+  }
+}</code></pre>
+      <ul>
+        <li><code>n</code> は一回の要求で返る画像の数 (1 から 10) です。model の欄として送られ、<code>iterations</code> とは別に扱います。</li>
+        <li><code>size</code> は <code>auto</code>、<code>1024x1024</code>、<code>1536x1024</code>、<code>1024x1536</code>、<code>quality</code> は <code>auto</code>、<code>low</code>、<code>medium</code>、<code>high</code> から選びます。<code>output_format</code> は <code>png</code>、<code>jpeg</code>、<code>webp</code> です。</li>
+        <li>編集の入力は、手元の file の path か <code>input</code> の object を <code>image</code> に、公開の URL を <code>images</code> (16 個まで) に書きます。どちらか一方を書きます。</li>
+        <li>provider へ送る model の名前には <code>/edit</code> を付けません。</li>
+      </ul>
+
+      <h2 id="transcription">音声の書き起こし<a class="anchor" href="#transcription" aria-label="この節へのリンク">#</a></h2>
+      <pre><code class="language-json" data-job="openai">{
+  "app_id": "gpt-transcribe",
+  "parameters": {"file": "meeting.wav"}
+}</code></pre>
+      <p><code>file</code> に手元の音声の file を書くと、server は Transcriptions API へ multipart で送ります。出力の形式の欄 <code>response_format</code> は、公式の文書でその model への対応を確かめた形式だけを受け付けます。<code>gpt-transcribe</code> では <code>json</code> (既定) です。結果は JSON の生成物になります。</p>
+
+      <h2 id="errors">失敗の扱い<a class="anchor" href="#errors" aria-label="この節へのリンク">#</a></h2>
+      <ul>
+        <li>gevanni は、HTTP の失敗の body の <code>error.code</code> と <code>error.message</code>、header の <code>x-request-id</code> を、失敗の情報に残します。</li>
+        <li>rate limit の 429 と、一時的な過負荷の 503 は、回復しうる失敗として扱います。残高や使用量の上限の 429、認証の誤り、入力の誤りは、回復しない失敗として扱います。</li>
+        <li>OpenAI の生成の endpoint が冪等の key を保証することは確かめられていないので、gevanni は生成を作る要求を自動で送り直しません。</li>
+      </ul>
+
+      <nav class="pager" aria-label="前後のページ">
+        <a class="prev" href="vertex-ai.html"><span>前のページ</span>Agent Platform</a>
+        <a class="next" href="fal.html"><span>次のページ</span>fal.ai</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.56.0 の挙動を説明しています。</p>
+    <nav aria-label="関連する場所">
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
+      <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>
+    </nav>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

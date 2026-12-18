@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>gevanni: Write one job. Get the whole sheet.</title>
+  <meta name="description" content="gevanni は、画像、動画、音声、音楽などの生成 API を、同じ形の JSON の job で呼び出す Python の library、REST の server、CLI gev です。">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body class="intro">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="masthead">
+    <a class="brand" href="./" aria-label="gevanni の紹介ページ">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
+      gevanni
+    </a>
+    <nav aria-label="ページ内の案内" lang="en">
+      <a href="#flow">How it works</a>
+      <a href="#history">Results</a>
+      <a href="#providers">Providers</a>
+      <a href="#recovery">Recovery</a>
+      <a href="guide/">Guide</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-head">
+        <h1 id="hero-title" lang="en"><span>Write one job.</span><span>Get the whole sheet.</span></h1>
+        <div class="hero-lede">
+          <p>gevanni は、画像、動画、音声、音楽の生成 API を、同じ形の JSON の job で呼び出すための Python の package と CLI です。job には model と parameter を書き、繰り返しの回数や値の組み合わせも書けます。gevanni の server は job を一回ずつの生成 (task) に分けて provider へ送り、生成物を 24 時間の cache に置きます。CLI の <code>gev</code> は結果を受け取り、手元の directory に書き出します。</p>
+          <p class="actions">
+            <a class="primary" href="guide/install.html">インストールして始める</a>
+            <a href="guide/">ドキュメントを読む</a>
+            <a href="https://github.com/sync-dev-org/gevanni">GitHub の repository</a>
+          </p>
+        </div>
+      </div>
+
+      <figure class="hero-screen">
+        <img class="screen" src="images/screen-job-matrix.webp" width="1600" height="933" alt="teapot の matrix の job の結果の画面。左に送った設定 (prompt、seed、aspect ratio、matrix の axis)、中央に task 1 と task 2 の画像、右に prompt の三つの値と 3 × 2 = 6 tasks の表示がある。">
+        <figcaption class="note">下の teapot の matrix の job の結果。prompt の 3 つの値と seed の 2 つの値が 3 × 2 = 6 tasks になり、task の番号の順に画像が並びます。</figcaption>
+      </figure>
+    </section>
+
+    <section id="sheet" aria-labelledby="sheet-title">
+      <h2 id="sheet-title" lang="en">Six tasks from one file.</h2>
+      <div class="copy">
+        <p>job の <code>matrix_axes</code> に値を並べると、gevanni は全ての組み合わせを task にします。下の job は、prompt の 3 つの値と seed の 2 つの値で 6 つの task になり、Gemini API の <code>gemini-nano-banana-2.1</code> が 6 枚の画像を返しました。</p>
+      </div>
+      <div class="sheet">
+        <figure class="slip">
+          <pre><code class="language-json" data-job="gemini">{
+  "app_id": "gemini-nano-banana-2.1",
+  "parameters": {
+    "prompt": "A white teapot on an oak table, morning light",
+    "seed": 7,
+    "aspect_ratio": "3:2"
+  },
+  "matrix_axes": {
+    "mode": "cartesian",
+    "axes": [
+      {"field": "prompt", "values": [
+        "A white teapot on an oak table, morning light",
+        "A white teapot on an oak table, overcast afternoon",
+        "A white teapot on an oak table, lamplight at night"
+      ]},
+      {"field": "seed", "values": [7, 42]}
+    ]
+  }
+}</code></pre>
+          <figcaption class="note">job.json。<code>matrix_axes</code> の二つの axis が、prompt の 3 つの値と seed の 2 つの値を組み合わせます。</figcaption>
+        </figure>
+
+        <div>
+          <div class="proof" role="group" aria-label="job が生成した 6 つの task の画像。行は prompt、列は seed">
+            <span class="corner" aria-hidden="true"></span>
+            <span class="axis" lang="en">seed 7</span>
+            <span class="axis" lang="en">seed 42</span>
+
+            <span class="axis row" lang="en">morning light</span>
+            <figure class="frame">
+              <div class="exposure"><img src="images/hero-task-1.webp" width="960" height="644" alt="朝の光が差す部屋。古い木の table の上に、白い teapot と紅茶の入った cup、spoon と布巾がある。"></div>
+              <figcaption><b>task 1</b></figcaption>
+            </figure>
+            <figure class="frame">
+              <div class="exposure"><img src="images/hero-task-2.webp" width="960" height="644" alt="朝の光が差す窓辺。木の table の上に、白い teapot と cup、たたんだ布巾があり、奥にレースのカーテンが見える。"></div>
+              <figcaption><b>task 2</b></figcaption>
+            </figure>
+
+            <span class="axis row" lang="en">overcast afternoon</span>
+            <figure class="frame">
+              <div class="exposure"><img src="images/hero-task-3.webp" width="960" height="644" alt="曇りの午後の窓辺。木の table の上に、白い teapot と cup、spoon と布巾があり、窓の外に木々が見える。"></div>
+              <figcaption><b>task 3</b></figcaption>
+            </figure>
+            <figure class="frame">
+              <div class="exposure"><img src="images/hero-task-4.webp" width="960" height="644" alt="曇りの午後、大きな窓のそばの木の table。白い teapot と cup、布巾があり、窓の外は灰色の空。"></div>
+              <figcaption><b>task 4</b></figcaption>
+            </figure>
+
+            <span class="axis row" lang="en">lamplight at night</span>
+            <figure class="frame">
+              <div class="exposure"><img src="images/hero-task-5.webp" width="960" height="644" alt="夜の部屋。ランプの明かりの下の木の table に、白い teapot と紅茶の cup、開いた本と眼鏡がある。"></div>
+              <figcaption><b>task 5</b></figcaption>
+            </figure>
+            <figure class="frame">
+              <div class="exposure"><img src="images/hero-task-6.webp" width="960" height="644" alt="夜の暗い部屋。奥のランプが照らす木の table に、白い teapot と cup、布巾がある。"></div>
+              <figcaption><b>task 6</b></figcaption>
+            </figure>
+          </div>
+          <p class="note sheet-caption">左の job を <code>gev gemini run</code> で一回送って得た 6 枚です。job は 6 つの task に展開され、task の番号は、先に書いた axis (prompt) を外側に、後に書いた axis (seed) を内側にして付きます。gevanni は 6 つの task の値を全部検証してから、最初の task を provider へ送ります。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="flow" aria-labelledby="flow-title">
+      <h2 id="flow-title" lang="en">From a JSON file to files on disk.</h2>
+      <div class="copy">
+        <p>gevanni の server は、自分の machine の上で <code>gevanni serve</code> で起動します。provider の API キーは、この server の process だけが持ちます。<code>gev</code> は server の REST の API を呼ぶ client で、API キーを持ちません。</p>
+      </div>
+      <ol class="steps">
+        <li>
+          <h3>job を書く</h3>
+          <p><code>app_id</code> に model を、<code>parameters</code> に model の欄を書きます。model が受け付ける欄は <code>gev gemini schema MODEL</code> で確かめられます。</p>
+        </li>
+        <li>
+          <h3>送る前に検証する</h3>
+          <p><code>gev gemini validate</code> は、provider を呼ばず、API キーも使わずに、全ての task の値を検証します。誤りには、直す欄の名前が付きます。</p>
+        </li>
+        <li>
+          <h3>送って待つ</h3>
+          <p><code>gev gemini run</code> は job を server へ送り、task が終わるのを待ちます。server は、同時に動かす task の数を既定で 8 に抑えて provider を呼びます。</p>
+        </li>
+        <li>
+          <h3>手元に書き出す</h3>
+          <p><code>run</code> は生成物と job.json を、job の ID の directory に書きます。job.json には、確定した parameter と seed、生成物の SHA-256 が残ります。</p>
+        </li>
+      </ol>
+      <div class="terminal" role="figure" aria-label="端末で job を検証して送り、生成物を書き出す例">
+        <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>second terminal</span></div>
+        <pre class="no-copy"><code><span class="prompt">$ </span>export GEVANNI_SERVER_URL=http://127.0.0.1:8716
+<span class="prompt">$ </span>gev gemini validate -c job.json
+<span class="out">valid: gemini-nano-banana-2.1</span>
+<span class="prompt">$ </span>gev gemini run -c job.json --out ./generated
+<span class="hold">Job accepted: 1135d115b9194d82b87a845af614c5f5</span>
+<span class="out">{
+  "id": "1135d115b9194d82b87a845af614c5f5",
+  "status": "completed",
+  "tasks": [ … 6 tasks … ]
+}</span>
+<span class="prompt">$ </span>ls generated/1135d115b9194d82b87a845af614c5f5
+<span class="out">1-1.jpg  2-1.jpg  3-1.jpg  4-1.jpg  5-1.jpg  6-1.jpg  job.json</span></code></pre>
+      </div>
+      <p class="note" style="margin-top: 12px; max-width: 46em;">生成物の file の名前は <code>&lt;task の番号&gt;-&lt;順番&gt;.&lt;拡張子&gt;</code> です。拡張子は、provider が返した生成物の MIME から決まります。詳しくは<a href="guide/results.html">結果の受け取り</a>にあります。</p>
+    </section>
+
+    <section id="history" aria-labelledby="history-title">
+      <div class="scene">
+        <div class="copy">
+          <h2 id="history-title" lang="en">Every result keeps its place.</h2>
+          <p>gevanni は、job ごとに task に番号を付け、一つの task が返した生成物にも順番を付けます。task は、確定した parameter と seed、組み合わせた値の label を持ち、生成物はその task に対応づいて並びます。</p>
+          <p><code>gev</code> が手元に書く file も、同じ番号に従います。job の ID の directory に <code>&lt;task の番号&gt;-&lt;順番&gt;.&lt;拡張子&gt;</code> の名前で書き、送った job、確定した値、生成物の SHA-256 を <code>job.json</code> に残します。</p>
+          <p><a href="guide/results.html">結果の受け取りを読む</a></p>
+        </div>
+        <div>
+          <pre class="no-copy"><code>generated/8e52439ecba6496e872a8f8a9c11e975/
+  1-1.jpg
+  2-1.jpg
+  3-1.jpg
+  4-1.jpg
+  job.json</code></pre>
+          <p class="note"><code>iterations: 4</code> で送った paper boat の job を書き出した directory。4 つの task が、一枚ずつ画像を返しました。</p>
+        </div>
+      </div>
+      <figure class="wide bleed">
+        <img class="screen" src="images/screen-history.webp" width="1600" height="433" alt="三つの job が並ぶ履歴の画面。音声の job、paper boat の 4 枚の job、teapot の 6 枚の job があり、画像の job は task の画像を束ねて示している。" loading="lazy">
+        <figcaption class="note">三つの job の履歴。音声の job、<code>iterations: 4</code> の paper boat の job、matrix で 6 つの task に分けた teapot の job が、送った順に並びます。</figcaption>
+      </figure>
+      <figure class="wide narrow-screen">
+        <img class="screen" src="images/screen-model-history.webp" width="1220" height="840" alt="paper boat の job の画面。左に送った設定 (prompt、aspect ratio、iterations 4)、中央に task 1 と task 2 の画像が並ぶ。" loading="lazy">
+        <figcaption class="note">paper boat の job。送った設定 (prompt、aspect ratio、<code>iterations: 4</code>) の横に、task 1、task 2 と番号の順に画像が並びます。</figcaption>
+      </figure>
+    </section>
+
+    <section id="providers" aria-labelledby="providers-title">
+      <div class="scene">
+        <div class="copy">
+          <h2 id="providers-title" lang="en">Six providers, one job shape.</h2>
+          <p>provider の API ごとに <code>gev</code> の subcommand があり、どの subcommand でも job の形と操作の名前は同じです。<code>models</code> で model を一覧し、<code>schema</code> で欄を確かめ、<code>validate</code>、<code>run</code>、<code>fetch</code>、<code>retry</code> で同じように扱えます。</p>
+          <p>provider の認証情報は、<code>gevanni serve</code> を起動する process の環境変数に置きます。model の一覧、欄の確認、job の検証は、認証情報が無くても使えます。</p>
+          <p><a href="guide/providers.html">provider ごとの書き方を読む</a></p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <caption>subcommand と、server が呼ぶ API</caption>
+            <thead><tr><th scope="col">subcommand</th><th scope="col">呼ぶ API</th><th scope="col">作る物</th><th scope="col">認証</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><code>gev gemini</code></th><td>Google の Gemini API</td><td>画像、動画、音声 (TTS)、音楽 (Lyria)</td><td><code>GEMINI_API_KEY</code></td></tr>
+              <tr><th scope="row"><code>gev vertex-ai</code></th><td>Google Cloud の Agent Platform (旧 Vertex AI)</td><td>画像、動画、音声 (TTS)、音楽 (Lyria)</td><td>Google の ADC</td></tr>
+              <tr><th scope="row"><code>gev openai</code></th><td>OpenAI の API</td><td>text の応答、画像の生成と編集、音声の書き起こし、Decisions API</td><td><code>OPENAI_API_KEY</code></td></tr>
+              <tr><th scope="row"><code>gev fal</code></th><td>fal.ai の queue API</td><td>画像、動画、音声、音楽、3D など、300 を超える model</td><td><code>FAL_KEY</code></td></tr>
+              <tr><th scope="row"><code>gev topaz</code></th><td>Topaz Labs の API</td><td>画像と動画の高画質化と加工</td><td><code>TOPAZ_API_KEY</code></td></tr>
+              <tr><th scope="row"><code>gev litellm</code></th><td>LiteLLM の proxy</td><td>Gemini と GPT Image の画像、Omni の動画</td><td><code>LITELLM_API_KEY</code> と <code>LITELLM_BASE_URL</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="recovery" aria-labelledby="recovery-title">
+      <div class="scene">
+        <div class="copy">
+          <h2 id="recovery-title" lang="en">Walk away. The results wait.</h2>
+          <p>動画の生成や高画質化には、長い時間がかかることがあります。<code>gev</code> の待機を Ctrl-C で止めても、job は server の中で動き続けます。job の ID があれば、<code>fetch</code> で状態を確かめ、<code>export</code> で生成物を書き出せます。</p>
+          <p>server を止めた後でも、provider が受け付けた生成は <code>retry</code> で取り戻せます。<code>retry</code> は、保存した job.json、server がまだ知っている job の ID、<code>reference</code> の値のどれからでも結果を回収し、新しい生成を送りません。</p>
+          <p>生成物の URL は、server が file を書き終えてから 24 時間使えます。server を再起動しても、期限までは同じ URL で取得できます。</p>
+          <p><a href="guide/recovery.html">中断からの回収を読む</a></p>
+        </div>
+        <div>
+          <pre><code>gev gemini fetch --job-id JOB_ID
+gev gemini export --job-id JOB_ID --out ./generated
+gev gemini retry --job-record ./generated/JOB_ID/job.json</code></pre>
+          <p class="note">JOB_ID には、<code>run</code> が表示した job の ID を入れます。<code>retry</code> は、job.json の task に残った <code>reference</code> の値を使って、provider に結果を問い合わせます。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="parts" aria-labelledby="parts-title">
+      <h2 id="parts-title" lang="en">Use the part you need.</h2>
+      <div class="copy">
+        <p>gevanni は三つの部分に分かれていて、必要な部分だけを入れて使えます。Python の program から provider を直接呼ぶ時は、server も CLI も要りません。</p>
+      </div>
+      <div class="parts">
+        <div>
+          <p class="package">gevanni</p>
+          <h3>gevanni.core</h3>
+          <p>provider を呼ぶ Python の library です。一回の生成の検証、送信、状態の取得、取り消しを扱い、生成物を stream で返します。</p>
+        </div>
+        <div>
+          <p class="package">gevanni</p>
+          <h3>gevanni.server</h3>
+          <p>job を task に展開して実行する部品と、REST と SSE の標準 server <code>gevanni serve</code> です。自分の program に route を組み込むこともできます。REST と SSE には <code>gevanni[server]</code> を入れます。</p>
+        </div>
+        <div>
+          <p class="package">gevanni-cli</p>
+          <h3>gev</h3>
+          <p>標準 server の REST の API を呼ぶ CLI と、Python の client library です。依存は HTTP の client だけです。</p>
+        </div>
+      </div>
+      <p style="margin-top: 1.6em;"><a href="guide/python.html">Python から使う方法を読む</a></p>
+    </section>
+
+    <section id="claude-code" aria-labelledby="claude-title">
+      <div class="scene">
+        <div class="copy">
+          <h2 id="claude-title" lang="en">Let Claude Code run the jobs.</h2>
+          <p><code>gevanni-cli</code> には、Claude Code の Skill <code>gevanni</code> が入っています。<code>gev skill install</code> を一度実行すると、Claude Code は model の選び方、job の JSON の書き方、送信と結果の受け取り、失敗の時の手当てを Skill から読み、頼まれた生成を <code>gev</code> で進めます。</p>
+          <p><code>gevanni-cli</code> を更新した後にも、もう一度 <code>gev skill install</code> を実行してください。Skill は入っている <code>gev</code> と同じ version に揃います。</p>
+          <p><a href="guide/claude-code.html">Claude Code の Skill を読む</a></p>
+        </div>
+        <div>
+          <pre><code>gev skill install</code></pre>
+          <p class="note">Skill は <code>~/.claude/skills/gevanni/</code> に入ります。環境変数 <code>CLAUDE_CONFIG_DIR</code> がある時は、その下の <code>skills/gevanni/</code> に入ります。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="start" class="closing" aria-labelledby="start-title">
+      <div class="scene">
+        <div class="copy">
+          <h2 id="start-title" lang="en">Start with two terminals.</h2>
+          <p>一つ目の端末で server を起動し、二つ目の端末で <code>gev</code> を使います。Python 3.12 以上が要ります。この例では Gemini API のキーを server に渡します。</p>
+          <p>続きは、ドキュメントの<a href="guide/install.html">インストール</a>と<a href="guide/first-generation.html">最初の生成</a>にあります。gevanni は MIT License で配布しています。</p>
+        </div>
+        <div>
+          <pre><code>python -m pip install 'gevanni[server]' gevanni-cli
+export GEMINI_API_KEY='&lt;your-api-key&gt;'
+gevanni serve</code></pre>
+          <pre><code>export GEVANNI_SERVER_URL=http://127.0.0.1:8716
+gev providers
+gev gemini models</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>gevanni: JSON の job で生成 API を呼び、結果を手元に残す Python の package と CLI。</p>
+    <nav aria-label="関連する場所" lang="en">
+      <a href="guide/">Guide</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
+      <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>
+    </nav>
+  </footer>
+  <script src="assets/site.js" defer></script>
+</body>
+</html>

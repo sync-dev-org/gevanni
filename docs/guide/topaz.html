@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Topaz | gevanni ドキュメント</title>
+  <meta name="description" content="gev topaz で Topaz Labs の画像と動画の model を使う方法。準備、画像、動画、express、外部の保存先、費用の見積もりと credits、回収。">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="guide">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="masthead">
+    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
+      gevanni
+    </a>
+    <nav aria-label="サイトの案内">
+      <a href="index.html">ドキュメント</a>
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="guide-layout">
+    <aside class="toc" aria-label="ドキュメントの目次">
+      <details open>
+        <summary>目次</summary>
+        <p class="toc-group">はじめに</p>
+        <ul>
+          <li><a href="index.html">gevanni とは</a></li>
+          <li><a href="install.html">インストール</a></li>
+          <li><a href="first-generation.html">最初の生成</a></li>
+        </ul>
+        <p class="toc-group">job と結果</p>
+        <ul>
+          <li><a href="jobs.html">job の書き方</a></li>
+          <li><a href="results.html">結果の受け取り</a></li>
+          <li><a href="recovery.html">中断からの回収</a></li>
+        </ul>
+        <p class="toc-group">provider</p>
+        <ul>
+          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="gemini.html">Gemini API</a></li>
+          <li><a href="vertex-ai.html">Agent Platform</a></li>
+          <li><a href="openai.html">OpenAI</a></li>
+          <li><a href="fal.html">fal.ai</a></li>
+          <li><a href="topaz.html" aria-current="page">Topaz</a></li>
+          <li><a href="litellm.html">LiteLLM</a></li>
+        </ul>
+        <p class="toc-group">組み込みと運用</p>
+        <ul>
+          <li><a href="python.html">Python から使う</a></li>
+          <li><a href="rest-api.html">REST の API と SSE</a></li>
+          <li><a href="remote.html">別の machine から使う</a></li>
+          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+        </ul>
+        <p class="toc-group">参照</p>
+        <ul>
+          <li><a href="reference.html">command と環境変数</a></li>
+        </ul>
+      </details>
+    </aside>
+
+    <main id="main" class="doc">
+      <h1>Topaz (<code>gev topaz</code>)</h1>
+      <p class="lede"><code>gev topaz</code> は、Topaz Labs の画像と動画の API を API キーで呼びます。画像の高画質化 (Bloom) と、動画の高画質化と加工 (Proteus、Astra、Starlight) を使えます。生成の job のほかに、費用の見積もりと残りの credits の確認もできます。</p>
+
+      <h2 id="setup">準備<a class="anchor" href="#setup" aria-label="この節へのリンク">#</a></h2>
+      <p>動画の job では、server が入力の動画の情報 (大きさ、frame rate、長さなど) を読むので、<code>media</code> extra を server の環境に入れます。</p>
+      <pre><code>python -m pip install 'gevanni[server,media]'
+export TOPAZ_API_KEY='&lt;your-api-key&gt;'
+gevanni serve</code></pre>
+      <p>uv の command として入れた時は、<code>uv tool install --reinstall 'gevanni[server,media]'</code> で入れ直します。接続先を変える時は、環境変数 <code>TOPAZ_BASE_URL</code> を使います。この値は、画像、動画、account の接続先をまとめて変えます。既定は <code>https://api.topazlabs.com</code> です。</p>
+
+      <h2 id="models">model<a class="anchor" href="#models" aria-label="この節へのリンク">#</a></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">入力</th><th scope="col">model</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">画像</th><td><code>topaz/bloom-2</code>、<code>topaz/bloom-creative</code>、<code>topaz/bloom-realism</code></td></tr>
+            <tr><th scope="row">動画</th><td><code>topaz/proteus</code>、<code>topaz/astra-2</code></td></tr>
+            <tr><th scope="row">動画 (Starlight)</th><td><code>topaz/starlight-precise-2.5</code>、<code>topaz/starlight-precise-2.6</code>、<code>topaz/starlight-fast-2</code>、<code>topaz/starlight-hq</code>、<code>topaz/starlight-mini</code>、<code>topaz/starlight-sharp</code></td></tr>
+            <tr><th scope="row">動画 (express)</th><td>動画の各 model の ID の後ろに <code>/express</code> を付けた model (<code>topaz/proteus/express</code> など)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="image">画像<a class="anchor" href="#image" aria-label="この節へのリンク">#</a></h2>
+      <pre><code class="language-json" data-job="topaz">{
+  "app_id": "topaz/bloom-2",
+  "parameters": {
+    "source_path": "input.png",
+    "output_format": "png"
+  }
+}</code></pre>
+      <ul>
+        <li>入力は、<code>source_path</code> (手元の file の path か <code>input</code> の object)、<code>source_url</code>、<code>source_id</code> のうち、ちょうど一つを書きます。</li>
+        <li><code>seed</code> の既定は、Bloom 2 が 2、Bloom Creative と Bloom Realism が 1 です。</li>
+        <li>画像の API が返す credits の消費量は、結果の metadata に残ります。</li>
+      </ul>
+
+      <h2 id="video">動画<a class="anchor" href="#video" aria-label="この節へのリンク">#</a></h2>
+      <p>通常の動画の model では、入力の動画と出力の大きさを一緒に書きます。</p>
+      <pre><code class="language-json" data-job="topaz">{
+  "app_id": "topaz/proteus",
+  "parameters": {
+    "source_path": "input.mp4",
+    "output_width": 1280,
+    "output_height": 720
+  }
+}</code></pre>
+      <ul>
+        <li>server は、Topaz の <code>video/</code> へ要求を送った後に、預かった動画を Topaz へ転送します。</li>
+        <li>入力の大きさ、frame rate、frame の数、長さ、file の大きさ、container は、job に書いた値をそのまま使い、書いていない値を、upload された動画と元の file の名前から補います。動画の情報を読むには <code>media</code> extra が要ります。全ての情報を job に書いた時は、<code>media</code> extra が無くても検証できます。</li>
+        <li>server は、画像を 2 秒ごとに最長 1800 秒、動画を 15 秒ごとに最長 64800 秒、状態を問い合わせて完了を待ちます。</li>
+      </ul>
+
+      <h3 id="express">express の model</h3>
+      <p>ID が <code>/express</code> で終わる model は、常に Topaz の <code>video/express</code> へ送ります。通常の model と express の model のどちらも、<code>express</code> という欄を受け付けません。</p>
+      <ul>
+        <li>express の model は、upload した <code>source_path</code> を、動画の情報を読まずに受け付けます。</li>
+        <li>express の model だけが、S3 の入力 <code>source_external</code> を受け付けます。この時は <code>source_container</code> も書きます。</li>
+        <li>express の費用は、送った後に API が返す <code>estimates</code> で確かめます。</li>
+      </ul>
+
+      <h3 id="destination">外部の保存先へ出力する</h3>
+      <p>動画の <code>destination_external</code> に S3 の出力先を書くと、Topaz が生成物をその保存先へ直接書きます。通常の model と express の model のどちらでも使えます。<code>parameters</code> に次のように足します。</p>
+      <pre><code class="language-json">{
+  "destination_external": {
+    "presigned_url": "https://storage.example.invalid/output.mp4?signature=EXAMPLE"
+  }
+}</code></pre>
+      <ul>
+        <li>S3 の role を使う時は、<code>presigned_url</code> の代わりに <code>bucket_name</code>、<code>key</code>、<code>aws_credentials</code> (<code>role_arn</code> と <code>external_id</code>) を書きます。</li>
+        <li>外部の保存先への出力が完了すると、gevanni は生成物を取得せず、受領の内容を task の結果に残します。受領の内容は、署名と資格情報を含みません。受領だけの artifact は、<code>export</code> で file に書きません。</li>
+        <li><code>presigned_url</code> は、<code>job.json</code> を含む全ての記録から省きます。<code>role_arn</code> と <code>external_id</code> は、画像に埋め込む記録から省きます。記録から job を作り直す時は、省いた値を書き足してから送ります。</li>
+      </ul>
+
+      <h2 id="estimate">費用の見積もりと credits<a class="anchor" href="#estimate" aria-label="この節へのリンク">#</a></h2>
+      <pre><code>gev topaz upload-input input.mp4
+gev topaz estimate -c job-with-uploaded-input.json
+gev topaz credits</code></pre>
+      <ul>
+        <li><code>gev topaz estimate</code> は、job の費用を見積もります。<code>source_path</code> には、<code>gev topaz upload-input</code> が返した <code>input</code> の object を書きます。画像の見積もりで画像の大きさを読むには、server に <code>media</code> extra が要ります。</li>
+        <li>express でない動画の見積もりは、Topaz の <code>POST video/</code> を使い、<code>requestId</code> や <code>estimates</code> などの応答の欄をそのまま返します。</li>
+        <li><code>gev topaz credits</code> は、使える credits を表示します。</li>
+        <li>二つの command は、どちらも生成の job を作りません。</li>
+      </ul>
+
+      <h2 id="recovery">回収<a class="anchor" href="#recovery" aria-label="この節へのリンク">#</a></h2>
+      <p>Topaz の生成は受理の ID を持つので、待機が途切れた時は <code>retry</code> で回収できます。<code>--reference</code> で回収する時は、<code>request_id</code> に加えて <code>model</code> が要ります。外部の保存先へ出力した生成も、保存した <code>reference</code> の値で受領の内容を取り直せます。元の入力の動画を消した後でも、<code>media</code> extra 無しで受領の内容を保存できます。Python から取り直す時は、外部の保存先を持つ <code>Result.reference</code> を <code>Session.fetch</code> に渡します。<code>reference</code> は request の ID と model を持つので、画像と動画のそれぞれの取得先を使えます。</p>
+
+      <nav class="pager" aria-label="前後のページ">
+        <a class="prev" href="fal.html"><span>前のページ</span>fal.ai</a>
+        <a class="next" href="litellm.html"><span>次のページ</span>LiteLLM</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.56.0 の挙動を説明しています。</p>
+    <nav aria-label="関連する場所">
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
+      <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>
+    </nav>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

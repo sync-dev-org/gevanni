@@ -120,6 +120,7 @@ def test_every_fal_model_marks_fal_ai_multi_line_fields_and_the_authors_addition
 GOOGLE_IMAGES = dict.fromkeys(
     (
         "gemini-nano-banana-2.1",
+        "gemini-nano-banana-3",
         "gemini-3-pro-image",
         "gemini-3.1-flash-image",
         "gemini-3.1-flash-lite-image",
@@ -149,6 +150,7 @@ OPENAI_IMAGES = (
 )
 LITELLM_IMAGES = (
     "gemini-nano-banana-2.1",
+    "gemini-nano-banana-3",
     "gemini-3-pro-image",
     "gemini-3.1-flash-lite-image",
     "gpt-image-2.5-sunburst",

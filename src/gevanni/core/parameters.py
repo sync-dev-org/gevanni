@@ -87,12 +87,15 @@ class GoogleSearchTool(BaseModel):
     search_types: list[Literal["web_search", "image_search"]] | None = None
 
 
+ContentSafetyCategory = Literal[
+    "hate_speech", "dangerous_content", "harassment", "sexually_explicit"
+]
+
+
 class SafetySetting(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    type: Literal[
-        "hate_speech", "dangerous_content", "harassment", "sexually_explicit", "jailbreak"
-    ]
+    type: Literal[ContentSafetyCategory, "jailbreak"]
     threshold: Literal["block_low_and_above", "block_medium_and_above", "block_only_high", "off"]
     method: Literal["severity", "probability"] | None = None
 
@@ -131,6 +134,9 @@ class ImageParameters(MediaParameters):
 class NanoBanana3Parameters(ImageParameters):
     image_size: NanoBanana3ImageSize | None = Field(
         default=None, json_schema_extra={"ui": {"important": True}}
+    )
+    background: Literal["auto", "transparent", "opaque"] | None = Field(
+        default=None, description="Set to transparent for a PNG with an alpha channel."
     )
 
 

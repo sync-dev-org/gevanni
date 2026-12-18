@@ -7,7 +7,11 @@ from typing import ClassVar, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.providers._fal_models import FalModel, limit_image_size
+from gevanni.core.providers._fal_models import (
+    FalModel,
+    limit_image_size,
+    require_png_for_transparency,
+)
 
 SeedreamV45ImageSizePreset = Literal[
     "square_hd",
@@ -19,18 +23,6 @@ SeedreamV45ImageSizePreset = Literal[
     "auto_2K",
     "auto_4K",
 ]
-
-
-def require_png_for_transparency(model: BaseModel) -> None:
-    """A transparent background keeps its alpha channel only in PNG output."""
-    if model.background == "transparent" and model.output_format != "png":
-        raise FieldRuleError(
-            '{0} "transparent" requires {1} "png", but {1} is "{format}". '
-            'Set {1} to "png", or choose another {0}.',
-            "background",
-            "output_format",
-            format=model.output_format,
-        )
 
 
 class SeedreamV45ImageSize(BaseModel):

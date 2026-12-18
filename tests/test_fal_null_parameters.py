@@ -64,8 +64,9 @@ def test_openapi_nullability_record_covers_the_fal_registry():
 @pytest.mark.req("SP-GEVANNI-165")
 @pytest.mark.parametrize("app_id", OPENAPI_OPTIONAL_PARAMETERS)
 def test_optional_parameters_advertise_fal_nullability(app_id):
-    """Optional job parameters match the public fal OpenAPI retrieved on 2026-12-15.
+    """Optional job parameters match the recorded public fal OpenAPI.
 
+    Nano Banana 3 schemas were retrieved on 2026-12-18. The original collection is from 2026-12-15.
     The 2026-12-15 API responses in #53 take precedence. Response 040 accepted
     null for SAM image point_prompts. Responses 044–046 required Grok edit
     image_urls, which is therefore no longer an optional parameter.

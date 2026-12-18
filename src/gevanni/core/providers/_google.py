@@ -10,7 +10,7 @@ import httpx
 from pydantic import Field
 
 from gevanni.core.errors import AcceptedInteractionError, HTTPErrorDetails
-from gevanni.core.inputs import input_mime
+from gevanni.core.inputs import LocalFile, input_mime
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
@@ -29,7 +29,6 @@ from gevanni.core.results import InteractionReference
 
 class GeminiModel(MediaParameters):
     output_type: ClassVar[str]
-    background: ClassVar[bool] = False
     generation_api: ClassVar[str] = "interactions"
 
     seed: int | None = Field(default=None, strict=True)
@@ -43,6 +42,10 @@ class NanoBanana(ImageParameters, GeminiModel):
 class NanoBanana3(NanoBanana3Parameters, NanoBanana):
     app_id = "gemini-nano-banana-3"
 
+    images: list[LocalFile] = Field(
+        default_factory=list, max_length=14, json_schema_extra={"ui": {"important": True}}
+    )
+
 
 class ProImage(ProImageParameters, NanoBanana):
     app_id = "gemini-3-pro-image"
@@ -55,7 +58,7 @@ class FlashLiteImage(FlashLiteImageParameters, NanoBanana):
 class OmniFlash(GeminiModel):
     app_id = "gemini-omni-1.2-flash"
     output_type = "video"
-    background = True
+    background: ClassVar[bool] = True
 
     aspect_ratio: Literal["16:9", "9:16"] | None = Field(
         default=None, json_schema_extra={"ui": {"important": True}}
@@ -189,7 +192,13 @@ class GoogleInteractionsProvider(Provider):
         output.update(
             {
                 key: fields[key]
-                for key in ("aspect_ratio", "image_size", "resolution", "duration")
+                for key in (
+                    "aspect_ratio",
+                    "image_size",
+                    "resolution",
+                    "duration",
+                    "background",
+                )
                 if key in fields
             }
         )
@@ -210,7 +219,7 @@ class GoogleInteractionsProvider(Provider):
                 ]
         if config:
             body["generation_config"] = config
-        if parameters.background:
+        if isinstance(parameters, OmniFlash) and parameters.background:
             body.update(background=True, store=True)
         return body
 

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>インストール | gevanni ドキュメント</title>
+  <meta name="description" content="PyPI と GitHub Release の wheel から、gevanni と gevanni-cli を pip と uv で入れる方法。">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="guide">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="masthead">
+    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
+      gevanni
+    </a>
+    <nav aria-label="サイトの案内">
+      <a href="index.html">ドキュメント</a>
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="guide-layout">
+    <aside class="toc" aria-label="ドキュメントの目次">
+      <details open>
+        <summary>目次</summary>
+        <p class="toc-group">はじめに</p>
+        <ul>
+          <li><a href="index.html">gevanni とは</a></li>
+          <li><a href="install.html" aria-current="page">インストール</a></li>
+          <li><a href="first-generation.html">最初の生成</a></li>
+        </ul>
+        <p class="toc-group">job と結果</p>
+        <ul>
+          <li><a href="jobs.html">job の書き方</a></li>
+          <li><a href="results.html">結果の受け取り</a></li>
+          <li><a href="recovery.html">中断からの回収</a></li>
+        </ul>
+        <p class="toc-group">provider</p>
+        <ul>
+          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="gemini.html">Gemini API</a></li>
+          <li><a href="vertex-ai.html">Agent Platform</a></li>
+          <li><a href="openai.html">OpenAI</a></li>
+          <li><a href="fal.html">fal.ai</a></li>
+          <li><a href="topaz.html">Topaz</a></li>
+          <li><a href="litellm.html">LiteLLM</a></li>
+        </ul>
+        <p class="toc-group">組み込みと運用</p>
+        <ul>
+          <li><a href="python.html">Python から使う</a></li>
+          <li><a href="rest-api.html">REST の API と SSE</a></li>
+          <li><a href="remote.html">別の machine から使う</a></li>
+          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+        </ul>
+        <p class="toc-group">参照</p>
+        <ul>
+          <li><a href="reference.html">command と環境変数</a></li>
+        </ul>
+      </details>
+    </aside>
+
+    <main id="main" class="doc">
+      <h1>インストール</h1>
+      <p class="lede">gevanni と gevanni-cli は、Python 3.12 以上で動きます。生成を行う server と、server を呼ぶ CLI <code>gev</code> を、同じ machine の同じ Python の環境に入れるのが一番簡単です。</p>
+
+      <h2 id="choose">何を入れるか<a class="anchor" href="#choose" aria-label="この節へのリンク">#</a></h2>
+      <p>やりたいことに合わせて、入れる package と extra を選びます。迷ったら、表の一行目の二つを入れてください。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">やりたいこと</th><th scope="col">入れる物</th></tr></thead>
+          <tbody>
+            <tr><td>自分の machine で server を動かし、<code>gev</code> で生成して手元に保存する</td><td><code>gevanni[server]</code> と <code>gevanni-cli</code></td></tr>
+            <tr><td>上に加えて、画像の生成物に生成の記録を埋め込む、Topaz で動画を加工する、画像の helper を使う</td><td><code>gevanni[server,media]</code> と <code>gevanni-cli</code></td></tr>
+            <tr><td>別の machine で動く標準 server を使う</td><td><code>gevanni-cli</code> だけ</td></tr>
+            <tr><td>Python の program から provider を直接呼ぶ</td><td><code>gevanni</code></td></tr>
+            <tr><td>Python の program に、job の検証と実行の部品 (<code>gevanni.server.JobService</code>) を組み込む</td><td><code>gevanni</code></td></tr>
+            <tr><td>Python の program に、REST と SSE の route を組み込む</td><td><code>gevanni[server]</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <dl>
+        <dt><code>server</code> extra</dt>
+        <dd>REST と SSE の service に要る FastAPI、uvicorn、python-multipart を入れます。<code>gevanni serve</code> と、REST と SSE の route を組み立てる <code>gevanni.server.create_app</code> と <code>create_standard_app</code> には、この extra が要ります。<code>gevanni.core</code> と、<code>gevanni.server</code> の job の検証、実行、状態の取得、取り消しの部品 (<code>JobService</code> など) は、この extra を入れなくても使えます。</dd>
+        <dt><code>media</code> extra</dt>
+        <dd>OpenCV と Pillow を入れます。server が画像の生成物に生成の記録を埋め込む時、Topaz の動画の job で server が入力の動画の情報を読む時、Topaz の画像の見積もりで画像の大きさを読む時、<code>gevanni.helper</code> の画像の操作と画像への記録の埋め込みで使います。</dd>
+      </dl>
+      <p><code>media</code> extra が無い server も、生成と保存を行います。この時、server は画像の生成物に生成の記録を埋め込まず、provider から受け取った bytes をそのまま cache に置きます。<code>gev</code> は、task ごとに <code>Task 1: Skipped image metadata: install gevanni[media]</code> のような警告を標準エラー出力に表示します。警告が出ても、task は完了のままで、終了の code も変わりません。画像に記録を埋め込む時は、server の環境に <code>media</code> extra を入れてから、server を起動し直します。</p>
+
+      <h2 id="pip">pip で入れる<a class="anchor" href="#pip" aria-label="この節へのリンク">#</a></h2>
+      <p>仮想環境を作り、その中に二つの package を入れます。仮想環境を使うと、ほかの program の依存と混ざりません。</p>
+      <pre><code>python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install 'gevanni[server]' gevanni-cli</code></pre>
+      <p>Windows の PowerShell では、二行目の代わりに <code>.venv\Scripts\Activate.ps1</code> を実行します。<code>media</code> extra も入れる時は、<code>'gevanni[server]'</code> を <code>'gevanni[server,media]'</code> に置き換えます。</p>
+
+      <h2 id="uv">uv で入れる<a class="anchor" href="#uv" aria-label="この節へのリンク">#</a></h2>
+      <p><a href="https://docs.astral.sh/uv/">uv</a> を使う時は、二つの入れ方があります。</p>
+      <h3 id="uv-tool">command として入れる</h3>
+      <p><code>uv tool install</code> で入れると、<code>gev</code> と <code>gevanni</code> の command を、どの directory からでも使えます。<code>uv tool update-shell</code> を実行した後は、新しい端末を開いてください。</p>
+      <pre><code>uv tool install 'gevanni[server]'
+uv tool install gevanni-cli
+uv tool update-shell</code></pre>
+      <p>後から <code>media</code> extra を足す時は、<code>uv tool install --reinstall 'gevanni[server,media]'</code> で入れ直します。</p>
+      <h3 id="uv-project">project の依存として入れる</h3>
+      <p>uv の project の中で使う時は、依存に足して <code>uv run</code> で起動します。</p>
+      <pre><code>uv add 'gevanni[server]' gevanni-cli
+uv run gevanni serve</code></pre>
+      <p>別の端末からは、同じ project の directory で <code>uv run gev providers</code> のように <code>uv run</code> を前に付けて呼びます。</p>
+
+      <h2 id="wheel">GitHub Release の wheel から入れる<a class="anchor" href="#wheel" aria-label="この節へのリンク">#</a></h2>
+      <p><a href="https://github.com/sync-dev-org/gevanni/releases">GitHub Release</a> には、version ごとに二つの wheel を置いています。使う version の <code>gevanni-X.Y.Z-py3-none-any.whl</code> と <code>gevanni_cli-X.Y.Z-py3-none-any.whl</code> を取得し、二つの file がある directory で次のどちらかを実行します。<code>X.Y.Z</code> は、取得した version に置き換えます。</p>
+      <pre><code>python -m pip install './gevanni-X.Y.Z-py3-none-any.whl[server]' './gevanni_cli-X.Y.Z-py3-none-any.whl'</code></pre>
+      <pre><code>uv tool install './gevanni-X.Y.Z-py3-none-any.whl[server]'
+uv tool install './gevanni_cli-X.Y.Z-py3-none-any.whl'
+uv tool update-shell</code></pre>
+      <p>wheel から入れる時も、依存の package を取得するために network への接続が要ります。</p>
+
+      <h2 id="check">入ったことを確かめる<a class="anchor" href="#check" aria-label="この節へのリンク">#</a></h2>
+      <pre><code>gev --version
+gevanni --version</code></pre>
+      <p>二つの command は、入っている version を表示します。<code>gevanni serve</code> が server の依存の不足を示して止まる時は、<code>server</code> extra を付けて入れ直してください。</p>
+
+      <h2 id="upgrade">更新する<a class="anchor" href="#upgrade" aria-label="この節へのリンク">#</a></h2>
+      <p>pip で入れた時は、同じ command に <code>--upgrade</code> を付けます。</p>
+      <pre><code>python -m pip install --upgrade 'gevanni[server]' gevanni-cli</code></pre>
+      <p><code>uv tool install</code> で入れた時は、<code>uv tool upgrade</code> を使います。</p>
+      <pre><code>uv tool upgrade gevanni
+uv tool upgrade gevanni-cli</code></pre>
+      <div class="callout">
+        <p>Claude Code の Skill を使っている時は、<code>gevanni-cli</code> を更新した後に <code>gev skill install</code> をもう一度実行してください。Skill の内容が、入っている <code>gev</code> の version に揃います。詳しくは <a href="claude-code.html">Claude Code の Skill</a> にあります。</p>
+      </div>
+
+      <nav class="pager" aria-label="前後のページ">
+        <a class="prev" href="index.html"><span>前のページ</span>gevanni とは</a>
+        <a class="next" href="first-generation.html"><span>次のページ</span>最初の生成</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.56.0 の挙動を説明しています。</p>
+    <nav aria-label="関連する場所">
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
+      <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>
+    </nav>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

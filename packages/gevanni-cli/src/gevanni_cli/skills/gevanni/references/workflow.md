@@ -41,8 +41,20 @@ gev PROVIDER schema MODEL
 ```
 
 Use the model's app ID for `MODEL`. The schema shows its input and parameter
-fields. Image generation and editing can use different app IDs. Select an
-editing model when supplying source images.
+fields. Image generation and editing can use different app IDs. Use the
+provider's editing app ID when it has one and you are supplying source images.
+
+For Nano Banana 3, choose the app ID for your provider and task.
+
+| Provider | Generate from a prompt | Edit a source image |
+| --- | --- | --- |
+| `gemini` or `vertex-ai` | `gemini-nano-banana-3` | `gemini-nano-banana-3` with `images` |
+| `fal` | `google/nano-banana-3` | `google/nano-banana-3/edit` with `image_urls` |
+
+Use the provider's schema to check output options. Gemini and Vertex AI use
+`image_size` for 8K and `background: "transparent"` for a PNG with an alpha
+channel. Fal uses `resolution` for 8K and `output_format: "png"` with
+`background: "transparent"`.
 
 ## Validate, submit, and retrieve
 

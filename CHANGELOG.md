@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.56.0
+
+### Features
+
+- `gemini-nano-banana-3` in `gev gemini` and `gev vertex-ai` accepts
+  `background` (`auto`, `transparent` or `opaque`). A job with
+  `background: "transparent"` returns a PNG with an alpha channel.
+- The documentation site and the guide are published at
+  https://sync-dev-org.github.io/gevanni/ and
+  https://sync-dev-org.github.io/gevanni/guide/. The READMEs are shorter and
+  point to the guide.
+
+### Fixes
+
+- `gemini-nano-banana-3` rejects jobs that the provider does not accept before
+  sending them: more than 14 reference images in `gev gemini`, more than 10
+  videos in `gev vertex-ai`, and the `jailbreak` safety setting in
+  `gev vertex-ai`.
+- fal's `google/nano-banana-3` and `google/nano-banana-3/edit` require
+  `output_format: "png"` with `background: "transparent"`, and the edit model
+  requires an image in `image_urls` when `mask_url` is set.
+- The bundled Claude Code skill describes Nano Banana 3 for each provider.
+  Run `gev skill install` after upgrading `gevanni-cli`.
+
 ## 0.55.0
 
 ### Features

@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import FileURLFields
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import FalModel, require_png_for_transparency
 
 NanoBananaAspectRatio = Literal[
     "21:9", "16:9", "3:2", "4:3", "5:4", "1:1", "4:5", "3:4", "2:3", "9:16"
@@ -747,6 +747,9 @@ class NanoBanana21EditConfig(NanoBanana21Common):
 class NanoBanana3Common(NanoBanana21Common):
     """Shared parameters for Nano Banana 3 text and edit endpoints."""
 
+    seed: int | None = Field(
+        default_factory=lambda: None, description="The seed for the random number generator."
+    )
     resolution: Literal["1K", "2K", "4K", "8K"] = Field(
         default="1K",
         description="The resolution of the image to generate.",
@@ -764,6 +767,11 @@ class NanoBanana3Common(NanoBanana21Common):
         description="Enable Google Image Search for the image generation task.",
     )
 
+    @model_validator(mode="after")
+    def validate_transparent_output(self) -> Self:
+        require_png_for_transparency(self)
+        return self
+
 
 class NanoBanana3Config(NanoBanana3Common):
     app_id: ClassVar[str] = "google/nano-banana-3"
@@ -771,11 +779,25 @@ class NanoBanana3Config(NanoBanana3Common):
 
 class NanoBanana3EditConfig(NanoBanana3Common, NanoBanana21EditConfig):
     app_id: ClassVar[str] = "google/nano-banana-3/edit"
+    video_url: str | None = Field(
+        default_factory=lambda: None,
+        description=NanoBanana21EditConfig.model_fields["video_url"].description,
+    )
+    pdf_url: str | None = Field(
+        default_factory=lambda: None,
+        description=NanoBanana21EditConfig.model_fields["pdf_url"].description,
+    )
     mask_url: str | None = Field(
-        default=None,
+        default_factory=lambda: None,
         description=(
             "Optional binary PNG mask with the same size as the first image in "
             "`image_urls`. White pixels mark the area to edit and black pixels the "
             "area to keep."
         ),
     )
+
+    @model_validator(mode="after")
+    def validate_mask_image(self) -> Self:
+        if self.mask_url is not None and not self.image_urls:
+            raise FieldRuleError.requires("mask_url", "image_urls")
+        return self

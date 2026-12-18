@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>REST の API と SSE | gevanni ドキュメント</title>
+  <meta name="description" content="標準 server の REST の route、job の送信と状態の取得、SSE、回収、再起動と期限、Origin の照合。">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="guide">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="masthead">
+    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
+      gevanni
+    </a>
+    <nav aria-label="サイトの案内">
+      <a href="index.html">ドキュメント</a>
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="guide-layout">
+    <aside class="toc" aria-label="ドキュメントの目次">
+      <details open>
+        <summary>目次</summary>
+        <p class="toc-group">はじめに</p>
+        <ul>
+          <li><a href="index.html">gevanni とは</a></li>
+          <li><a href="install.html">インストール</a></li>
+          <li><a href="first-generation.html">最初の生成</a></li>
+        </ul>
+        <p class="toc-group">job と結果</p>
+        <ul>
+          <li><a href="jobs.html">job の書き方</a></li>
+          <li><a href="results.html">結果の受け取り</a></li>
+          <li><a href="recovery.html">中断からの回収</a></li>
+        </ul>
+        <p class="toc-group">provider</p>
+        <ul>
+          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="gemini.html">Gemini API</a></li>
+          <li><a href="vertex-ai.html">Agent Platform</a></li>
+          <li><a href="openai.html">OpenAI</a></li>
+          <li><a href="fal.html">fal.ai</a></li>
+          <li><a href="topaz.html">Topaz</a></li>
+          <li><a href="litellm.html">LiteLLM</a></li>
+        </ul>
+        <p class="toc-group">組み込みと運用</p>
+        <ul>
+          <li><a href="python.html">Python から使う</a></li>
+          <li><a href="rest-api.html" aria-current="page">REST の API と SSE</a></li>
+          <li><a href="remote.html">別の machine から使う</a></li>
+          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+        </ul>
+        <p class="toc-group">参照</p>
+        <ul>
+          <li><a href="reference.html">command と環境変数</a></li>
+        </ul>
+      </details>
+    </aside>
+
+    <main id="main" class="doc">
+      <h1>REST の API と SSE</h1>
+      <p class="lede">標準 server は、job を HTTP の REST (JSON) の API で受け付け、状態の変化を SSE (Server-Sent Events) で流します。<code>gev</code> と <code>gevanni_cli.Client</code> もこの API を使います。curl や別の言語の program からも、同じ API で生成を依頼できます。</p>
+
+      <h2 id="start">server と API の説明<a class="anchor" href="#start" aria-label="この節へのリンク">#</a></h2>
+      <pre><code>gevanni serve --root ./workspace</code></pre>
+      <p>server は既定で <code>http://127.0.0.1:8716</code> で待ち受けます。browser で <code>http://127.0.0.1:8716/docs</code> を開くと、各 route の OpenAPI の説明を読めます。標準 server は認証や token を求めず、<code>Authorization</code> の header を読みません。</p>
+
+      <h2 id="routes">route の一覧<a class="anchor" href="#routes" aria-label="この節へのリンク">#</a></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">操作</th><th scope="col">HTTP</th><th scope="col">応答</th></tr></thead>
+          <tbody>
+            <tr><td>provider の一覧</td><td><code>GET /api/providers</code></td><td>provider の名前と、認証情報が揃っているかの真偽値</td></tr>
+            <tr><td>model の一覧</td><td><code>GET /api/providers/{provider}/models</code></td><td>model の ID の一覧</td></tr>
+            <tr><td>欄の JSON Schema</td><td><code>GET /api/providers/{provider}/schema?model=&lt;app_id&gt;</code></td><td>JSON Schema</td></tr>
+            <tr><td>job の検証</td><td><code>POST /api/providers/{provider}/jobs/validate</code></td><td>検証の結果と model の ID</td></tr>
+            <tr><td>job の送信</td><td><code>POST /api/providers/{provider}/jobs</code></td><td>HTTP 202 と、<code>id</code>、<code>status_url</code></td></tr>
+            <tr><td>job の状態</td><td><code>GET /api/jobs/{id}</code></td><td>job と、番号の順の task の状態</td></tr>
+            <tr><td>状態の購読</td><td><code>GET /api/jobs/{id}/events</code></td><td>job の状態と同じ JSON を SSE で流す</td></tr>
+            <tr><td>job の取り消し</td><td><code>POST /api/jobs/{id}/cancel</code></td><td>job の状態と、task ごとの取り消しの結果</td></tr>
+            <tr><td>受け付けられた生成の回収</td><td><code>POST /api/providers/{provider}/recover</code></td><td>provider の結果と、順番の付いた生成物の URL</td></tr>
+            <tr><td>参照の値による取り消し</td><td><code>POST /api/providers/{provider}/cancel</code></td><td>provider の結果</td></tr>
+            <tr><td>job の記録の削除</td><td><code>DELETE /api/jobs/{id}</code></td><td>標準 server では <code>{"deleted": false}</code></td></tr>
+            <tr><td>生成物の取得</td><td><code>GET /api/artifacts/{id}</code></td><td>cache の bytes と MIME</td></tr>
+            <tr><td>task と順番で生成物を取得</td><td><code>GET /api/jobs/{id}/tasks/{task}/artifacts/{number}</code></td><td>同じ生成物 (server が job を知っている間)</td></tr>
+            <tr><td>入力の upload</td><td><code>POST /api/uploads</code></td><td>HTTP 201 と、<code>input</code>、<code>size_bytes</code></td></tr>
+            <tr><td>fal.ai への upload</td><td><code>POST /api/providers/fal/uploads</code></td><td>HTTP 201 と、<code>url</code></td></tr>
+            <tr><td>Topaz の見積もり</td><td><code>POST /api/providers/topaz/jobs/estimate</code></td><td>provider の JSON</td></tr>
+            <tr><td>Topaz の credits</td><td><code>GET /api/providers/topaz/credits</code></td><td>provider の JSON</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>model の一覧、欄の JSON Schema、job の検証は、provider の認証情報が無くても使えます。</p>
+
+      <h2 id="submit">job を送る<a class="anchor" href="#submit" aria-label="この節へのリンク">#</a></h2>
+      <pre><code>curl -fsS http://127.0.0.1:8716/api/providers/gemini/jobs \
+  -H 'Content-Type: application/json' \
+  -d '{"app_id":"gemini-nano-banana-2.1","parameters":{"prompt":"A paper boat on a quiet canal"}}'</code></pre>
+      <p>server は job を受け付けると、task の完了を待たずに HTTP 202 を返します。応答は job の ID の <code>id</code> と、状態の取得先の <code>status_url</code> を持ち、<code>Location</code> の header にも同じ取得先を入れます。同じ内容の job を送るたびに、新しい job が作られます。</p>
+
+      <h3 id="uploads">入力の file を渡す</h3>
+      <p>job の入力の file は、検証や実行をする server へ先に upload し、応答の <code>input</code> の object を、そのまま model の入力の欄に入れます。<code>matrix_axes</code> で差し替える値と、Topaz の見積もりの job も同じです。localhost でも、標準 server は job の中の手元の path を HTTP 422 で拒みます。URL を受け付ける model は、URL をそのまま受け付けます。</p>
+      <pre><code>server=http://127.0.0.1:8716
+curl -fsS "$server/api/uploads" -F 'file=@reference.png' |
+  jq '{app_id:"gemini-nano-banana-2.1", parameters:{prompt:"A bird", images:[.input]}}' > job.json
+curl -fsS "$server/api/providers/gemini/jobs/validate" \
+  -H 'Content-Type: application/json' --data-binary @job.json</code></pre>
+      <p>返る <code>input</code> は、一時の <code>cache_id</code> と、原本を表す <code>digest</code>、<code>filename</code>、<code>mime_type</code> を持ちます。新しい job に使える <code>cache_id</code> は、upload から 24 時間です。job の状態と生成の記録には、原本を表す値だけが残ります。</p>
+
+      <h2 id="status">状態を取得する<a class="anchor" href="#status" aria-label="この節へのリンク">#</a></h2>
+      <p><code>GET /api/jobs/{id}</code> は、次の欄を持つ JSON を返します。</p>
+      <dl>
+        <dt><code>id</code>、<code>provider</code>、<code>status</code>、<code>status_url</code></dt><dd>job の ID、provider、job 全体の状態、状態の取得先です。</dd>
+        <dt><code>accepted_at</code></dt><dd>server が job を受け付けた時刻です。</dd>
+        <dt><code>job</code></dt><dd>server が確定した job の内容です。</dd>
+        <dt><code>tasks</code></dt><dd>番号の順の task の一覧です。各 task は、<code>number</code>、<code>label</code>、<code>parameters</code>、<code>seed</code>、<code>status</code>、試行ごとの事実 (<code>attempts</code>)、<code>request_id</code>、<code>reference</code>、<code>provider_result</code>、<code>artifacts</code>、<code>error</code>、<code>cancellation</code> などを持ちます。</dd>
+      </dl>
+      <p>試行ごとの事実は、試行の開始、provider の受理、送信の完了、結果の確定のそれぞれが起きたかを示します。provider が後の操作に要る値を返した時は、受理の時点から <code>reference</code> に現れます。一回の取得で、各試行の事実を取り直せます。</p>
+
+      <h2 id="sse">SSE で状態の変化を受け取る<a class="anchor" href="#sse" aria-label="この節へのリンク">#</a></h2>
+      <pre><code>curl -N http://127.0.0.1:8716/api/jobs/JOB_ID/events</code></pre>
+      <ul>
+        <li>server は、job の状態が変わるたびに、<code>GET /api/jobs/{id}</code> と同じ JSON を <code>data:</code> の event で流します (media type は <code>text/event-stream</code>)。</li>
+        <li>job が終わると、server は stream を閉じます。</li>
+        <li>SSE は event の ID と、再接続した時の再送を持ちません。接続が切れた時は、<code>GET /api/jobs/{id}</code> で今の状態を取り直してから、購読し直してください。</li>
+      </ul>
+
+      <h2 id="recover">回収と参照の値による取り消し<a class="anchor" href="#recover" aria-label="この節へのリンク">#</a></h2>
+      <p>provider が受け付けた生成は、型付きの参照の値で回収できます。server は provider の状態を問い合わせ、完了していれば生成物を取得して cache に置きます。新しい生成は送りません。</p>
+      <pre><code>curl http://127.0.0.1:8716/api/providers/fal/recover \
+  -H 'Content-Type: application/json' \
+  -d '{"reference":{"request_id":"REQUEST_ID","model":"alibaba/qwen-image-3/edit"}}'</code></pre>
+      <p>応答の <code>result</code> は provider の結果の情報 (状態、metadata、参照の値など) を持ち、<code>artifacts</code> は順番の付いた生成物の URL を持ちます。参照の値で取り消す時は、同じ <code>reference</code> の object を provider の <code>/cancel</code> の route へ送ります。</p>
+      <p>job の取り消し (<code>POST /api/jobs/{id}/cancel</code>) では、server は送る前の task を送らずに終え、受け付けられた生成には provider が対応していれば取り消しを頼み、完了した生成物を cache の期限まで残します。</p>
+
+      <h2 id="restart">再起動と期限<a class="anchor" href="#restart" aria-label="この節へのリンク">#</a></h2>
+      <ul>
+        <li>job の ID は、その server の process の中でだけ有効です。処理中の job は再起動で失われます。server が知らない job の ID には HTTP 404 を返し、結果を取り戻せる条件を案内します。</li>
+        <li>生成物の URL は、file を書き終えてから 24 時間、再起動を挟んでも同じ URL で取得できます。</li>
+        <li>再起動の後は、既知の URL で取得するか、型付きの参照の値で回収します。</li>
+      </ul>
+
+      <h2 id="origin">browser からの要求<a class="anchor" href="#origin" aria-label="この節へのリンク">#</a></h2>
+      <p>GET、HEAD、OPTIONS のほかの method で、<code>Origin</code> の header が宛先の origin (scheme、host、port) と違う要求を、server は処理の前に HTTP 403 で拒みます。<code>Origin: null</code> も拒みます。<code>Origin</code> の無い要求と、同じ origin の要求は受け付けます。</p>
+      <ul>
+        <li>宛先の origin は、uvicorn が信用した proxy の header を処理した後の scheme と <code>Host</code> の header から組みます。server は <code>X-Forwarded-Host</code> を独自に読みません。</li>
+        <li>同じ規則を、localhost と tailnet の両方に当てます。</li>
+        <li><code>Origin</code> の無い要求を受け付けるのは、手元の CLI と script が同じ手順で使えるようにするためです。これは、別の守りが無い限り <code>Origin</code> も <code>Referer</code> も無い要求を受け付けないという <a href="https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#using-standard-headers-to-verify-origin">OWASP の推奨</a>より緩い扱いです。header を取り除いた要求は拒みません。</li>
+        <li>browser の form、fetch、no-referrer、sandbox の iframe を試した範囲では、browser は実際の origin か <code>null</code> を送りました。古い browser、拡張機能、header を取り除く中継は確かめていません。</li>
+      </ul>
+
+      <h2 id="embed">Python に組み込む<a class="anchor" href="#embed" aria-label="この節へのリンク">#</a></h2>
+      <p>同じ route を自分の Python の program に組み込む時は、<code>gevanni.server.create_app(job_service=..., operations=..., authenticate=..., authorize=...)</code> を使います。認証と認可の実装を渡すと、route は対象の操作の前にそれを適用します。標準の構成は <code>gevanni.server.create_standard_app(Path("workspace"))</code> で組み立てられます。詳しくは <a href="python.html#server">Python から使う</a>にあります。</p>
+
+      <nav class="pager" aria-label="前後のページ">
+        <a class="prev" href="python.html"><span>前のページ</span>Python から使う</a>
+        <a class="next" href="remote.html"><span>次のページ</span>別の machine から使う</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.56.0 の挙動を説明しています。</p>
+    <nav aria-label="関連する場所">
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
+      <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>
+    </nav>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

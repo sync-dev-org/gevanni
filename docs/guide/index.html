@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>gevanni とは | gevanni ドキュメント</title>
+  <meta name="description" content="gevanni の三つの部分、job と task と artifact、gev の接続先の標準 server と、このドキュメントの読み方。">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="guide">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="masthead">
+    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
+      gevanni
+    </a>
+    <nav aria-label="サイトの案内">
+      <a href="index.html" aria-current="page">ドキュメント</a>
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="guide-layout">
+    <aside class="toc" aria-label="ドキュメントの目次">
+      <details open>
+        <summary>目次</summary>
+        <p class="toc-group">はじめに</p>
+        <ul>
+          <li><a href="index.html" aria-current="page">gevanni とは</a></li>
+          <li><a href="install.html">インストール</a></li>
+          <li><a href="first-generation.html">最初の生成</a></li>
+        </ul>
+        <p class="toc-group">job と結果</p>
+        <ul>
+          <li><a href="jobs.html">job の書き方</a></li>
+          <li><a href="results.html">結果の受け取り</a></li>
+          <li><a href="recovery.html">中断からの回収</a></li>
+        </ul>
+        <p class="toc-group">provider</p>
+        <ul>
+          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="gemini.html">Gemini API</a></li>
+          <li><a href="vertex-ai.html">Agent Platform</a></li>
+          <li><a href="openai.html">OpenAI</a></li>
+          <li><a href="fal.html">fal.ai</a></li>
+          <li><a href="topaz.html">Topaz</a></li>
+          <li><a href="litellm.html">LiteLLM</a></li>
+        </ul>
+        <p class="toc-group">組み込みと運用</p>
+        <ul>
+          <li><a href="python.html">Python から使う</a></li>
+          <li><a href="rest-api.html">REST の API と SSE</a></li>
+          <li><a href="remote.html">別の machine から使う</a></li>
+          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+        </ul>
+        <p class="toc-group">参照</p>
+        <ul>
+          <li><a href="reference.html">command と環境変数</a></li>
+        </ul>
+      </details>
+    </aside>
+
+    <main id="main" class="doc">
+      <h1>gevanni とは</h1>
+      <p class="lede">gevanni は、画像、動画、音声、音楽などを作る生成 API を、同じ形の JSON の job で呼び出すための Python の package と CLI です。このドキュメントは、インストールから、job の書き方、結果の受け取り、provider ごとの使い方までを順に説明します。</p>
+
+      <h2 id="parts">三つの部分<a class="anchor" href="#parts" aria-label="この節へのリンク">#</a></h2>
+      <p>gevanni は、provider を呼ぶ library、job を実行する server、server を呼ぶ CLI に分かれています。使う形に合わせて、必要な package だけを入れます。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">部分</th><th scope="col">入れる package</th><th scope="col">役割</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>gevanni.core</code></th><td><code>gevanni</code></td><td>provider の API を呼ぶ Python の library です。一回の生成について、検証、送信、状態の取得、取り消し、生成物の stream、再試行、認証情報と接続先を扱います。</td></tr>
+            <tr><th scope="row"><code>gevanni.server</code></th><td><code>gevanni</code>。REST と SSE の route と <code>gevanni serve</code> は <code>gevanni[server]</code></td><td>job を task に展開して実行する部品と、REST と SSE の route です。標準 server の起動 command <code>gevanni serve</code> もここにあります。</td></tr>
+            <tr><th scope="row"><code>gevanni.helper</code></th><td><code>gevanni</code>。画像を扱う操作は <code>gevanni[media]</code></td><td>contact sheet、thumbnail、比較の画像、生成の記録の JSON の file、画像への記録の埋め込みを作ります。</td></tr>
+            <tr><th scope="row"><code>gev</code></th><td><code>gevanni-cli</code></td><td>REST の API を呼ぶ CLI と、Python の client library です。Claude Code の Skill も同梱しています。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><code>gevanni-cli</code> は <code>gevanni</code> の package に依存しません。<code>gev</code> の実行時の依存は HTTP の client (httpx) だけで、provider の API を呼ぶのは常に server の側です。provider の API キーは server の process の環境変数に置き、<code>gev</code> を動かす側には置きません。</p>
+
+      <h2 id="terms">job、task、artifact<a class="anchor" href="#terms" aria-label="この節へのリンク">#</a></h2>
+      <p>このドキュメントでは、次の言葉を同じ意味で使います。</p>
+      <dl>
+        <dt>job</dt>
+        <dd>生成の依頼を書いた JSON の全体です。model を表す <code>app_id</code>、model の欄を書く <code>parameters</code>、繰り返しの回数 <code>iterations</code>、値の組み合わせ <code>matrix_axes</code> を持ちます。job を送るたびに、server は新しい job の ID を発行します。</dd>
+        <dt>task</dt>
+        <dd>job の繰り返しと組み合わせを展開した、一回の生成です。task は 1 から始まる番号、確定した parameter と seed、表示用の label を持ちます。</dd>
+        <dt>artifact</dt>
+        <dd>一回の生成の出力 (生成物) です。画像の枚数の欄を 2 以上にした時のように、一つの task が複数の artifact を返すこともあります。artifact は task の中の順番と MIME を持ちます。</dd>
+        <dt>provider</dt>
+        <dd>生成の API の提供元です。<code>gev</code> は provider の API ごとに subcommand を持ちます (<code>gev gemini</code>、<code>gev fal</code> など)。</dd>
+      </dl>
+
+      <h2 id="servers">gev の接続先<a class="anchor" href="#servers" aria-label="この節へのリンク">#</a></h2>
+      <p><code>gev</code> は、標準 server の REST の API を呼びます。標準 server は、<code>gevanni[server]</code> を入れた machine で <code>gevanni serve</code> を実行して起動します。<code>gev</code> は、接続先の URL を option <code>--server</code> か環境変数 <code>GEVANNI_SERVER_URL</code> から受け取ります。</p>
+      <ul>
+        <li>標準 server は、job と task の状態を process の中だけに持ちます。process を止めると、その job の ID は使えなくなります。</li>
+        <li>標準 server は、生成物を server の host の disk の cache に置き、書き終えてから 24 時間、URL で渡します。</li>
+        <li>標準 server は、既定で <code>127.0.0.1</code> の port <code>8716</code> で待ち受け、同じ host の利用者に、認証や token を求めずに使わせます。別の machine から使う方法は <a href="remote.html">別の machine から使う</a> にあります。</li>
+      </ul>
+
+      <h2 id="map">このドキュメントの読み方<a class="anchor" href="#map" aria-label="この節へのリンク">#</a></h2>
+      <p>初めて使う時は、上から順に読んでください。</p>
+      <ul class="cards">
+        <li><a href="install.html">インストール</a><span>PyPI か GitHub Release の wheel から、gevanni と gevanni-cli を入れます。</span></li>
+        <li><a href="first-generation.html">最初の生成</a><span>server を起動し、一枚の画像を作って手元に保存します。</span></li>
+        <li><a href="jobs.html">job の書き方</a><span>繰り返し、値の組み合わせ、手元の入力 file を job に書きます。</span></li>
+        <li><a href="results.html">結果の受け取り</a><span><code>run</code>、<code>fetch</code>、<code>export</code> などで、状態と生成物を受け取ります。</span></li>
+        <li><a href="recovery.html">中断からの回収</a><span>待機が止まった後や server の再起動の後に、<code>retry</code> で結果を取り戻します。</span></li>
+        <li><a href="providers.html">provider の選び方</a><span>六つの subcommand の違いと、provider ごとのページへの案内です。</span></li>
+        <li><a href="python.html">Python から使う</a><span><code>gevanni.core</code>、<code>gevanni.helper</code>、<code>gevanni_cli.Client</code> を program から呼びます。</span></li>
+        <li><a href="rest-api.html">REST の API と SSE</a><span>標準 server の route と、状態の流れ方です。</span></li>
+        <li><a href="remote.html">別の machine から使う</a><span>Tailscale Serve で、tailnet の別の端末から server を使います。</span></li>
+        <li><a href="claude-code.html">Claude Code の Skill</a><span>Claude Code に gevanni の使い方を教える Skill を入れます。</span></li>
+        <li><a href="reference.html">command と環境変数</a><span><code>gev</code> と <code>gevanni serve</code> の全ての操作と、環境変数の一覧です。</span></li>
+      </ul>
+
+      <nav class="pager" aria-label="前後のページ">
+        <a class="next" href="install.html"><span>次のページ</span>インストール</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.56.0 の挙動を説明しています。</p>
+    <nav aria-label="関連する場所">
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
+      <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>
+    </nav>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

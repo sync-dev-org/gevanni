@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gemini API | gevanni ドキュメント</title>
+  <meta name="description" content="gev gemini で Gemini API の画像、動画、音声、音楽の model を使う方法。API キー、model の一覧、欄と job の例。">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="guide">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="masthead">
+    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
+      gevanni
+    </a>
+    <nav aria-label="サイトの案内">
+      <a href="index.html">ドキュメント</a>
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="guide-layout">
+    <aside class="toc" aria-label="ドキュメントの目次">
+      <details open>
+        <summary>目次</summary>
+        <p class="toc-group">はじめに</p>
+        <ul>
+          <li><a href="index.html">gevanni とは</a></li>
+          <li><a href="install.html">インストール</a></li>
+          <li><a href="first-generation.html">最初の生成</a></li>
+        </ul>
+        <p class="toc-group">job と結果</p>
+        <ul>
+          <li><a href="jobs.html">job の書き方</a></li>
+          <li><a href="results.html">結果の受け取り</a></li>
+          <li><a href="recovery.html">中断からの回収</a></li>
+        </ul>
+        <p class="toc-group">provider</p>
+        <ul>
+          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="gemini.html" aria-current="page">Gemini API</a></li>
+          <li><a href="vertex-ai.html">Agent Platform</a></li>
+          <li><a href="openai.html">OpenAI</a></li>
+          <li><a href="fal.html">fal.ai</a></li>
+          <li><a href="topaz.html">Topaz</a></li>
+          <li><a href="litellm.html">LiteLLM</a></li>
+        </ul>
+        <p class="toc-group">組み込みと運用</p>
+        <ul>
+          <li><a href="python.html">Python から使う</a></li>
+          <li><a href="rest-api.html">REST の API と SSE</a></li>
+          <li><a href="remote.html">別の machine から使う</a></li>
+          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+        </ul>
+        <p class="toc-group">参照</p>
+        <ul>
+          <li><a href="reference.html">command と環境変数</a></li>
+        </ul>
+      </details>
+    </aside>
+
+    <main id="main" class="doc">
+      <h1>Gemini API (<code>gev gemini</code>)</h1>
+      <p class="lede"><code>gev gemini</code> は、Google の Gemini API を API キーで呼びます。server は全ての model を Gemini API の Interactions API で呼び、画像、音声、音楽の応答は streaming を使わずに受け取ります。</p>
+
+      <h2 id="setup">準備<a class="anchor" href="#setup" aria-label="この節へのリンク">#</a></h2>
+      <p>Gemini API の API キーを、<code>gevanni serve</code> を起動する process の環境変数 <code>GEMINI_API_KEY</code> に置きます。</p>
+      <pre><code>export GEMINI_API_KEY='&lt;your-api-key&gt;'
+gevanni serve</code></pre>
+      <p>接続先を変える時は、環境変数 <code>GOOGLE_GEMINI_BASE_URL</code> を使います。既定は <code>https://generativelanguage.googleapis.com</code> です。</p>
+
+      <h2 id="models">model<a class="anchor" href="#models" aria-label="この節へのリンク">#</a></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">model</th><th scope="col">作る物</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>gemini-nano-banana-2.1</code></th><td>画像</td></tr>
+            <tr><th scope="row"><code>gemini-nano-banana-3</code></th><td>画像</td></tr>
+            <tr><th scope="row"><code>gemini-3-pro-image</code></th><td>画像</td></tr>
+            <tr><th scope="row"><code>gemini-3.1-flash-image</code></th><td>画像</td></tr>
+            <tr><th scope="row"><code>gemini-3.1-flash-lite-image</code></th><td>画像</td></tr>
+            <tr><th scope="row"><code>gemini-2.5-flash-image</code></th><td>画像</td></tr>
+            <tr><th scope="row"><code>gemini-omni-1.2-flash</code></th><td>動画</td></tr>
+            <tr><th scope="row"><code>gemini-3.8-flash-tts</code></th><td>音声 (TTS)</td></tr>
+            <tr><th scope="row"><code>gemini-3.8-flash-lite-tts</code></th><td>音声 (TTS)</td></tr>
+            <tr><th scope="row"><code>lyria-3-pro-preview</code></th><td>音楽</td></tr>
+            <tr><th scope="row"><code>lyria-3-clip-preview</code></th><td>音楽 (短い clip)</td></tr>
+            <tr><th scope="row"><code>lyria-3.5</code></th><td>音楽</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="image">画像<a class="anchor" href="#image" aria-label="この節へのリンク">#</a></h2>
+      <p>画像の model は、<code>prompt</code> だけが必須です。参照の画像は <code>images</code> に、手元の file の path か、<code>upload-input</code> が返した <code>input</code> の object で書きます。</p>
+      <pre><code class="language-json" data-job="gemini">{
+  "app_id": "gemini-nano-banana-2.1",
+  "parameters": {
+    "prompt": "A friendly robot in a sunlit workshop",
+    "images": ["reference.png"],
+    "aspect_ratio": "16:9",
+    "image_size": "2K"
+  }
+}</code></pre>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">model</th><th scope="col"><code>aspect_ratio</code></th><th scope="col"><code>image_size</code></th><th scope="col">動画の参照 (<code>videos</code>)</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>gemini-nano-banana-2.1</code></th><td>14 種</td><td><code>1K</code>、<code>2K</code>、<code>4K</code></td><td>使える</td></tr>
+            <tr><th scope="row"><code>gemini-nano-banana-3</code></th><td>14 種</td><td><code>1K</code>、<code>2K</code>、<code>4K</code>、<code>8K</code></td><td>使える</td></tr>
+            <tr><th scope="row"><code>gemini-3-pro-image</code></th><td>14 種</td><td><code>1K</code>、<code>2K</code>、<code>4K</code></td><td>使えない</td></tr>
+            <tr><th scope="row"><code>gemini-3.1-flash-image</code></th><td>14 種</td><td><code>"512"</code>、<code>1K</code>、<code>2K</code>、<code>4K</code></td><td>使える</td></tr>
+            <tr><th scope="row"><code>gemini-3.1-flash-lite-image</code></th><td>14 種</td><td><code>1K</code></td><td>使える</td></tr>
+            <tr><th scope="row"><code>gemini-2.5-flash-image</code></th><td>10 種</td><td>使えない</td><td>使えない</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li>10 種の aspect ratio は <code>1:1</code>、<code>2:3</code>、<code>3:2</code>、<code>3:4</code>、<code>4:3</code>、<code>4:5</code>、<code>5:4</code>、<code>9:16</code>、<code>16:9</code>、<code>21:9</code> です。14 種の model は、これに <code>1:4</code>、<code>4:1</code>、<code>1:8</code>、<code>8:1</code> を加えます。</li>
+        <li><code>aspect_ratio</code> と <code>image_size</code> は省略できます。<code>image_size</code> の <code>"512"</code> は、数でなく文字列で書きます。</li>
+        <li><code>gemini-nano-banana-3</code> は、<code>gemini-nano-banana-2.1</code> の欄に加えて、<code>image_size</code> の <code>8K</code> と、透過の背景を選ぶ <code>background</code> (<code>auto</code>、<code>transparent</code>、<code>opaque</code>) を持ちます。<code>background: "transparent"</code> の job は、alpha を持つ PNG を受け取ります。server は <code>background</code> を request の <code>response_format.background</code> に入れます。</li>
+        <li><code>gemini-nano-banana-3</code> の参照の画像 (<code>images</code>) は 14 枚までです。15 枚以上の job は、API を呼ぶ前に検証で拒まれます。</li>
+        <li><code>seed</code> も省略できます。<code>gev gemini</code> は書いた seed を request の <code>generation_config.seed</code> に入れますが、model ごとの効き目は測っていません。</li>
+        <li>server は、参照の画像、動画、PDF を inline の data として送ります。画像の request は、<code>response_format</code> に <code>type: image</code> と、書いた <code>aspect_ratio</code> と <code>image_size</code> を入れます。</li>
+        <li>画像と一緒に返る補足の text は保存しません。</li>
+      </ul>
+      <p>次の job は、<code>gemini-nano-banana-3</code> で 8K の画像を一枚作ります。</p>
+      <pre><code class="language-json" data-job="gemini">{
+  "app_id": "gemini-nano-banana-3",
+  "parameters": {
+    "prompt": "A detailed map of a small harbor town, hand-drawn style",
+    "aspect_ratio": "21:9",
+    "image_size": "8K"
+  }
+}</code></pre>
+
+      <h3 id="image-settings">thinking、検索、system instruction、PDF、safety</h3>
+      <p>画像の model は、次の五つの設定を、その model が受け付ける範囲で受け付けます。model が受け付けない設定を書くと、検証で拒まれます。どの欄を持つかは <code>gev gemini schema MODEL</code> で確かめてください。</p>
+      <dl>
+        <dt><code>thinking_level</code></dt><dd>考える量です。<code>"minimal"</code>、<code>"medium"</code>、<code>"high"</code> のどれかを書きます。</dd>
+        <dt><code>tools</code></dt><dd>検索による裏付けです。<code>{"type": "google_search"}</code> を書き、<code>search_types</code> に <code>"web_search"</code> と <code>"image_search"</code> (対応する model だけ) を選べます。</dd>
+        <dt><code>system_instruction</code></dt><dd>生成全体への指示の文です。</dd>
+        <dt><code>documents</code></dt><dd>PDF の入力です。<code>images</code> と同じく、手元の file の path か <code>input</code> の object を並べます。</dd>
+        <dt><code>safety_settings</code></dt><dd>安全性の設定の一覧です。各要素に <code>type</code> (<code>hate_speech</code>、<code>dangerous_content</code>、<code>harassment</code>、<code>sexually_explicit</code>、<code>jailbreak</code>) と <code>threshold</code> (<code>block_low_and_above</code>、<code>block_medium_and_above</code>、<code>block_only_high</code>、<code>off</code>) を書きます。</dd>
+      </dl>
+      <pre><code class="language-json" data-job="gemini">{
+  "app_id": "gemini-3.1-flash-image",
+  "parameters": {
+    "prompt": "An illustrated guide to brewing green tea, in four steps",
+    "thinking_level": "high",
+    "tools": [{"type": "google_search", "search_types": ["web_search"]}],
+    "system_instruction": "Use a calm, hand-drawn style with short English labels.",
+    "safety_settings": [{"type": "dangerous_content", "threshold": "block_only_high"}]
+  }
+}</code></pre>
+
+      <h2 id="video">動画<a class="anchor" href="#video" aria-label="この節へのリンク">#</a></h2>
+      <pre><code class="language-json" data-job="gemini">{
+  "app_id": "gemini-omni-1.2-flash",
+  "parameters": {
+    "prompt": "A slow camera move through a sunlit workshop",
+    "aspect_ratio": "16:9",
+    "resolution": "720p",
+    "duration": "6s"
+  }
+}</code></pre>
+      <p><code>gemini-omni-1.2-flash</code> は、<code>images</code> と <code>videos</code> に参照の画像と動画を受け付けます。動画の生成は provider の側で時間がかかるので、server は生成を受け付けさせた後に状態を問い合わせて完了を待ち、完了した動画を取得して cache に置きます。動画の request には、<code>background: true</code> と <code>store: true</code> を付けます。provider が受理の ID を返すので、待機が途切れた時は <a href="recovery.html">retry</a> で回収できます。</p>
+
+      <h2 id="speech">音声 (TTS)<a class="anchor" href="#speech" aria-label="この節へのリンク">#</a></h2>
+      <p>一人の話し手で読み上げる時は、<code>prompt</code> に読み上げる text を書きます。<code>voice</code> と <code>style</code> は省略できます。</p>
+      <pre><code class="language-json" data-job="gemini">{
+  "app_id": "gemini-3.8-flash-tts",
+  "parameters": {
+    "prompt": "Hello. The weather is lovely today.",
+    "voice": "Kore",
+    "style": "cheerful and friendly"
+  }
+}</code></pre>
+      <p>二人の会話にする時は、<code>prompt</code> の代わりに <code>speakers</code> と <code>turns</code> を書きます。</p>
+      <pre><code class="language-json" data-job="gemini">{
+  "app_id": "gemini-3.8-flash-tts",
+  "parameters": {
+    "speakers": [
+      {"name": "Joe", "voice": "Puck"},
+      {"name": "Jane", "voice": "Kore"}
+    ],
+    "turns": [
+      {"speaker": "Joe", "text": "How was your weekend?"},
+      {"speaker": "Jane", "text": "It was great, thanks.", "style": "excited"}
+    ]
+  }
+}</code></pre>
+      <ul>
+        <li><code>prompt</code> か、<code>speakers</code> と <code>turns</code> の組の、どちらか一方を書きます。</li>
+        <li><code>speakers</code> は、名前の重ならない二人の話し手を持ち、それぞれに <code>voice</code> を書きます。</li>
+        <li><code>turns</code> は話す順に並べ、各 <code>speaker</code> は <code>speakers</code> の名前のどれかにします。turn ごとの <code>style</code> は省略できます。</li>
+        <li><code>style</code> は読み上げる text に足されず、話し方の指示として送られます。server は、<code>style</code> を各 text の <code>annotations</code> の <code>speech_metadata</code> に入れます。</li>
+        <li>server は、声を <code>generation_config.speech_config</code> で、出力の形を <code>response_format: {type: audio}</code> で指定します。</li>
+        <li>どちらの例も、<code>app_id</code> を <code>gemini-3.8-flash-lite-tts</code> に替えられます。</li>
+        <li>生成物は、API が返した WAV を header ごと変換せずに保存します。</li>
+        <li>欄の対応と音声の形式は、Google の <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/text-to-speech/overview">TTS の文書</a>に従います。</li>
+      </ul>
+
+      <h2 id="music">音楽 (Lyria)<a class="anchor" href="#music" aria-label="この節へのリンク">#</a></h2>
+      <pre><code class="language-json" data-job="gemini">{
+  "app_id": "lyria-3-pro-preview",
+  "parameters": {
+    "prompt": "A warm acoustic folk song at 100 BPM, about 60 seconds long, with gentle vocals."
+  }
+}</code></pre>
+      <ul>
+        <li><code>prompt</code> は必須です。テンポ (BPM) と長さは、<code>prompt</code> の文の中に書きます。</li>
+        <li>参照の画像は <code>images</code> に書けます。<code>lyria-3.5</code> では 10 枚までです。ほかの二つの Lyria の model には、この枚数の上限はありません。</li>
+        <li><code>gev gemini</code> は、Lyria に streaming を使わず、<code>prompt</code> と参照の画像を <code>input</code> で送ります。画像の入力の形は、Google の <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/music/generate-music">Lyria 3 の生成の例</a>に従います。</li>
+        <li><code>lyria-3-clip-preview</code> は、短い clip を作る model です。</li>
+        <li>生成物は MP3 の音声と、UTF-8 の歌詞と説明の text (<code>text/plain</code>) です。text は、provider が返した塊ごとに一つの artifact になり、分けたり書き換えたりしません。音声を含まない応答は失敗になります。</li>
+      </ul>
+
+      <nav class="pager" aria-label="前後のページ">
+        <a class="prev" href="providers.html"><span>前のページ</span>provider の選び方</a>
+        <a class="next" href="vertex-ai.html"><span>次のページ</span>Agent Platform</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.56.0 の挙動を説明しています。</p>
+    <nav aria-label="関連する場所">
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
+      <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>
+    </nav>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

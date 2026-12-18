@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Platform | gevanni ドキュメント</title>
+  <meta name="description" content="gev vertex-ai で Google Cloud の Agent Platform を ADC で呼ぶ方法。準備、model と呼ぶ API、画像、音声、Lyria 2、Lyria 3、動画。">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="guide">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="masthead">
+    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
+      gevanni
+    </a>
+    <nav aria-label="サイトの案内">
+      <a href="index.html">ドキュメント</a>
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="guide-layout">
+    <aside class="toc" aria-label="ドキュメントの目次">
+      <details open>
+        <summary>目次</summary>
+        <p class="toc-group">はじめに</p>
+        <ul>
+          <li><a href="index.html">gevanni とは</a></li>
+          <li><a href="install.html">インストール</a></li>
+          <li><a href="first-generation.html">最初の生成</a></li>
+        </ul>
+        <p class="toc-group">job と結果</p>
+        <ul>
+          <li><a href="jobs.html">job の書き方</a></li>
+          <li><a href="results.html">結果の受け取り</a></li>
+          <li><a href="recovery.html">中断からの回収</a></li>
+        </ul>
+        <p class="toc-group">provider</p>
+        <ul>
+          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="gemini.html">Gemini API</a></li>
+          <li><a href="vertex-ai.html" aria-current="page">Agent Platform</a></li>
+          <li><a href="openai.html">OpenAI</a></li>
+          <li><a href="fal.html">fal.ai</a></li>
+          <li><a href="topaz.html">Topaz</a></li>
+          <li><a href="litellm.html">LiteLLM</a></li>
+        </ul>
+        <p class="toc-group">組み込みと運用</p>
+        <ul>
+          <li><a href="python.html">Python から使う</a></li>
+          <li><a href="rest-api.html">REST の API と SSE</a></li>
+          <li><a href="remote.html">別の machine から使う</a></li>
+          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+        </ul>
+        <p class="toc-group">参照</p>
+        <ul>
+          <li><a href="reference.html">command と環境変数</a></li>
+        </ul>
+      </details>
+    </aside>
+
+    <main id="main" class="doc">
+      <h1>Agent Platform (<code>gev vertex-ai</code>)</h1>
+      <p class="lede"><code>gev vertex-ai</code> は、Google Cloud の Agent Platform (旧 Vertex AI) を、Google の ADC (Application Default Credentials) で呼びます。画像、音声、音楽の job は、<a href="gemini.html"><code>gev gemini</code></a> と同じ形で書けます。</p>
+
+      <h2 id="setup">準備<a class="anchor" href="#setup" aria-label="この節へのリンク">#</a></h2>
+      <p>server を動かす host に Google Cloud CLI を入れ、ADC を作ります。<code>&lt;project-id&gt;</code> は、Agent Platform の API を使う Google Cloud の project の ID に置き換えます。</p>
+      <pre><code>gcloud auth application-default login --no-launch-browser
+gcloud auth application-default set-quota-project &lt;project-id&gt;
+export GOOGLE_CLOUD_PROJECT=&lt;project-id&gt;
+gevanni serve</code></pre>
+      <ul>
+        <li>使う account には、その project で Agent Platform の API を使う権限が要ります。</li>
+        <li>資格情報は gcloud が管理する file に残り、gevanni は <code>google-auth</code> で ADC を読みます。環境変数 <code>GOOGLE_APPLICATION_CREDENTIALS</code> が指す file も使えます。gevanni は資格情報を file や keychain に書きません。</li>
+        <li>gevanni は、生成の完了を長く待つ間も含め、要求の前に必要に応じて access token を更新します。</li>
+        <li><code>GOOGLE_CLOUD_PROJECT</code> は必須です。<code>GOOGLE_CLOUD_LOCATION</code> の既定は <code>global</code> です。</li>
+        <li>別の location を使う時は、<code>GOOGLE_VERTEX_BASE_URL</code> にもその location の接続先を書きます。gevanni は location から接続先の host の名前を組み立てません。既定の接続先は <code>https://aiplatform.googleapis.com</code> です。</li>
+      </ul>
+
+      <h2 id="models">model と呼ぶ API<a class="anchor" href="#models" aria-label="この節へのリンク">#</a></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">model</th><th scope="col">作る物</th><th scope="col">呼ぶ API</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>gemini-nano-banana-2.1</code></th><td>画像</td><td><code>generateContent</code> (同期)</td></tr>
+            <tr><th scope="row"><code>gemini-nano-banana-3</code></th><td>画像</td><td><code>generateContent</code> (同期)</td></tr>
+            <tr><th scope="row"><code>gemini-3-pro-image</code></th><td>画像</td><td><code>generateContent</code> (同期)</td></tr>
+            <tr><th scope="row"><code>gemini-3.1-flash-image</code></th><td>画像</td><td><code>generateContent</code> (同期)</td></tr>
+            <tr><th scope="row"><code>gemini-3.1-flash-lite-image</code></th><td>画像</td><td><code>generateContent</code> (同期)</td></tr>
+            <tr><th scope="row"><code>gemini-2.5-flash-image</code></th><td>画像</td><td><code>generateContent</code> (同期)</td></tr>
+            <tr><th scope="row"><code>gemini-omni-1.2-flash</code></th><td>動画</td><td>Interactions API</td></tr>
+            <tr><th scope="row"><code>gemini-3.8-flash-tts</code></th><td>音声 (TTS)</td><td><code>generateContent</code> (同期)</td></tr>
+            <tr><th scope="row"><code>gemini-3.8-flash-lite-tts</code></th><td>音声 (TTS)</td><td><code>generateContent</code> (同期)</td></tr>
+            <tr><th scope="row"><code>lyria-002</code></th><td>音楽 (Lyria 2)</td><td><code>predict</code> (同期)</td></tr>
+            <tr><th scope="row"><code>lyria-3-pro-preview</code></th><td>音楽</td><td>Interactions API (streaming。完了後に保存)</td></tr>
+            <tr><th scope="row"><code>lyria-3-clip-preview</code></th><td>音楽 (短い clip)</td><td>Interactions API (streaming。完了後に保存)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout caution">
+        <p>画像、音声、Lyria 2、Lyria 3 の結果は、取得や取り消しに使う受理の ID を持たず、task の <code>request_id</code> は <code>null</code> です。これらの生成は <a href="recovery.html#sync">retry で回収できません</a>。待機が途切れた時は、server が動いている間に <code>fetch</code> と <code>export</code> で受け取ってください。</p>
+      </div>
+
+      <h2 id="image">画像と音声<a class="anchor" href="#image" aria-label="この節へのリンク">#</a></h2>
+      <p>画像と音声の job は、<a href="gemini.html#image"><code>gev gemini</code> の画像</a>、<a href="gemini.html#speech">音声</a>と同じ欄で書きます。違いは次のとおりです。</p>
+      <ul>
+        <li><code>gev vertex-ai</code> の画像の model は <code>seed</code> に対応しません。<code>seed</code> を書くと、API を呼ぶ前に検証で拒まれます。</li>
+        <li><code>gemini-nano-banana-3</code> は、<code>gev gemini</code> と同じく、<code>gemini-nano-banana-2.1</code> の欄に加えて、<code>image_size</code> の <code>8K</code> と <code>background</code> を持ちます。server は <code>background</code> を <code>imageConfig</code> に入れます。8K の画像も、同期の <code>generateContent</code> の応答で受け取ります。</li>
+        <li><code>gev vertex-ai</code> の <code>gemini-nano-banana-3</code> の動画 (<code>videos</code>) は 10 本までです。<code>safety_settings</code> の <code>type</code> は <code>hate_speech</code>、<code>dangerous_content</code>、<code>harassment</code>、<code>sexually_explicit</code> の四つで、<code>jailbreak</code> は検証で拒まれます。</li>
+        <li>画像の request は、<code>responseModalities: ["IMAGE"]</code> と <code>imageConfig</code> を使います。</li>
+        <li>音声の <code>style</code> は、各 text の <code>speechMetadata</code> に入れて送ります。読み上げる text には足しません。</li>
+      </ul>
+      <pre><code class="language-json" data-job="vertex-ai">{
+  "app_id": "gemini-3-pro-image",
+  "parameters": {
+    "prompt": "A friendly robot in a sunlit workshop",
+    "aspect_ratio": "4:3",
+    "image_size": "2K"
+  }
+}</code></pre>
+      <pre><code class="language-json" data-job="vertex-ai">{
+  "app_id": "gemini-nano-banana-3",
+  "parameters": {
+    "prompt": "A detailed map of a small harbor town, hand-drawn style",
+    "image_size": "8K"
+  }
+}</code></pre>
+
+      <h2 id="lyria-2">音楽 (Lyria 2)<a class="anchor" href="#lyria-2" aria-label="この節へのリンク">#</a></h2>
+      <pre><code class="language-json" data-job="vertex-ai">{
+  "app_id": "lyria-002",
+  "parameters": {
+    "prompt": "A calm acoustic folk song with a gentle guitar melody and soft strings.",
+    "negative_prompt": "drums, electric guitar",
+    "sample_count": 2
+  }
+}</code></pre>
+      <ul>
+        <li><code>prompt</code> は US English で書きます。</li>
+        <li><code>negative_prompt</code> と <code>sample_count</code> は省略できます。<code>sample_count</code> は 1 から 4 です。</li>
+        <li><code>seed</code> も省略できますが、<code>sample_count</code> と同時には使えません。seed を使う時は、上の例の <code>"sample_count": 2</code> を <code>"seed": 98765</code> に置き換えます。gevanni は、seed を書いた job に <code>sample_count</code> を足しません。</li>
+        <li>server は、<code>predict</code> の <code>instances</code> に <code>prompt</code>、<code>negative_prompt</code>、<code>seed</code> を、<code>parameters</code> に <code>sample_count</code> を入れます。</li>
+        <li>生成物は、<code>predictions</code> で返った全ての WAV を変換せずに保存します。</li>
+        <li>欄の対応は Google の <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/lyria-music-generation">Lyria の API の参照</a>に、生成物の数の上限と prompt の言語は <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/lyria/lyria-002">Lyria 2 の model の文書</a>に従います。</li>
+      </ul>
+
+      <h2 id="lyria-3">音楽 (Lyria 3)<a class="anchor" href="#lyria-3" aria-label="この節へのリンク">#</a></h2>
+      <p>Lyria 3 の job は、<a href="gemini.html#music"><code>gev gemini</code> の音楽</a>と同じ形で書きます。<code>gev vertex-ai</code> では <code>lyria-3-pro-preview</code> と <code>lyria-3-clip-preview</code> を使えます。</p>
+      <pre><code class="language-json" data-job="vertex-ai">{
+  "app_id": "lyria-3-clip-preview",
+  "parameters": {
+    "prompt": "A bright ukulele jingle at 120 BPM, about 15 seconds long."
+  }
+}</code></pre>
+      <ul>
+        <li>Lyria 3 は、location が <code>global</code> の時だけ使えます。</li>
+        <li>server は Interactions API を <code>stream: true</code> と <code>store: false</code> で呼び、streaming の応答を最後まで読んでから保存します。<code>interaction.complete</code> の前に stream が終わった時は失敗になります。</li>
+        <li>生成物は MP3 の音声と、歌詞と説明の text です。</li>
+      </ul>
+
+      <h2 id="video">動画<a class="anchor" href="#video" aria-label="この節へのリンク">#</a></h2>
+      <p><code>gemini-omni-1.2-flash</code> の job は、<a href="gemini.html#video"><code>gev gemini</code> の動画</a>と同じ欄で書きます。動画は受理の ID を持つので、待機が途切れた時は <code>retry</code> で回収できます。</p>
+
+      <nav class="pager" aria-label="前後のページ">
+        <a class="prev" href="gemini.html"><span>前のページ</span>Gemini API</a>
+        <a class="next" href="openai.html"><span>次のページ</span>OpenAI</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.56.0 の挙動を説明しています。</p>
+    <nav aria-label="関連する場所">
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
+      <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>
+    </nav>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

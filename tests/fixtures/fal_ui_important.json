@@ -195,6 +195,8 @@
     "google/lyria-3.5": [],
     "google/nano-banana-2.1": ["aspect_ratio", "limit_generations", "resolution"],
     "google/nano-banana-2.1/edit": ["aspect_ratio", "image_urls", "limit_generations", "resolution"],
+    "google/nano-banana-3": ["aspect_ratio", "limit_generations", "resolution"],
+    "google/nano-banana-3/edit": ["aspect_ratio", "image_urls", "limit_generations", "resolution"],
     "google/nano-banana-lite": ["aspect_ratio", "limit_generations"],
     "google/nano-banana-lite/edit": ["aspect_ratio", "image_urls", "limit_generations"],
     "google/virtual-try-on": ["person_image_url", "product_image_url"],

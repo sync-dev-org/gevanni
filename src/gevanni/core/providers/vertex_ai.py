@@ -19,11 +19,12 @@ from pydantic import Field, model_validator
 
 from gevanni.core.errors import FieldRuleError, GevanniError
 from gevanni.core.http import BaseURL, RestClient
-from gevanni.core.inputs import input_mime
+from gevanni.core.inputs import LocalFile, input_mime
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
 from gevanni.core.parameters import (
+    ContentSafetyCategory,
     Flash25ImageParameters,
     FlashImageParameters,
     FlashLiteImageParameters,
@@ -31,6 +32,7 @@ from gevanni.core.parameters import (
     MusicParameters,
     NanoBanana3Parameters,
     ProImageParameters,
+    SafetySetting,
     TTSParameters,
 )
 from gevanni.core.providers._google import GeminiModel, GoogleInteractionsProvider, OmniFlash
@@ -87,8 +89,17 @@ class VertexNanoBanana(VertexImage):
     app_id = "gemini-nano-banana-2.1"
 
 
+class VertexNanoBanana3SafetySetting(SafetySetting):
+    type: ContentSafetyCategory
+
+
 class VertexNanoBanana3(NanoBanana3Parameters, VertexImage):
     app_id = "gemini-nano-banana-3"
+
+    videos: list[LocalFile] = Field(
+        default_factory=list, max_length=10, json_schema_extra={"ui": {"important": True}}
+    )
+    safety_settings: list[VertexNanoBanana3SafetySetting] | None = None
 
 
 class VertexProImage(ProImageParameters, VertexImage):
@@ -227,7 +238,7 @@ class VertexAIProvider(GoogleInteractionsProvider):
                 }
             )
         config: dict[str, Any] = {"responseModalities": ["IMAGE"]}
-        image_config = {
+        image_config: dict[str, Any] = {
             key: value
             for key, value in (
                 ("aspectRatio", parameters.aspect_ratio),
@@ -235,6 +246,8 @@ class VertexAIProvider(GoogleInteractionsProvider):
             )
             if value is not None
         }
+        if isinstance(parameters, NanoBanana3Parameters) and parameters.background is not None:
+            image_config["background"] = parameters.background.upper()
         if image_config:
             config["imageConfig"] = image_config
         if parameters.thinking_level is not None:

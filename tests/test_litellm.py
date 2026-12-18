@@ -24,6 +24,7 @@ from gevanni.server import Job
 
 GEMINI_IMAGE_MODELS = (
     "gemini-nano-banana-2.1",
+    "gemini-nano-banana-3",
     "gemini-3-pro-image",
     "gemini-3.1-flash-lite-image",
 )
