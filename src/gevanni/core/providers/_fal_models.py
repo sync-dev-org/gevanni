@@ -4,19 +4,25 @@ import math
 import re
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal, Self, TypeVar
-from urllib.parse import urlparse
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
     GetPydanticSchema,
+    ValidationError,
     ValidationInfo,
     model_validator,
 )
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.inputs import FileURLFields, is_file_url_field
+from gevanni.core.inputs import (
+    FileURLFields,
+    ReferenceKind,
+    http_reference_kind,
+    is_file_url_field,
+    resolve_local_path,
+)
 from gevanni.core.models import _PARAMETER_CONFIG, Model, map_input_strings
 
 ImageSizePreset = Literal[
@@ -46,14 +52,12 @@ Omittable = Annotated[
 ]
 
 
+def _file_url_kind(value: str) -> ReferenceKind:
+    return "url" if value.startswith("data:") else http_reference_kind(value)
+
+
 def _is_local_input(value: Any) -> bool:
-    if not isinstance(value, str) or value.startswith("data:"):
-        return False
-    try:
-        parsed = urlparse(value)
-    except ValueError:
-        return True
-    return parsed.scheme not in {"http", "https"} or not parsed.netloc
+    return isinstance(value, str) and _file_url_kind(value) == "path"
 
 
 def _local_input_paths(value: Any, *, url_field: bool = False):
@@ -75,25 +79,49 @@ class FalParameterFields(BaseModel):
 
 
 class FalModel(Model, FileURLFields):
-    _file_url_requires_upload = staticmethod(_is_local_input)
+    _file_url_kind = staticmethod(_file_url_kind)
 
-    @model_validator(mode="before")
+    @model_validator(mode="wrap")
     @classmethod
-    def resolve_local_inputs(cls, value: Any, info: ValidationInfo) -> Any:
-        base_dir = (info.context or {}).get("base_dir", Path.cwd())
+    def resolve_local_inputs(cls, value: Any, handler, info: ValidationInfo) -> Self:
+        base_dir = (info.context or {}).get("base_dir") or Path.cwd()
+        issues = []
 
-        def resolve(reference, location):
-            path = (base_dir / Path(reference).expanduser()).resolve()
-            if path.is_file():
-                return str(path)
-            raise FieldRuleError(
-                "{0} must be a public http or https URL or the path of an existing local file, "
-                "but no file exists at {value}. Write a URL, or fix the path of the file in {0}.",
-                location,
-                value=reference,
+        def resolve(reference, location, problem):
+            if problem == "invalid_url":
+                rule = FieldRuleError(
+                    "{0} is not a valid public HTTP or HTTPS URL. Correct the host or port in {0}.",
+                    location,
+                )
+            else:
+                path = resolve_local_path(reference, base_dir)
+                if path is not None:
+                    return str(path)
+                rule = FieldRuleError(
+                    "{0} must be a public http or https URL or the path of an existing local "
+                    "file, but no file exists at {value}. Write a URL, or fix the path "
+                    "of the file in {0}.",
+                    location,
+                    value=reference,
+                )
+            issues.append(
+                {
+                    "type": "value_error",
+                    "loc": (),
+                    "input": reference,
+                    "ctx": {"error": rule},
+                }
             )
+            return reference
 
-        return map_input_strings(cls, value, resolve)
+        parameters = map_input_strings(cls, value, resolve)
+        if not issues:
+            return handler(parameters)
+        try:
+            handler(parameters)
+        except ValidationError as error:
+            issues.extend(error.errors(include_url=False))
+        raise ValidationError.from_exception_data(cls.__name__, issues)
 
 
 def _count(value: Any) -> int:

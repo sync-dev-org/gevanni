@@ -123,7 +123,7 @@ gevanni serve</code></pre>
         <li>10 種の aspect ratio は <code>1:1</code>、<code>2:3</code>、<code>3:2</code>、<code>3:4</code>、<code>4:3</code>、<code>4:5</code>、<code>5:4</code>、<code>9:16</code>、<code>16:9</code>、<code>21:9</code> です。14 種の model は、これに <code>1:4</code>、<code>4:1</code>、<code>1:8</code>、<code>8:1</code> を加えます。</li>
         <li><code>aspect_ratio</code> と <code>image_size</code> は省略できます。<code>image_size</code> の <code>"512"</code> は、数でなく文字列で書きます。</li>
         <li><code>gemini-nano-banana-3</code> は、<code>gemini-nano-banana-2.1</code> の欄に加えて、<code>image_size</code> の <code>8K</code> と、透過の背景を選ぶ <code>background</code> (<code>auto</code>、<code>transparent</code>、<code>opaque</code>) を持ちます。<code>background: "transparent"</code> の job は、alpha を持つ PNG を受け取ります。server は <code>background</code> を request の <code>response_format.background</code> に入れます。</li>
-        <li><code>gemini-nano-banana-3</code> の参照の画像 (<code>images</code>) は 14 枚までです。15 枚以上の job は、API を呼ぶ前に検証で拒まれます。</li>
+        <li><code>gemini-nano-banana-2.1</code>、<code>gemini-nano-banana-3</code>、<code>gemini-3-pro-image</code>、<code>gemini-3.1-flash-image</code> の参照の画像 (<code>images</code>) は 14 枚までです。15 枚以上の job は、API を呼ぶ前に検証で拒まれます。</li>
         <li><code>seed</code> も省略できます。<code>gev gemini</code> は書いた seed を request の <code>generation_config.seed</code> に入れますが、model ごとの効き目は測っていません。</li>
         <li>server は、参照の画像、動画、PDF を inline の data として送ります。画像の request は、<code>response_format</code> に <code>type: image</code> と、書いた <code>aspect_ratio</code> と <code>image_size</code> を入れます。</li>
         <li>画像と一緒に返る補足の text は保存しません。</li>
@@ -228,7 +228,7 @@ gevanni serve</code></pre>
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.58.0 の挙動を説明しています。</p>
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.59.0 の挙動を説明しています。</p>
     <nav aria-label="関連する場所">
       <a href="../index.html">紹介ページ</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

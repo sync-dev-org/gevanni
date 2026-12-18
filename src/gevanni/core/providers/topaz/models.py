@@ -11,7 +11,13 @@ from urllib.parse import urlsplit, urlunsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.inputs import InputFile, LocalFile, materialize
+from gevanni.core.inputs import (
+    InputFile,
+    LocalFile,
+    is_http_url,
+    materialize,
+    resolve_local_path,
+)
 from gevanni.core.models import Model, _ExcludeFromWriteback
 
 
@@ -150,6 +156,32 @@ class Bloom2(ImageJobConfig):
         json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     seed: int = Field(default=2, ge=1, le=2000)
+
+    @field_validator("source_path", mode="before")
+    @classmethod
+    def resolve_source_path(cls, value: Any, info: ValidationInfo) -> Any:
+        if not isinstance(value, str | PathLike):
+            return value
+        base_dir = Path((info.context or {}).get("base_dir") or Path.cwd())
+        resolved = resolve_local_path(Path(value), base_dir)
+        if resolved is None:
+            field = info.field_name
+            raise ValueError(
+                f"{field} does not resolve to an existing local file. "
+                f"Correct the file path in {field}. "
+                f"For a public URL, leave {field} empty and fill in source_url."
+            )
+        return str(resolved)
+
+    @model_validator(mode="after")
+    def validate_source_url(self) -> Self:
+        if self.source_url is not None and not is_http_url(self.source_url):
+            raise FieldRuleError(
+                "{0} must be an HTTP or HTTPS URL. Write a valid URL in {0}. "
+                "For a local file, leave {0} empty and fill in source_path.",
+                "source_url",
+            )
+        return self
 
     def to_form_fields(self) -> dict[str, str]:
         fields = self._base_form_fields()
@@ -590,6 +622,12 @@ class ExpressVideoJobConfig(VideoJobConfig):
     @model_validator(mode="after")
     def autofill_source_metadata(self) -> ExpressVideoJobConfig:
         if self.source_external is not None:
+            url = self.source_external.presigned_url
+            if url is not None and not is_http_url(url):
+                raise FieldRuleError(
+                    "{0} must be an HTTP or HTTPS URL. Write a valid URL in {0}.",
+                    ("source_external", "presigned_url"),
+                )
             if self.source_container is None:
                 raise FieldRuleError(
                     "{0} is required when {1} is set. Write a value in {0}, or leave {1} empty.",

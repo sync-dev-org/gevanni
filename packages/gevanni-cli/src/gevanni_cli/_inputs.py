@@ -1,5 +1,6 @@
 """Resolve and upload the local files declared by a backend's model schema."""
 
+import re
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -15,7 +16,7 @@ type _Location = tuple[str | int, ...]
 type _InputValue = tuple[_Location, str]
 
 _DESCRIPTOR_FIELDS = {"digest", "filename", "mime_type"}
-_URL_PREFIXES = ("http://", "https://", "data:")
+_HTTP_URL_PREFIX = re.compile(r"https?://", re.IGNORECASE | re.ASCII)
 
 
 def field_name(location: Sequence[str | int]) -> str:
@@ -141,10 +142,12 @@ async def replace_local_inputs(
     descriptors = {}
     with ExitStack() as sources:
         for location, value in dict(_job_input_values(job, schema)).items():
+            if _HTTP_URL_PREFIX.match(value):
+                continue
             try:
                 path = directory / Path(value).expanduser()
                 if not _is_input_file(path):
-                    if value.startswith(_URL_PREFIXES):
+                    if value.startswith("data:"):
                         continue
                     raise ValueError("no regular file at this path")
                 canonical = path.resolve()

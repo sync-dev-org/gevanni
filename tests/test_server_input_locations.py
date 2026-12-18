@@ -10,8 +10,11 @@ from test_server_job_service import UPLOAD_CONFIG, upload_token
 
 from gevanni.core import (
     InputFile,
+    Job,
+    JobValidationError,
     LocalFile,
     Model,
+    Session,
     TopazConfig,
     default_registry,
 )
@@ -402,6 +405,85 @@ def test_topaz_source_of_the_wrong_type_is_a_field_error(tmp_path, axis, value):
     assert requests == []
 
 
+@pytest.mark.req("SP-GEVANNI-39")
+@pytest.mark.req("SP-GEVANNI-65")
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.parametrize(
+    ("field", "reference"),
+    [
+        pytest.param("source_path", "loop.png", id="symlink-loop"),
+        pytest.param("source_path", "a" * 300 + ".png", id="overlong"),
+        pytest.param(
+            "source_path", "~gevanni-nonexistent-test-user-q24/ref.png", id="unknown-user"
+        ),
+        pytest.param("source_path", "missing.png", id="missing"),
+        ("source_url", "https://images.test:abc/photo.png"),
+        ("source_url", "https://invalid host.test/photo.png"),
+        ("source_external", "https://storage.test:abc/clip.mp4"),
+        ("source_external", "https://invalid host.test/clip.mp4"),
+        *(
+            (field, url)
+            for field in ("source_url", "source_external")
+            for url in (
+                "",
+                "https:/media.test/input",
+                "https://media.test/input file",
+                "https://media.test/%ZZ",
+                "https://media.test/input?signature=%ZZ",
+                "https://media.test/input#broken fragment",
+            )
+        ),
+    ],
+)
+def test_topaz_source_diagnostics_reach_embedded_and_standard_validation(
+    tmp_path, field, reference
+):
+    """Both server entry points identify the source field and explain how to correct it."""
+    from gevanni.server import JobService
+
+    (tmp_path / "loop.png").symlink_to("loop.png")
+    location = (field,)
+    if field == "source_external":
+        location += ("presigned_url",)
+        payload = _payload(
+            "topaz/proteus/express",
+            {
+                field: {"presigned_url": reference},
+                "source_container": "mp4",
+                "output_width": 64,
+                "output_height": 48,
+            },
+        )
+    else:
+        payload = _payload("topaz/bloom-2", {field: reference})
+
+    with pytest.raises(JobValidationError) as embedded:
+        JobService(result_sink=None).validate_job("topaz", payload, base_dir=tmp_path)
+    with pytest.raises(JobValidationError) as core:
+        Session("topaz").validate(Job.from_mapping(payload, base_dir=tmp_path))
+    (issue,) = embedded.value.issues
+    assert core.value.issues == (issue,)
+    assert issue.location == location
+
+    def respond(request):
+        pytest.fail(f"Unexpected provider request: {request.method} {request.url}")
+
+    app = standard_app(tmp_path, transport=httpx.MockTransport(respond))
+    route = "/api/providers/topaz/jobs"
+    with TestClient(app) as client:
+        for suffix in ("/validate", ""):
+            response = client.post(route + suffix, json=payload)
+            assert response.status_code == 422, response.text
+            (rest_issue,) = response.json()["error"]["issues"]
+            assert rest_issue["location"] == list(location)
+            if field == "source_path":
+                assert field in rest_issue["message"]
+                assert "POST /api/uploads" in rest_issue["message"]
+            else:
+                assert rest_issue["message"] == issue.message
+
+
 @pytest.mark.req("SP-GEVANNI-195")
 @pytest.mark.parametrize("suffix", ["/validate", "", "/estimate"])
 def test_denied_input_is_never_inspected(suffix):
@@ -517,3 +599,72 @@ def test_unaddressable_input_is_a_server_error_before_validation_or_submission(t
             response = client.post("/api/providers/example/jobs" + suffix, json=job)
             assert response.status_code == 500
             assert response.json()["error"]["type"] == "internal_error"
+
+
+@pytest.mark.req("SP-GEVANNI-39")
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("reference", ["loop.png", "https://images.test:abc/photo.png"])
+def test_embedded_job_validation_preserves_the_media_issue(tmp_path, reference):
+    """The embedded job service reports the same input issue as the core session."""
+    from gevanni.server import JobService
+
+    (tmp_path / "loop.png").symlink_to("loop.png")
+    payload = _payload(
+        "alibaba/qwen-image-3/edit", {"prompt": "Bird", "image_urls": [HTTPS, reference]}
+    )
+    with pytest.raises(JobValidationError) as embedded:
+        JobService(result_sink=None).validate_job("fal", payload, base_dir=tmp_path)
+    with pytest.raises(JobValidationError) as core:
+        Session("fal").validate(Job.from_mapping(payload, base_dir=tmp_path))
+    assert embedded.value.issues == core.value.issues
+    (issue,) = embedded.value.issues
+    assert issue.location == ("image_urls", 1)
+
+
+@pytest.mark.req("SP-GEVANNI-65")
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.parametrize("suffix", ["/validate", ""])
+@pytest.mark.parametrize("axis", [None, "values", "value_set"])
+@pytest.mark.parametrize(
+    "provider,model,reference",
+    [
+        ("fal", "alibaba/qwen-image-3/edit", "https://images.test:abc/photo.png"),
+        ("higgs", "xai/grok-imagine-image-2.0", "HTTPS://invalid host.test/photo.png"),
+    ],
+)
+def test_invalid_remote_media_has_url_guidance_at_its_written_location(
+    tmp_path, provider, model, reference, axis, suffix
+):
+    """A bad URL has URL guidance at its job or matrix position before any provider request."""
+
+    def respond(request):
+        pytest.fail(f"Unexpected provider request: {request.method} {request.url}")
+
+    app = standard_app(tmp_path, transport=httpx.MockTransport(respond))
+    good = {"prompt": "Bird", "image_urls": [HTTPS]}
+    bad = [HTTPS, reference]
+    if axis is None:
+        payload = _payload(model, {**good, "image_urls": bad})
+        location, name = ["image_urls", 1], "image_urls[1]"
+    elif axis == "values":
+        payload = _payload(model, good, {"field": "image_urls", "values": [[HTTPS], bad]})
+        location = ["matrix_axes", "axes", 0, "values", 1, 1]
+        name = "matrix_axes.axes[0].values[1][1]"
+    else:
+        payload = _payload(
+            model,
+            good,
+            {"fields": ["prompt", "image_urls"], "value_set": [["Bird", [HTTPS]], ["Owl", bad]]},
+        )
+        location = ["matrix_axes", "axes", 0, "value_set", 1, 1, 1]
+        name = "matrix_axes.axes[0].value_set[1][1][1]"
+
+    with TestClient(app) as client:
+        response = client.post(f"/api/providers/{provider}/jobs{suffix}", json=payload)
+    assert response.status_code == 422, response.text
+    (issue,) = response.json()["error"]["issues"]
+    assert issue["location"] == location
+    assert name in issue["message"]
+    assert "valid" in issue["message"] and "URL" in issue["message"]
+    assert "POST /api/uploads" not in issue["message"]

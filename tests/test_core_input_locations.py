@@ -1,10 +1,14 @@
 """Compare partial input inspection with the provider's normal resolution of a job."""
 
+import asyncio
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal, TypedDict
+from urllib.parse import parse_qs
 
+import httpx
 import pytest
 from input_schema import STORED_INPUT_SCHEMA
 from pydantic import (
@@ -23,7 +27,21 @@ from pydantic import (
     model_validator,
 )
 
-from gevanni.core import InputFile, Job, LocalFile, Model, Provider, default_registry, models
+from gevanni.core import (
+    APIError,
+    FalConfig,
+    HiggsfieldConfig,
+    InputFile,
+    Job,
+    JobValidationError,
+    LocalFile,
+    Model,
+    Provider,
+    Session,
+    TopazConfig,
+    default_registry,
+    models,
+)
 from gevanni.core.inputs import INPUT_KIND, FileURLFields
 from gevanni.core.providers._fal_models import FalModel
 
@@ -118,6 +136,7 @@ def test_upload_locations_follow_input_resolution_without_opening_files(
         if (
             (provider_name == "gemini" and needs_upload and value != source.name)
             or (provider_name == "fal" and value == "missing.png")
+            or (provider_name == "topaz" and needs_upload and value != source.name)
             or (model is Remote and needs_upload)
         ):
             with pytest.raises(ValidationError):
@@ -144,10 +163,18 @@ def test_topaz_source_url_is_separate_from_uploaded_source_paths():
     for value in (HTTPS, DATA, "image.png", "missing.png"):
         parameters = {"source_url": value}
         assert model.inputs_requiring_upload(parameters) == ()
-        validated = provider.validate(Job(app_id=model.app_id, parameters=parameters))
-        assert not provider.local_inputs(validated)
-        assert validated.source_url == value
         assert model.inputs_requiring_upload({"source_path": value}) == (("source_path",),)
+        job = Job(app_id=model.app_id, parameters=parameters)
+        if value == HTTPS:
+            validated = provider.validate(job)
+            assert not provider.local_inputs(validated)
+            assert validated.source_url == value
+        else:
+            with pytest.raises(JobValidationError) as caught:
+                Session("topaz").validate(job)
+            (issue,) = caught.value.issues
+            assert issue.location == ("source_url",)
+            assert "source_path" in issue.message
 
 
 @pytest.mark.req("SP-GEVANNI-26")
@@ -513,3 +540,299 @@ def test_a_strict_path_before_a_url_does_not_accept_strings():
     payload = {"reference": HTTPS}
     assert isinstance(Strict.model_validate(payload).reference, HttpUrl)
     assert Strict.inputs_requiring_upload(payload) == ()
+
+
+_BAD_PATHS = [
+    "loop.png",
+    pytest.param("a" * 300 + ".png", id="overlong"),
+    pytest.param("~gevanni-nonexistent-test-user-q24/ref.png", id="unknown-user"),
+]
+_BAD_URLS = [
+    "https://images.example.test:abc/photo.png",
+    "HTTPS://invalid host.example.test/photo.png",
+]
+_TOPAZ_BAD_URLS = [
+    *_BAD_URLS,
+    "",
+    "https:/images.example.test/photo.png",
+    "https://images.example.test/photo 1.png",
+    "https://images.example.test/%ZZ.png",
+    "https://images.example.test/photo.png?signature=%ZZ",
+    "https://images.example.test/photo.png#broken fragment",
+]
+_FAL_EDIT = "alibaba/qwen-image-3/edit"
+_HIGGS_EDIT = "xai/grok-imagine-image-2.0"
+_FAL_KLING = "kling/v4/flash/reference-to-video"
+_FAL_CONFIG = FalConfig(api_key="synthetic", base_url="https://provider.test")
+_HIGGS_CONFIG = HiggsfieldConfig(api_key="synthetic:synthetic", base_url="https://provider.test")
+_TOPAZ_CONFIG = TopazConfig(api_key="synthetic", base_url="https://provider.test")
+
+
+@pytest.mark.req("SP-GEVANNI-39")
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("location", "reference"),
+    [
+        pytest.param(("source_path",), "loop.png", id="symlink-loop"),
+        pytest.param(("source_path",), "a" * 300 + ".png", id="overlong"),
+        pytest.param(
+            ("source_path",), "~gevanni-nonexistent-test-user-q24/ref.png", id="unknown-user"
+        ),
+        pytest.param(("source_path",), "missing.png", id="missing"),
+        *((("source_url",), url) for url in _TOPAZ_BAD_URLS),
+        *((("source_external", "presigned_url"), url) for url in _TOPAZ_BAD_URLS),
+    ],
+)
+def test_topaz_reports_the_unusable_source_before_http(tmp_path, location, reference):
+    """Topaz validation and submission give the same correction at the supplied source field."""
+    (tmp_path / "loop.png").symlink_to("loop.png")
+    parameters = _parameters(location, reference)
+    if location[0] == "source_external":
+        app_id = "topaz/proteus/express"
+        parameters.update(source_container="mp4", output_width=64, output_height=48)
+    else:
+        app_id = "topaz/bloom-2"
+    job = Job.from_mapping({"app_id": app_id, "parameters": parameters}, base_dir=tmp_path)
+
+    def respond(request):
+        pytest.fail(f"Unexpected provider request: {request.method} {request.url}")
+
+    async def run():
+        async with Session(
+            "topaz", config=_TOPAZ_CONFIG, transport=httpx.MockTransport(respond)
+        ) as session:
+            with pytest.raises(JobValidationError) as sent:
+                await session.run(job)
+        return sent.value.issues
+
+    (issue,) = asyncio.run(run())
+    assert issue.location == location
+    assert ".".join(location) in issue.message
+    assert not issue.message.startswith("Value error, ")
+    if location == ("source_path",):
+        assert "existing local file" in issue.message
+        assert "Correct the file path" in issue.message
+        assert "public URL" in issue.message and "source_url" in issue.message
+    else:
+        assert "HTTP" in issue.message and "URL" in issue.message
+        assert "Write a valid" in issue.message
+        if location == ("source_url",):
+            assert "local file" in issue.message and "source_path" in issue.message
+    with pytest.raises(JobValidationError) as validated:
+        Session("topaz").validate(job)
+    assert validated.value.issues == (issue,)
+
+
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.parametrize("prefix", ["", "./"])
+def test_bloom_resolves_a_relative_source_path_with_a_literal_tilde(tmp_path, prefix):
+    """Bloom accepts a job-relative path whose first directory starts with a tilde."""
+    directory = "~gevanni-nonexistent-test-user-q24"
+    source = tmp_path / directory / "source.png"
+    source.parent.mkdir()
+    source.write_bytes(b"image")
+    reference = f"{prefix}{directory}/{source.name}"
+    job = Job.from_mapping(
+        {"app_id": "topaz/bloom-2", "parameters": {"source_path": reference}}, base_dir=tmp_path
+    )
+
+    Session("topaz").validate(job)
+    (entry,) = job.resolved_inputs
+    assert entry.location == ("source_path",)
+    assert entry.file == source
+    assert entry.written == reference
+
+
+@pytest.mark.req("SP-GEVANNI-61")
+@pytest.mark.req("SP-GEVANNI-200")
+def test_bloom_passes_the_signed_source_url_as_written():
+    """Bloom sends the full URL, including the original authority and signature spelling."""
+    signed = "HTTPS://Images.test:443/%e5%9b%b3.png?signature=a%2B%2fb&name=x+y"
+    job = Job(app_id="topaz/bloom-2", parameters={"source_url": signed})
+    forms = []
+
+    def respond(request):
+        forms.append(parse_qs(request.content.decode("ascii")))
+        return httpx.Response(400, json={"message": "Stop after capturing the submission"})
+
+    async def run():
+        async with Session(
+            "topaz", config=_TOPAZ_CONFIG, transport=httpx.MockTransport(respond)
+        ) as session:
+            with pytest.raises(APIError):
+                await session.run(job)
+
+    asyncio.run(run())
+    (submitted,) = forms
+    assert submitted["source_url"] == [signed]
+
+
+@pytest.mark.req("SP-GEVANNI-39")
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("reference", _BAD_PATHS + _BAD_URLS)
+@pytest.mark.parametrize("model", [_FAL_EDIT, _FAL_KLING])
+def test_fal_reports_the_unusable_input_before_http(tmp_path, model, reference):
+    """Validation and generation report the same image or nested video input position."""
+    (tmp_path / "loop.png").symlink_to("loop.png")
+    if model == _FAL_EDIT:
+        parameters = {"prompt": "Bird", "image_urls": [HTTPS, reference]}
+        location, name = ("image_urls", 1), "image_urls[1]"
+    else:
+        parameters = {"prompt": "Bird", "elements": [{"video_url": reference}]}
+        location, name = ("elements", 0, "video_url"), "elements[0].video_url"
+    job = Job.from_mapping({"app_id": model, "parameters": parameters}, base_dir=tmp_path)
+
+    def respond(request):
+        pytest.fail(f"Unexpected provider request: {request.method} {request.url}")
+
+    async def run():
+        async with Session(
+            "fal", config=_FAL_CONFIG, transport=httpx.MockTransport(respond)
+        ) as session:
+            with pytest.raises(JobValidationError) as sent:
+                await session.run(job)
+        return sent.value.issues
+
+    with pytest.raises(JobValidationError) as validated:
+        Session("fal").validate(job)
+    (issue,) = validated.value.issues
+    assert issue.location == location
+    assert name in issue.message
+    if reference in _BAD_URLS:
+        assert "valid" in issue.message and "URL" in issue.message
+    else:
+        assert "path" in issue.message and "file" in issue.message
+    assert asyncio.run(run()) == (issue,)
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_fal_invalid_reference_keeps_the_prompt_type_error():
+    """The malformed URL and the wrong prompt type each receive their own diagnostic."""
+    job = Job(app_id=_FAL_EDIT, parameters={"prompt": 42, "image_urls": [_BAD_URLS[0]]})
+    with pytest.raises(JobValidationError) as caught:
+        Session("fal").validate(job)
+    issues = {issue.location: issue.message for issue in caught.value.issues}
+    assert "string" in issues[("prompt",)]
+    assert "image_urls[0]" in issues[("image_urls", 0)]
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.req("SP-GEVANNI-209")
+@pytest.mark.parametrize(
+    "provider,model,config,references",
+    [
+        (
+            "fal",
+            _FAL_EDIT,
+            _FAL_CONFIG,
+            ["HTTPS://images.test/図.png?a=%2B&b=x+y", DATA],
+        ),
+        (
+            "higgs",
+            _HIGGS_EDIT,
+            _HIGGS_CONFIG,
+            ["HTTPS://images.test/%E5%9B%B3.png?a=%2B&b=x+y"],
+        ),
+    ],
+)
+def test_media_references_reach_the_provider_as_written(provider, model, config, references):
+    """The provider receives the submitted URL spelling and supported data references."""
+    job = Job(app_id=model, parameters={"prompt": "Bird", "image_urls": references})
+    requests = []
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(400, json={"message": "Stop after capturing the submission"})
+
+    async def run():
+        async with Session(
+            provider, config=config, transport=httpx.MockTransport(respond)
+        ) as session:
+            session.validate(job)
+            with pytest.raises(APIError):
+                await session.run(job)
+
+    asyncio.run(run())
+    (submission,) = requests
+    assert submission["image_urls"] == references
+
+
+@pytest.mark.req("SP-GEVANNI-39")
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("reference", _BAD_PATHS)
+@pytest.mark.parametrize(
+    "provider,model,field,first",
+    [
+        ("gemini", "gemini-nano-banana-2.1", "images", "reference.png"),
+        ("vertex-ai", "gemini-nano-banana-2.1", "images", "reference.png"),
+        ("openai", "gpt-image-2/edit", "image", "reference.png"),
+        ("litellm", "gemini-nano-banana-2.1/edit", "image", "reference.png"),
+        ("gemini", "gemini-nano-banana-2.1", "videos", "reference.mp4"),
+        ("vertex-ai", "gemini-nano-banana-2.1", "documents", "reference.pdf"),
+        ("openai", "gpt-transcribe", "file", None),
+    ],
+)
+def test_file_only_inputs_report_the_unusable_path(
+    tmp_path, provider, model, field, first, reference
+):
+    """Local images, videos, PDFs and audio identify the exact path to correct."""
+    (tmp_path / "loop.png").symlink_to("loop.png")
+    if first is not None:
+        (tmp_path / first).write_bytes(b"reference")
+        parameters = {"prompt": "Bird", field: [first, reference]}
+        location, name = (field, 1), f"{field}[1]"
+    else:
+        parameters = {field: reference}
+        location, name = (field,), field
+    job = Job.from_mapping({"app_id": model, "parameters": parameters}, base_dir=tmp_path)
+    with pytest.raises(JobValidationError) as caught:
+        Session(provider).validate(job)
+    (issue,) = caught.value.issues
+    assert issue.location == location
+    assert name in issue.message
+    assert "path" in issue.message and "file" in issue.message
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.parametrize(
+    "provider,model,field",
+    [
+        ("gemini", "gemini-nano-banana-2.1", "images"),
+        ("vertex-ai", "gemini-nano-banana-2.1", "images"),
+        ("openai", "gpt-image-2/edit", "image"),
+        ("litellm", "gemini-nano-banana-2.1/edit", "image"),
+        ("fal", _FAL_EDIT, "image_urls"),
+        ("higgs", _HIGGS_EDIT, "image_urls"),
+    ],
+)
+def test_media_paths_keep_explicit_tilde_directories(tmp_path, provider, model, field):
+    """Media inputs accept explicit relative paths and locate unusable tilde references."""
+    (tmp_path / "plain.png").write_bytes(b"reference")
+    directory = tmp_path / "~gevanni-review-q24"
+    directory.mkdir()
+    (directory / "source.png").write_bytes(b"reference")
+    relative = f"{directory.name}/source.png"
+    session = Session(provider)
+
+    def validate(reference):
+        job = Job.from_mapping(
+            {"app_id": model, "parameters": {"prompt": "Bird", field: ["plain.png", reference]}},
+            base_dir=tmp_path,
+        )
+        return session.validate(job)
+
+    assert validate(f"./{relative}").app_id == model
+
+    unknown = relative
+    if provider not in {"fal", "higgs"}:
+        assert validate(relative).app_id == model
+        unknown = f"{directory.name}/missing.png"
+    with pytest.raises(JobValidationError) as caught:
+        validate(unknown)
+    (issue,) = caught.value.issues
+    assert issue.location == (field, 1)
+    assert f"{field}[1]" in issue.message
+    assert "path" in issue.message and "file" in issue.message

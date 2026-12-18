@@ -111,7 +111,9 @@ gevanni serve</code></pre>
       <ul>
         <li><code>gev vertex-ai</code> の画像の model は <code>seed</code> に対応しません。<code>seed</code> を書くと、API を呼ぶ前に検証で拒まれます。</li>
         <li><code>gemini-nano-banana-3</code> は、<code>gev gemini</code> と同じく、<code>gemini-nano-banana-2.1</code> の欄に加えて、<code>image_size</code> の <code>8K</code> と <code>background</code> を持ちます。server は <code>background</code> を <code>imageConfig</code> に入れます。8K の画像も、同期の <code>generateContent</code> の応答で受け取ります。</li>
-        <li><code>gev vertex-ai</code> の <code>gemini-nano-banana-3</code> の動画 (<code>videos</code>) は 10 本までです。<code>safety_settings</code> の <code>type</code> は <code>hate_speech</code>、<code>dangerous_content</code>、<code>harassment</code>、<code>sexually_explicit</code> の四つで、<code>jailbreak</code> は検証で拒まれます。</li>
+        <li><code>gemini-nano-banana-2.1</code>、<code>gemini-nano-banana-3</code>、<code>gemini-3.1-flash-image</code>、<code>gemini-3.1-flash-lite-image</code> の動画 (<code>videos</code>) は 10 本までです。11 本以上の job は、API を呼ぶ前に検証で拒まれます。<code>gemini-3-pro-image</code> と <code>gemini-2.5-flash-image</code> は、<code>gev gemini</code> と同じく動画を受け付けません。</li>
+        <li>参照の画像 (<code>images</code>) には <code>gev gemini</code> の 14 枚の上限が無く、gevanni は枚数を送る前に確かめません。</li>
+        <li>画像の model の <code>safety_settings</code> の <code>type</code> は <code>hate_speech</code>、<code>dangerous_content</code>、<code>harassment</code>、<code>sexually_explicit</code> の四つです。<code>jailbreak</code> は、API を呼ぶ前に検証で拒まれます。</li>
         <li>画像の request は、<code>responseModalities: ["IMAGE"]</code> と <code>imageConfig</code> を使います。</li>
         <li>音声の <code>style</code> は、各 text の <code>speechMetadata</code> に入れて送ります。読み上げる text には足しません。</li>
       </ul>
@@ -174,7 +176,7 @@ gevanni serve</code></pre>
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.58.0 の挙動を説明しています。</p>
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.59.0 の挙動を説明しています。</p>
     <nav aria-label="関連する場所">
       <a href="../index.html">紹介ページ</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

@@ -51,10 +51,15 @@ class _UploadedInput(dict[str, str]):
         self.cache_id = value["cache_id"]
 
 
-def _upload_issue(location: tuple[str | int, ...]) -> ValidationIssue:
+def _input_issue(location: tuple[str | int, ...], problem: str) -> ValidationIssue:
     name = "".join(
         f"[{part}]" if isinstance(part, int) else f".{part}" for part in location
     ).lstrip(".")
+    if problem == "invalid_url":
+        return ValidationIssue(
+            location,
+            f"{name} is not a valid public HTTP or HTTPS URL. Write a valid URL in {name}.",
+        )
     return ValidationIssue(
         location,
         f"{name} is not an uploaded input or a URL accepted by this field. "
@@ -69,7 +74,10 @@ def _check_inputs(provider: type[Provider], payload: dict) -> None:
         model = provider.model_for(job.app_id)
     except ValueError as error:
         raise validation_error(error) from None
-    locations = list(model.inputs_requiring_upload(job.parameters))
+    issues = [
+        _input_issue(location, problem)
+        for location, problem in model.input_reference_problems(job.parameters).items()
+    ]
     if job.matrix_axes:
         for index, axis in enumerate(job.matrix_axes.axes):
             for row, values in enumerate(axis.replacement_groups):
@@ -78,10 +86,11 @@ def _check_inputs(provider: type[Provider], payload: dict) -> None:
                     if value is None:
                         continue
                     path = ("values", row) if axis.field is not None else ("value_set", row, column)
-                    for location in model.inputs_requiring_upload({name: value}):
-                        locations.append(("matrix_axes", "axes", index, *path, *location[1:]))
-    if locations:
-        raise JobValidationError(tuple(_upload_issue(location) for location in locations))
+                    for location, problem in model.input_reference_problems({name: value}).items():
+                        written = ("matrix_axes", "axes", index, *path, *location[1:])
+                        issues.append(_input_issue(written, problem))
+    if issues:
+        raise JobValidationError(tuple(issues))
 
 
 class _StandardOperations:

@@ -653,6 +653,28 @@ def test_rest_discovery_lists_litellm_models_with_the_shared_schemas(tmp_path, m
 
 
 @pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.req("SP-GEVANNI-64")
+@pytest.mark.req("SP-GEVANNI-165")
+def test_rest_schema_declares_the_number_of_reference_images_for_nano_banana_edits(tmp_path):
+    """REST declares 1–16 reference images for each Nano Banana edit and 1–10 outputs."""
+    TestClient = pytest.importorskip("fastapi.testclient").TestClient
+    from server_fixtures import standard_app
+
+    with TestClient(standard_app(tmp_path)) as client:
+        for model in GEMINI_IMAGE_MODELS:
+            response = client.get(
+                "/api/providers/litellm/schema", params={"model": model + "/edit"}
+            )
+            assert response.status_code == 200
+            fields = response.json()["properties"]
+            [references] = [
+                choice for choice in fields["image"]["anyOf"] if choice["type"] == "array"
+            ]
+            assert (references.get("minItems"), references.get("maxItems")) == (1, 16), model
+            assert (fields["n"]["minimum"], fields["n"]["maximum"]) == (1, 10)
+
+
+@pytest.mark.req("SP-GEVANNI-152")
 @pytest.mark.parametrize("model", GEMINI_IMAGE_MODELS)
 def test_gemini_image_models_use_the_images_api_with_a_bearer_key(model):
     """litellm serves Gemini image models as image_generation, so they post to v1/images."""

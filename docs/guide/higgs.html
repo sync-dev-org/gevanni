@@ -130,7 +130,8 @@ gev higgs schema bytedance/seedance-2.5/text-to-video</code></pre>
         <li>job を実行する時、server は手元の file ごとに、Higgsfield の <code>POST /files/generate-upload-url</code> で upload の URL を得ます。返された <code>upload_headers</code> を付けて file を upload の URL へ PUT し、応答の <code>public_url</code> を欄の値にして、生成の要求を送ります。</li>
         <li>server は、Higgsfield の認証の header を upload の URL へ送りません。</li>
         <li>公開の URL を書いた欄は、upload せずにそのまま送ります。一つの list の中に、公開の URL と手元の file を混ぜて書けます。</li>
-        <li><code>gev</code> は、<code>http://</code> か <code>https://</code> の URL として成り立たない値を手元の file の path として扱い、file が無い時は送る前の検証で止めます。REST の API や Python から <code>ftp://</code> などほかの scheme の値を送った時は、server が、公開の HTTP か HTTPS の URL か実在の手元の file を書く直し方を示して、送る前の検証で止めます。</li>
+        <li><code>gev</code> は、<code>http://</code> か <code>https://</code> で始まる値を、scheme の大文字と小文字によらず URL として扱い、書いた綴りのまま送ります。ほかの値は手元の file の path として扱い、file を読めない時は送る前に止めます。</li>
+        <li>構文の誤った HTTP か HTTPS の URL (英字の port、空白を含む host など) は、送る前の検証で拒まれます。REST の API や Python から <code>ftp://</code> などほかの scheme の値を送った時も同じです。誤りは、欄の位置 (list の添字を含む) と直し方を示します。</li>
       </ul>
 
       <h3 id="upload-mime">upload できる file の種類</h3>
@@ -186,7 +187,7 @@ gev higgs retry --reference '{"request_id":"REQUEST_ID"}'</code></pre>
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.58.0 の挙動を説明しています。</p>
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.59.0 の挙動を説明しています。</p>
     <nav aria-label="関連する場所">
       <a href="../index.html">紹介ページ</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

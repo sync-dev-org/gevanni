@@ -350,6 +350,11 @@ def test_local_edit_images_report_their_kind_and_number_on_image(
     message = _rule(
         _issues(provider, app_id, {"prompt": "Paint.", "image": image}, tmp_path), location
     )
+    if provider == "litellm" and isinstance(image, list):
+        start = {
+            0: "List should have at least 1 item",
+            17: "List should have at most 16 items",
+        }.get(len(image), start)
     assert message.startswith(start)
 
 

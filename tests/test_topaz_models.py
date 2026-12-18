@@ -79,6 +79,7 @@ def test_written_parameters_omit_only_declared_fields_in_independent_json_copies
 @pytest.mark.req("SP-GEVANNI-25")
 def test_bloom_defaults_and_form_preserve_seed_and_sources(tmp_path):
     """Bloom sends its existing seed and form defaults and resolves job-relative input files."""
+    (tmp_path / "input.png").write_bytes(b"image")
     job = Job.from_mapping(
         {"app_id": "topaz/bloom-2", "parameters": {"source_path": "input.png"}}, base_dir=tmp_path
     )

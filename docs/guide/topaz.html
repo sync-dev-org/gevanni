@@ -98,6 +98,7 @@ gevanni serve</code></pre>
 }</code></pre>
       <ul>
         <li>入力は、<code>source_path</code> (手元の file の path か <code>input</code> の object)、<code>source_url</code>、<code>source_id</code> のうち、ちょうど一つを書きます。</li>
+        <li><code>topaz/bloom-2</code> の <code>source_url</code> は、HTTP か HTTPS の URL の構文を満たす値だけを受け付けます。<code>source_path</code> は、読める手元の file を指す必要があります。満たさない値は、provider へ送る前に、欄の位置を示す誤りになります。</li>
         <li><code>seed</code> の既定は、Bloom 2 が 2、Bloom Creative と Bloom Realism が 1 です。</li>
         <li>画像の API が返す credits の消費量は、結果の metadata に残ります。</li>
       </ul>
@@ -122,7 +123,7 @@ gevanni serve</code></pre>
       <p>ID が <code>/express</code> で終わる model は、常に Topaz の <code>video/express</code> へ送ります。通常の model と express の model のどちらも、<code>express</code> という欄を受け付けません。</p>
       <ul>
         <li>express の model は、upload した <code>source_path</code> を、動画の情報を読まずに受け付けます。</li>
-        <li>express の model だけが、S3 の入力 <code>source_external</code> を受け付けます。この時は <code>source_container</code> も書きます。</li>
+        <li>express の model だけが、S3 の入力 <code>source_external</code> を受け付けます。この時は <code>source_container</code> も書きます。<code>source_external.presigned_url</code> は、HTTP か HTTPS の URL の構文を満たす値だけを受け付け、満たさない値は送る前の検証で拒まれます。</li>
         <li>express の費用は、送った後に API が返す <code>estimates</code> で確かめます。</li>
       </ul>
 
@@ -161,7 +162,7 @@ gev topaz credits</code></pre>
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.58.0 の挙動を説明しています。</p>
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.59.0 の挙動を説明しています。</p>
     <nav aria-label="関連する場所">
       <a href="../index.html">紹介ページ</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

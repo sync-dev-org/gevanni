@@ -576,7 +576,8 @@ class NanoBananaLiteEditConfig(NanoBananaLiteCommon):
         json_schema_extra={"ui": {"important": True}},
     )
     image_urls: list[str] = Field(
-        default_factory=list,
+        ...,
+        min_length=1,
         description=(
             "The URLs of the images to use for image-to-image generation or image editing."
         ),
@@ -697,8 +698,21 @@ class NanoBanana21Config(NanoBanana21Common):
     app_id: ClassVar[str] = "google/nano-banana-2.1"
 
 
-class NanoBanana21EditConfig(NanoBanana21Common):
-    app_id: ClassVar[str] = "google/nano-banana-2.1/edit"
+NanoBananaEditImageURLs = Annotated[
+    list[str],
+    Field(
+        description=(
+            "The URLs of the images to use for image-to-image generation or image editing. "
+            "Optional when `video_url` or `pdf_url` is provided."
+        ),
+        json_schema_extra={"ui": {"important": True}},
+    ),
+]
+
+
+class NanoBanana21EditCommon(NanoBanana21Common):
+    """Shared edit parameters for Nano Banana 2.1 and 3."""
+
     prompt: str = Field(
         ...,
         min_length=3,
@@ -713,14 +727,7 @@ class NanoBanana21EditConfig(NanoBanana21Common):
         ),
         json_schema_extra={"ui": {"important": True}},
     )
-    image_urls: list[str] = Field(
-        default_factory=list,
-        description=(
-            "The URLs of the images to use for image-to-image generation or image editing. "
-            "Optional when `video_url` or `pdf_url` is provided."
-        ),
-        json_schema_extra={"ui": {"important": True}},
-    )
+    image_urls: NanoBananaEditImageURLs = Field(default_factory=list)
     video_url: str | None = Field(
         default=None,
         description=(
@@ -742,6 +749,11 @@ class NanoBanana21EditConfig(NanoBanana21Common):
         if not (self.image_urls or self.video_url or self.pdf_url):
             raise FieldRuleError.one_of("image_urls", "video_url", "pdf_url")
         return self
+
+
+class NanoBanana21EditConfig(NanoBanana21EditCommon):
+    app_id: ClassVar[str] = "google/nano-banana-2.1/edit"
+    image_urls: NanoBananaEditImageURLs = Field(default_factory=list, max_length=14)
 
 
 class NanoBanana3Common(NanoBanana21Common):
@@ -777,15 +789,15 @@ class NanoBanana3Config(NanoBanana3Common):
     app_id: ClassVar[str] = "google/nano-banana-3"
 
 
-class NanoBanana3EditConfig(NanoBanana3Common, NanoBanana21EditConfig):
+class NanoBanana3EditConfig(NanoBanana3Common, NanoBanana21EditCommon):
     app_id: ClassVar[str] = "google/nano-banana-3/edit"
     video_url: str | None = Field(
         default_factory=lambda: None,
-        description=NanoBanana21EditConfig.model_fields["video_url"].description,
+        description=NanoBanana21EditCommon.model_fields["video_url"].description,
     )
     pdf_url: str | None = Field(
         default_factory=lambda: None,
-        description=NanoBanana21EditConfig.model_fields["pdf_url"].description,
+        description=NanoBanana21EditCommon.model_fields["pdf_url"].description,
     )
     mask_url: str | None = Field(
         default_factory=lambda: None,

@@ -276,6 +276,59 @@ def test_job_upload_replaces_only_file_fields_when_they_share_a_list(tmp_path, m
     }
 
 
+@pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.req("SP-GEVANNI-198")
+def test_cli_and_public_client_submit_remote_inputs_unchanged(tmp_path, monkeypatch):
+    """The CLI and library submit public URLs and inline data without uploading them."""
+    from gevanni_cli import Client
+
+    job = {
+        **JOB,
+        "parameters": {
+            "images": [
+                "HtTp://images.example/Bird.png?color=Sky%2BBlue",
+                "data:image/png;base64,QQ==",
+            ],
+            "reference_url": "HTTPS://images.example/Sample.png",
+        },
+    }
+    job_file = tmp_path / "job.json"
+    job_file.write_text(json.dumps(job), encoding="utf-8")
+    backend = Backend()
+    backend.snapshot["job"] = job
+
+    def respond(request):
+        if request.url.path == "/api/providers/sample/schema":
+            return httpx.Response(
+                200,
+                json={
+                    "properties": {
+                        "images": {"items": {"format": "path"}},
+                        "reference_url": {"type": "string", "format": "uri"},
+                    }
+                },
+            )
+        return backend(request)
+
+    server = "https://backend.example"
+
+    async def submit():
+        async with Client(server, transport=httpx.MockTransport(respond)) as client:
+            prepared = await client.upload_job_inputs("sample", job, base_dir=tmp_path)
+            await client.submit_job("sample", prepared)
+
+    asyncio.run(submit())
+    invoke = invoke_backend(monkeypatch, respond)
+    assert (
+        invoke(["sample", "run", "-c", str(job_file), "--server", server, "--out", str(tmp_path)])
+        == 0
+    )
+    assert [request for request in backend.requests if request[0] == "POST"] == [
+        ("POST", "/api/providers/sample/jobs", None, job),
+        ("POST", "/api/providers/sample/jobs", None, job),
+    ]
+
+
 @pytest.mark.req("SP-GEVANNI-198")
 @pytest.mark.req("SP-GEVANNI-38")
 def test_public_client_resolves_relative_job_inputs_from_the_working_directory(

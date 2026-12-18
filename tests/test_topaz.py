@@ -690,7 +690,7 @@ def test_topaz_observer_receives_independent_job_copies_without_signed_urls(
     from gevanni.core import Job as CoreJob
 
     registered = renamed_topaz_provider
-    signed = "https://storage.test/input?signature=input"
+    signed = "HTTPS://Storage.test:443/%e5%9b%b3.mp4?signature=a%2B%2fb&name=x+y"
     source = {"presigned_url": signed}
     identity = {"role_arn": "arn:example", "external_id": "a", "duration": 60}
     job = CoreJob(

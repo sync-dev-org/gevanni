@@ -6,15 +6,65 @@ from contextlib import contextmanager, nullcontext
 from copy import copy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Tag
-from pydantic_core import core_schema
+from pydantic import BaseModel, Tag, ValidationError, ValidationInfo
+from pydantic_core import InitErrorDetails, PydanticCustomError, core_schema
 
 from gevanni.core.media import extension_for_mime, mime_for_filename
 
 INPUT_KIND = "gevanni.input_kind"
 _MIME_PATTERN = r"^[^\s/;]+/[^\s/;]+(?:;.*)?$"
+ReferenceKind = Literal["url", "invalid_url", "path"]
+
+_HTTP_PREFIX = re.compile(r"https?://([^/?#]*)", re.IGNORECASE | re.ASCII)
+_URI_NAME_CHAR = r"(?:[a-z0-9._~!$&'()*+,;=-]|%[0-9a-f]{2})"
+_NAME_CHAR = rf"(?:{_URI_NAME_CHAR}|[^\x00-\x7f])"
+_IP_LITERAL = r"\[(?:[a-f0-9:.]+|v[0-9a-f]+\.[a-z0-9._~!$&'()*+,;=:-]+)\]"
+_HTTP_AUTHORITY = re.compile(
+    rf"(?:(?:{_NAME_CHAR}|:)*@)?(?:{_NAME_CHAR}+|{_IP_LITERAL})(?::[0-9]*)?",
+    re.IGNORECASE | re.ASCII,
+)
+# RFC 3986 §3, including path, query, fragment, and their percent-encoding.
+_HTTP_URI = re.compile(
+    rf"https?://[^/?#]+"
+    rf"(?:/(?:{_URI_NAME_CHAR}|[:@/])*)?"
+    rf"(?:\?(?:{_URI_NAME_CHAR}|[:@/?])*)?"
+    rf"(?:#(?:{_URI_NAME_CHAR}|[:@/?])*)?",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def http_reference_kind(value: str) -> ReferenceKind:
+    """Check the original HTTP(S) authority without rewriting the URL or opening a file."""
+    unpadded = value.lstrip()
+    match = _HTTP_PREFIX.match(unpadded)
+    if match is None:
+        return "path"
+    authority = match[1]
+    if (
+        value != unpadded
+        or not _HTTP_AUTHORITY.fullmatch(authority)
+        or any(char.isspace() for char in authority)
+    ):
+        return "invalid_url"
+    try:
+        parsed = urlsplit(value)
+        # Accessing port checks its range. Parsing also checks bracketed IP literals.
+        _ = parsed.port
+    except ValueError:
+        return "invalid_url"
+    return "url"
+
+
+def is_http_url(value: str) -> bool:
+    """Check the complete HTTP(S) URL without changing its spelling."""
+    return (
+        http_reference_kind(value) == "url"
+        and value.isascii()
+        and _HTTP_URI.fullmatch(value) is not None
+    )
 
 
 class InputFile:
@@ -184,8 +234,58 @@ def input_mime(value: LocalFile) -> str | None:
     return value.mime_type if isinstance(value, InputFile) else mime_for_filename(value.name)
 
 
-def resolve_local(value: LocalFile, base_dir: Path) -> LocalFile:
-    return value if isinstance(value, InputFile) else (base_dir / value).resolve()
+def resolve_local_path(value: str | Path, base_dir: Path) -> Path | None:
+    """Find an existing local file, expanding a leading tilde in the supplied text."""
+    expand_user = isinstance(value, str) and value.startswith("~")
+    try:
+        path = Path(value)
+        if expand_user:
+            path = path.expanduser()
+        path = (base_dir / path).resolve()
+        if path.is_file():
+            return path
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
+def resolve_local(
+    value: LocalFile | list[LocalFile] | None, info: ValidationInfo
+) -> LocalFile | list[LocalFile] | None:
+    """Resolve local-only fields and keep each path's index in the validation errors."""
+    if value is None:
+        return None
+    base_dir = (info.context or {}).get("base_dir") or Path.cwd()
+    multiple = isinstance(value, list)
+    paths = value if multiple else [value]
+    resolved: list[LocalFile] = []
+    errors: list[InitErrorDetails] = []
+    for index, path in enumerate(paths):
+        if isinstance(path, InputFile):
+            if not path.is_file():
+                raise ValueError(f"Local input file does not exist: {path}")
+            resolved.append(path)
+            continue
+        if local := resolve_local_path(path, base_dir):
+            resolved.append(local)
+            continue
+        location = (index,) if multiple else ()
+        field = (info.field_name or "input") + "".join(f"[{i}]" for i in location)
+        errors.append(
+            {
+                "type": PydanticCustomError(
+                    "local_file",
+                    "{field} does not resolve to an existing local file. "
+                    "Correct the file path in {field}.",
+                    {"field": field},
+                ),
+                "loc": location,
+                "input": path,
+            }
+        )
+    if errors:
+        raise ValidationError.from_exception_data("Local file", errors)
+    return resolved if multiple else resolved[0]
 
 
 def materialize(value: LocalFile):

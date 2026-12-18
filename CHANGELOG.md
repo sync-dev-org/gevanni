@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.59.0
+
+### Breaking changes
+
+- `gev gemini` rejects more than 14 reference images for
+  `gemini-nano-banana-2.1`, `gemini-3.1-flash-image` and `gemini-3-pro-image`
+  before anything is sent. Keep `images` at 14 files or fewer.
+- `gev vertex-ai` rejects more than 10 videos for `gemini-nano-banana-2.1`,
+  `gemini-3.1-flash-image` and `gemini-3.1-flash-lite-image`, and rejects the
+  `jailbreak` safety category for its image models other than
+  `gemini-nano-banana-3`. Agent Platform's jailbreak classifier does not cover
+  image models; remove `jailbreak` entries from `safety_settings`.
+- `gev fal` requires at least one entry in `image_urls` for
+  `google/nano-banana-lite/edit`, and accepts at most 14 for
+  `google/nano-banana-2.1/edit`, as fal.ai documents.
+- `gev litellm` reports a reference image count outside 1 to 16 for the
+  Nano Banana edit models as one error on `image`, with Pydantic's list length
+  message. The schema now declares `minItems: 1` and `maxItems: 16` for the
+  list form of `image`.
+- `gev fal` and `gev higgs` reject a malformed HTTP(S) URL in a media field,
+  such as one with a non-numeric port or a space in the host, before anything is
+  sent. Correct the URL, or upload the file and use the returned input.
+- `gev topaz` rejects a Bloom 2 `source_path` that does not point to a readable
+  local file, and a malformed HTTP(S) URL in Bloom 2 `source_url` or Express
+  `source_external.presigned_url`, before anything is sent. Write a public URL in
+  `source_url` instead of `source_path`.
+
+### Bug fixes
+
+- `gev` treats `HTTP://` and `HTTPS://` URLs in any letter case as public URLs
+  and sends them as written. A local file whose path matches a public URL no
+  longer replaces the URL.
+- A local media path that cannot be read (a looping symlink, a file name that is
+  too long, or a `~user` home that does not exist) is reported as a validation
+  error on its field, with the list index, for `gev fal`, `gev higgs`,
+  `gev gemini`, `gev vertex-ai`, `gev openai` and `gev litellm`, instead of a
+  Python `RuntimeError` or `OSError`.
+- The standard server tells you to correct a malformed URL instead of asking you
+  to upload it, including in matrix values.
+- When `gevanni.core` or the standard server reads local paths in a job,
+  `./~name/file.png` is read as a path relative to the job. Only the fal.ai and
+  Higgsfield fields expand a home directory, and only for text that starts with
+  `~`. The `gev` command resolves local paths itself before uploading them, so
+  this rule does not change how `gev` reads `~`.
+
 ## 0.58.0
 
 ### Features

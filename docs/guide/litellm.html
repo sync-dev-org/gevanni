@@ -107,7 +107,7 @@ gevanni serve</code></pre>
         <li>欄は <code>prompt</code>、生成する枚数 <code>n</code> (1 から 10、既定 1)、<code>aspect_ratio</code>、<code>image_size</code> です。</li>
         <li><code>aspect_ratio</code> と <code>image_size</code> は省略でき、<code>gev gemini</code> の同じ名前の model と同じ値を受け付けます。<code>image_size</code> は、Nano Banana 3 (<code>gemini-nano-banana-3</code>) では <code>1K</code>、<code>2K</code>、<code>4K</code>、<code>8K</code>、Nano Banana 2.1 と Pro Image では <code>1K</code>、<code>2K</code>、<code>4K</code>、Flash Lite Image では <code>1K</code> だけです。</li>
         <li>二つの欄は、書いた時だけ要求に入ります (生成は JSON の body、編集は multipart の欄)。</li>
-        <li>編集の model (<code>gemini-nano-banana-3/edit</code> など) は、参照の画像 <code>image</code> (PNG、JPEG、WebP の手元の file か <code>input</code> の object を 1 から 16 個) を必須とします。</li>
+        <li>編集の model (<code>gemini-nano-banana-3/edit</code> など) は、参照の画像 <code>image</code> (PNG、JPEG、WebP の手元の file か <code>input</code> の object を 1 から 16 個) を必須とします。個数が範囲の外の job は、送る前の検証で、欄 <code>image</code> の誤り一件として拒まれます。</li>
       </ul>
       <p>次の job は、Nano Banana 3 で 8K の画像を一枚作ります。その次の job は、手元の画像を Nano Banana 2.1 で編集します。</p>
       <pre><code class="language-json" data-job="litellm">{
@@ -147,7 +147,7 @@ gevanni serve</code></pre>
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.58.0 の挙動を説明しています。</p>
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.59.0 の挙動を説明しています。</p>
     <nav aria-label="関連する場所">
       <a href="../index.html">紹介ページ</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

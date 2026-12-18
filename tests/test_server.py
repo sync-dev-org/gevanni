@@ -46,6 +46,102 @@ def test_lists_and_schemas_use_registered_models_without_credentials(service):
     )
 
 
+@pytest.mark.req("SP-GEVANNI-64")
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("model", "required", "bound", "count"),
+    [
+        ("google/nano-banana-lite/edit", True, "minItems", 1),
+        ("google/nano-banana-2.1/edit", False, "maxItems", 14),
+    ],
+)
+def test_fal_nano_banana_edit_schema_declares_model_specific_image_counts(
+    service, model, required, bound, count
+):
+    """Lite edit requires at least one image and 2.1 edit declares a maximum of 14."""
+    response = service.get("/api/providers/fal/schema", params={"model": model})
+    assert response.status_code == 200, response.text
+    schema = response.json()
+    assert ("image_urls" in schema["required"]) == required
+    assert schema["properties"]["image_urls"][bound] == count
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-59")
+@pytest.mark.parametrize(
+    ("model", "parameters"),
+    [
+        pytest.param("google/nano-banana-lite/edit", {}, id="lite-missing"),
+        pytest.param("google/nano-banana-lite/edit", {"image_urls": []}, id="lite-empty"),
+        pytest.param(
+            "google/nano-banana-2.1/edit",
+            {"image_urls": ["https://input.test/image.png"] * 15},
+            id="2.1-over-limit",
+        ),
+    ],
+)
+def test_fal_nano_banana_edit_invalid_image_counts_name_the_field(service, model, parameters):
+    """Validation rejects missing or empty Lite images and the fifteenth 2.1 image at image_urls."""
+    response = service.post(
+        "/api/providers/fal/jobs/validate",
+        json={"app_id": model, "parameters": {"prompt": "Edit the image", **parameters}},
+    )
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["type"] == "job_validation"
+    (issue,) = error["issues"]
+    assert issue["location"] == ["image_urls"]
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("model", "count"),
+    [
+        ("google/nano-banana-lite/edit", 1),
+        ("google/nano-banana-lite/edit", 15),
+        ("google/nano-banana-2.1/edit", 1),
+        ("google/nano-banana-2.1/edit", 14),
+        pytest.param("google/nano-banana-3/edit", 15, marks=pytest.mark.req("SP-GEVANNI-206")),
+    ],
+)
+def test_fal_nano_banana_edit_accepts_supported_image_counts(service, model, count):
+    """Each edit endpoint accepts its supported counts, including 15 images for Lite and 3."""
+    response = service.post(
+        "/api/providers/fal/jobs/validate",
+        json={
+            "app_id": model,
+            "parameters": {
+                "prompt": "Edit the image",
+                "image_urls": ["https://input.test/image.png"] * count,
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("model", ["fal-ai/nano-banana-pro/edit", "fal-ai/nano-banana-2/edit"])
+def test_fal_nano_banana_edit_pro_and_2_limit_the_combined_image_count(service, model):
+    """Pro and 2 edit count the image in context together with the image URLs."""
+    route = "/api/providers/fal/jobs/validate"
+    parameters = {
+        "prompt": "Edit the image",
+        "image_urls": ["https://input.test/image.png"] * 13,
+        "context": [{"type": "image", "image_url": "https://input.test/context.png"}],
+    }
+    accepted = service.post(route, json={"app_id": model, "parameters": parameters})
+    assert accepted.status_code == 200, accepted.text
+
+    parameters["image_urls"].append("https://input.test/extra.png")
+    rejected = service.post(route, json={"app_id": model, "parameters": parameters})
+    assert rejected.status_code == 422, rejected.text
+    assert {tuple(issue["location"]) for issue in rejected.json()["error"]["issues"]} == {
+        ("image_urls",),
+        ("context",),
+        ("history",),
+    }
+
+
 @pytest.mark.req("SP-GEVANNI-65")
 @pytest.mark.req("SP-GEVANNI-187")
 @pytest.mark.req("SP-GEVANNI-44")

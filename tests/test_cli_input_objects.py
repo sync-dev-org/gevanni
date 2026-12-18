@@ -58,6 +58,113 @@ def test_url_like_local_input_path_is_uploaded(tmp_path, recorded_cli_service):
     assert posts[-1][1]["parameters"]["images"][0]["filename"] == "reference.png"
 
 
+@pytest.mark.req("SP-GEVANNI-198")
+@pytest.mark.req("SP-GEVANNI-209")
+@pytest.mark.parametrize("scheme", ["HTTPS", "Https", "hTtP"])
+@pytest.mark.parametrize(
+    ("provider", "model", "field"),
+    [
+        ("fal", "kling/v4/flash/image-to-video", "start_image_url"),
+        ("higgs", "bytedance/seedance-2.5/image-to-video", "image_url"),
+    ],
+)
+def test_validate_preserves_public_url_spelling(
+    write_job, recorded_cli_service, provider, model, field, scheme
+):
+    """Fal and Higgsfield validation send mixed-case HTTP(S) URLs unchanged."""
+    create, posts = recorded_cli_service
+    parameters = {"prompt": "A bird", field: f"{scheme}://images.example/Bird.png?q=Red%2BBlue"}
+    config = write_job(model, parameters)
+    service = create()
+
+    result = CliRunner().invoke(
+        cli_app(), [provider, "validate", "-c", str(config), "--server", service.url]
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert posts == [
+        (f"/api/providers/{provider}/jobs/validate", {"app_id": model, "parameters": parameters})
+    ]
+
+
+@pytest.mark.req("SP-GEVANNI-198")
+@pytest.mark.req("SP-GEVANNI-209")
+@pytest.mark.parametrize("axis_kind", ["none", "single", "grouped"])
+@pytest.mark.parametrize(
+    ("provider", "model", "field"),
+    [
+        ("fal", "kling/v4/flash/reference-to-video", "elements"),
+        ("higgs", "xai/grok-imagine-image-2.0", "image_urls"),
+    ],
+)
+def test_validate_preserves_nested_public_urls(
+    write_job, recorded_cli_service, provider, model, field, axis_kind
+):
+    """Nested URLs keep their spelling in job parameters and in both matrix axis forms."""
+    create, posts = recorded_cli_service
+    scheme = "HTTPS" if axis_kind == "none" else "https"
+    base_url = f"{scheme}://images.example/Base.png"
+    matrix_url = "Https://images.example/Matrix.png?q=Red%2BBlue"
+    base_value = [{"frontal_image_url": base_url}] if provider == "fal" else [base_url]
+    matrix_value = [{"frontal_image_url": matrix_url}] if provider == "fal" else [matrix_url]
+    parameters = {"prompt": "A bird", field: base_value}
+    options = {}
+    if axis_kind == "single":
+        options["matrix_axes"] = {
+            "mode": "cartesian",
+            "axes": [{"field": field, "values": [matrix_value]}],
+        }
+    elif axis_kind == "grouped":
+        options["matrix_axes"] = {
+            "mode": "cartesian",
+            "axes": [{"fields": [field, "prompt"], "value_set": [[matrix_value, "A crow"]]}],
+        }
+    config = write_job(model, parameters, **options)
+    service = create()
+
+    result = CliRunner().invoke(
+        cli_app(), [provider, "validate", "-c", str(config), "--server", service.url]
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert posts == [
+        (
+            f"/api/providers/{provider}/jobs/validate",
+            {"app_id": model, "parameters": parameters, **options},
+        )
+    ]
+
+
+@pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.req("SP-GEVANNI-209")
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not allow colons in filenames")
+def test_validate_uploads_explicit_relative_path_when_a_public_url_matches_it(
+    tmp_path, write_job, recorded_cli_service
+):
+    """When a URL matches an existing file, only the explicitly relative path is uploaded."""
+    create, posts = recorded_cli_service
+    local = tmp_path / "https:" / "images.example" / "Bird.png"
+    local.parent.mkdir(parents=True)
+    local.write_bytes(b"image fixture")
+    public_url = "https://images.example/Bird.png"
+    config = write_job(
+        "xai/grok-imagine-image-2.0",
+        {"prompt": "A bird", "image_urls": [public_url, "./https:/images.example/Bird.png"]},
+    )
+    service = create()
+
+    result = CliRunner().invoke(
+        cli_app(), ["higgs", "validate", "-c", str(config), "--server", service.url]
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert [path for path, _ in posts] == ["/api/uploads", "/api/providers/higgs/jobs/validate"]
+    assert b"image fixture" in posts[0][1]
+    url, uploaded = posts[1][1]["parameters"]["image_urls"]
+    assert url == public_url
+    assert uploaded["filename"] == local.name and uploaded["cache_id"]
+
+
 @pytest.mark.req("SP-GEVANNI-38")
 @pytest.mark.req("SP-GEVANNI-44")
 @pytest.mark.req("SP-GEVANNI-106")

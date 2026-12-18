@@ -3,7 +3,7 @@
 import base64
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal
 from urllib.parse import quote
 
 import httpx
@@ -34,24 +34,34 @@ class GeminiModel(MediaParameters):
     seed: int | None = Field(default=None, strict=True)
 
 
-class NanoBanana(ImageParameters, GeminiModel):
-    app_id = "gemini-nano-banana-2.1"
+GeminiReferenceImages = Annotated[
+    list[LocalFile], Field(max_length=14, json_schema_extra={"ui": {"important": True}})
+]
+
+
+class GeminiImage(ImageParameters, GeminiModel):
     output_type = "image"
 
 
-class NanoBanana3(NanoBanana3Parameters, NanoBanana):
+class NanoBanana(GeminiImage):
+    app_id = "gemini-nano-banana-2.1"
+
+    images: GeminiReferenceImages = Field(default_factory=list)
+
+
+class NanoBanana3(NanoBanana3Parameters, GeminiImage):
     app_id = "gemini-nano-banana-3"
 
-    images: list[LocalFile] = Field(
-        default_factory=list, max_length=14, json_schema_extra={"ui": {"important": True}}
-    )
+    images: GeminiReferenceImages = Field(default_factory=list)
 
 
-class ProImage(ProImageParameters, NanoBanana):
+class ProImage(ProImageParameters, GeminiImage):
     app_id = "gemini-3-pro-image"
 
+    images: GeminiReferenceImages = Field(default_factory=list)
 
-class FlashLiteImage(FlashLiteImageParameters, NanoBanana):
+
+class FlashLiteImage(FlashLiteImageParameters, GeminiImage):
     app_id = "gemini-3.1-flash-lite-image"
 
 

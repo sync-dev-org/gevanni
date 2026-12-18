@@ -9,7 +9,6 @@ from urllib.parse import quote
 import httpx
 from pydantic import (
     Field,
-    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -17,7 +16,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from gevanni.core.errors import FieldRuleError, HTTPErrorDetails, reject_repeats
 from gevanni.core.http import BaseURL
-from gevanni.core.inputs import InputFile, LocalFile
+from gevanni.core.inputs import InputFile, LocalFile, resolve_local
 from gevanni.core.jobs import Job
 from gevanni.core.media import extension_for_mime
 from gevanni.core.models import Model
@@ -34,7 +33,6 @@ from gevanni.core.providers._openai import (
     _important_without_default,
     completed_interaction,
     create_image,
-    local_file,
     send_request,
 )
 from gevanni.core.providers.base import Interaction, Provider
@@ -217,10 +215,7 @@ class GPTTranscribe(Model):
     file: LocalFile
     response_format: Literal["json"] = "json"
 
-    @field_validator("file")
-    @classmethod
-    def local_audio(cls, path: LocalFile, info: ValidationInfo) -> LocalFile:
-        return local_file(path, info)
+    local_audio = field_validator("file")(resolve_local)
 
     @model_validator(mode="after")
     def supported_audio(self) -> Self:

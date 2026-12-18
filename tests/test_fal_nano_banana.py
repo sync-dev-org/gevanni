@@ -339,7 +339,9 @@ def test_nano_banana_classic_edit_requires_image_urls() -> None:
     [
         endpoint
         for family, endpoint in ENDPOINTS
-        if family != "classic" and endpoint.endswith("/edit")
+        if family != "classic"
+        and endpoint.endswith("/edit")
+        and endpoint != "google/nano-banana-lite/edit"
     ],
 )
 def test_nano_banana_edit_accepts_optional_image_inputs(endpoint: str) -> None:

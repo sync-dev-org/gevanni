@@ -1,9 +1,8 @@
 """Provider-independent JSON input contracts for image, speech and music models."""
 
-from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from gevanni.core.errors import FieldRuleError, reject_repeats
 from gevanni.core.inputs import LocalFile, input_mime, resolve_local
@@ -37,15 +36,6 @@ _MEDIA_KINDS = {
 }
 
 
-def _existing_files(paths: list[LocalFile], info: ValidationInfo) -> list[LocalFile]:
-    base_dir = (info.context or {}).get("base_dir", Path.cwd())
-    resolved = [resolve_local(path, base_dir) for path in paths]
-    for path in resolved:
-        if not path.is_file():
-            raise ValueError(f"Local input file does not exist: {path}")
-    return resolved
-
-
 def _check_media_kinds(model: BaseModel, *fields: str) -> None:
     """Each local input of an image, video or document field is a file of that kind."""
     for field in fields:
@@ -69,10 +59,7 @@ class MediaParameters(Model):
         default_factory=list, json_schema_extra={"ui": {"important": True}}
     )
 
-    @field_validator("images", "videos")
-    @classmethod
-    def local_media(cls, paths: list[LocalFile], info: ValidationInfo) -> list[LocalFile]:
-        return _existing_files(paths, info)
+    local_media = field_validator("images", "videos")(resolve_local)
 
     @model_validator(mode="after")
     def media_kinds(self) -> Self:
@@ -120,10 +107,7 @@ class ImageParameters(MediaParameters):
         default=None, json_schema_extra={"ui": {"important": True}}
     )
 
-    @field_validator("documents")
-    @classmethod
-    def local_pdfs(cls, paths: list[LocalFile], info: ValidationInfo) -> list[LocalFile]:
-        return _existing_files(paths, info)
+    local_pdfs = field_validator("documents")(resolve_local)
 
     @model_validator(mode="after")
     def document_kinds(self) -> Self:
@@ -260,10 +244,7 @@ class MusicParameters(Model):
         default_factory=list, json_schema_extra={"ui": {"important": True}}
     )
 
-    @field_validator("images")
-    @classmethod
-    def local_images(cls, paths: list[LocalFile], info: ValidationInfo) -> list[LocalFile]:
-        return _existing_files(paths, info)
+    local_images = field_validator("images")(resolve_local)
 
     @model_validator(mode="after")
     def image_kinds(self) -> Self:

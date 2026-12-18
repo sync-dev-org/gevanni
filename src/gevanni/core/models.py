@@ -8,9 +8,10 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import SchemaValidator
 
-from gevanni.core.inputs import INPUT_KIND, InputFile
+from gevanni.core.inputs import INPUT_KIND, InputFile, ReferenceKind
 
 _Location = tuple[str | int, ...]
+_ReferenceProblem = Literal["path", "invalid_url"]
 _WritebackTarget = Literal["record", "image"]
 _WRITEBACK_TARGETS = "gevanni.writeback_exclusions"
 # Keep non-finite numbers intact so strict JSON writers reject them instead of writing null.
@@ -227,10 +228,12 @@ def _requires_file_upload(branches, value):
     return True
 
 
-def map_input_strings(model, parameters, transform: Callable[[str, _Location], str]):
+def map_input_strings(
+    model, parameters, transform: Callable[[str, _Location, _ReferenceProblem], str]
+):
     """Copy only the containers on the way to inputs resolved by the provider."""
     result = parameters
-    for location in model.inputs_requiring_upload(parameters):
+    for location, problem in model.input_reference_problems(parameters).items():
         source = parameters
         if result is parameters:
             result = dict(parameters)
@@ -240,7 +243,7 @@ def map_input_strings(model, parameters, transform: Callable[[str, _Location], s
             if target[part] is source:
                 target[part] = dict(source) if isinstance(source, Mapping) else list(source)
             target = target[part]
-        target[location[-1]] = transform(source[location[-1]], location)
+        target[location[-1]] = transform(source[location[-1]], location, problem)
     return result
 
 
@@ -257,31 +260,42 @@ class Model(BaseModel, frozen=True):
     poll_timeout: ClassVar[float | None] = None
 
     @staticmethod
-    def _file_url_requires_upload(value: str) -> bool:
-        return True
+    def _file_url_kind(value: str) -> ReferenceKind:
+        return "path"
 
     @classmethod
     def inputs_requiring_upload(cls, parameters: Mapping[str, Any]) -> tuple[_Location, ...]:
         """Locate strings in file inputs that are not accepted remote references.
 
+        Use input_reference_problems to distinguish local paths from invalid URLs.
+        """
+        return tuple(cls.input_reference_problems(parameters))
+
+    @classmethod
+    def input_reference_problems(
+        cls, parameters: Mapping[str, Any]
+    ) -> dict[_Location, _ReferenceProblem]:
+        """Locate file input strings that need an upload or a URL correction.
+
+        The values are "path" for a local file and "invalid_url" for a malformed URL.
         Parameters may be partial. Locations use JSON keys and array indices.
         This does not validate the job, access files or resolve descriptors.
         An unsupported declaration containing a file raises RuntimeError instead
         of returning an incomplete set of locations.
         """
-        locations: dict[_Location, None] = {}
+        problems: dict[_Location, _ReferenceProblem] = {}
         for location, value, branches in _marked_parameter_paths(
             TypeAdapter(cls).core_schema, parameters, INPUT_KIND
         ):
             if not isinstance(value, str):
                 continue
             if any(n.get("metadata", {}).get(INPUT_KIND) == "file_url" for n in branches):
-                required = cls._file_url_requires_upload(value)
-            else:
-                required = _requires_file_upload(branches, value)
-            if required:
-                locations[location] = None
-        return tuple(locations)
+                kind = cls._file_url_kind(value)
+                if kind != "url":
+                    problems[location] = kind
+            elif _requires_file_upload(branches, value):
+                problems[location] = "path"
+        return problems
 
     @classmethod
     def excluded_parameter_paths(

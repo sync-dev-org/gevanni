@@ -106,7 +106,7 @@
       <p>server は job を受け付けると、task の完了を待たずに HTTP 202 を返します。応答は job の ID の <code>id</code> と、状態の取得先の <code>status_url</code> を持ち、<code>Location</code> の header にも同じ取得先を入れます。同じ内容の job を送るたびに、新しい job が作られます。</p>
 
       <h3 id="uploads">入力の file を渡す</h3>
-      <p>job の入力の file は、検証や実行をする server へ先に upload し、応答の <code>input</code> の object を、そのまま model の入力の欄に入れます。<code>matrix_axes</code> で差し替える値と、Topaz の見積もりの job も同じです。localhost でも、標準 server は job の中の手元の path を HTTP 422 で拒みます。URL を受け付ける model は、URL をそのまま受け付けます。</p>
+      <p>job の入力の file は、検証や実行をする server へ先に upload し、応答の <code>input</code> の object を、そのまま model の入力の欄に入れます。<code>matrix_axes</code> で差し替える値と、Topaz の見積もりの job も同じです。localhost でも、標準 server は job の中の手元の path を HTTP 422 で拒みます。URL を受け付ける model は、URL をそのまま受け付けます。構文の誤った URL (英字の port、空白を含む host など) は、upload を求める代わりに、正しい URL を書く直し方と欄の位置を示して HTTP 422 で拒みます。<code>matrix_axes</code> の値も同じです。</p>
       <pre><code>server=http://127.0.0.1:8716
 curl -fsS "$server/api/uploads" -F 'file=@reference.png' |
   jq '{app_id:"gemini-nano-banana-2.1", parameters:{prompt:"A bird", images:[.input]}}' > job.json
@@ -167,7 +167,7 @@ curl -fsS "$server/api/providers/gemini/jobs/validate" \
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.58.0 の挙動を説明しています。</p>
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.59.0 の挙動を説明しています。</p>
     <nav aria-label="関連する場所">
       <a href="../index.html">紹介ページ</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

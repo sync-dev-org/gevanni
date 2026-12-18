@@ -100,6 +100,10 @@ gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
     "image_urls": ["bird.png"]
   }
 }</code></pre>
+      <ul>
+        <li>list の入力の欄 (<code>image_urls</code> など) に並べる要素の個数の上限と下限は model ごとに違い、gevanni は送る前の検証で確かめます。たとえば、<code>google/nano-banana-2.1/edit</code> の <code>image_urls</code> は 14 枚まで、<code>google/nano-banana-lite/edit</code> の <code>image_urls</code> は 1 枚以上が必須です。数は <code>gev fal schema MODEL</code> の <code>minItems</code> と <code>maxItems</code> で確かめてください。複数の欄の画像の合計に上限を持つ model もあり、その上限は schema に出ず、送る前の検証の誤りで示されます (<code>fal-ai/nano-banana-pro/edit</code> は、<code>image_urls</code>、<code>context</code>、<code>history</code> の画像を合わせて 14 枚までです)。</li>
+        <li>構文の誤った URL (英字の port、空白を含む host など) と、読めない手元の file の path は、provider へ送る前に、欄の位置 (list の添字を含む) を示す誤りになります。</li>
+      </ul>
 
       <h2 id="nano-banana-3">Nano Banana 3<a class="anchor" href="#nano-banana-3" aria-label="この節へのリンク">#</a></h2>
       <p>Google の Nano Banana 3 は、生成の <code>google/nano-banana-3</code> と、編集の <code>google/nano-banana-3/edit</code> で使えます。二つの model は、それぞれ <code>google/nano-banana-2.1</code> と <code>google/nano-banana-2.1/edit</code> と同じ欄を持ち、次の欄が違います。</p>
@@ -125,7 +129,7 @@ gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
     "mask_url": "bird-mask.png"
   }
 }</code></pre>
-      <p>編集の model は、<code>google/nano-banana-2.1/edit</code> と同じく、<code>image_urls</code>、<code>video_url</code>、<code>pdf_url</code> のどれか一つ以上を必須とします。欄の全体は <code>gev fal schema google/nano-banana-3</code> で確かめてください。</p>
+      <p>編集の model は、<code>google/nano-banana-2.1/edit</code> と同じく、<code>image_urls</code>、<code>video_url</code>、<code>pdf_url</code> のどれか一つ以上を必須とします。<code>google/nano-banana-3/edit</code> には <code>google/nano-banana-2.1/edit</code> の <code>image_urls</code> の 14 枚の上限が無く、gevanni は枚数を送る前に確かめません。欄の全体は <code>gev fal schema google/nano-banana-3</code> で確かめてください。</p>
 
       <h2 id="upload">gev fal upload<a class="anchor" href="#upload" aria-label="この節へのリンク">#</a></h2>
       <p>fal.ai の CDN の URL が欲しい時は、<code>gev fal upload</code> で手元の file を upload します。生成の job は作りません。</p>
@@ -152,7 +156,7 @@ gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.58.0 の挙動を説明しています。</p>
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.59.0 の挙動を説明しています。</p>
     <nav aria-label="関連する場所">
       <a href="../index.html">紹介ページ</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

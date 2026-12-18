@@ -69,10 +69,16 @@ class VertexAIConfig:
         )
 
 
-class VertexImage(ImageParameters):
+class VertexNanoBanana3SafetySetting(SafetySetting):
+    # Keep the definition name published by the Nano Banana 3 schema.
+    type: ContentSafetyCategory
+
+
+class VertexImage(Model):
     generation_api: ClassVar[str] = "generateContent"
 
     seed: int | None = Field(default=None, strict=True)
+    safety_settings: list[VertexNanoBanana3SafetySetting] | None = None
 
     @model_validator(mode="after")
     def unsupported_seed(self) -> Self:
@@ -85,36 +91,33 @@ class VertexImage(ImageParameters):
         return self
 
 
-class VertexNanoBanana(VertexImage):
-    app_id = "gemini-nano-banana-2.1"
-
-
-class VertexNanoBanana3SafetySetting(SafetySetting):
-    type: ContentSafetyCategory
-
-
-class VertexNanoBanana3(NanoBanana3Parameters, VertexImage):
-    app_id = "gemini-nano-banana-3"
-
+class VertexImageWithVideo(VertexImage):
     videos: list[LocalFile] = Field(
         default_factory=list, max_length=10, json_schema_extra={"ui": {"important": True}}
     )
-    safety_settings: list[VertexNanoBanana3SafetySetting] | None = None
 
 
-class VertexProImage(ProImageParameters, VertexImage):
+class VertexNanoBanana(VertexImageWithVideo, ImageParameters):
+    app_id = "gemini-nano-banana-2.1"
+
+
+class VertexNanoBanana3(VertexImageWithVideo, NanoBanana3Parameters):
+    app_id = "gemini-nano-banana-3"
+
+
+class VertexProImage(VertexImage, ProImageParameters):
     app_id = "gemini-3-pro-image"
 
 
-class VertexFlashImage(FlashImageParameters, VertexImage):
+class VertexFlashImage(VertexImageWithVideo, FlashImageParameters):
     app_id = "gemini-3.1-flash-image"
 
 
-class VertexFlashLiteImage(FlashLiteImageParameters, VertexImage):
+class VertexFlashLiteImage(VertexImageWithVideo, FlashLiteImageParameters):
     app_id = "gemini-3.1-flash-lite-image"
 
 
-class Vertex25FlashImage(Flash25ImageParameters, VertexImage):
+class Vertex25FlashImage(VertexImage, Flash25ImageParameters):
     app_id = "gemini-2.5-flash-image"
 
 
@@ -224,7 +227,7 @@ class VertexAIProvider(GoogleInteractionsProvider):
         }
 
     @staticmethod
-    def _generate_content_body(parameters: VertexImage | VertexFlashTTS) -> dict[str, Any]:
+    def _generate_content_body(parameters: ImageParameters | VertexFlashTTS) -> dict[str, Any]:
         if isinstance(parameters, VertexFlashTTS):
             return VertexAIProvider._generate_speech_body(parameters)
         parts = [{"text": parameters.prompt}]

@@ -3,14 +3,21 @@
 import base64
 import os
 from dataclasses import dataclass, field, replace
-from typing import Self
+from typing import Annotated, Self
 from urllib.parse import quote
 
 import httpx
-from pydantic import Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    Field,
+    Tag,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    field_validator,
+    model_validator,
+)
 
 from gevanni.core.http import BaseURL
-from gevanni.core.inputs import LocalFile
+from gevanni.core.inputs import LocalFile, resolve_local
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
@@ -29,9 +36,8 @@ from gevanni.core.providers._openai import (
     GPTImage25Sunburst,
     GPTImage25SunburstEdit,
     GPTImageModel,
-    check_edit_images,
+    check_edit_image_types,
     create_image,
-    local_file,
     send_request,
 )
 from gevanni.core.providers.base import Interaction
@@ -58,20 +64,28 @@ class GeminiImage(Model):
 class GeminiImageEdit(GeminiImage):
     """Edit images through litellm with one to sixteen required local image files."""
 
-    image: LocalFile | list[LocalFile]
+    image: LocalFile | Annotated[list[LocalFile], Field(min_length=1, max_length=16), Tag("list")]
 
-    @field_validator("image")
+    @field_validator("image", mode="wrap")
     @classmethod
-    def reference_images(
-        cls, value: LocalFile | list[LocalFile], info: ValidationInfo
+    def report_reference_count(
+        cls, value: object, handler: ValidatorFunctionWrapHandler
     ) -> LocalFile | list[LocalFile]:
-        paths = value if isinstance(value, list) else [value]
-        resolved = [local_file(path, info) for path in paths]
-        return resolved if isinstance(value, list) else resolved[0]
+        try:
+            return handler(value)
+        except ValidationError as error:
+            for issue in error.errors(include_url=False):
+                if issue["loc"] == ("list",) and issue["type"] in {"too_short", "too_long"}:
+                    # At the field boundary Pydantic prepends the actual field name.
+                    issue["loc"] = ()
+                    raise ValidationError.from_exception_data(error.title, [issue]) from None
+            raise
+
+    reference_images = field_validator("image")(resolve_local)
 
     @model_validator(mode="after")
     def edit_images(self) -> Self:
-        check_edit_images(self)
+        check_edit_image_types(self.image)
         return self
 
     def references(self) -> list[LocalFile]:

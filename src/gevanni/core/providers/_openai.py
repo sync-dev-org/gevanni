@@ -2,7 +2,6 @@
 
 import base64
 from contextlib import ExitStack
-from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 import httpx
@@ -11,7 +10,6 @@ from pydantic import (
     ConfigDict,
     Field,
     HttpUrl,
-    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -35,35 +33,20 @@ def _important_without_default(schema: dict[str, Any]) -> None:
     schema["ui"] = {"important": True}
 
 
-def local_file(path: LocalFile, info: ValidationInfo) -> LocalFile:
-    base_dir = (info.context or {}).get("base_dir", Path.cwd())
-    path = resolve_local(path, base_dir)
-    if not path.is_file():
-        raise ValueError(f"Local input file does not exist: {path}")
-    return path
-
-
 _EDIT_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
 
 
-def check_edit_images(model: BaseModel, field: str = "image") -> None:
-    """Local edit images are 1 to 16 PNG, JPEG or WebP files."""
-    value = getattr(model, field)
+def check_edit_image_types(value: LocalFile | list[LocalFile] | None) -> None:
+    """Local edit images must be PNG, JPEG or WebP files."""
     if value is None:
         return
     paths = value if isinstance(value, list) else [value]
-    if not 1 <= len(paths) <= 16:
-        raise FieldRuleError(
-            "{0} holds {count} files, but it takes 1 to 16. Give {0} between 1 and 16 images.",
-            field,
-            count=len(paths),
-        )
     for index, path in enumerate(paths):
         if input_mime(path) not in _EDIT_IMAGE_TYPES:
             raise FieldRuleError(
                 "{0} is not a PNG, JPEG or WebP file. "
                 "Use a .png, .jpg, .jpeg or .webp file in {0}.",
-                (field, index) if isinstance(value, list) else field,
+                ("image", index) if isinstance(value, list) else "image",
             )
 
 
@@ -130,16 +113,7 @@ class GPTImageEditModel(GPTImageModel):
         )
     )
 
-    @field_validator("image")
-    @classmethod
-    def local_images(
-        cls, value: LocalFile | list[LocalFile] | None, info: ValidationInfo
-    ) -> LocalFile | list[LocalFile] | None:
-        if value is None:
-            return None
-        paths = value if isinstance(value, list) else [value]
-        resolved = [local_file(path, info) for path in paths]
-        return resolved if isinstance(value, list) else resolved[0]
+    local_images = field_validator("image")(resolve_local)
 
     @model_validator(mode="after")
     def valid_edit_inputs(self) -> Self:
@@ -154,7 +128,13 @@ class GPTImageEditModel(GPTImageModel):
                     "Write edit inputs in {0}, or leave {0} out of the job.",
                     name,
                 )
-        check_edit_images(self)
+        if isinstance(self.image, list) and not 1 <= len(self.image) <= 16:
+            raise FieldRuleError(
+                "{0} holds {count} files, but it takes 1 to 16. Give {0} between 1 and 16 images.",
+                "image",
+                count=len(self.image),
+            )
+        check_edit_image_types(self.image)
         return self
 
     def _request(self) -> tuple[str, dict[str, Any]]:

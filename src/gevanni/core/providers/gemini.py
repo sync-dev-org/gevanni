@@ -16,6 +16,8 @@ from gevanni.core.parameters import (
 )
 from gevanni.core.providers._google import (
     FlashLiteImage,
+    GeminiImage,
+    GeminiReferenceImages,
     GoogleInteractionsProvider,
     NanoBanana,
     NanoBanana3,
@@ -41,11 +43,13 @@ class GeminiConfig:
         return GeminiConfig(api_key=key, base_url=base_url)
 
 
-class FlashImage(FlashImageParameters, NanoBanana):
+class FlashImage(FlashImageParameters, GeminiImage):
     app_id = "gemini-3.1-flash-image"
 
+    images: GeminiReferenceImages = Field(default_factory=list)
 
-class Flash25Image(Flash25ImageParameters, NanoBanana):
+
+class Flash25Image(Flash25ImageParameters, GeminiImage):
     app_id = "gemini-2.5-flash-image"
 
 
