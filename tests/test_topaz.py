@@ -12,6 +12,7 @@ from gevanni.core import (
     AcceptedInteractionError,
     APIError,
     InteractionReference,
+    JobValidationError,
     Session,
     TopazConfig,
 )
@@ -91,6 +92,62 @@ def test_topaz_config_uses_one_origin_and_preserves_explicit_values(monkeypatch)
     assert explicit.api_key == "explicit-key"
     assert explicit.base_url.rstrip("/") == "https://explicit.test"
     assert "explicit-key" not in repr(explicit)
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("app_id", ["topaz/bloom-creative", "topaz/bloom-realism"])
+@pytest.mark.parametrize(
+    ("field", "value", "correction"),
+    [
+        ("source_url", "https:/images.test/photo.png", "Write a valid URL in source_url"),
+        ("source_path", "missing.png", "Correct the file path in source_path"),
+    ],
+)
+def test_bloom_variants_reject_invalid_sources_before_sending(
+    tmp_path, config, app_id, field, value, correction
+):
+    """Bloom Creative and Realism locate an unusable source and send no provider request."""
+    job = Job.from_mapping({"app_id": app_id, "parameters": {field: value}}, base_dir=tmp_path)
+
+    def respond(request):
+        pytest.fail(f"Unexpected provider request: {request.method} {request.url}")
+
+    async def exercise():
+        async with Session(
+            "topaz", config=config, transport=httpx.MockTransport(respond)
+        ) as session:
+            with pytest.raises(JobValidationError) as caught:
+                await session.run(job)
+            return caught.value.issues
+
+    (issue,) = asyncio.run(exercise())
+    assert issue.location == (field,)
+    assert correction in issue.message
+    with pytest.raises(JobValidationError) as validated:
+        Session("topaz").validate(job)
+    assert validated.value.issues == (issue,)
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("app_id", ["topaz/bloom-creative", "topaz/bloom-realism"])
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("source_url", "https://images.test/photo.png"),
+        ("source_path", "input.png"),
+        ("source_id", "existing-source"),
+    ],
+)
+def test_bloom_variants_accept_each_valid_image_source(tmp_path, app_id, field, value):
+    """Bloom Creative and Realism accept a public URL, a local file, or a Topaz source ID."""
+    source = tmp_path / "input.png"
+    source.write_bytes(b"source-png")
+    job = Job.from_mapping({"app_id": app_id, "parameters": {field: value}}, base_dir=tmp_path)
+
+    model = TopazProvider.validate(job)
+
+    expected = str(source.resolve()) if field == "source_path" else value
+    assert getattr(model, field) == expected
 
 
 @pytest.mark.req("SP-GEVANNI-2")

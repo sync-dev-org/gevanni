@@ -7,10 +7,32 @@ import pytest
 from input_schema import STORED_INPUT_SCHEMA
 from pydantic.json_schema import GenerateJsonSchema
 
-from gevanni.core import GeminiConfig, InputFile, Job, JobValidationError, Session, default_registry
+from gevanni.core import (
+    GeminiConfig,
+    InputFile,
+    Job,
+    JobValidationError,
+    Session,
+    default_registry,
+    input_mime,
+)
 from gevanni.core.inputs import INPUT_KIND
 from gevanni.core.providers.fal import FalProvider
 from gevanni.core.providers.gemini import GeminiProvider
+
+
+@pytest.mark.req("SP-GEVANNI-187")
+def test_core_validates_symlink_inputs_using_the_written_paths(symlink_input_job):
+    """Core validates the written input name and reads from the written job directory."""
+    job_file, expected = symlink_input_job
+    job = Job.from_json(job_file)
+    Session("gemini").validate(job)
+
+    (entry,) = job.resolved_inputs
+    assert input_mime(entry.file) == "image/png"
+    assert entry.file.name == expected.name
+    assert entry.file.read_bytes() == expected.read_bytes()
+    assert job.base_dir == job_file.parent
 
 
 @pytest.mark.req("SP-GEVANNI-106")
@@ -214,3 +236,35 @@ def test_topaz_retains_a_path_supplied_as_a_python_object(tmp_path):
     (entry,) = job.resolved_inputs
     assert entry.location == ("source_path",)
     assert entry.file == source
+
+
+@pytest.mark.req("SP-GEVANNI-187")
+def test_topaz_video_uses_the_written_input_filename(tmp_path):
+    """Topaz recognizes the container and MIME from the link name and keeps the linked bytes."""
+    source = tmp_path / "video"
+    source.write_bytes(b"video")
+    link = tmp_path / "video.mp4"
+    link.symlink_to(source.name)
+    job = Job.from_mapping(
+        {
+            "app_id": "topaz/proteus",
+            "parameters": {
+                "source_path": link.name,
+                "source_size": 1024,
+                "duration": 1,
+                "frame_count": 24,
+                "frame_rate": 24,
+                "input_width": 32,
+                "input_height": 24,
+                "output_width": 64,
+                "output_height": 48,
+            },
+        },
+        base_dir=tmp_path,
+    )
+    parameters = Session("topaz").provider_type.validate(job)
+
+    (entry,) = job.resolved_inputs
+    assert parameters.source_container == "mp4"
+    assert input_mime(entry.file) == "video/mp4"
+    assert entry.file.read_bytes() == source.read_bytes()

@@ -245,9 +245,9 @@ def job_local_path(value: str | PathLike[str], base_dir: Path) -> Path:
 
 
 def resolve_local_path(value: str | PathLike[str], base_dir: Path) -> Path | None:
-    """Find an existing local file, expanding a leading tilde in the supplied text."""
+    """Find an existing local file while keeping its written filename for MIME lookup."""
     try:
-        path = job_local_path(value, base_dir).resolve()
+        path = job_local_path(value, base_dir).absolute()
         if path.is_file():
             return path
     except (OSError, RuntimeError, ValueError):

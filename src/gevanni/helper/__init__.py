@@ -297,14 +297,14 @@ def _persistent_parameters(job: Job, input_resolver: InputResolver | None):
 
     saved = {}
 
-    def describe(file: LocalFile, filename: str):
+    def describe(file: LocalFile):
         descriptor = file.descriptor if isinstance(file, InputFile) else None
         if descriptor is None:
             with file.open("rb") as contents:
                 digest = hashlib.file_digest(contents, "sha256").hexdigest()
             descriptor = {
                 "digest": f"sha256:{digest}",
-                "filename": filename,
+                "filename": file.name,
                 "mime_type": input_mime(file) or "application/octet-stream",
             }
         saved.setdefault(
@@ -315,7 +315,7 @@ def _persistent_parameters(job: Job, input_resolver: InputResolver | None):
 
     def visit(value, location=(), *, file_input=False):
         if isinstance(value, InputFile):
-            return describe(value, value.filename)
+            return describe(value)
         if isinstance(value, dict):
             if file_input and "digest" in value:
                 file = borrowed.get(_input_identity(value)) if validated is not None else None
@@ -323,7 +323,7 @@ def _persistent_parameters(job: Job, input_resolver: InputResolver | None):
                     file = TypeAdapter(InputFile).validate_python(
                         value, context={"input_resolver": input_resolver}
                     )
-                return describe(file, file.filename)
+                return describe(file)
             return {
                 key: visit(item, (*location, key), file_input=_file_field(key))
                 for key, item in value.items()
@@ -334,7 +334,7 @@ def _persistent_parameters(job: Job, input_resolver: InputResolver | None):
                 for index, item in enumerate(value)
             ]
         if isinstance(value, Path):
-            return describe((job.base_dir / value).resolve(), value.name)
+            return describe(job.base_dir / value)
         if file_input and isinstance(value, str) and value:
             path = Path(value)
             if value.startswith("~"):
@@ -359,9 +359,8 @@ def _persistent_parameters(job: Job, input_resolver: InputResolver | None):
                         return value
                 except (OSError, RuntimeError, ValueError):
                     return value
-            resolved = path.resolve()
-            if validated is None or resolved in paths:
-                return describe(resolved, path.name)
+            if validated is None or path.resolve() in paths:
+                return describe(path)
         return value
 
     parameters = visit(job.parameters)

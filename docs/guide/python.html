@@ -104,7 +104,7 @@ async def generate():
             print(artifact.mime_type, len(data))
         return validation, result</code></pre>
       <ul>
-        <li><code>gevanni.core.Job</code> は、一回の生成の <code>app_id</code> と <code>parameters</code> を持ちます。<code>Job.from_json(Path("job.json"))</code> と <code>Job.from_mapping(..., base_dir=...)</code> は同じ検証を行います。入力の相対 path は、JSON の file の directory か、渡した <code>base_dir</code> から解決します。</li>
+        <li><code>gevanni.core.Job</code> は、一回の生成の <code>app_id</code> と <code>parameters</code> を持ちます。<code>Job.from_json(Path("job.json"))</code> と <code>Job.from_mapping(..., base_dir=...)</code> は同じ検証を行います。入力の相対 path は、JSON の file の directory か、渡した <code>base_dir</code> から解決します。JSON の file が symlink の時は、symlink を置いた directory を使います。手元の入力の MIME は、job に書いた path の名前から決めます。<code>gev</code> も同じ規則で読みます。</li>
         <li><code>Session</code> は <code>async with</code> で開いて閉じます。同じ event loop の複数の task で共有できます。認証情報と HTTP の client は最初の要求で用意し、session を閉じる時に client を閉じます。</li>
         <li><code>iterations</code> と <code>matrix_axes</code> の展開は <code>gevanni.server</code> の役目で、<code>gevanni.core</code> は一回の生成を扱います。<code>gevanni.core</code> は、server の job の ID、task の番号、生成物の順番を付けません。</li>
       </ul>
@@ -284,7 +284,7 @@ report = write_thumbnail(Path("artifact.png"), path=Path("preview.jpg"))</code><
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.60.0 の挙動を説明しています。</p>
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.61.0 の挙動を説明しています。</p>
     <nav aria-label="関連する場所">
       <a href="../index.html">紹介ページ</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

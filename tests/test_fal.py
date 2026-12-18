@@ -325,10 +325,17 @@ def test_local_nested_inputs_upload_without_authenticating_the_presigned_put(tmp
 
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.req("SP-GEVANNI-26")
-def test_local_job_input_uses_a_cdn_token_and_submits_the_uploaded_url(tmp_path):
-    """Local job inputs reach the CDN with a temporary token before the queue receives their URL."""
+@pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.parametrize("symlink", [False, True], ids=["file", "symlink"])
+def test_local_job_input_uses_a_cdn_token_and_submits_the_uploaded_url(tmp_path, symlink):
+    """The CDN receives the written input name and MIME with the file's bytes and a token."""
     path = tmp_path / "日本語.png"
-    path.write_bytes(b"PNG")
+    if symlink:
+        source = tmp_path / "image"
+        source.write_bytes(b"PNG")
+        path.symlink_to(source.name)
+    else:
+        path.write_bytes(b"PNG")
     requests = []
     ascii_name = "asset-" + hashlib.sha256("日本語".encode()).hexdigest()[:8] + ".png"
 
@@ -354,8 +361,6 @@ def test_local_job_input_uses_a_cdn_token_and_submits_the_uploaded_url(tmp_path)
             assert request.url.path == "/files/upload"
             assert request.method == "POST"
             assert request.headers["Authorization"] == "Bearer cdn-token"
-            assert request.headers["X-Fal-File-Name"] == ascii_name
-            assert request.headers["Content-Type"] == "image/png"
             assert "X-Fal-Object-Lifecycle-Preference" not in request.headers
             assert request.content == b"PNG"
             return httpx.Response(200, json={"access_url": "https://cdn.test/reference.png"})
@@ -393,6 +398,11 @@ def test_local_job_input_uses_a_cdn_token_and_submits_the_uploaded_url(tmp_path)
 
     asyncio.run(exercise())
     assert [request.method for request in requests] == ["POST", "POST", "POST", "GET"]
+    upload = requests[1]
+    assert (upload.headers["X-Fal-File-Name"], upload.headers["Content-Type"]) == (
+        ascii_name,
+        "image/png",
+    )
     assert path.read_bytes() == b"PNG"
 
 

@@ -42,7 +42,7 @@ class JobFields(BaseModel):
             job = cls(**dict(payload))
         except ValueError as error:
             raise validation_error(error) from None
-        job._base_dir = Path(base_dir).resolve()
+        job._base_dir = Path(base_dir).absolute()
         return job
 
     @classmethod
@@ -50,7 +50,7 @@ class JobFields(BaseModel):
         path = Path(path)
         if path.suffix.lower() in {".yaml", ".yml"}:
             raise validation_error(ValueError("Use a JSON job file instead of .yaml or .yml"))
-        path = path.resolve()
+        path = path.absolute()
         try:
             payload = json.loads(
                 path.read_text(encoding="utf-8"), parse_constant=_reject_json_constant

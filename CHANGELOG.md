@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.61.0
+
+### Breaking changes
+
+- `gevanni.core` reads a job file through the path you give it, as `gev`
+  does. When the job file is a symlink, relative paths in the job resolve
+  from the directory that holds the symlink instead of the directory of its
+  target. To keep reading inputs next to the target, pass the target's path or
+  write absolute paths.
+- `gevanni.core` and `gevanni.helper` take the MIME type of a local input from
+  the name written in the job, as `gev` does. A symlink named `link.png` is
+  read as PNG even when its target has another name or no extension. The bytes
+  still come from the target file.
+
+### Bug fixes
+
+- `gev topaz` rejects a malformed `source_url` and a `source_path` with no
+  file for `topaz/bloom-creative` and `topaz/bloom-realism` before anything is
+  sent, with the field location, as it already did for `topaz/bloom-2`.
+
 ## 0.60.0
 
 ### Breaking changes

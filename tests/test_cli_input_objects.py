@@ -30,6 +30,25 @@ def recorded_cli_service(monkeypatch, cli_service):
     return cli_service, posts
 
 
+@pytest.mark.req("SP-GEVANNI-187")
+def test_cli_validates_symlink_inputs_using_the_written_paths(
+    symlink_input_job, recorded_cli_service
+):
+    """CLI uploads the named PNG from the written job directory before validation."""
+    job_file, expected = symlink_input_job
+    create, posts = recorded_cli_service
+    service = create()
+    result = CliRunner().invoke(
+        cli_app(), ["gemini", "validate", "-c", str(job_file), "--server", service.url]
+    )
+    assert result.exit_code == 0, result.output
+    assert [path for path, _ in posts] == ["/api/uploads", "/api/providers/gemini/jobs/validate"]
+    assert b"\r\n\r\n" + expected.read_bytes() + b"\r\n" in posts[0][1]
+    descriptor = posts[1][1]["parameters"]["images"][0]
+    assert descriptor["filename"] == expected.name
+    assert descriptor["mime_type"] == "image/png"
+
+
 @pytest.mark.req("SP-GEVANNI-210")
 def test_cli_uploads_the_job_file_selected_by_the_written_path(
     local_path_job, recorded_cli_service

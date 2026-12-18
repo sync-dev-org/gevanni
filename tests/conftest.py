@@ -1,3 +1,4 @@
+import base64
 import json
 import mimetypes
 import os
@@ -74,6 +75,45 @@ def write_job(tmp_path):
         return path
 
     return write
+
+
+@pytest.fixture(params=["input-link", "job-link"])
+def symlink_input_job(request, tmp_path):
+    """Supply a Gemini job path and the image selected by its written paths."""
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC"
+    )
+    directory = tmp_path / "real"
+    directory.mkdir()
+    real_job = job_file = directory / "job.json"
+    if request.param == "input-link":
+        source = directory / "image"
+        source.write_bytes(png)
+        expected = directory / "link.png"
+        expected.symlink_to(source.name)
+        reference = expected.name
+    else:
+        reference = "./~literal/x.png"
+        other = directory / reference
+        other.parent.mkdir()
+        other.write_bytes(b"different file")
+        alias = tmp_path / "alias"
+        expected = alias / reference
+        expected.parent.mkdir(parents=True)
+        expected.write_bytes(png)
+        job_file = alias / real_job.name
+        job_file.symlink_to(real_job)
+
+    real_job.write_text(
+        json.dumps(
+            {
+                "app_id": "gemini-nano-banana-2.1",
+                "parameters": {"prompt": "Bird", "images": [reference]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    return job_file, expected
 
 
 @pytest.fixture(

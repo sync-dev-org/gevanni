@@ -39,7 +39,7 @@ class TopazModel(Model):
                 "Could not determine the home directory for the file in source_path. "
                 "Correct the file path in source_path."
             ) from None
-        return str(path.resolve())
+        return str(path.absolute())
 
     @model_validator(mode="after")
     def stored_media_type(self) -> Self:
@@ -87,11 +87,37 @@ class ImageJobConfig(TopazModel):
     output_format: Literal["jpeg", "jpg", "png", "tiff", "tif"] = "jpeg"
     webhook_url: str | None = None
 
+    @field_validator("source_path", mode="before")
+    @classmethod
+    def resolve_source_path(cls, value: Any, info: ValidationInfo) -> Any:
+        if not isinstance(value, str | PathLike):
+            return value
+        base_dir = Path((info.context or {}).get("base_dir") or Path.cwd())
+        resolved = resolve_local_path(value, base_dir)
+        if resolved is None:
+            field = info.field_name
+            raise ValueError(
+                f"{field} does not resolve to an existing local file. "
+                f"Correct the file path in {field}. "
+                f"For a public URL, leave {field} empty and fill in source_url."
+            )
+        return str(resolved)
+
     @model_validator(mode="after")
     def require_one_image_source(self) -> ImageJobConfig:
         sources = [self.source_path, self.source_url, self.source_id]
         if sum(value is not None for value in sources) != 1:
             raise FieldRuleError.exactly_one_of("source_path", "source_url", "source_id")
+        return self
+
+    @model_validator(mode="after")
+    def validate_source_url(self) -> Self:
+        if self.source_url is not None and not is_http_url(self.source_url):
+            raise FieldRuleError(
+                "{0} must be an HTTP or HTTPS URL. Write a valid URL in {0}. "
+                "For a local file, leave {0} empty and fill in source_path.",
+                "source_url",
+            )
         return self
 
     @property
@@ -164,32 +190,6 @@ class Bloom2(ImageJobConfig):
         json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
     seed: int = Field(default=2, ge=1, le=2000)
-
-    @field_validator("source_path", mode="before")
-    @classmethod
-    def resolve_source_path(cls, value: Any, info: ValidationInfo) -> Any:
-        if not isinstance(value, str | PathLike):
-            return value
-        base_dir = Path((info.context or {}).get("base_dir") or Path.cwd())
-        resolved = resolve_local_path(value, base_dir)
-        if resolved is None:
-            field = info.field_name
-            raise ValueError(
-                f"{field} does not resolve to an existing local file. "
-                f"Correct the file path in {field}. "
-                f"For a public URL, leave {field} empty and fill in source_url."
-            )
-        return str(resolved)
-
-    @model_validator(mode="after")
-    def validate_source_url(self) -> Self:
-        if self.source_url is not None and not is_http_url(self.source_url):
-            raise FieldRuleError(
-                "{0} must be an HTTP or HTTPS URL. Write a valid URL in {0}. "
-                "For a local file, leave {0} empty and fill in source_path.",
-                "source_url",
-            )
-        return self
 
     def to_form_fields(self) -> dict[str, str]:
         fields = self._base_form_fields()

@@ -299,6 +299,25 @@ def test_record_uses_permanent_identifiers_for_local_and_borrowed_inputs(tmp_pat
     assert str(borrowed) not in json.dumps(payload)
 
 
+@pytest.mark.req("SP-GEVANNI-187")
+def test_record_identifies_symlink_inputs_using_the_written_paths(symlink_input_job):
+    """Result records keep the input name, MIME and digest selected by the written paths."""
+    from gevanni.core import Session
+    from gevanni.helper import build_result_record
+
+    job_file, expected = symlink_input_job
+    job = Job.from_json(job_file)
+    digest = hashlib.sha256(expected.read_bytes()).hexdigest()
+    descriptor = {"digest": f"sha256:{digest}", "filename": expected.name, "mime_type": "image/png"}
+    result = Result("id", "completed")
+
+    record = build_result_record(job, result, provider="gemini")
+    assert record["parameters"]["images"] == [descriptor]
+    assert record["input_files"] == [{"input": descriptor, "sha256": digest}]
+    Session("gemini").validate(job)
+    assert build_result_record(job, result, provider="gemini") == record
+
+
 @pytest.mark.req("SP-GEVANNI-210")
 def test_record_identifies_the_file_selected_by_the_written_path(local_path_case):
     """The record uses the selected file's digest or identifies the field of an unknown home."""

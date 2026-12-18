@@ -1081,7 +1081,7 @@ class FalProvider(Provider):
 
     async def upload_file(self, path: Path) -> str:
         """Upload to the CDN, with multipart for large files and storage fallback for small ones."""
-        path = path.expanduser().resolve()
+        path = path.expanduser().absolute() if isinstance(path, Path) else path
         if not path.is_file():
             raise FileNotFoundError(f"Local input file does not exist: {path}")
         mime = input_mime(path) or "application/octet-stream"
