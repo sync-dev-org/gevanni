@@ -236,6 +236,7 @@ def _check_reached(model, samples):
 @pytest.mark.req("SP-GEVANNI-26")
 @pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.req("SP-GEVANNI-209")
 @pytest.mark.parametrize("provider", default_registry().all(), ids=lambda provider: provider.name)
 def test_every_registered_file_field_distinguishes_paths_urls_and_uploads(
     provider, tmp_path, monkeypatch
@@ -245,15 +246,15 @@ def test_every_registered_file_field_distinguishes_paths_urls_and_uploads(
     source = Path("input.png")
     source.write_bytes(b"image")
     upload = {"digest": "sha256:" + "a" * 64, "filename": source.name, "mime_type": "image/png"}
+    remote = {"fal": (HTTPS, DATA), "higgs": (HTTPS,)}.get(provider.name, ())
     for name, model in provider.models.items():
         schema = model.model_json_schema()
         locations = set(_upload_fields(schema, schema.get("$defs", {})))
         _check_reached(model, (_parameters(loc, source.name) for loc in locations))
         for value in (source.name, "missing.png", HTTPS, DATA, upload):
-            remote = provider.name == "fal" and value in (HTTPS, DATA)
             for location in locations:
                 partial = _parameters(location, value)
-                expected = () if remote or value == upload else (location,)
+                expected = () if value in remote or value == upload else (location,)
                 assert model.inputs_requiring_upload(partial) == expected, (name, location, value)
 
 

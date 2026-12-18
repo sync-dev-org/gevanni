@@ -5,8 +5,10 @@ import json
 import httpx
 import pytest
 from input_schema import STORED_INPUT_SCHEMA
+from pydantic.json_schema import GenerateJsonSchema
 
 from gevanni.core import GeminiConfig, InputFile, Job, JobValidationError, Session, default_registry
+from gevanni.core.inputs import INPUT_KIND
 from gevanni.core.providers.fal import FalProvider
 from gevanni.core.providers.gemini import GeminiProvider
 
@@ -62,7 +64,19 @@ def test_callers_supply_readable_inputs_without_a_storage_implementation(tmp_pat
     assert resolved == ([descriptor, descriptor] if use_descriptor else [])
 
 
+class _CheckHiggsfieldInputs(GenerateJsonSchema):
+    """Check each media declaration, including list items, independently of its field name."""
+
+    def generate_inner(self, schema):
+        result = super().generate_inner(schema)
+        if schema.get("metadata", {}).get(INPUT_KIND) == "file_url":
+            assert STORED_INPUT_SCHEMA in result.get("anyOf", ())
+        return result
+
+
+@pytest.mark.req("SP-GEVANNI-26")
 @pytest.mark.req("SP-GEVANNI-106")
+@pytest.mark.req("SP-GEVANNI-187")
 @pytest.mark.req("SP-GEVANNI-64")
 @pytest.mark.parametrize("provider", default_registry().all(), ids=lambda value: value.name)
 def test_every_model_schema_offers_stored_inputs_alongside_local_paths(provider):
@@ -102,7 +116,10 @@ def test_every_model_schema_offers_stored_inputs_alongside_local_paths(provider)
                 visit(child, location)
 
     for model in provider.models.values():
-        visit(model.model_json_schema(), f"{provider.name}/{model.app_id}")
+        if provider.name == "higgs":
+            model.model_json_schema(schema_generator=_CheckHiggsfieldInputs)
+        else:
+            visit(model.model_json_schema(), f"{provider.name}/{model.app_id}")
     assert not missing, "\n".join(missing)
 
 

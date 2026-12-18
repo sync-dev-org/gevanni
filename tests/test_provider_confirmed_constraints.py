@@ -1,17 +1,18 @@
-"""Constraints that fal's backend refused when it was called directly on 2026-12-10.
+"""Constraints and job parameters checked directly against provider APIs.
 
-Each case is a value the provider answered with HTTP 422; each test's docstring keeps the
-response and the date. gevanni refuses it before sending: a constraint
-one field's JSON Schema can state is declared, and a constraint over several fields is a
-rule reported on every field it concerns with the fix.
+The fal cases reproduce HTTP 422 responses from 2026-12-10. Each test docstring records
+the provider response and verification date. gevanni refuses invalid inputs before sending: a
+constraint one field's JSON Schema can state is declared, and a constraint over several fields
+is a rule reported on every field it concerns with the fix.
 """
 
 import pytest
 from pydantic import ValidationError
 
-from gevanni.core import Job, ValidationIssue, default_registry, validation_error
+from gevanni.core import Job, Session, ValidationIssue, default_registry, validation_error
 
 FAL = {provider.name: provider for provider in default_registry().all()}["fal"]
+HIGGS = {provider.name: provider for provider in default_registry().all()}["higgs"]
 URL = "https://example.com/media"
 H3 = [
     "minimax/h3/image-to-video",
@@ -612,3 +613,184 @@ def test_nano_banana_2_edit_counts_history_images_toward_14(app_id):
     assert [issue.location for issue in issues] == [("image_urls",), ("context",), ("history",)]
     assert "15 images" in issues[0].message
     FAL.validate(Job(app_id=app_id, parameters=parameters | {"image_urls": [f"{URL}/a.png"] * 13}))
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-207")
+@pytest.mark.parametrize("family", ("wan-3.0", "wan-3.0-prime"))
+def test_higgsfield_wan_3_reference_accepts_prompt_extension(family):
+    """On 2026-12-18, both endpoints queued prompt_extend=true with HTTP 200."""
+    session = Session("higgs")
+    app_id = f"alibaba/{family}/reference-to-video"
+    parameters = {"prompt": "A paper boat drifts slowly across a still blue pond."}
+    session.validate(Job(app_id=app_id, parameters=parameters | {"prompt_extend": True}))
+    schema = session.provider_type.models[app_id].parameter_schema()
+    assert schema["properties"]["prompt_extend"]["type"] == "boolean"
+    assert schema["properties"]["prompt_extend"]["default"] is False
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("family", ("wan-3.0", "wan-3.0-prime"))
+def test_higgsfield_wan_3_reference_accepts_both_document_and_page(family):
+    """On 2026-12-18, both reference endpoints returned HTTP 200 and queued with both URLs."""
+    Session("higgs").validate(
+        Job(
+            app_id=f"alibaba/{family}/reference-to-video",
+            parameters={
+                "prompt": "A paper boat drifts slowly across a still blue pond.",
+                "file_url": "https://raw.githubusercontent.com/github/docs/main/README.md",
+                "link_url": "https://example.com/",
+            },
+        )
+    )
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("ratio", ["3:1", "1:3"])
+def test_higgsfield_ads_rejects_aspect_ratios_outside_the_live_enum(ratio):
+    """On 2026-12-18, Ads Studio replied HTTP 400 for both ratios, listing 12 choices."""
+    job = Job(
+        app_id="higgsfield/ads-studio/v1.0", parameters={"prompt": "Tea ad.", "aspect_ratio": ratio}
+    )
+    with pytest.raises(ValidationError) as caught:
+        HIGGS.validate(job)
+    assert [issue.location for issue in validation_error(caught.value).issues] == [
+        ("aspect_ratio",)
+    ]
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_higgsfield_soul_standard_accepts_reference_fields_and_null_seed():
+    """On 2026-12-18, 01a2883c-636e-7b65-a2d2-48dead2b10c7 completed with these input fields."""
+    HIGGS.validate(
+        Job(
+            app_id="higgsfield-ai/soul/standard",
+            parameters={
+                "prompt": "An editorial still life.",
+                "seed": None,
+                "custom_reference_id": None,
+                "custom_reference_strength": 0.5,
+                "image_reference_url": f"{URL}/teapot.png",
+            },
+        )
+    )
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-207")
+@pytest.mark.parametrize(
+    ("mode", "media"),
+    [
+        ("text-to-video", {}),
+        ("image-to-video", {"image_url": URL}),
+        ("reference-to-video", {"image_urls": [URL]}),
+        ("video-edit", {"video_url": URL}),
+        ("video-extend", {"video_url": URL}),
+    ],
+)
+def test_higgsfield_seedance_25_accepts_draft_and_4k_independently(mode, media):
+    """On 2026-12-18 Higgsfield accepted each option separately with HTTP 200.
+
+    All ten jobs below reached completed and each returned a video.
+
+    Mode                  draft request ID                      4k request ID
+    text-to-video         01a28840-8ecc-7cc6-b4fd-ec6b2c34a07f  01a2883c-b993-76f3-ada5-2c72e1c2cf00
+    image-to-video        01a2883c-b97f-77c5-b371-1e4f22fe7251  01a2883c-bb2f-7466-ae92-f2c9c3896bdb
+    reference-to-video    01a2883d-a627-7de0-b45e-3747bbb29d1d  01a2883e-7270-76a2-9b31-786f23b305d6
+    video-edit            01a2883e-b3c4-71d8-a435-d6720edbb54e  01a2883e-f504-7fcf-9afe-728012272aad
+    video-extend          01a2883f-a2dc-763c-b508-d6d8e8866ed1  01a28840-91bc-736d-ab65-e8256345ec25
+    """
+    provider = {provider.name: provider for provider in default_registry().all()}["higgs"]
+    app_id = f"bytedance/seedance-2.5/{mode}"
+    base = {"prompt": "A white square moves.", **media}
+    fields = provider.model_for(app_id).parameter_schema()["properties"]
+    assert fields["draft"]["type"] == "boolean"
+    assert fields["draft"]["default"] is False
+    assert fields["resolution"]["enum"] == ["480p", "720p", "1080p", "4k"]
+    assert fields["resolution"]["default"] == "720p"
+    for option in ({"draft": True}, {"resolution": "4k"}):
+        parameters = provider.validate(Job(app_id=app_id, parameters=base | option))
+        assert parameters.model_dump(exclude_unset=True) == base | option
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    "field,app_id",
+    [
+        ("seed", "higgsfield-ai/soul/v2/standard"),
+        ("style_id", "higgsfield-ai/soul/standard"),
+    ],
+)
+def test_higgsfield_soul_rejects_live_non_nullable_fields(field, app_id):
+    """On 2026-12-18, Soul V2 null seed returned HTTP 400 with an integer type error.
+
+    Soul Standard null style_id returned HTTP 422 with a uuid_type error.
+    """
+    job = Job(app_id=app_id, parameters={"prompt": "A studio photo.", field: None})
+    with pytest.raises(ValidationError) as caught:
+        HIGGS.validate(job)
+    assert [issue.location for issue in validation_error(caught.value).issues] == [(field,)]
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_higgsfield_soul_v2_accepts_style_strength_and_defaults_to_four_by_three():
+    """On 2026-12-18, SOUL V2 produced 1536×1152 with style strength set and aspect ratio omitted.
+
+    The request with style_strength=0.75 was 01a2883c-7a42-7a40-8bdb-2097179312ee.
+    """
+    app_id = "higgsfield-ai/soul/v2/standard"
+    HIGGS.validate(
+        Job(
+            app_id=app_id,
+            parameters={
+                "prompt": "An editorial still life.",
+                "custom_reference_id": None,
+                "style_strength": 0.75,
+            },
+        )
+    )
+    assert (
+        HIGGS.model_for(app_id).parameter_schema()["properties"]["aspect_ratio"]["default"] == "4:3"
+    )
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_higgsfield_z_image_enforces_the_generation_prompt_limit():
+    """On 2026-12-18, 800 characters completed; 801 and 2500 were queued and then failed."""
+    model = "z-image/turbo"
+    HIGGS.validate(Job(app_id=model, parameters={"prompt": "x" * 800}))
+    with pytest.raises(ValidationError) as caught:
+        HIGGS.validate(Job(app_id=model, parameters={"prompt": "x" * 801}))
+    assert [issue.location for issue in validation_error(caught.value).issues] == [("prompt",)]
+    assert HIGGS.model_for(model).parameter_schema()["properties"]["prompt"]["maxLength"] == 800
+
+
+@pytest.mark.req("SP-GEVANNI-98")
+def test_higgsfield_soul_standard_defaults_to_no_prompt_enhancement():
+    """On 2026-12-18, omission matched false at a fixed seed and true changed the pixels."""
+    schema = HIGGS.model_for("higgsfield-ai/soul/standard").parameter_schema()
+    assert schema["properties"]["enhance_prompt"]["default"] is False
+
+
+@pytest.mark.req("SP-GEVANNI-98")
+def test_higgsfield_soul_v2_defaults_to_prompt_enhancement():
+    """On 2026-12-18, omission differed from both identical false controls at a fixed seed.
+
+    The omitted and true requests both differed from the false controls.
+    """
+    schema = HIGGS.model_for("higgsfield-ai/soul/v2/standard").parameter_schema()
+    assert schema["properties"]["enhance_prompt"]["default"] is True
+
+
+@pytest.mark.req("SP-GEVANNI-98")
+@pytest.mark.parametrize(
+    ("app_id", "style_id"),
+    [
+        ("higgsfield-ai/soul/standard", "464ea177-8d40-4940-8d9d-b438bab269c7"),
+        ("higgsfield-ai/soul/v2/standard", "3db34ab5-3439-4317-9e03-08dc30852e69"),
+    ],
+)
+def test_higgsfield_soul_style_defaults_match_the_explicit_documented_styles(app_id, style_id):
+    """On 2026-12-18, omitting style_id matched the explicit UUID at a fixed seed."""
+    schema = HIGGS.model_for(app_id).parameter_schema()
+    assert schema["properties"]["style_id"]["default"] == style_id

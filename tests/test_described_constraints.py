@@ -841,3 +841,451 @@ def test_seedream_55_describes_the_pixel_total_its_rule_checks(app_id):
         ("image_size", "height"),
     )
     assert "between 921600 and 8294400 pixels" in message
+
+
+HIGGS_VIDEO_INPUT = {
+    "prompt": "A boat drifts over a still pond.",
+    "image_url": f"{URL}.png",
+    "end_image_url": f"{URL}.png",
+    "image_urls": [f"{URL}.png"],
+    "video_urls": [f"{URL}.mp4"],
+    "audio_urls": [f"{URL}.wav"],
+}
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("version", ("", "/v1.1"))
+def test_happy_horse_declares_image_counts_and_refuses_blank_text_prompts(version):
+    """Happy Horse accepts one to nine reference images and requires text in text prompts."""
+    app_id = f"alibaba/happy-horse{version}/reference-to-video"
+    base = {"prompt": HIGGS_VIDEO_INPUT["prompt"]}
+    for count in (0, 10):
+        issues = _issues(app_id, base | {"image_urls": [f"{URL}.png"] * count}, "higgs")
+        assert [issue.location for issue in issues] == [("image_urls",)]
+    _accepts(app_id, base | {"image_urls": [f"{URL}.png"] * 9}, "higgs")
+    text = f"alibaba/happy-horse{version}/text-to-video"
+    assert [issue.location for issue in _issues(text, {"prompt": " "}, "higgs")] == [("prompt",)]
+    _accepts(text, base, "higgs")
+
+
+_HIGGS_MARKETING = "marketing-studio/image"
+_HIGGS_PRESET_ID = "464ea177-8d40-4940-8d9d-b438bab269c7"
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("app_id", "fields"),
+    [
+        ("alibaba/happy-wan/image-to-video", ("image_url", "end_image_url")),
+        ("alibaba/happy-wan-prime/image-to-video", ("image_url", "end_image_url")),
+        ("alibaba/happy-wan/reference-to-video", ("image_urls", "video_urls", "audio_urls")),
+        ("alibaba/happy-wan-prime/reference-to-video", ("image_urls", "video_urls", "audio_urls")),
+        ("wan/v2.7/reference-to-video", ("image_urls", "video_urls")),
+        ("minimax/h3/reference-to-video", ("image_urls", "video_urls")),
+    ],
+)
+def test_higgsfield_workflows_require_at_least_one_supported_reference(app_id, fields):
+    """Workflows with alternative references report every field that could satisfy the rule."""
+    parameters = {"prompt": HIGGS_VIDEO_INPUT["prompt"]}
+    message = _rule(_issues(app_id, parameters, "higgs"), *((field,) for field in fields))
+    assert "Write a value" in message
+    for field in fields:
+        assert field in message
+        _accepts(app_id, parameters | {field: HIGGS_VIDEO_INPUT[field]}, "higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_minimax_h3_refuses_audio_without_an_image_or_video():
+    """MiniMax H3 reference jobs need visual references even with audio supplied."""
+    parameters = {key: HIGGS_VIDEO_INPUT[key] for key in ("prompt", "audio_urls")}
+    app_id = "minimax/h3/reference-to-video"
+    message = _rule(
+        _issues(app_id, parameters, "higgs"), ("audio_urls",), ("image_urls",), ("video_urls",)
+    )
+    assert "audio_urls" in message and "image_urls" in message and "video_urls" in message
+    _accepts(app_id, parameters | {"image_urls": HIGGS_VIDEO_INPUT["image_urls"]}, "higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_wan_27_counts_images_and_videos_together():
+    """Wan 2.7 accepts at most five media references across both reference fields."""
+    app_id = "wan/v2.7/reference-to-video"
+    parameters = {key: HIGGS_VIDEO_INPUT[key] for key in ("prompt", "image_urls", "video_urls")}
+    accepted = parameters | {"image_urls": parameters["image_urls"] * 4}
+    _accepts(app_id, accepted, "higgs")
+    rejected = accepted | {"video_urls": parameters["video_urls"] * 2}
+    message = _rule(_issues(app_id, rejected, "higgs"), ("image_urls",), ("video_urls",))
+    assert "5" in message and "Remove" in message
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("app_id", "parameters", "valid", "locations"),
+    [
+        (
+            "kling-video/o3/first-last-frame",
+            {"first_frame_url": URL, "prompt": "A white square", "multi_shots": True},
+            {"multi_prompt": [{"prompt": "The square moves", "duration": 3}]},
+            [("multi_shots",), ("multi_prompt",)],
+        ),
+        (
+            "kling-video/o3/image-reference",
+            {"prompt": "A white square", "multi_shots": True, "shot_type": "intelligent"},
+            {"multi_prompt": [{"prompt": "The square moves", "duration": 3}]},
+            [("multi_shots",), ("multi_prompt",)],
+        ),
+        (
+            "kling-video/v3.0/std/text-to-video",
+            {"multi_prompt": [{"prompt": "The square moves", "duration": 3}]},
+            {"prompt": "A white square", "multi_shots": True},
+            [("prompt",)],
+        ),
+        (
+            "bytedance/seedance-2.0/reference-to-video",
+            {"audio_urls": [URL]},
+            {"image_urls": [URL]},
+            [("image_urls",), ("video_urls",)],
+        ),
+        (
+            "bytedance/seedance-2.5/reference-to-video",
+            {"prompt": "A white square"},
+            {"audio_urls": [URL]},
+            [("image_urls",), ("video_urls",), ("audio_urls",)],
+        ),
+        (
+            "higgsfield/cinema-studio/4.0",
+            {"prompt": "The square in <<<image_2>>> moves", "image_urls": [URL]},
+            {"image_urls": [URL, URL]},
+            [("prompt",), ("image_urls",)],
+        ),
+    ],
+)
+def test_higgsfield_video_rules_report_the_fields_to_fix(app_id, parameters, valid, locations):
+    """Documented field combinations fail before submission and name the fields to fix."""
+    message = _rule(_issues(app_id, parameters, provider="higgs"), *locations)
+    assert all(path[0] in message for path in locations)
+    _accepts(app_id, parameters | valid, provider="higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("mode", ["video-edit", "video-extend"])
+def test_higgsfield_seedance_source_counts_toward_the_video_limit(mode):
+    """The source video leaves room for nine additional videos.
+
+    On 2026-12-18, each pair differed only by adding a tenth video with a
+    distinct URL. All four requests returned HTTP 200. Both jobs with nine
+    extra videos completed with a video, and both jobs with ten failed with
+    "Generation failed".
+
+    Edit:   nine 01a28856-8b41-784e-adfb-597937a8fead, ten 01a28856-8c5e-7e8f-ba93-486437a93d25.
+    Extend: nine 01a28856-8a74-79bd-a24b-605ff0b82170, ten 01a28856-8ddc-7e6b-babb-7519c4f081de.
+    """
+    app_id = f"bytedance/seedance-2.5/{mode}"
+    required = {"prompt": "A white square", "video_url": f"{URL}/source.mp4"}
+    references = [f"{URL}/reference-{index}.mp4" for index in range(10)]
+    (issue,) = _issues(app_id, required | {"video_urls": references}, provider="higgs")
+    assert issue.location == ("video_urls",)
+    _accepts(app_id, required | {"video_urls": references[:9]}, provider="higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_higgsfield_kling_o3_shot_duration_must_be_positive():
+    """Kling O3 Usage notes give a one-second minimum despite the schema's zero.
+
+    On 2026-12-18, two otherwise identical image-reference jobs set the second
+    shot to 1 or 0 seconds. Both returned HTTP 200. The one-second job completed
+    with a video (01a28856-8911-7a69-87ba-efe6ae5720f1). The zero-second job
+    failed with "Generation failed" (01a28856-88fc-747f-9790-f8a0d5b05761).
+    """
+    app_id = "kling-video/o3/image-reference"
+    base = {"prompt": "A white square", "multi_shots": True}
+    first_shot = {"prompt": "The square moves", "duration": 4}
+    second_shot = {"prompt": "The square continues moving", "duration": 0}
+    (issue,) = _issues(app_id, base | {"multi_prompt": [first_shot, second_shot]}, provider="higgs")
+    assert issue.location == ("multi_prompt", 1, "duration")
+    accepted_shots = [first_shot, second_shot | {"duration": 1}]
+    _accepts(app_id, base | {"multi_prompt": accepted_shots}, provider="higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("mode", "inputs"),
+    [
+        ("text-to-video", {}),
+        ("image-to-video", {"end_image_url": f"{URL}.png"}),
+        ("reference-to-video", {"audio_urls": [f"{URL}.wav"]}),
+        ("video-edit", {"video_url": f"{URL}.mp4"}),
+        ("video-extend", {"video_url": f"{URL}.mp4"}),
+    ],
+)
+def test_happy_wan_prime_gates_dynamic_range_and_prompt_length_on_4k(mode, inputs):
+    """Happy Wan Prime reserves dynamic range for 4K and caps 4K prompts at 20,000 characters."""
+    app_id = f"alibaba/happy-wan-prime/{mode}"
+    parameters = inputs | {"prompt": "x" * 20001}
+    _accepts(app_id, parameters, "higgs")
+    hdr = parameters | {"dynamic_range": "hdr"}
+    message = _rule(_issues(app_id, hdr, "higgs"), ("dynamic_range",), ("resolution",))
+    assert "4k" in message
+    message = _rule(
+        _issues(app_id, hdr | {"resolution": "4k"}, "higgs"), ("prompt",), ("resolution",)
+    )
+    assert "20000" in message and "Shorten" in message
+    _accepts(app_id, hdr | {"prompt": "x" * 20000, "resolution": "4k"}, "higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("app_id", "field", "parameters"),
+    [
+        ("kling-video/v4.5-preview/finalize-draft", "draft_id", {}),
+        ("higgsfield/genjutsu/restyle/v1.0", "preset_id", {"video_url": URL}),
+    ],
+)
+def test_higgsfield_video_ids_validate_uuid_strings(app_id, field, parameters):
+    """Draft and preset IDs must be UUID strings in the job JSON."""
+    (issue,) = _issues(app_id, parameters | {field: "not-a-uuid"}, provider="higgs")
+    assert issue.location == (field,)
+    _accepts(app_id, parameters | {field: "123e4567-e89b-12d3-a456-426614174000"}, provider="higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("quality", ["std", "pro", "4k"])
+@pytest.mark.parametrize("mode", ["text-to-video", "image-to-video"])
+def test_higgsfield_kling_3_rejects_prompts_that_would_be_truncated(quality, mode):
+    """Kling 3 keeps all of the top-level prompt when it is at most 2,500 characters."""
+    app_id = f"kling-video/v3.0/{quality}/{mode}"
+    parameters = {"image_url": URL} if mode == "image-to-video" else {}
+    (issue,) = _issues(app_id, parameters | {"prompt": "x" * 2501}, provider="higgs")
+    assert issue.location == ("prompt",)
+    _accepts(app_id, parameters | {"prompt": "x" * 2500}, provider="higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_higgsfield_kling_o3_first_last_frame_needs_the_opening_frame():
+    """Both O3 first-last-frame shot modes need first_frame_url."""
+    app_id = "kling-video/o3/first-last-frame"
+    base = {"prompt": "A white square", "last_frame_url": URL}
+    message = _rule(_issues(app_id, base, provider="higgs"), ("first_frame_url",))
+    assert "first_frame_url" in message
+    _accepts(app_id, base | {"first_frame_url": URL}, provider="higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_higgsfield_kling_3_custom_shots_need_the_multi_shots_switch():
+    """A custom shot list needs multi_shots enabled and reports both fields when off."""
+    app_id = "kling-video/v3.0/pro/text-to-video"
+    base = {"prompt": "A white square", "multi_prompt": [{"prompt": "Pan left", "duration": 3}]}
+    message = _rule(_issues(app_id, base, provider="higgs"), ("multi_prompt",), ("multi_shots",))
+    assert "Set multi_shots to true" in message
+    _accepts(app_id, base | {"multi_shots": True}, provider="higgs")
+    _accepts(app_id, {"prompt": "A white square", "multi_shots": True}, provider="higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("mode", "inputs"),
+    [
+        ("text-to-video", {}),
+        ("image-to-video", {"image_url": f"{URL}.png"}),
+        ("reference-to-video", {"image_urls": [f"{URL}.png"]}),
+    ],
+)
+@pytest.mark.parametrize("ratio", ("UHD", "DCI"))
+def test_happy_wan_prime_requires_4k_for_uhd_and_dci(mode, inputs, ratio):
+    """The UHD and DCI aspect ratios require an explicit 4K resolution."""
+    app_id = f"alibaba/happy-wan-prime/{mode}"
+    parameters = inputs | {"prompt": HIGGS_VIDEO_INPUT["prompt"], "aspect_ratio": ratio}
+    message = _rule(_issues(app_id, parameters, "higgs"), ("aspect_ratio",), ("resolution",))
+    assert "4k" in message
+    _accepts(app_id, parameters | {"resolution": "4k"}, "higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("field", "source"), [("image_urls", [f"{URL}.png"]), ("audio_url", f"{URL}.wav")]
+)
+def test_grok_video_separates_the_first_frame_and_reference_modes(field, source):
+    """Grok Video allows 1080p for a first frame and requires 480p or 720p for references."""
+    app_id = "xai/grok-imagine-video/v1.5/reference-to-video"
+    parameters = {"prompt": HIGGS_VIDEO_INPUT["prompt"]}
+    first_frame = {"image_url": f"{URL}.png"}
+    reference = {field: source}
+    _accepts(app_id, parameters | first_frame | {"resolution": "1080p"}, "higgs")
+    _accepts(app_id, parameters | reference | {"resolution": "720p"}, "higgs")
+    message = _rule(
+        _issues(app_id, parameters | first_frame | reference, "higgs"), ("image_url",), (field,)
+    )
+    assert "Leave" in message
+    message = _rule(
+        _issues(app_id, parameters | reference | {"resolution": "1080p"}, "higgs"),
+        ("resolution",),
+        (field,),
+    )
+    assert "480p or 720p" in message
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("app_id", "fields"),
+    [
+        ("wan/v2.7/text-to-video", ()),
+        ("minimax/h3/text-to-video", ()),
+        ("minimax/h3/image-to-video", ("image_url",)),
+        ("minimax/h3/reference-to-video", ("image_urls",)),
+    ],
+)
+def test_higgsfield_workflows_reject_whitespace_when_the_prompt_must_contain_text(app_id, fields):
+    """The prompt's own declaration rejects whitespace-only text before validation of references."""
+    inputs = {field: HIGGS_VIDEO_INPUT[field] for field in fields}
+    issues = _issues(app_id, {"prompt": " \t\n"} | inputs, "higgs")
+    assert [issue.location for issue in issues] == [("prompt",)]
+    _accepts(app_id, {"prompt": HIGGS_VIDEO_INPUT["prompt"]} | inputs, "higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("changes", "location"),
+    [
+        ({"elements": ["element_name"]}, ("elements", 0)),
+        ({"multi_prompt": [{"duration": 3}]}, ("multi_prompt", 0, "prompt")),
+        ({"multi_prompt": [{"prompt": "Pan left"}]}, ("multi_prompt", 0, "duration")),
+        ({"multi_prompt": [{"prompt": "x" * 513, "duration": 3}]}, ("multi_prompt", 0, "prompt")),
+    ],
+)
+def test_higgsfield_kling_reports_invalid_shot_and_element_entries(changes, location):
+    """Kling checks each decimal element ID and each custom shot's prompt and duration."""
+    app_id = "kling-video/v3.0/std/text-to-video"
+    base = {
+        "prompt": "A white square",
+        "multi_shots": True,
+        "elements": ["123"],
+        "multi_prompt": [{"prompt": "Pan left", "duration": 3}],
+    }
+    (issue,) = _issues(app_id, base | changes, provider="higgs")
+    assert issue.location == location
+    _accepts(app_id, base, provider="higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("mode", ["motion-transfer", "object-swap"])
+def test_higgsfield_genjutsu_media_url_limit_applies_to_single_and_array_inputs(mode):
+    """Genjutsu's public URLs fit the documented length, including each reference image."""
+    app_id = f"higgsfield/genjutsu/{mode}/v1.0"
+    limit = 2083
+    long_url = URL + "/" + "a" * (limit - len(URL))
+    base = {"video_url": URL, "image_urls": [URL]}
+    for field, value, path in (
+        ("video_url", long_url, ("video_url",)),
+        ("image_urls", [long_url], ("image_urls", 0)),
+    ):
+        (issue,) = _issues(app_id, base | {field: value}, provider="higgs")
+        assert issue.location == path
+    _accepts(app_id, {"video_url": long_url[:-1], "image_urls": [long_url[:-1]]}, provider="higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    "app_id", [_HIGGS_MARKETING, f"{_HIGGS_MARKETING}/flare", f"{_HIGGS_MARKETING}/sunburst"]
+)
+def test_higgsfield_marketing_enhancement_requires_a_preset_and_one_or_two_images(app_id):
+    """Only enhanced Marketing Studio requests need a preset and one or two references."""
+    base = {"prompt": "A poster for a teapot.", "enhance_prompt": True}
+    image = f"{URL}/teapot.png"
+    _rule(
+        _issues(app_id, base | {"image_urls": [image]}, "higgs"),
+        ("enhance_prompt",),
+        ("preset_id",),
+    )
+    for images in ([], [image] * 3):
+        message = _rule(
+            _issues(app_id, base | {"preset_id": _HIGGS_PRESET_ID, "image_urls": images}, "higgs"),
+            ("enhance_prompt",),
+            ("image_urls",),
+        )
+        assert "one or two" in message
+    _accepts(app_id, base | {"preset_id": _HIGGS_PRESET_ID, "image_urls": [image, image]}, "higgs")
+    _accepts(app_id, {"prompt": base["prompt"], "image_urls": [image] * 16}, "higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_higgsfield_marketing_quality_depends_on_the_endpoint_when_enhancing():
+    """The base endpoint requires high quality to enhance, while Flare and Sunburst accept max."""
+    base = {
+        "prompt": "A poster for a teapot.",
+        "enhance_prompt": True,
+        "preset_id": _HIGGS_PRESET_ID,
+        "image_urls": [f"{URL}/teapot.png"],
+    }
+    message = _rule(
+        _issues(_HIGGS_MARKETING, base | {"quality": "low"}, "higgs"),
+        ("enhance_prompt",),
+        ("quality",),
+    )
+    assert '"high"' in message
+    _accepts(_HIGGS_MARKETING, base | {"enhance_prompt": False, "quality": "low"}, "higgs")
+    for app_id in (f"{_HIGGS_MARKETING}/flare", f"{_HIGGS_MARKETING}/sunburst"):
+        _accepts(app_id, base | {"quality": "max"}, "higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    "app_id", ["alibaba/qwen-image-3/text-to-image", "alibaba/qwen-image-3/edit"]
+)
+def test_higgsfield_qwen_thinking_requires_prompt_enhancement(app_id):
+    """Qwen rejects explicit false prompt enhancement while thinking is enabled."""
+    base = {"prompt": "Paint the teapot blue."}
+    if app_id.endswith("/edit"):
+        base["image_urls"] = [f"{URL}/teapot.png"]
+    message = _rule(
+        _issues(app_id, base | {"prompt_extend": False}, "higgs"),
+        ("enable_thinking",),
+        ("prompt_extend",),
+    )
+    assert "true" in message and "false" in message
+    _accepts(app_id, base | {"enable_thinking": True, "prompt_extend": True}, "higgs")
+    _accepts(app_id, base | {"enable_thinking": False, "prompt_extend": False}, "higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-207")
+def test_higgsfield_qwen_text_to_image_requires_explicit_prompt_enhancement_with_thinking():
+    """Text-to-Image Docs and Console require prompt_extend with explicit enable_thinking=true.
+
+    On 2026-12-18 the Edit API completed 01a28841-f1f3-77ce-82b0-312015f922bc
+    with enable_thinking true and prompt_extend omitted.
+    """
+    app_id = "alibaba/qwen-image-3/text-to-image"
+    base = {"prompt": "Paint a blue teapot."}
+    thinking = base | {"enable_thinking": True}
+    message = _rule(_issues(app_id, thinking, "higgs"), ("enable_thinking",), ("prompt_extend",))
+    assert "prompt_extend" in message and "true" in message
+    _accepts(app_id, thinking | {"prompt_extend": True}, "higgs")
+    _accepts(app_id, base, "higgs")
+    _accepts(app_id, base | {"enable_thinking": False}, "higgs")
+    _accepts("alibaba/qwen-image-3/edit", thinking | {"image_urls": [f"{URL}/teapot.png"]}, "higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_higgsfield_ideogram_image_weight_requires_a_reference():
+    """Ideogram's image weight applies only to jobs that include an edit reference."""
+    app_id = "ideogram/v4.0"
+    job = {"prompt": "Paint the teapot blue.", "image_weight": 50}
+    _rule(_issues(app_id, job, "higgs"), ("image_weight",), ("image_url",))
+    _accepts(app_id, job | {"image_url": f"{URL}/teapot.png"}, "higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_higgsfield_soul_v2_custom_reference_requires_positive_strength():
+    """A character in Soul V2 requires positive strength; Soul Standard accepts zero."""
+    base = {"prompt": "A portrait in a studio.", "custom_reference_strength": 0}
+    fields = {"custom_reference_id": _HIGGS_PRESET_ID}
+    app_id = "higgsfield-ai/soul/v2/standard"
+    message = _rule(
+        _issues(app_id, base | fields, "higgs"),
+        ("custom_reference_id",),
+        ("custom_reference_strength",),
+    )
+    assert "greater than 0" in message
+    _accepts(app_id, base, "higgs")
+    _accepts(app_id, base | fields | {"custom_reference_strength": 0.1}, "higgs")
+    _accepts("higgsfield-ai/soul/standard", base | fields, "higgs")

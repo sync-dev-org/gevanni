@@ -18,13 +18,14 @@ CREDENTIALS = [
     *API_KEYS.items(),
     ("litellm", "LITELLM_API_KEY"),
     ("litellm", "LITELLM_BASE_URL"),
+    ("higgs", "HF_KEY"),
 ]
 VARIABLES = [name for _, name in CREDENTIALS]
 
 
 @pytest.fixture
 def credential_service(tmp_path, monkeypatch):
-    for name in (*VARIABLES, "GOOGLE_APPLICATION_CREDENTIALS"):
+    for name in (*VARIABLES, "GOOGLE_APPLICATION_CREDENTIALS", "HIGGSFIELD_BASE_URL"):
         monkeypatch.delenv(name, raising=False)
     cloud_sdk = tmp_path / "gcloud"
     cloud_sdk.mkdir()
@@ -56,6 +57,7 @@ def test_provider_list_reports_only_credential_presence_on_each_request(
     )
     for name in VARIABLES:
         monkeypatch.setenv(name, f"synthetic-private-value-for-{name}")
+    monkeypatch.setenv("HF_KEY", "synthetic:key")
     providers = [p.name for p in default_registry().all()]
     expected = {
         "providers": providers,
@@ -129,6 +131,7 @@ def test_provider_list_uses_the_server_provider_declarations(tmp_path, monkeypat
         ("topaz", "TOPAZ_BASE_URL"),
         ("openai", "OPENAI_BASE_URL"),
         ("litellm", "LITELLM_BASE_URL"),
+        ("higgs", "HIGGSFIELD_BASE_URL"),
     ],
 )
 @pytest.mark.parametrize(
@@ -143,6 +146,7 @@ def test_provider_list_marks_invalid_endpoints_unconfigured(
     for name in VARIABLES:
         monkeypatch.setenv(name, "synthetic-private-key")
     monkeypatch.setenv("LITELLM_BASE_URL", "https://litellm.test")
+    monkeypatch.setenv("HF_KEY", "synthetic:key")
     monkeypatch.setenv(variable, endpoint)
     response = client.get("/api/providers")
     assert response.status_code == 200

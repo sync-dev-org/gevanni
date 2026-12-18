@@ -19,6 +19,12 @@ submission and any typed provider references. Use `fetch` to check the job
 state and `retry` to recover accepted results. Report the confirmed task
 states and downloaded file paths, including any incomplete tasks.
 
+For Higgsfield images and video, use `gev higgs models` to list endpoint IDs and
+`gev higgs schema MODEL` to check the fields for the selected endpoint. Supply a
+public URL or a local file in a media URL field, then use
+`gev higgs validate -c job.json` and `gev higgs run -c job.json`. The backend uses its `HF_KEY` to call
+Higgsfield and uploads local media when the job runs.
+
 Keep secrets out of job files, command arguments, and reports. Help works offline.
 Model discovery, validation, and generation use the configured server. Check
 `gev --help` and operation help before using unfamiliar options.

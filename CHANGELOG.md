@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.58.0
+
+### Features
+
+- `gev higgs` calls the Higgsfield API. It accepts every image and video
+  generation endpoint in Higgsfield's Model API Reference, and each model ID is
+  the endpoint path, such as `bytedance/seedance-2.5/text-to-video`. Run
+  `gev higgs models` and `gev higgs schema MODEL` to list the endpoints and their
+  fields. The server reads `HF_KEY` (`<key-id>:<key-secret>`) and, optionally,
+  `HIGGSFIELD_BASE_URL`.
+- `gev higgs` uploads a local file named in a URL field to Higgsfield before it
+  submits the job, and sends public URLs as written. Local files whose MIME type
+  Higgsfield's upload does not accept are rejected before anything is sent.
+- `gev higgs` jobs report Higgsfield's `queued`, `in_progress`, `completed`,
+  `failed`, `nsfw` and `canceled` states as gevanni states, can be cancelled
+  while queued, and can be recovered with `gev higgs retry`.
+- The bundled Claude Code skill describes `gev higgs`. Run `gev skill install`
+  after upgrading `gevanni-cli`.
+- The guide has a Higgsfield page.
+
 ## 0.57.0
 
 ### Breaking changes

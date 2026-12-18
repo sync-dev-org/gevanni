@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Higgsfield | gevanni ドキュメント</title>
+  <meta name="description" content="gev higgs で Higgsfield の画像と動画の model を使う方法。準備、model の探し方、画像と動画の job、手元の file の入力、状態と取り消し、失敗と再試行、回収。">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="guide">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="masthead">
+    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
+      gevanni
+    </a>
+    <nav aria-label="サイトの案内">
+      <a href="index.html">ドキュメント</a>
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="guide-layout">
+    <aside class="toc" aria-label="ドキュメントの目次">
+      <details open>
+        <summary>目次</summary>
+        <p class="toc-group">はじめに</p>
+        <ul>
+          <li><a href="index.html">gevanni とは</a></li>
+          <li><a href="install.html">インストール</a></li>
+          <li><a href="first-generation.html">最初の生成</a></li>
+        </ul>
+        <p class="toc-group">job と結果</p>
+        <ul>
+          <li><a href="jobs.html">job の書き方</a></li>
+          <li><a href="results.html">結果の受け取り</a></li>
+          <li><a href="recovery.html">中断からの回収</a></li>
+        </ul>
+        <p class="toc-group">provider</p>
+        <ul>
+          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="gemini.html">Gemini API</a></li>
+          <li><a href="vertex-ai.html">Agent Platform</a></li>
+          <li><a href="openai.html">OpenAI</a></li>
+          <li><a href="fal.html">fal.ai</a></li>
+          <li><a href="topaz.html">Topaz</a></li>
+          <li><a href="litellm.html">LiteLLM</a></li>
+          <li><a href="higgs.html" aria-current="page">Higgsfield</a></li>
+        </ul>
+        <p class="toc-group">組み込みと運用</p>
+        <ul>
+          <li><a href="python.html">Python から使う</a></li>
+          <li><a href="rest-api.html">REST の API と SSE</a></li>
+          <li><a href="remote.html">別の machine から使う</a></li>
+          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+        </ul>
+        <p class="toc-group">参照</p>
+        <ul>
+          <li><a href="reference.html">command と環境変数</a></li>
+        </ul>
+      </details>
+    </aside>
+
+    <main id="main" class="doc">
+      <h1>Higgsfield (<code>gev higgs</code>)</h1>
+      <p class="lede"><code>gev higgs</code> は、Higgsfield の API を API キーで呼びます。Higgsfield の Model API Reference に載る画像と動画の生成の endpoint を、それぞれ一つの model として、同じ形の job で使えます。</p>
+
+      <h2 id="setup">準備<a class="anchor" href="#setup" aria-label="この節へのリンク">#</a></h2>
+      <pre><code>export HF_KEY='&lt;key-id&gt;:&lt;key-secret&gt;'
+gevanni serve</code></pre>
+      <ul>
+        <li><code>HF_KEY</code> には、Higgsfield が発行した key の ID と secret を <code>:</code> でつないだ値を書きます。</li>
+        <li><code>HF_KEY</code> は、<code>gevanni serve</code> を起動する server の process が読みます。<code>gev</code> の process は <code>HF_KEY</code> を読まないので、<code>gev</code> を動かす側には置きません。</li>
+        <li><code>HF_KEY</code> が無い時や、<code>&lt;key-id&gt;:&lt;key-secret&gt;</code> の形でない時は、REST の API の provider の一覧は、<code>higgs</code> の認証情報が揃っていないと返します。</li>
+      </ul>
+      <p>既定の接続先は <code>https://api.higgsfield.ai</code> です。接続先を変える時は、環境変数 <code>HIGGSFIELD_BASE_URL</code> を使います。値の扱いは <a href="providers.html#credentials">provider の選び方</a>にあります。</p>
+
+      <h2 id="models">model を探す<a class="anchor" href="#models" aria-label="この節へのリンク">#</a></h2>
+      <pre><code>gev higgs models
+gev higgs schema bytedance/seedance-2.5/text-to-video</code></pre>
+      <p>model の ID は、Higgsfield の生成の endpoint の POST 先の path です。<code>https://api.higgsfield.ai/</code> の後ろの部分 (<code>bytedance/seedance-2.5/text-to-video</code>、<code>xai/grok-imagine-image-2.0</code> など) を、job の <code>app_id</code> に書きます。</p>
+      <ul>
+        <li><code>gev higgs models</code> は、server が扱える画像と動画の model の ID を一覧にします。</li>
+        <li>欄の名前、型、既定値、選べる値、値の範囲、必須の欄は model ごとに違うので、<code>gev higgs schema MODEL</code> で確かめてから job を書いてください。</li>
+        <li>人物参照の学習のように、生成物を作らない Higgsfield の endpoint は model にしていません。一覧に無い ID を書いた job は、送る前の検証で、知らない model として拒まれます。</li>
+      </ul>
+
+      <h2 id="image">画像の例<a class="anchor" href="#image" aria-label="この節へのリンク">#</a></h2>
+      <pre><code class="language-json" data-job="higgs">{
+  "app_id": "xai/grok-imagine-image-2.0",
+  "parameters": {
+    "prompt": "A paper lantern floating over a calm lake at dusk",
+    "aspect_ratio": "3:2",
+    "resolution": "2k"
+  }
+}</code></pre>
+      <ul>
+        <li>server は、task の <code>parameters</code> の欄の名前と値を、そのまま JSON の body に入れて、model の ID の endpoint へ POST します。gevanni は、欄の名前を変えたり、別の欄に写したりしません。</li>
+        <li>seed の欄を宣言した model (JSON Schema の欄に <code>"ui": {"seed": true}</code> がある model) で job が seed を書かない時は、server が task ごとに異なる seed を与えます。詳しくは <a href="jobs.html#seed">自動の seed</a> にあります。</li>
+      </ul>
+
+      <h2 id="video">動画の例<a class="anchor" href="#video" aria-label="この節へのリンク">#</a></h2>
+      <pre><code class="language-json" data-job="higgs">{
+  "app_id": "bytedance/seedance-2.5/text-to-video",
+  "parameters": {
+    "prompt": "A paper boat drifting down a rainy street, slow camera follow",
+    "duration": 8,
+    "aspect_ratio": "16:9",
+    "resolution": "1080p"
+  }
+}</code></pre>
+      <p>動画の長さ、解像度、aspect ratio、音声の有無などを決める欄の名前と、選べる値は model ごとに違います。<code>gev higgs schema MODEL</code> で確かめてください。</p>
+
+      <h2 id="inputs">手元の file を入力にする<a class="anchor" href="#inputs" aria-label="この節へのリンク">#</a></h2>
+      <p><code>image_url</code>、<code>image_urls</code>、<code>video_url</code>、<code>audio_urls</code> などの URL の欄には、公開の URL、手元の file の path、<code>upload-input</code> が返した <code>input</code> の object のどれでも書けます。次の job は、手元の画像から動画を作ります。</p>
+      <pre><code class="language-json" data-job="higgs">{
+  "app_id": "bytedance/seedance-2.5/image-to-video",
+  "parameters": {
+    "prompt": "The cat slowly turns its head toward the camera",
+    "image_url": "cat.png",
+    "duration": 5,
+    "resolution": "720p"
+  }
+}</code></pre>
+      <ul>
+        <li><code>gev higgs validate</code> と <code>gev higgs run</code> は、job を送る前に、手元の file を接続先の server へ upload します。詳しくは <a href="jobs.html#inputs">手元の file を入力にする</a> にあります。</li>
+        <li>job を実行する時、server は手元の file ごとに、Higgsfield の <code>POST /files/generate-upload-url</code> で upload の URL を得ます。返された <code>upload_headers</code> を付けて file を upload の URL へ PUT し、応答の <code>public_url</code> を欄の値にして、生成の要求を送ります。</li>
+        <li>server は、Higgsfield の認証の header を upload の URL へ送りません。</li>
+        <li>公開の URL を書いた欄は、upload せずにそのまま送ります。一つの list の中に、公開の URL と手元の file を混ぜて書けます。</li>
+        <li><code>gev</code> は、<code>http://</code> か <code>https://</code> の URL として成り立たない値を手元の file の path として扱い、file が無い時は送る前の検証で止めます。REST の API や Python から <code>ftp://</code> などほかの scheme の値を送った時は、server が、公開の HTTP か HTTPS の URL か実在の手元の file を書く直し方を示して、送る前の検証で止めます。</li>
+      </ul>
+
+      <h3 id="upload-mime">upload できる file の種類</h3>
+      <p>Higgsfield の upload が受け付ける MIME は、<code>image/jpeg</code>、<code>image/png</code>、<code>image/webp</code>、<code>image/gif</code>、<code>audio/wav</code>、<code>video/mp4</code> です。手元の file の MIME は、file の名前の拡張子から決まります。</p>
+      <p>ほかの MIME の手元の file (<code>.mov</code> の動画など) は、upload と生成の要求を送る前の検証で拒まれます。誤りは、欄の位置と、公開の URL を書く直し方を示します。</p>
+      <pre class="no-copy"><code>Service request failed (HTTP 422): video_url: video_url has local MIME type video/quicktime, which Higgsfield cannot upload. Write a public URL in video_url.</code></pre>
+      <p>この時は、file を受け付けられる形式 (<code>.mp4</code> など) に変換するか、file を公開の場所に置いて、その URL を欄に書きます。</p>
+
+      <h2 id="status">状態と取り消し<a class="anchor" href="#status" aria-label="この節へのリンク">#</a></h2>
+      <p>gevanni は、Higgsfield が返す生成の状態を、次のように task の状態へ写します。task の状態の意味は <a href="results.html#task-status">結果の受け取り</a>にあります。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Higgsfield の状態</th><th scope="col">gevanni の task の状態</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>queued</code>、<code>in_progress</code></th><td><code>in_progress</code></td></tr>
+            <tr><th scope="row"><code>completed</code></th><td><code>completed</code></td></tr>
+            <tr><th scope="row"><code>failed</code></th><td><code>failed</code></td></tr>
+            <tr><th scope="row"><code>nsfw</code></th><td><code>rejected</code></td></tr>
+            <tr><th scope="row"><code>canceled</code></th><td><code>cancelled</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li>server は、受理の応答の <code>request_id</code>、<code>status_url</code>、<code>cancel_url</code> を task の <code>reference</code> に残し、状態の取得と取り消しには、Higgsfield が返した URL を使います。</li>
+        <li>完了した応答の生成物 (<code>images[].url</code>、<code>video.url</code>、<code>audio.url</code>、<code>audios[].url</code> など) を取得して、server の cache に置きます。一つの task の中の artifact の順番は、Higgsfield が並べた順です。</li>
+        <li>Higgsfield が返した生成物の期限 <code>expires_at</code> と、応答の header <code>X-Correlation-ID</code> は、結果の metadata に残ります。</li>
+      </ul>
+
+      <h3 id="cancel">取り消し</h3>
+      <pre><code>gev higgs cancel --job-id JOB_ID</code></pre>
+      <p>Higgsfield は、生成の状態が <code>queued</code> の間だけ取り消しを受け付けます。処理が始まった (<code>in_progress</code>) 後は、Higgsfield は取り消しを HTTP 400 で拒み、生成は続きます。</p>
+      <p>Higgsfield は、取り消しを受け付けると、本文の無い HTTP 202 を返します。gevanni は、取り消しの要求が受け付けられただけでは <code>cancelled</code> を返さず、状態を取り直して、その状態を返します。取り消しが Higgsfield に反映される前は <code>in_progress</code> が返ることがあります。その時は <code>gev higgs fetch --job-id JOB_ID</code> で状態を取り直します。</p>
+
+      <h2 id="errors">失敗と再試行<a class="anchor" href="#errors" aria-label="この節へのリンク">#</a></h2>
+      <ul>
+        <li>server は、生成の要求に header <code>Idempotency-Key</code> を付け、一回の送信の中の再試行では同じ値と同じ body を送ります。</li>
+        <li>HTTP 429 (<code>account_queue_full</code> を含む)、HTTP 503 (<code>admission_control_unavailable</code> を含む)、そのほかの一時的な 5xx、通信の失敗は、回復しうる失敗として扱い、server が再試行します。</li>
+        <li>HTTP 401、HTTP 403 (残高の不足や無効な key)、HTTP 422 は回復しない失敗として扱い、再試行しません。</li>
+        <li>Higgsfield が返した誤りの <code>detail</code> は、文字列、配列、object のどの形でも、誤りの code と message に入ります。</li>
+      </ul>
+
+      <h2 id="recovery">回収<a class="anchor" href="#recovery" aria-label="この節へのリンク">#</a></h2>
+      <p>Higgsfield の生成は受理の ID を持つので、待機が途切れた時や server を再起動した後は、<code>retry</code> で回収できます。<code>retry</code> は Higgsfield に結果を問い合わせるだけで、新しい生成を送りません。</p>
+      <pre><code>gev higgs retry --job-record ./generated/JOB_ID/job.json
+gev higgs retry --reference '{"request_id":"REQUEST_ID"}'</code></pre>
+      <p><code>--reference</code> で回収する時は、<code>request_id</code> だけで足ります。<code>reference</code> に残った <code>status_url</code> などのほかの欄も、そのまま渡せます。三つの入力の違いは <a href="recovery.html#retry">中断からの回収</a>にあります。</p>
+
+      <nav class="pager" aria-label="前後のページ">
+        <a class="prev" href="litellm.html"><span>前のページ</span>LiteLLM</a>
+        <a class="next" href="python.html"><span>次のページ</span>Python から使う</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.58.0 の挙動を説明しています。</p>
+    <nav aria-label="関連する場所">
+      <a href="../index.html">紹介ページ</a>
+      <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
+      <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>
+    </nav>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

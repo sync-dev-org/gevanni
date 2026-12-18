@@ -38,6 +38,7 @@ depends_on = [
     "gevanni.core.providers.base",
     "gevanni.core.providers.fal",
     "gevanni.core.providers.gemini",
+    "gevanni.core.providers.higgsfield",
     "gevanni.core.providers.litellm",
     "gevanni.core.providers.openai",
     "gevanni.core.providers.topaz",
@@ -257,6 +258,174 @@ depends_on = [
 ]
 
 [[modules]]
+path = "gevanni.core.providers._higgs_models"
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_grok_image"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_grok_video"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_hailuo"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_happy_horse"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_happy_wan"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_ltx"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_minimax_h3"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_pixverse"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_wan_26"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_wan_27"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_wan_3"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_cinema_studio_4"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_genjutsu"
+depends_on = ["gevanni.core.inputs", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_kling_25_turbo"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_kling_26"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_kling_26_motion_control"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_kling_3"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_kling_3_motion_control"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_kling_o3"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._higgs_kling_3", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_kling_omni"
+depends_on = ["gevanni.core.providers._higgs_kling_3", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_seedance_2"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_seedance_25"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_kling_45_preview"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_ads_studio"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_ideogram"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_marketing_studio"
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_qwen_image"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_recraft"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_soul"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_z_image"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers.higgsfield"
+depends_on = [
+    "gevanni.core.errors",
+    "gevanni.core.http",
+    "gevanni.core.inputs",
+    "gevanni.core.jobs",
+    "gevanni.core.media",
+    "gevanni.core.models",
+    "gevanni.core.providers._higgs_grok_image",
+    "gevanni.core.providers._higgs_grok_video",
+    "gevanni.core.providers._higgs_hailuo",
+    "gevanni.core.providers._higgs_happy_horse",
+    "gevanni.core.providers._higgs_happy_wan",
+    "gevanni.core.providers._higgs_ltx",
+    "gevanni.core.providers._higgs_minimax_h3",
+    "gevanni.core.providers._higgs_pixverse",
+    "gevanni.core.providers._higgs_wan_26",
+    "gevanni.core.providers._higgs_wan_27",
+    "gevanni.core.providers._higgs_wan_3",
+    "gevanni.core.providers._higgs_cinema_studio_4",
+    "gevanni.core.providers._higgs_genjutsu",
+    "gevanni.core.providers._higgs_kling_25_turbo",
+    "gevanni.core.providers._higgs_kling_26",
+    "gevanni.core.providers._higgs_kling_26_motion_control",
+    "gevanni.core.providers._higgs_kling_3",
+    "gevanni.core.providers._higgs_kling_3_motion_control",
+    "gevanni.core.providers._higgs_kling_o3",
+    "gevanni.core.providers._higgs_kling_omni",
+    "gevanni.core.providers._higgs_seedance_2",
+    "gevanni.core.providers._higgs_seedance_25",
+    "gevanni.core.providers._higgs_kling_45_preview",
+    "gevanni.core.providers._higgs_models",
+    "gevanni.core.providers._higgs_ads_studio",
+    "gevanni.core.providers._higgs_ideogram",
+    "gevanni.core.providers._higgs_marketing_studio",
+    "gevanni.core.providers._higgs_qwen_image",
+    "gevanni.core.providers._higgs_recraft",
+    "gevanni.core.providers._higgs_soul",
+    "gevanni.core.providers._higgs_z_image",
+    "gevanni.core.providers.base",
+    "gevanni.core.results",
+]
+
+[[modules]]
 path = "gevanni.core.providers._openai"
 depends_on = [
     "gevanni.core.errors",
@@ -405,6 +574,7 @@ depends_on = [
     "gevanni.core.providers.base",
     "gevanni.core.providers.fal",
     "gevanni.core.providers.gemini",
+    "gevanni.core.providers.higgsfield",
     "gevanni.core.providers.litellm",
     "gevanni.core.providers.openai",
     "gevanni.core.providers.topaz",
@@ -598,6 +768,7 @@ expose = [
     "^GenerationEvent$",
     "^GenerationObserver$",
     "^GevanniError$",
+    "^HiggsfieldConfig$",
     "^InputFile$",
     "^InputResolver$",
     "^InteractionReference$",

@@ -188,7 +188,7 @@
     <section id="providers" aria-labelledby="providers-title">
       <div class="scene">
         <div class="copy">
-          <h2 id="providers-title" lang="en">Six providers, one job shape.</h2>
+          <h2 id="providers-title" lang="en">Seven providers, one job shape.</h2>
           <p>provider の API ごとに <code>gev</code> の subcommand があり、どの subcommand でも job の形と操作の名前は同じです。<code>models</code> で model を一覧し、<code>schema</code> で欄を確かめ、<code>validate</code>、<code>run</code>、<code>fetch</code>、<code>retry</code> で同じように扱えます。</p>
           <p>provider の認証情報は、<code>gevanni serve</code> を起動する process の環境変数に置きます。model の一覧、欄の確認、job の検証は、認証情報が無くても使えます。</p>
           <p><a href="guide/providers.html">provider ごとの書き方を読む</a></p>
@@ -204,6 +204,7 @@
               <tr><th scope="row"><code>gev fal</code></th><td>fal.ai の queue API</td><td>画像、動画、音声、音楽、3D など、300 を超える model</td><td><code>FAL_KEY</code></td></tr>
               <tr><th scope="row"><code>gev topaz</code></th><td>Topaz Labs の API</td><td>画像と動画の高画質化と加工</td><td><code>TOPAZ_API_KEY</code></td></tr>
               <tr><th scope="row"><code>gev litellm</code></th><td>LiteLLM の proxy</td><td>Gemini と GPT Image の画像、Omni の動画</td><td><code>LITELLM_API_KEY</code> と <code>LITELLM_BASE_URL</code></td></tr>
+              <tr><th scope="row"><code>gev higgs</code></th><td>Higgsfield の API</td><td>画像と動画</td><td><code>HF_KEY</code></td></tr>
             </tbody>
           </table>
         </div>

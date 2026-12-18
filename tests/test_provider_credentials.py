@@ -10,11 +10,12 @@ API_KEYS = {
     "openai": "OPENAI_API_KEY",
 }
 LITELLM = ("LITELLM_API_KEY", "LITELLM_BASE_URL")
+HIGGSFIELD = ("HF_KEY", "HIGGSFIELD_BASE_URL")
 
 
 @pytest.fixture
 def isolated_credentials(tmp_path, monkeypatch):
-    for name in (*API_KEYS.values(), *LITELLM, "GOOGLE_APPLICATION_CREDENTIALS"):
+    for name in (*API_KEYS.values(), *LITELLM, *HIGGSFIELD, "GOOGLE_APPLICATION_CREDENTIALS"):
         monkeypatch.delenv(name, raising=False)
     cloud_sdk = tmp_path / "gcloud"
     cloud_sdk.mkdir()
@@ -152,6 +153,7 @@ def test_provider_credentials_are_exported_from_the_core_root():
         ("topaz", "TOPAZ_BASE_URL"),
         ("openai", "OPENAI_BASE_URL"),
         ("litellm", "LITELLM_BASE_URL"),
+        ("higgs", "HIGGSFIELD_BASE_URL"),
     ],
 )
 @pytest.mark.parametrize("endpoint", ["gateway.test:8080/proxy", "http://", "ftp://private.test"])
@@ -162,6 +164,7 @@ def test_endpoint_validity_participates_in_local_credential_availability(
     for name in (*API_KEYS.values(), LITELLM[0]):
         monkeypatch.setenv(name, "synthetic-private-key")
     monkeypatch.setenv("LITELLM_BASE_URL", "https://litellm.test")
+    monkeypatch.setenv("HF_KEY", "synthetic:key")
     isolated_credentials.write_text("File presence is enough", encoding="utf-8")
     monkeypatch.setenv(variable, endpoint)
     expected = dict.fromkeys((p.name for p in core.default_registry().all()), True)

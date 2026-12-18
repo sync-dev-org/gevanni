@@ -19,6 +19,7 @@ from gevanni.core.models import Model
 from gevanni.core.providers.base import Provider
 from gevanni.core.providers.fal import FalConfig
 from gevanni.core.providers.gemini import GeminiConfig
+from gevanni.core.providers.higgsfield import HiggsfieldConfig
 from gevanni.core.providers.litellm import LiteLLMConfig
 from gevanni.core.providers.openai import OpenAIConfig
 from gevanni.core.providers.topaz import TopazConfig
@@ -48,6 +49,7 @@ __all__ = [
     "GenerationEvent",
     "GenerationObserver",
     "GevanniError",
+    "HiggsfieldConfig",
     "InputFile",
     "InputResolver",
     "InteractionReference",

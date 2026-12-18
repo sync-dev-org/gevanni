@@ -82,6 +82,7 @@ job format and the same common operations.
 | `gev fal` | fal.ai queue API | Images, video, audio, music, 3D models, and more |
 | `gev topaz` | Topaz Labs API | Enhanced and processed images and videos |
 | `gev litellm` | A LiteLLM proxy | Gemini and GPT Image images, and Omni video |
+| `gev higgs` | Higgsfield API | Images and video |
 
 Google's Nano Banana 3 image model is `gemini-nano-banana-3` in `gev gemini`,
 `gev vertex-ai`, and `gev litellm`, with `gemini-nano-banana-3/edit` for
@@ -127,7 +128,7 @@ See [Recovery](https://sync-dev-org.github.io/gevanni/guide/recovery.html).
 | Jobs: iterations, matrices, input files | [jobs](https://sync-dev-org.github.io/gevanni/guide/jobs.html) |
 | Status, export, exit codes, output layout | [results](https://sync-dev-org.github.io/gevanni/guide/results.html) |
 | Recovery after an interruption | [recovery](https://sync-dev-org.github.io/gevanni/guide/recovery.html) |
-| Providers, credentials, and endpoints | [providers](https://sync-dev-org.github.io/gevanni/guide/providers.html), [Gemini API](https://sync-dev-org.github.io/gevanni/guide/gemini.html), [Agent Platform](https://sync-dev-org.github.io/gevanni/guide/vertex-ai.html), [OpenAI](https://sync-dev-org.github.io/gevanni/guide/openai.html), [fal.ai](https://sync-dev-org.github.io/gevanni/guide/fal.html), [Topaz](https://sync-dev-org.github.io/gevanni/guide/topaz.html), [LiteLLM](https://sync-dev-org.github.io/gevanni/guide/litellm.html) |
+| Providers, credentials, and endpoints | [providers](https://sync-dev-org.github.io/gevanni/guide/providers.html), [Gemini API](https://sync-dev-org.github.io/gevanni/guide/gemini.html), [Agent Platform](https://sync-dev-org.github.io/gevanni/guide/vertex-ai.html), [OpenAI](https://sync-dev-org.github.io/gevanni/guide/openai.html), [fal.ai](https://sync-dev-org.github.io/gevanni/guide/fal.html), [Topaz](https://sync-dev-org.github.io/gevanni/guide/topaz.html), [LiteLLM](https://sync-dev-org.github.io/gevanni/guide/litellm.html), [Higgsfield](https://sync-dev-org.github.io/gevanni/guide/higgs.html) |
 | `gevanni.core`, `gevanni.server`, `gevanni.helper`, `gevanni_cli.Client` | [Python](https://sync-dev-org.github.io/gevanni/guide/python.html) |
 | REST API and SSE | [REST API](https://sync-dev-org.github.io/gevanni/guide/rest-api.html) |
 | Access from another machine on a tailnet | [remote](https://sync-dev-org.github.io/gevanni/guide/remote.html) |

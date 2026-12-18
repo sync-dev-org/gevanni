@@ -51,6 +51,8 @@ def required_value(schema, definitions, audio_file, name=""):
     if kind == "boolean":
         return True
     if kind == "string":
+        if schema.get("format") == "uuid":
+            return "123e4567-e89b-12d3-a456-426614174000"
         if name.endswith(("url", "urls")) or schema.get("format") == "uri":
             return "https://input.test/media.png"
         if schema.get("format") == "path":
@@ -69,7 +71,11 @@ def input_examples(provider, app_id, schema, audio_file):
         image_file = audio_file.with_suffix(".png")
         image_file.write_bytes(b"\x89PNG\r\n\x1a\nsource-image")
         base["image"] = str(image_file)
+    if provider.name == "higgs" and app_id == "kling-video/o3/first-last-frame":
+        base.update(prompt="A bird flies.", first_frame_url="https://input.test/image.png")
     yield base
+    if provider.name == "higgs" and app_id == "alibaba/qwen-image-3/text-to-image":
+        yield base | {"prompt_extend": True}
     alternatives = (
         "prompt",
         "multi_prompt",

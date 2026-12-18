@@ -18,6 +18,7 @@ ENDPOINTS = [
     ("topaz", "TOPAZ_BASE_URL"),
     ("openai", "OPENAI_BASE_URL"),
     ("litellm", "LITELLM_BASE_URL"),
+    ("higgs", "HIGGSFIELD_BASE_URL"),
 ]
 CONFIGS = {
     "gemini": core.GeminiConfig,
@@ -26,6 +27,7 @@ CONFIGS = {
     "topaz": core.TopazConfig,
     "openai": core.OpenAIConfig,
     "litellm": core.LiteLLMConfig,
+    "higgs": core.HiggsfieldConfig,
 }
 JOBS = {
     "gemini": ("gemini-nano-banana-2.1", {"prompt": "Draw"}),
@@ -33,6 +35,7 @@ JOBS = {
     "fal": ("alibaba/qwen-image-3/text-to-image", {"prompt": "Draw"}),
     "openai": ("gpt-6.2-sol", {"input": "Draw"}),
     "litellm": ("gemini-nano-banana-2.1", {"prompt": "Draw"}),
+    "higgs": ("xai/grok-imagine-image-2.0", {"prompt": "Draw"}),
 }
 
 
@@ -43,6 +46,7 @@ def endpoint_environment(monkeypatch):
     for name in ("GEMINI_API_KEY", "FAL_KEY", "TOPAZ_API_KEY", "OPENAI_API_KEY", "LITELLM_API_KEY"):
         monkeypatch.setenv(name, "synthetic-api-key")
     monkeypatch.setenv("LITELLM_BASE_URL", "https://litellm.test")
+    monkeypatch.setenv("HF_KEY", "synthetic:key")
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "test-project")
     monkeypatch.setenv("GOOGLE_CLOUD_LOCATION", "global")
     credentials = AnonymousCredentials()

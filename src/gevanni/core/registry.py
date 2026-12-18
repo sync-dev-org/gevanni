@@ -7,6 +7,7 @@ from typing import Any
 from gevanni.core.providers.base import Provider
 from gevanni.core.providers.fal import FalProvider
 from gevanni.core.providers.gemini import GeminiProvider
+from gevanni.core.providers.higgsfield import HiggsfieldProvider
 from gevanni.core.providers.litellm import LiteLLMProvider
 from gevanni.core.providers.openai import OpenAIProvider
 from gevanni.core.providers.topaz import TopazProvider
@@ -29,6 +30,7 @@ _STANDARD_PROVIDERS = _ProviderRegistry(
         FalProvider,
         OpenAIProvider,
         LiteLLMProvider,
+        HiggsfieldProvider,
     )
 )
 
