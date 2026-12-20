@@ -10,6 +10,7 @@ from gevanni.core.providers.gemini import GeminiProvider
 from gevanni.core.providers.higgsfield import HiggsfieldProvider
 from gevanni.core.providers.litellm import LiteLLMProvider
 from gevanni.core.providers.openai import OpenAIProvider
+from gevanni.core.providers.runway import RunwayProvider
 from gevanni.core.providers.topaz import TopazProvider
 from gevanni.core.providers.vertex_ai import VertexAIProvider
 
@@ -31,6 +32,7 @@ _STANDARD_PROVIDERS = _ProviderRegistry(
         OpenAIProvider,
         LiteLLMProvider,
         HiggsfieldProvider,
+        RunwayProvider,
     )
 )
 

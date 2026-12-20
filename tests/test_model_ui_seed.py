@@ -103,12 +103,18 @@ def test_only_the_field_a_model_declares_as_its_seed_carries_ui_seed(schema_serv
         declared = provider.model_for(model)
         schema = rest_schema(schema_service, provider.name, model)
         expected = {declared.seed_field} if declared.seed_field is not None else set()
-        marks = seed_marks(schema)
-        if marks != expected or any(
-            schema["properties"][name]["ui"]["seed"] is not True for name in marks
-        ):
-            mismatches[model] = sorted(marks)
-            continue
+        branches = schema.get("oneOf") or schema.get("anyOf") or [schema]
+        marked_fields = set()
+        for number, branch in enumerate(branches, start=1):
+            properties = branch["properties"]
+            marks = seed_marks(branch)
+            marked_fields.update(marks)
+            if marks != expected.intersection(properties) or any(
+                properties[name]["ui"]["seed"] is not True for name in marks
+            ):
+                mismatches[model, number] = sorted(marks)
+        if expected - marked_fields:
+            mismatches[model] = f"Missing seed mark for {declared.seed_field}"
         if schema != declared.parameter_schema():
             mismatches[model] = "REST schema differs from the model schema"
     assert mismatches == {}

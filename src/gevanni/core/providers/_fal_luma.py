@@ -313,7 +313,21 @@ class LumaRay32ImageToVideoConfig(FalModel):
         has_keyframes = self.keyframes is not None
 
         if has_end_anchor and not has_image_anchor:
-            raise FieldRuleError.requires("end_image_url", "image_url")
+            fields = ["end_image_url", "image_url", "keyframes"]
+            if has_keyframes:
+                message = (
+                    "{0} requires {1} and cannot be combined with {2}. Leave {0} empty to keep {2}."
+                )
+            else:
+                fields.extend(("duration", "keyframe_indexes"))
+                message = (
+                    "{0} requires {1}. Add {1} and use a 5s {3}. "
+                    "Leave {0} empty and supply matching {2} and {4} to use multiple guide frames."
+                )
+            if self.loop:
+                message += f" Set {{{len(fields)}}} to false."
+                fields.append("loop")
+            raise FieldRuleError(message, *fields)
         if not has_image_anchor and not has_keyframes:
             raise FieldRuleError.one_of("image_url", "keyframes")
         if has_image_anchor and has_keyframes:

@@ -264,6 +264,10 @@ class Model(BaseModel, frozen=True):
         return "path"
 
     @classmethod
+    def _parameter_declarations(cls, parameters: Mapping[str, Any], marker: str):
+        return _marked_parameter_paths(TypeAdapter(cls).core_schema, parameters, marker)
+
+    @classmethod
     def inputs_requiring_upload(cls, parameters: Mapping[str, Any]) -> tuple[_Location, ...]:
         """Locate strings in file inputs that are not accepted remote references.
 
@@ -284,9 +288,7 @@ class Model(BaseModel, frozen=True):
         of returning an incomplete set of locations.
         """
         problems: dict[_Location, _ReferenceProblem] = {}
-        for location, value, branches in _marked_parameter_paths(
-            TypeAdapter(cls).core_schema, parameters, INPUT_KIND
-        ):
+        for location, value, branches in cls._parameter_declarations(parameters, INPUT_KIND):
             if not isinstance(value, str):
                 continue
             if any(n.get("metadata", {}).get(INPUT_KIND) == "file_url" for n in branches):
@@ -307,9 +309,7 @@ class Model(BaseModel, frozen=True):
         `target="image"` for embedded records. The returned paths use the supplied
         JSON keys and array indices. Partial parameters need not pass validation.
         """
-        locations = _marked_parameter_paths(
-            TypeAdapter(cls).core_schema, parameters, _WRITEBACK_TARGETS
-        )
+        locations = cls._parameter_declarations(parameters, _WRITEBACK_TARGETS)
         return tuple(
             dict.fromkeys(
                 path

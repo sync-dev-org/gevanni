@@ -86,7 +86,7 @@ def test_callers_supply_readable_inputs_without_a_storage_implementation(tmp_pat
     assert resolved == ([descriptor, descriptor] if use_descriptor else [])
 
 
-class _CheckHiggsfieldInputs(GenerateJsonSchema):
+class _CheckFileURLInputs(GenerateJsonSchema):
     """Check each media declaration, including list items, independently of its field name."""
 
     def generate_inner(self, schema):
@@ -138,8 +138,8 @@ def test_every_model_schema_offers_stored_inputs_alongside_local_paths(provider)
                 visit(child, location)
 
     for model in provider.models.values():
-        if provider.name == "higgs":
-            model.model_json_schema(schema_generator=_CheckHiggsfieldInputs)
+        if provider.name in {"higgs", "runway"}:
+            model.model_json_schema(schema_generator=_CheckFileURLInputs)
         else:
             visit(model.model_json_schema(), f"{provider.name}/{model.app_id}")
     assert not missing, "\n".join(missing)

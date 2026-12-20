@@ -1123,6 +1123,20 @@ class MinimaxH3MaxReferenceToVideoConfig(MinimaxH3MaxTurboReferenceToVideoConfig
                     duration=self.duration,
                 )
         if self.middle_frame_time is not None and self.middle_image_url is None:
+            if (
+                self.image_url is None
+                or self.end_image_url is None
+                or self.resolution not in {"480P", "768P"}
+            ):
+                raise FieldRuleError(
+                    '{0} requires {1}. Supply {1} with {2} and {3} at {4} "480P" or "768P", '
+                    "or leave {0} empty.",
+                    "middle_frame_time",
+                    "middle_image_url",
+                    "image_url",
+                    "end_image_url",
+                    "resolution",
+                )
             raise FieldRuleError.requires("middle_frame_time", "middle_image_url")
         if self.middle_image_url is not None:
             if self.image_url is None or self.end_image_url is None:

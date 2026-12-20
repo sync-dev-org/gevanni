@@ -12,6 +12,7 @@ API_KEYS = {
     "fal": "FAL_KEY",
     "topaz": "TOPAZ_API_KEY",
     "openai": "OPENAI_API_KEY",
+    "runway": "RUNWAYML_API_SECRET",
 }
 # Each provider's credential variables; litellm needs both its key and its endpoint.
 CREDENTIALS = [
@@ -25,7 +26,12 @@ VARIABLES = [name for _, name in CREDENTIALS]
 
 @pytest.fixture
 def credential_service(tmp_path, monkeypatch):
-    for name in (*VARIABLES, "GOOGLE_APPLICATION_CREDENTIALS", "HIGGSFIELD_BASE_URL"):
+    for name in (
+        *VARIABLES,
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "HIGGSFIELD_BASE_URL",
+        "RUNWAYML_BASE_URL",
+    ):
         monkeypatch.delenv(name, raising=False)
     cloud_sdk = tmp_path / "gcloud"
     cloud_sdk.mkdir()
@@ -132,6 +138,7 @@ def test_provider_list_uses_the_server_provider_declarations(tmp_path, monkeypat
         ("openai", "OPENAI_BASE_URL"),
         ("litellm", "LITELLM_BASE_URL"),
         ("higgs", "HIGGSFIELD_BASE_URL"),
+        ("runway", "RUNWAYML_BASE_URL"),
     ],
 )
 @pytest.mark.parametrize(

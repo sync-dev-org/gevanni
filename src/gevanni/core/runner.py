@@ -224,6 +224,7 @@ class Runner:
             raise error from None
 
     async def _wait(self, interaction, interval, timeout, stop=None, *, refresh=False, poll=True):
+        interval = max(interval, self.provider.minimum_poll_interval)
         try:
             async with asyncio.timeout(timeout):
                 if refresh:
@@ -239,6 +240,7 @@ class Runner:
                     interaction = _continue_interaction(
                         await self.provider.fetch(reference), previous=interaction
                     )
+                return await self._resolve_media_types(interaction)
         except TimeoutError:
             raise _accepted_error(
                 interaction,
@@ -248,7 +250,15 @@ class Runner:
             raise
         except Exception as error:
             raise _accepted_error(interaction, error) from None
-        return interaction
+
+    async def _resolve_media_types(self, interaction: Interaction) -> Interaction:
+        if interaction.status != "completed" or not interaction.media:
+            return interaction
+        try:
+            media = [await self.provider.resolve_media_type(item) for item in interaction.media]
+        except Exception as error:
+            raise _accepted_error(interaction, error) from None
+        return replace(interaction, media=tuple(media))
 
     async def fetch(self, reference, *, wait=False, on_event=None, stop=None):
         reference = self.provider.operation_reference(reference, "fetch")
@@ -270,6 +280,7 @@ class Runner:
                     interaction = _continue_interaction(
                         await self.provider.fetch(reference), reference=reference
                     )
+                    interaction = await self._resolve_media_types(interaction)
             except TimeoutError:
                 raise _accepted_error(
                     interaction,

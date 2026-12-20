@@ -9,6 +9,7 @@ from _fal_video_support import parameter_values as service_parameter_values
 from _fal_video_support import validate_parameters as validate_service_parameters
 from pydantic import ValidationError
 
+from gevanni.core import Job, JobValidationError, Session
 from gevanni.core.providers._fal_minimax import (
     MinimaxH3MaxReferenceToVideoConfig as ReferenceToVideoModel,
 )
@@ -357,3 +358,30 @@ def test_minimax_h3_max_reference_to_video_routes_through_registry() -> None:
     assert isinstance(parsed, ReferenceToVideoModel)
     assert isinstance(validated, ReferenceToVideoModel)
     assert ReferenceToVideoModel.seed_field == "seed"
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_middle_frame_time_explains_how_to_add_a_middle_image():
+    """Adding a middle image also needs opening and closing images at a native resolution."""
+    url = "https://example.com/reference.png"
+    base = {
+        "prompt": "Follow the boat.",
+        "prompt_expansion_mode": "balanced",
+        "reference_image_urls": [url],
+        "resolution": "1080P",
+    }
+    session = Session("fal")
+    with pytest.raises(JobValidationError) as caught:
+        session.validate(Job(app_id=APP_ID, parameters=base | {"middle_frame_time": 1}))
+
+    fields = ("middle_frame_time", "middle_image_url", "image_url", "end_image_url", "resolution")
+    assert tuple(issue.location for issue in caught.value.issues) == tuple((f,) for f in fields)
+    (message,) = {issue.message for issue in caught.value.issues}
+    assert all(field in message for field in fields)
+    assert "480P" in message and "768P" in message
+    assert "leave middle_frame_time empty" in message
+    for repair in (
+        base,
+        base | dict.fromkeys(fields[1:4], url) | {"middle_frame_time": 1, "resolution": "768P"},
+    ):
+        assert session.validate(Job(app_id=APP_ID, parameters=repair)).status == "valid"

@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 from task_support import artifact_bytes
 
-from gevanni.core import FalConfig, Session
+from gevanni.core import FalConfig, JobValidationError, Session
 from gevanni.core import Job as CoreJob
 from gevanni.core.providers.fal import FalProvider
 from gevanni.server import Job
@@ -386,3 +386,24 @@ def test_background_removal_accepts_prompts_and_inline_images(app_id: str) -> No
     if app_id == GUIDED:
         parameters["autocrop"] = True
     assert validate(app_id, **parameters).model_dump(exclude={*()}) == parameters
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    "sources", [{"image_url": IMAGE}, {"vgl": {}}, {"image_url": IMAGE, "vgl": {}}]
+)
+def test_fibo_style_guidance_identifies_the_sources_that_conflict_with_a_prompt(sources):
+    """Give a valid way to keep a style or generate without it when sources are set."""
+    session = Session("fal")
+    style = {"style": "Kodak Film"}
+    with pytest.raises(JobValidationError) as caught:
+        session.validate(CoreJob(app_id=GENERATE, parameters=style | sources))
+
+    fields = ("style", "prompt", "image_url", "vgl")
+    assert [issue.location for issue in caught.value.issues] == [(f,) for f in fields]
+    (message,) = {issue.message for issue in caught.value.issues}
+    assert "write prompt and leave both image_url and vgl empty" in message
+    assert "Leave style empty and use at most one of image_url and vgl" in message
+    source, value = next(iter(sources.items()))
+    for repair in (style | {"prompt": "A vase"}, {source: value}):
+        assert session.validate(CoreJob(app_id=GENERATE, parameters=repair)).status == "valid"

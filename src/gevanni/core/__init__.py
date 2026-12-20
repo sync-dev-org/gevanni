@@ -22,6 +22,7 @@ from gevanni.core.providers.gemini import GeminiConfig
 from gevanni.core.providers.higgsfield import HiggsfieldConfig
 from gevanni.core.providers.litellm import LiteLLMConfig
 from gevanni.core.providers.openai import OpenAIConfig
+from gevanni.core.providers.runway import RunwayConfig
 from gevanni.core.providers.topaz import TopazConfig
 from gevanni.core.providers.vertex_ai import VertexAIConfig
 from gevanni.core.registry import (
@@ -50,6 +51,7 @@ __all__ = [
     "GenerationObserver",
     "GevanniError",
     "HiggsfieldConfig",
+    "RunwayConfig",
     "InputFile",
     "InputResolver",
     "InteractionReference",

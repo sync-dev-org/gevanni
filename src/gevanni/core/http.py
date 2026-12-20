@@ -285,8 +285,8 @@ class RestClient:
                 return 0.0
         return max(0.0, seconds) if math.isfinite(seconds) else 0.0
 
-    def _retry_delay(self, error: Exception, attempt: int) -> float:
-        lower_bound = self._retry_policy.delay * 2**attempt
+    def _retry_delay(self, error: Exception, attempt: int, minimum_delay: float = 0.0) -> float:
+        lower_bound = max(self._retry_policy.delay * 2**attempt, minimum_delay)
         if isinstance(error, _HTTPStatusError):
             lower_bound = max(lower_bound, self._retry_after(error.response))
             retry_after = error.details.retry_after
@@ -301,12 +301,13 @@ class RestClient:
         *,
         budget: _DownloadBudget | None,
         attempt: int = 0,
+        minimum_delay: float = 0.0,
     ) -> None:
         if budget is not None:
             if not budget.remaining:
                 raise failure
             attempt = self._retry_policy.attempts - budget.remaining - 1
-        delay = self._retry_delay(failure, attempt)
+        delay = self._retry_delay(failure, attempt, minimum_delay)
         if delay >= deadline - self._clock():
             raise failure
         await self._sleep(delay)
@@ -321,6 +322,8 @@ class RestClient:
         deadline: float,
         budget: _DownloadBudget | None,
         generation: bool,
+        stream_request: bool,
+        retry_min_delay: float,
     ) -> httpx.Response:
         attempts = self._retry_policy.attempts if retry else 1
         for attempt in range(attempts):
@@ -335,12 +338,13 @@ class RestClient:
                         httpx.RequestError, "Artifact request limit exceeded", request=template
                     )
                 budget.remaining -= 1
+            body = {"stream": template.stream} if stream_request else {"content": template.content}
             request = httpx.Request(
                 template.method,
                 template.url,
                 headers=template.headers,
-                content=template.content,
                 extensions=template.extensions,
+                **body,
             )
             provided = await self._request_headers(request.method, request.url, authenticated)
             injected = set()
@@ -382,7 +386,9 @@ class RestClient:
                     await response.aclose()
             if attempt + 1 == attempts:
                 raise failure
-            await self._wait_for_retry(failure, deadline, budget=budget, attempt=attempt)
+            await self._wait_for_retry(
+                failure, deadline, budget=budget, attempt=attempt, minimum_delay=retry_min_delay
+            )
         raise AssertionError("Unreachable retry state")
 
     @asynccontextmanager
@@ -397,12 +403,15 @@ class RestClient:
         create: bool,
         generation: bool = False,
         budget: _DownloadBudget | None = None,
+        stream_request: bool = False,
+        retry_min_delay: float = 0.0,
+        follow_redirects: bool = True,
         **kwargs: Any,
     ) -> AsyncIterator[httpx.Response]:
         deadline = budget.deadline if budget else self._clock() + self._retry_policy.deadline
         response = None
         request = self._client.build_request(method, path, **kwargs)
-        can_create_retry = create and self._idempotency_header is not None
+        can_create_retry = create and self._idempotency_header is not None and not stream_request
         if can_create_retry:
             request.headers[self._idempotency_header] = str(uuid4())
         # Encode once, including the multipart boundary and file contents. Retries
@@ -410,7 +419,8 @@ class RestClient:
         timeout = asyncio.timeout(max(0, deadline - self._clock()))
         try:
             async with timeout:
-                await request.aread()
+                if not stream_request:
+                    await request.aread()
                 history = []
                 while True:
                     can_retry = (
@@ -420,17 +430,25 @@ class RestClient:
                     )
                     response = await self._send_with_retries(
                         request,
-                        retry=can_retry,
+                        retry=can_retry and not stream_request,
                         authenticated=authenticated,
                         streaming=streaming,
                         deadline=deadline,
                         budget=budget,
                         generation=generation,
+                        stream_request=stream_request,
+                        retry_min_delay=retry_min_delay,
                     )
                     response.history = list(history)
                     if response.next_request is None:
                         break
                     next_request = response.next_request
+                    if not follow_redirects or stream_request:
+                        raise _http_diagnostic(
+                            httpx.RequestError,
+                            "Unexpected HTTP redirect",
+                            request=response.request,
+                        )
                     if create and not can_create_retry and next_request.method == request.method:
                         raise _http_diagnostic(
                             httpx.RequestError,
@@ -492,7 +510,11 @@ class RestClient:
         authenticated: bool = True,
         create: bool = False,
         generation: bool = False,
+        stream_request: bool = False,
+        retry_min_delay: float = 0.0,
+        follow_redirects: bool = True,
     ) -> httpx.Response:
+        """Send one request, optionally streaming a body that cannot be replayed."""
         async with self._response(
             method,
             path,
@@ -507,6 +529,9 @@ class RestClient:
             authenticated=authenticated,
             create=create,
             generation=generation,
+            stream_request=stream_request,
+            retry_min_delay=retry_min_delay,
+            follow_redirects=follow_redirects,
         ) as response:
             return response
 

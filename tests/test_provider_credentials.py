@@ -8,6 +8,7 @@ API_KEYS = {
     "fal": "FAL_KEY",
     "topaz": "TOPAZ_API_KEY",
     "openai": "OPENAI_API_KEY",
+    "runway": "RUNWAYML_API_SECRET",
 }
 LITELLM = ("LITELLM_API_KEY", "LITELLM_BASE_URL")
 HIGGSFIELD = ("HF_KEY", "HIGGSFIELD_BASE_URL")
@@ -15,7 +16,13 @@ HIGGSFIELD = ("HF_KEY", "HIGGSFIELD_BASE_URL")
 
 @pytest.fixture
 def isolated_credentials(tmp_path, monkeypatch):
-    for name in (*API_KEYS.values(), *LITELLM, *HIGGSFIELD, "GOOGLE_APPLICATION_CREDENTIALS"):
+    for name in (
+        *API_KEYS.values(),
+        *LITELLM,
+        *HIGGSFIELD,
+        "RUNWAYML_BASE_URL",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+    ):
         monkeypatch.delenv(name, raising=False)
     cloud_sdk = tmp_path / "gcloud"
     cloud_sdk.mkdir()
@@ -154,6 +161,7 @@ def test_provider_credentials_are_exported_from_the_core_root():
         ("openai", "OPENAI_BASE_URL"),
         ("litellm", "LITELLM_BASE_URL"),
         ("higgs", "HIGGSFIELD_BASE_URL"),
+        ("runway", "RUNWAYML_BASE_URL"),
     ],
 )
 @pytest.mark.parametrize("endpoint", ["gateway.test:8080/proxy", "http://", "ftp://private.test"])

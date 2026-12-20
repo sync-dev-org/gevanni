@@ -70,6 +70,7 @@ class Synthetic(Provider):
 PROVIDERS = {provider.name: provider for provider in (*default_registry().all(), Synthetic)}
 HTTPS = "https://images.test/photo.png"
 DATA = "data:image/png;base64,YQ=="
+RUNWAY = "runway://supplied-reference"
 
 
 def _parameters(location, value):
@@ -274,12 +275,14 @@ def test_every_registered_file_field_distinguishes_paths_urls_and_uploads(
     source = Path("input.png")
     source.write_bytes(b"image")
     upload = {"digest": "sha256:" + "a" * 64, "filename": source.name, "mime_type": "image/png"}
-    remote = {"fal": (HTTPS, DATA), "higgs": (HTTPS,)}.get(provider.name, ())
+    remote = {"fal": (HTTPS, DATA), "higgs": (HTTPS,), "runway": (HTTPS, DATA, RUNWAY)}.get(
+        provider.name, ()
+    )
     for name, model in provider.models.items():
         schema = model.model_json_schema()
         locations = set(_upload_fields(schema, schema.get("$defs", {})))
         _check_reached(model, (_parameters(loc, source.name) for loc in locations))
-        for value in (source.name, "missing.png", HTTPS, DATA, upload):
+        for value in (source.name, "missing.png", HTTPS, DATA, RUNWAY, upload):
             for location in locations:
                 partial = _parameters(location, value)
                 expected = () if value in remote or value == upload else (location,)

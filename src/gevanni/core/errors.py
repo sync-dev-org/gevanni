@@ -214,8 +214,9 @@ class AcceptedInteractionError(GevanniError, RuntimeError):
         provider_status: str | None = None,
         metadata: dict | None = None,
         receipt: ExternalReceipt | None = None,
+        message: str = "An accepted interaction could not be processed",
     ) -> None:
-        super().__init__("An accepted interaction could not be processed")
+        super().__init__(message)
         self.request_id = request_id
         self.status = status
         self.result = Result(
@@ -291,6 +292,7 @@ def _operation_error(error: Exception) -> GevanniError:
             provider_status=result.provider_status,
             metadata=deepcopy(result.metadata),
             receipt=deepcopy(result.receipt),
+            message=str(error),
         )
     if isinstance(error, OperationNotSupportedError):
         return OperationNotSupportedError(error.operation, error.reference)

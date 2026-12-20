@@ -44,6 +44,13 @@ def _input_values(
 ) -> Iterator[_InputValue]:
     choices = tuple(_variants(field, definitions))
     if isinstance(value, str):
+        if value.startswith("runway://") and any(
+            choice.get("type") == "string"
+            and choice.get("format") != "path"
+            and choice.get("pattern", "").replace(r"\/", "/").startswith("^runway://")
+            for choice in choices
+        ):
+            return
         # Path types and file-or-URL fields both advertise the persistent descriptor.
         if any(
             choice.get("format") == "path"

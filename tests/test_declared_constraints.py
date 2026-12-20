@@ -297,3 +297,19 @@ def test_mureka_track_end_must_follow_start():
     assert [issue.location for issue in issues] == [("generate_start",), ("generate_end",)]
     assert issues[0].message.startswith("generate_end must be greater than generate_start")
     _accepts(app_id, base | {"generate_start": 10, "generate_end": 11})
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_mureka_track_missing_start_explains_how_to_fix_a_zero_end():
+    """A zero end needs to increase before any nonnegative start can be used."""
+    app_id = "mureka/v8/generate/track"
+    base = {"prompt": "Warm strings.", "generate_type": "Strings", "song_id": "song-1"}
+    issues = _issues(app_id, base | {"generate_end": 0})
+
+    assert [issue.location for issue in issues] == [("generate_end",), ("generate_start",)]
+    (message,) = {issue.message for issue in issues}
+    assert "nonnegative generate_start below generate_end" in message
+    assert "raise generate_end if it is zero" in message
+    assert "leave generate_end empty" in message
+    _accepts(app_id, base | {"generate_start": 0, "generate_end": 1})
+    _accepts(app_id, base)

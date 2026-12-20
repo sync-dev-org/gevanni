@@ -298,7 +298,12 @@ class MurekaTrackConfig(_MurekaSongSourceConfig):
     def validate_track_inputs(self) -> Self:
         if self.generate_end is not None:
             if self.generate_start is None:
-                raise FieldRuleError.requires("generate_end", "generate_start")
+                raise FieldRuleError(
+                    "{0} requires {1}. Set a nonnegative {1} below {0} "
+                    "(raise {0} if it is zero), or leave {0} empty.",
+                    "generate_end",
+                    "generate_start",
+                )
             if self.generate_end <= self.generate_start:
                 raise FieldRuleError(
                     "{1} must be greater than {0}, but {1} is {end} and {0} is {start}. "

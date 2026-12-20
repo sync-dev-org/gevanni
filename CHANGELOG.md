@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.64.0
+
+### Features
+
+- `gev runway` calls the Runway API. It accepts every task-creating endpoint
+  in Runway's public OpenAPI that takes a model name or a recipe: images,
+  video, audio, 3D meshes and recipes, 168 models in all. Each model ID is the
+  endpoint path without `/v1/` followed by the Runway model name, such as
+  `text_to_video/gen4.5` or `image_to_video/gen4.5`, and a recipe ID is its
+  path, such as `recipes/product_ad`. Run `gev runway models` and
+  `gev runway schema MODEL` to list the models and their fields. Each model has
+  the fields, types, enums, ranges, defaults and required fields of its schema
+  in the OpenAPI, and jobs that break the field combinations Runway documents
+  are rejected before anything is sent. The server reads
+  `RUNWAYML_API_SECRET` and, optionally, `RUNWAYML_BASE_URL`.
+- `gev runway` uploads a local file named in a URI field to Runway as an
+  ephemeral upload before it submits the job, and sends HTTPS URLs, data URIs
+  and `runway://` URIs as written. Local files whose MIME type Runway's input
+  guide does not list are rejected before anything is sent, with the field
+  location.
+- `gev runway` jobs report Runway's `PENDING`, `THROTTLED`, `RUNNING`,
+  `SUCCEEDED`, `FAILED` and `CANCELLED` states as gevanni states. A failure
+  whose `failureCode` is a safety code is reported as `rejected`. The estimated
+  cost, cost and failure details are kept in the result metadata, and results
+  Runway has accepted can be recovered with `gev runway retry`.
+- Cancelling a `gev runway` job sends one `DELETE` only to a task that is still
+  pending, throttled or running, and reports `cancelled` only after Runway
+  reports the task as `CANCELLED`. When the state cannot be confirmed, it
+  reports that the cancellation was requested and the state was not confirmed.
+- The bundled Claude Code skill describes `gev runway`. Run `gev skill install`
+  after upgrading `gevanni-cli`.
+- The guide has a Runway page.
+
+### Bug fixes
+
+- Validation errors for fields that depend on another field no longer tell you
+  to leave a field empty when doing so would still fail validation. For
+  example, `recipes/multi_shot_video` with `mode: "custom"` and no `shots` now
+  explains how to switch to `mode: "auto"` with `prompt`, or how to write
+  three to five `shots`, instead of telling you to leave the required `mode`
+  empty. The same correction applies to several `gev runway` image and video
+  rules and to some `gev fal` models (Bria FIBO `style`, Luma Ray
+  `end_image_url`, MiniMax `middle_frame_time` and Mureka `generate_end`).
+  Which jobs are accepted or rejected does not change.
+
 ## 0.63.0
 
 ### New features

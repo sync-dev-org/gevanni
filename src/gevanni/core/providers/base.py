@@ -55,6 +55,7 @@ class Provider(ABC):
     config_type: ClassVar[type | None] = None
     status_map: ClassVar[dict[str, str]] = {}
     idempotency_header: ClassVar[str | None] = None
+    minimum_poll_interval: ClassVar[float] = 0.0
 
     @staticmethod
     def parse_error(status_code: int, body: Any, headers: Mapping[str, str]) -> HTTPErrorDetails:
@@ -214,6 +215,10 @@ class Provider(ABC):
     @abstractmethod
     async def fetch(self, request_id: InteractionReference | str) -> Interaction:
         """Retrieve and interpret the current state of a request."""
+
+    async def resolve_media_type(self, media: Media) -> Media:
+        """Supply any missing format information before exposing the artifact stream."""
+        return media
 
     @abstractmethod
     async def cancel(self, request_id: InteractionReference | str) -> Interaction | None:

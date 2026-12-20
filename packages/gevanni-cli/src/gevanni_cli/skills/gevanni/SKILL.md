@@ -25,6 +25,12 @@ public URL or a local file in a media URL field, then use
 `gev higgs validate -c job.json` and `gev higgs run -c job.json`. The backend uses its `HF_KEY` to call
 Higgsfield and uploads local media when the job runs.
 
+For Runway images, video, audio, 3D meshes, and recipes, use `gev runway models`
+and `gev runway schema MODEL` to choose the exact endpoint and model ID or recipe
+ID. Set that ID as `app_id`. Use `gev runway validate -c job.json` and
+`gev runway run -c job.json`. The backend uses `RUNWAYML_API_SECRET` and uploads
+local media to Runway when the job runs.
+
 Keep secrets out of job files, command arguments, and reports. Help works offline.
 Model discovery, validation, and generation use the configured server. Check
 `gev --help` and operation help before using unfamiliar options.

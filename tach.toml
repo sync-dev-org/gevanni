@@ -41,6 +41,7 @@ depends_on = [
     "gevanni.core.providers.higgsfield",
     "gevanni.core.providers.litellm",
     "gevanni.core.providers.openai",
+    "gevanni.core.providers.runway",
     "gevanni.core.providers.topaz",
     "gevanni.core.providers.vertex_ai",
     "gevanni.core.registry",
@@ -569,6 +570,79 @@ depends_on = [
 ]
 
 [[modules]]
+path = "gevanni.core.providers._runway_models"
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.models"]
+
+[[modules]]
+path = "gevanni.core.providers._runway_gen4"
+depends_on = ["gevanni.core.errors", "gevanni.core.models", "gevanni.core.providers._runway_models"]
+
+[[modules]]
+path = "gevanni.core.providers._runway_eleven"
+depends_on = ["gevanni.core.models", "gevanni.core.providers._runway_models"]
+
+[[modules]]
+path = "gevanni.core.providers._runway_audio"
+depends_on = [
+    "gevanni.core.errors",
+    "gevanni.core.models",
+    "gevanni.core.providers._runway_eleven",
+    "gevanni.core.providers._runway_models",
+]
+
+[[modules]]
+path = "gevanni.core.providers._runway_image"
+depends_on = [
+    "gevanni.core.errors",
+    "gevanni.core.inputs",
+    "gevanni.core.models",
+    "gevanni.core.providers._runway_gen4",
+    "gevanni.core.providers._runway_models",
+]
+
+[[modules]]
+path = "gevanni.core.providers._runway_mesh"
+depends_on = ["gevanni.core.errors", "gevanni.core.models", "gevanni.core.providers._runway_models"]
+
+[[modules]]
+path = "gevanni.core.providers._runway_recipes"
+depends_on = ["gevanni.core.errors", "gevanni.core.models", "gevanni.core.providers._runway_models"]
+
+[[modules]]
+path = "gevanni.core.providers._runway_video_rules"
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs"]
+
+[[modules]]
+path = "gevanni.core.providers._runway_video"
+depends_on = [
+    "gevanni.core.models",
+    "gevanni.core.providers._runway_gen4",
+    "gevanni.core.providers._runway_models",
+    "gevanni.core.providers._runway_video_rules",
+]
+
+[[modules]]
+path = "gevanni.core.providers.runway"
+depends_on = [
+    "gevanni.core.errors",
+    "gevanni.core.http",
+    "gevanni.core.inputs",
+    "gevanni.core.jobs",
+    "gevanni.core.media",
+    "gevanni.core.models",
+    "gevanni.core.providers._runway_audio",
+    "gevanni.core.providers._runway_eleven",
+    "gevanni.core.providers._runway_gen4",
+    "gevanni.core.providers._runway_image",
+    "gevanni.core.providers._runway_mesh",
+    "gevanni.core.providers._runway_models",
+    "gevanni.core.providers._runway_recipes",
+    "gevanni.core.providers._runway_video",
+    "gevanni.core.providers.base",
+    "gevanni.core.results",
+]
+
+[[modules]]
 path = "gevanni.core.registry"
 depends_on = [
     "gevanni.core.providers.base",
@@ -577,6 +651,7 @@ depends_on = [
     "gevanni.core.providers.higgsfield",
     "gevanni.core.providers.litellm",
     "gevanni.core.providers.openai",
+    "gevanni.core.providers.runway",
     "gevanni.core.providers.topaz",
     "gevanni.core.providers.vertex_ai",
 ]
@@ -769,6 +844,7 @@ expose = [
     "^GenerationObserver$",
     "^GevanniError$",
     "^HiggsfieldConfig$",
+    "^RunwayConfig$",
     "^InputFile$",
     "^InputResolver$",
     "^InteractionReference$",

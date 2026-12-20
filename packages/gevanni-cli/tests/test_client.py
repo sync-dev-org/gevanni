@@ -330,6 +330,60 @@ def test_cli_and_public_client_submit_remote_inputs_unchanged(tmp_path, monkeypa
 
 
 @pytest.mark.req("SP-GEVANNI-198")
+@pytest.mark.req("SP-GEVANNI-187")
+@pytest.mark.skipif(os.name == "nt", reason="A colon in a local directory name requires POSIX")
+def test_client_uses_each_input_schema_to_distinguish_runway_uri_from_file(tmp_path):
+    """Pass a declared Runway URI through and upload the same spelling in a path-only field."""
+    from gevanni_cli import Client
+
+    source = tmp_path / "runway:/test.mp4"
+    source.parent.mkdir()
+    source.write_bytes(b"local video")
+    spelling = "runway://test.mp4"
+    job = {**JOB, "parameters": {"source_path": spelling, "reference": spelling}}
+    uploaded = []
+
+    def respond(request):
+        if request.url.path == "/api/providers/sample/schema":
+            return httpx.Response(
+                200,
+                json={
+                    "properties": {
+                        "source_path": {
+                            "type": "string",
+                            "format": "path",
+                            "pattern": r"^runway:\/\/.*",
+                        },
+                        "reference": {
+                            "anyOf": [
+                                {"type": "string", "pattern": r"^runway:\/\/.*"},
+                                {"type": "string", "format": "path"},
+                            ],
+                        },
+                    },
+                },
+            )
+        assert (request.method, request.url.path) == ("POST", "/api/uploads")
+        assert b'name="file"; filename="test.mp4"' in request.content
+        assert b"local video" in request.content
+        uploaded.append(request)
+        return httpx.Response(201, json={"input": {"digest": "sha256:asset"}})
+
+    async def prepare():
+        async with Client(
+            "https://backend.example", transport=httpx.MockTransport(respond)
+        ) as client:
+            return await client.upload_job_inputs("sample", job, base_dir=tmp_path)
+
+    prepared = asyncio.run(prepare())
+    assert prepared["parameters"] == {
+        "source_path": {"digest": "sha256:asset"},
+        "reference": spelling,
+    }
+    assert len(uploaded) == 1
+
+
+@pytest.mark.req("SP-GEVANNI-198")
 @pytest.mark.req("SP-GEVANNI-38")
 def test_public_client_resolves_relative_job_inputs_from_the_working_directory(
     tmp_path, monkeypatch

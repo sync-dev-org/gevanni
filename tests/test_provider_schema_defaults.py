@@ -53,7 +53,12 @@ def required_value(schema, definitions, audio_file, name=""):
     if kind == "string":
         if schema.get("format") == "uuid":
             return "123e4567-e89b-12d3-a456-426614174000"
-        if name.endswith(("url", "urls")) or schema.get("format") == "uri":
+        pattern = schema.get("pattern", "").replace(r"\/", "/")
+        if (
+            name.endswith(("url", "urls"))
+            or schema.get("format") == "uri"
+            or pattern.startswith("^https://")
+        ):
             return "https://input.test/media.png"
         if schema.get("format") == "path":
             return str(audio_file)
@@ -61,10 +66,10 @@ def required_value(schema, definitions, audio_file, name=""):
     raise AssertionError(f"Add a required input example for {schema}")
 
 
-def input_examples(provider, app_id, schema, audio_file):
+def input_examples(provider, app_id, schema, definitions, audio_file):
     """Include alternative inputs for models with conditional requirements."""
-    definitions = schema.get("$defs", {})
     base = required_value(schema, definitions, audio_file)
+    properties = schema["properties"]
     if app_id == "minimax/h3-max/insert-video":
         base.update(start_time=2, resume_time=3)
     if provider.name in {"openai", "litellm"} and app_id.endswith("/edit"):
@@ -73,6 +78,18 @@ def input_examples(provider, app_id, schema, audio_file):
         base["image"] = str(image_file)
     if provider.name == "higgs" and app_id == "kling-video/o3/first-last-frame":
         base.update(prompt="A bird flies.", first_frame_url="https://input.test/image.png")
+    if provider.name == "runway":
+        if app_id == "text_to_image/nano_banana_3":
+            base["ratio"] = required_value(properties["ratio"], definitions, audio_file)
+        if app_id == "text_to_video/hailuo3":
+            # A text-only request needs a concrete ratio; "adaptive" needs a visual reference.
+            base["ratio"] = "16:9"
+        if app_id == "text_to_music/eleven_music_v2_5":
+            base["promptText"] = required_value(properties["promptText"], definitions, audio_file)
+        if app_id == "recipes/multi_shot_video" and base["mode"] == "custom":
+            # When duration is omitted, the three shots must total ten seconds.
+            for shot, duration in zip(base["shots"], (3, 3, 4), strict=True):
+                shot["duration"] = duration
     yield base
     if provider.name == "higgs" and app_id == "alibaba/qwen-image-3/text-to-image":
         yield base | {"prompt_extend": True}
@@ -185,10 +202,18 @@ def model_inputs(schema_service, tmp_path, provider, app_id):
             return str(error)
         return None
 
-    examples = list(input_examples(provider, app_id, schema, audio_file))
-    valid = [parameters for parameters in examples if error_for(parameters) is None]
-    assert valid, f"Supply valid required inputs for {app_id}: {error_for(examples[-1])}"
-    return schema, valid, error_for
+    definitions = schema.get("$defs", {})
+    branches = schema.get("oneOf") or schema.get("anyOf") or [schema]
+    branch_inputs = []
+    for number, branch in enumerate(branches, start=1):
+        examples = list(input_examples(provider, app_id, branch, definitions, audio_file))
+        errors = [error_for(parameters) for parameters in examples]
+        valid = [
+            parameters for parameters, error in zip(examples, errors, strict=True) if error is None
+        ]
+        assert valid, f"Supply valid required inputs for {app_id}, schema branch {number}: {errors}"
+        branch_inputs.append((branch["properties"], valid))
+    return branch_inputs, error_for
 
 
 @pytest.mark.req("SP-GEVANNI-64")
@@ -197,14 +222,15 @@ def model_inputs(schema_service, tmp_path, provider, app_id):
 @pytest.mark.parametrize(("provider", "app_id"), MODELS)
 def test_each_advertised_default_is_accepted_in_a_job(model_inputs):
     """Every model accepts each advertised default with the other required inputs supplied."""
-    schema, valid, error_for = model_inputs
+    branch_inputs, error_for = model_inputs
     failures = {}
-    for name, field in schema["properties"].items():
-        if "default" not in field:
-            continue
-        errors = [error_for(parameters | {name: field["default"]}) for parameters in valid]
-        if all(error is not None for error in errors):
-            failures[name] = {"default": field["default"], "error": errors[0]}
+    for number, (properties, valid) in enumerate(branch_inputs, start=1):
+        for name, field in properties.items():
+            if "default" not in field:
+                continue
+            errors = [error_for(parameters | {name: field["default"]}) for parameters in valid]
+            if all(error is not None for error in errors):
+                failures[number, name] = {"default": field["default"], "error": errors[0]}
     assert not failures, failures
 
 
@@ -214,9 +240,11 @@ def test_each_advertised_default_is_accepted_in_a_job(model_inputs):
 @pytest.mark.parametrize(("provider", "app_id"), MODELS)
 def test_all_advertised_defaults_are_accepted_together_in_a_job(model_inputs):
     """Every model accepts all advertised defaults together with its required inputs."""
-    schema, valid, error_for = model_inputs
-    defaults = {
-        name: field["default"] for name, field in schema["properties"].items() if "default" in field
-    }
-    combined_errors = [error_for(defaults | parameters) for parameters in valid]
-    assert any(error is None for error in combined_errors), combined_errors[0]
+    branch_inputs, error_for = model_inputs
+    for number, (properties, valid) in enumerate(branch_inputs, start=1):
+        defaults = {
+            name: field["default"] for name, field in properties.items() if "default" in field
+        }
+        # Explicit examples supply conditionally required fields that may default to null.
+        errors = [error_for(defaults | parameters) for parameters in valid]
+        assert any(error is None for error in errors), (number, errors[0])

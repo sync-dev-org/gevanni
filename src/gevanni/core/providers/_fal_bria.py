@@ -377,6 +377,16 @@ class BriaFibo2GenerateConfig(BriaFibo2BaseConfig):
     def validate_generation_modes(self) -> Self:
         if self.style is not None:
             if self.prompt is None:
+                if self.image_url is not None or self.vgl is not None:
+                    raise FieldRuleError(
+                        "{0} requires {1} without {2} or {3}. "
+                        "Leave {0} empty and use at most one of {2} and {3}, "
+                        "or write {1} and leave both {2} and {3} empty.",
+                        "style",
+                        "prompt",
+                        "image_url",
+                        "vgl",
+                    )
                 raise FieldRuleError.requires("style", "prompt")
             for source in ("image_url", "vgl"):
                 if getattr(self, source) is not None:

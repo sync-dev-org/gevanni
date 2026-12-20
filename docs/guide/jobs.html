@@ -49,6 +49,7 @@
           <li><a href="topaz.html">Topaz</a></li>
           <li><a href="litellm.html">LiteLLM</a></li>
           <li><a href="higgs.html">Higgsfield</a></li>
+          <li><a href="runway.html">Runway</a></li>
         </ul>
         <p class="toc-group">組み込みと運用</p>
         <ul>
@@ -187,6 +188,7 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
         <li>手元の入力の MIME は、job に書いた path の名前から決めます。symlink を書いた時は、symlink の名前の拡張子を使い、中身は link 先の file から読みます。</li>
         <li><code>~</code> で始まる path (<code>~/ref.png</code>、<code>~user/ref.png</code>) は、どの provider の欄でも home の下の path として読みます。job の隣の <code>~name</code> という名前の directory を指す時は、<code>./~name/ref.png</code> と書きます。</li>
         <li>URL を受け付ける欄には、公開の URL もそのまま書けます。<code>gev</code> は、<code>http://</code> か <code>https://</code> で始まる値を、scheme の大文字と小文字によらず (<code>HTTPS://</code> など) 公開の URL として扱い、upload せずに書いた綴りのまま送ります。</li>
+        <li>Runway の入力欄が受け付ける URI と手元の file の MIME は <a href="runway.html#inputs">Runway の入力の書き方</a>にあります。</li>
         <li>読めない手元の path (無い file、読み取りの権限が無い file、自分を指す symlink、長すぎる file 名など) と、URL を受け付ける欄の構文の誤った URL (英字の port、空白を含む host など) は、provider へ送る前に止まります。誤りは、欄の位置を list の添字を含めて示します (<code>image_urls[1]</code> など)。</li>
       </ul>
 
@@ -234,7 +236,7 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.62.0 の挙動を説明しています。</p>
+    <p>このドキュメントは、gevanni と gevanni-cli の v0.64.0 の挙動を説明しています。</p>
     <nav aria-label="関連する場所">
       <a href="../index.html">紹介ページ</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

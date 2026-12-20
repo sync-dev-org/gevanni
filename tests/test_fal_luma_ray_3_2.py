@@ -8,6 +8,7 @@ from _fal_video_support import (
 )
 from pydantic import ValidationError
 
+from gevanni.core import Job, JobValidationError, Session
 from gevanni.core.providers._fal_luma import (
     LumaRay32EditControls,
     LumaRay32EditDepthControl,
@@ -546,3 +547,34 @@ def test_luma_ray_3_2_reframe_rejects_invalid_payloads(
     """Luma ray 3 2 reframe rejects invalid payloads."""
     with pytest.raises(ValidationError, match=needle):
         LumaRay32ReframeConfig.model_validate(parameter_values(payload))
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("has_keyframes", [False, True])
+def test_luma_end_frame_guidance_distinguishes_start_image_and_keyframes(has_keyframes):
+    """Use a starting image for an end frame, or use keyframes without an end frame."""
+    app_id = "luma/agent/ray/v3.2/image-to-video"
+    url = "https://example.com/frame.png"
+    base = {"prompt": "Animate the boat.", "duration": "10s", "loop": True}
+    keyframes = {"keyframes": [url], "keyframe_indexes": [0]}
+    invalid = base | {"end_image_url": url}
+    if has_keyframes:
+        invalid |= keyframes
+    session = Session("fal")
+    with pytest.raises(JobValidationError) as caught:
+        session.validate(Job(app_id=app_id, parameters=invalid))
+
+    fields = {"end_image_url", "image_url", "keyframes", "loop"}
+    if not has_keyframes:
+        fields |= {"duration", "keyframe_indexes"}
+    assert {issue.location for issue in caught.value.issues} == {(field,) for field in fields}
+    (message,) = {issue.message for issue in caught.value.issues}
+    assert all(field in message for field in fields)
+    assert "Set loop to false" in message
+    assert "Leave end_image_url empty" in message
+    valid = [base | keyframes | {"loop": False}]
+    if not has_keyframes:
+        assert "5s" in message
+        valid.append(invalid | {"image_url": url, "duration": "5s", "loop": False})
+    for repair in valid:
+        assert session.validate(Job(app_id=app_id, parameters=repair)).status == "valid"
