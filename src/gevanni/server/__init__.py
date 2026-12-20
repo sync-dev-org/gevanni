@@ -164,7 +164,9 @@ def serve(
     max_concurrency: int = 8,
     cache_dir: Path | None = None,
     cache_max_bytes: int | None = None,
+    use_uvicorn_log_config: bool = True,
 ) -> None:
+    """Run the standard server, using the caller's logging when requested."""
     import uvicorn
 
     import_module("python_multipart")
@@ -188,4 +190,5 @@ def serve(
             loop.set_exception_handler(previous_handler)
 
     app.router.lifespan_context = serve_lifespan
-    uvicorn.run(app, host=host, port=port, workers=1)
+    log_options = {} if use_uvicorn_log_config else {"log_config": None}
+    uvicorn.run(app, host=host, port=port, workers=1, **log_options)

@@ -16,7 +16,7 @@ depends_on = ["gevanni.cli"]
 [[modules]]
 # SP-GEVANNI-122: this windowless entry point starts the server.
 path = "gevanni._windows_serve"
-depends_on = ["gevanni.cli"]
+depends_on = ["gevanni.server"]
 
 [[modules]]
 path = "gevanni.cli"
@@ -871,7 +871,7 @@ from = ["^gevanni\\.server$"]
 expose = [
     "^serve$",
 ]
-visibility = ["gevanni.cli"]
+visibility = ["gevanni.cli", "gevanni._windows_serve"]
 exclusive = true
 
 # SP-GEVANNI-126: reviewers verify test ownership and cross-module use.

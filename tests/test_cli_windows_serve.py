@@ -81,12 +81,13 @@ def test_background_launcher_is_packaged_as_a_gui_executable():
 
 @pytest.mark.req("SP-GEVANNI-184")
 def test_background_launcher_keeps_serving_and_writes_uvicorn_logs(tmp_path):
-    """Without standard streams, the service serves HTTP and retains Uvicorn diagnostics."""
+    """The windowless service retains the original log levels for startup, access, and warnings."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     # Adjust only the external server's listening port to isolate concurrent tests.
     code = """
+import logging
 import sys
 from pathlib import Path
 import uvicorn
@@ -99,6 +100,14 @@ def isolated_port(*args, **options):
     options["port"] = int(port)
     return run(*args, **options)
 uvicorn.run = isolated_port
+
+startup = uvicorn.Server.startup
+async def startup_with_warning(self, sockets=None):
+    await startup(self, sockets=sockets)
+    logging.getLogger("uvicorn.error").warning("Server warning")
+    logging.getLogger("gevanni.server").warning("Application warning")
+uvicorn.Server.startup = startup_with_warning
+
 sys.stdout = sys.stderr = None
 raise SystemExit(main())
 """
@@ -133,6 +142,11 @@ raise SystemExit(main())
             process.communicate(timeout=10)
             raise
     content = (tmp_path / ".gevanni" / "logs" / "serve.log").read_text(encoding="utf-8")
-    assert "Application startup complete" in content
-    assert "GET /api/providers" in content
-    assert "Application shutdown complete" in content
+    assert " INFO uvicorn.error: Application startup complete." in content
+    assert any(
+        " INFO uvicorn.access: " in line and "GET /api/providers HTTP/1.1" in line
+        for line in content.splitlines()
+    )
+    assert " WARNING uvicorn.error: Server warning" in content
+    assert " WARNING gevanni.server: Application warning" in content
+    assert " INFO uvicorn.error: Application shutdown complete." in content

@@ -60,11 +60,10 @@ def main() -> int:
     root = Path.home() / ".gevanni"
     with _file_logging(root):
         try:
-            # Initialize file logging before loading the server command.
-            from gevanni.cli import app
+            from gevanni.server import serve
 
-            result = app(["serve", "--root", str(root)], prog_name="gevanni", standalone_mode=False)
-            return result if isinstance(result, int) else 0
+            serve(root, use_uvicorn_log_config=False)
+            return 0
         except SystemExit as error:
             return error.code if isinstance(error.code, int) else 1
         except KeyboardInterrupt:

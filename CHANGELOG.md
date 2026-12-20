@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.63.0
+
+### New features
+
+- `gevanni.server.serve` takes a keyword argument `use_uvicorn_log_config`
+  (default `True`). Pass `False` to let Uvicorn's records go through the
+  caller's Python logging configuration instead of Uvicorn's own console
+  handlers.
+
+### Bug fixes
+
+- The Windows background service (`gevanni-background`, started by the
+  gevanni-installer logon task) records Uvicorn's startup and access messages
+  in `~/.gevanni/logs/serve.log` at their own level (INFO) instead of ERROR.
+  Output written directly to standard output and standard error is still
+  recorded at INFO and ERROR. Running `gevanni serve` in a shell prints the
+  same console output as before.
+
 ## 0.62.0
 
 ### Breaking changes

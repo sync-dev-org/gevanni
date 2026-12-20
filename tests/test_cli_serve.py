@@ -37,7 +37,7 @@ def test_serve_chooses_one_process_and_cli_defaults(tmp_path, monkeypatch, optio
 @pytest.mark.req("SP-GEVANNI-72")
 @pytest.mark.req("SP-GEVANNI-184")
 def test_serve_listens_and_stops_cleanly_with_web_concurrency(tmp_path):
-    """The installed gevanni serve command starts and stops one HTTP service."""
+    """The installed gevanni serve command keeps Uvicorn's console logging and stops cleanly."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -69,12 +69,19 @@ def test_serve_listens_and_stops_cleanly_with_web_concurrency(tmp_path):
                 signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT
             )
         try:
-            (_, stderr) = process.communicate(timeout=10)
+            stdout, stderr = process.communicate(timeout=10)
         except subprocess.TimeoutExpired:
             process.kill()
             process.communicate(timeout=10)
             raise
-    assert "Application shutdown complete" in stderr
+    assert "INFO:     Application startup complete." in stderr
+    assert "INFO:     Application shutdown complete." in stderr
+    assert "Application startup complete" not in stdout
+    assert any(
+        line.startswith("INFO:     ") and '"GET /api/providers HTTP/1.1" 200 OK' in line
+        for line in stdout.splitlines()
+    )
+    assert "GET /api/providers" not in stderr
     assert "parent process" not in stderr
     with pytest.raises(httpx.TransportError):
         httpx.get(f"http://127.0.0.1:{port}/api/providers", timeout=0.5)
