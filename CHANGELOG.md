@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.64.1
+
+### Documentation
+
+- The README, the landing page and the guide list `gev litellm` last among
+  the providers, in the guide navigation, the previous and next page links
+  and the provider tables. Package behavior does not change.
+
 ## 0.64.0
 
 ### Features
