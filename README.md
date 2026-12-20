@@ -10,7 +10,7 @@ jobs. It has three parts:
   REST API. It includes a Claude Code skill.
 
 - Introduction: https://sync-dev-org.github.io/gevanni/
-- Documentation (in Japanese): https://sync-dev-org.github.io/gevanni/guide/
+- Documentation: https://sync-dev-org.github.io/gevanni/guide/
 - Repository: https://github.com/sync-dev-org/gevanni
 
 Requires Python 3.12 or later.

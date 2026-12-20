@@ -9,9 +9,9 @@
   --mist: #9aa9ba;
   --cyan: #9fd0dc;
   --lamp: #e7c27d;
-  --serif: Charter, "Bitstream Charter", "Sitka Text", Cambria, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans JP", "Noto Sans CJK JP", serif;
-  --sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans JP", "Noto Sans CJK JP", system-ui, sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", "Hiragino Sans", monospace;
+  --serif: Charter, "Bitstream Charter", "Sitka Text", Cambria, serif;
+  --sans: system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --gutter: clamp(20px, 5vw, 72px);
   --measure: 42em;
   color-scheme: dark;

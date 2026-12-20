@@ -1,47 +1,47 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Runway | gevanni ドキュメント</title>
-  <meta name="description" content="gev runway で Runway の API を使う方法。準備、model と recipe の探し方、job の例、手元の file の入力、検証、状態と取り消し、再試行と回収。">
+  <title>Runway | gevanni guide</title>
+  <meta name="description" content="Use the Runway API with gev runway: setup, finding models and recipes, job examples, local file inputs, validation, status and cancellation, retries, and recovery.">
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
-  <a class="skip" href="#main">本文へ移動</a>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+    <a class="brand" href="../index.html" aria-label="gevanni introduction">
       <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
       gevanni
     </a>
-    <nav aria-label="サイトの案内">
-      <a href="index.html">ドキュメント</a>
-      <a href="../index.html">紹介ページ</a>
+    <nav aria-label="Site">
+      <a href="index.html">Guide</a>
+      <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
     </nav>
   </header>
 
   <div class="guide-layout">
-    <aside class="toc" aria-label="ドキュメントの目次">
+    <aside class="toc" aria-label="Guide contents">
       <details open>
-        <summary>目次</summary>
-        <p class="toc-group">はじめに</p>
+        <summary>Contents</summary>
+        <p class="toc-group">Getting started</p>
         <ul>
-          <li><a href="index.html">gevanni とは</a></li>
-          <li><a href="install.html">インストール</a></li>
-          <li><a href="first-generation.html">最初の生成</a></li>
+          <li><a href="index.html">What is gevanni</a></li>
+          <li><a href="install.html">Installation</a></li>
+          <li><a href="first-generation.html">First generation</a></li>
         </ul>
-        <p class="toc-group">job と結果</p>
+        <p class="toc-group">Jobs and results</p>
         <ul>
-          <li><a href="jobs.html">job の書き方</a></li>
-          <li><a href="results.html">結果の受け取り</a></li>
-          <li><a href="recovery.html">中断からの回収</a></li>
+          <li><a href="jobs.html">Writing jobs</a></li>
+          <li><a href="results.html">Getting results</a></li>
+          <li><a href="recovery.html">Recovery</a></li>
         </ul>
-        <p class="toc-group">provider</p>
+        <p class="toc-group">Providers</p>
         <ul>
-          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="providers.html">Choosing a provider</a></li>
           <li><a href="gemini.html">Gemini API</a></li>
           <li><a href="vertex-ai.html">Agent Platform</a></li>
           <li><a href="openai.html">OpenAI</a></li>
@@ -51,46 +51,46 @@
           <li><a href="runway.html" aria-current="page">Runway</a></li>
           <li><a href="litellm.html">LiteLLM</a></li>
         </ul>
-        <p class="toc-group">組み込みと運用</p>
+        <p class="toc-group">Integration and operations</p>
         <ul>
-          <li><a href="python.html">Python から使う</a></li>
-          <li><a href="rest-api.html">REST の API と SSE</a></li>
-          <li><a href="remote.html">別の machine から使う</a></li>
-          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+          <li><a href="python.html">Use from Python</a></li>
+          <li><a href="rest-api.html">REST API and SSE</a></li>
+          <li><a href="remote.html">Use from another machine</a></li>
+          <li><a href="claude-code.html">Claude Code skill</a></li>
         </ul>
-        <p class="toc-group">参照</p>
+        <p class="toc-group">Reference</p>
         <ul>
-          <li><a href="reference.html">command と環境変数</a></li>
+          <li><a href="reference.html">Commands and environment variables</a></li>
         </ul>
       </details>
     </aside>
 
     <main id="main" class="doc">
       <h1>Runway (<code>gev runway</code>)</h1>
-      <p class="lede"><code>gev runway</code> は、Runway の API を使って、画像、動画、音声、3D メッシュの生成や recipe の実行を依頼します。gevanni は、Runway が作った task の状態を調べ、生成物を取得します。</p>
+      <p class="lede"><code>gev runway</code> uses the Runway API to request images, video, audio, and 3D meshes, and to run recipes. gevanni checks the state of the task that Runway creates and fetches the artifacts.</p>
 
-      <h2 id="setup">準備<a class="anchor" href="#setup" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="setup">Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
       <pre><code>export RUNWAYML_API_SECRET='&lt;your-runway-api-key&gt;'
 gevanni serve</code></pre>
-      <p><code>RUNWAYML_API_SECRET</code> は、<code>gevanni serve</code> を起動する server の process の環境変数に置きます。既定の接続先は <code>https://api.dev.runwayml.com</code> です。接続先を変える時は、同じ process の環境変数 <code>RUNWAYML_BASE_URL</code> を使います。値の扱いは <a href="providers.html#credentials">provider の選び方</a>にあります。</p>
-      <p>model の一覧、欄の確認、job の検証には、設定した gevanni server を使います。Runway の API キーが無くても使えます。別の接続先の server を使う時は、command に <code>--server URL</code> を付けます。</p>
+      <p>Put <code>RUNWAYML_API_SECRET</code> in the environment of the server process that starts <code>gevanni serve</code>. The default endpoint is <code>https://api.dev.runwayml.com</code>. To change the endpoint, set the <code>RUNWAYML_BASE_URL</code> environment variable in the same process. <a href="providers.html#credentials">Choosing a provider</a> explains how to handle these values.</p>
+      <p>Listing models, checking fields, and validating jobs use the gevanni server you configured. They work without a Runway API key. To use a server at another URL, add <code>--server URL</code> to the command.</p>
 
-      <h2 id="models">model を探す<a class="anchor" href="#models" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="models">Find a model<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
       <pre><code>gev runway models
 gev runway schema text_to_video/gen4.5
 gev runway schema recipes/product_ad</code></pre>
       <ul>
-        <li>model の ID は、endpoint の path から <code>/v1/</code> を除いた部分と Runway の model 名を <code>/</code> でつないだものです。<code>text_to_video/gen4.5</code> と <code>image_to_video/gen4.5</code> は、それぞれ異なる endpoint と入力の schema を使います。</li>
-        <li>recipe の ID は、endpoint の path から <code>/v1/</code> を除いた部分です。たとえば <code>recipes/product_ad</code> です。</li>
-        <li>選んだ ID を job の <code>app_id</code> に書きます。<code>parameters</code> に書く欄の名前、型、必須の欄、既定値、選べる値と範囲は、<code>gev runway schema MODEL</code> で確かめてください。gevanni は、model の ID から Runway に送る <code>model</code> の値を決めます。recipe の要求には <code>model</code> を加えません。</li>
+        <li>A model ID is the endpoint path without <code>/v1/</code>, joined by <code>/</code> to the Runway model name. <code>text_to_video/gen4.5</code> and <code>image_to_video/gen4.5</code> use different endpoints and input schemas.</li>
+        <li>A recipe ID is the endpoint path without <code>/v1/</code>, for example <code>recipes/product_ad</code>.</li>
+        <li>Write the chosen ID in the job's <code>app_id</code>. Check the names, types, required fields, defaults, and allowed values and ranges of the fields in <code>parameters</code> with <code>gev runway schema MODEL</code>. gevanni derives the <code>model</code> value that it sends to Runway from the model ID. It does not add <code>model</code> to recipe requests.</li>
       </ul>
 
-      <h2 id="examples">job の例<a class="anchor" href="#examples" aria-label="この節へのリンク">#</a></h2>
-      <p>例の一つを <code>job.json</code> に保存し、検証してから実行します。</p>
+      <h2 id="examples">Job examples<a class="anchor" href="#examples" aria-label="Link to this section">#</a></h2>
+      <p>Save one of the examples as <code>job.json</code>, validate it, then run it.</p>
       <pre><code>gev runway validate -c job.json
 gev runway run -c job.json</code></pre>
 
-      <h3 id="image">text から画像を作る</h3>
+      <h3 id="image">Text to image</h3>
       <pre><code class="language-json" data-job="runway">{
   "app_id": "text_to_image/gen4_image",
   "parameters": {
@@ -99,7 +99,7 @@ gev runway run -c job.json</code></pre>
   }
 }</code></pre>
 
-      <h3 id="video">text から動画を作る</h3>
+      <h3 id="video">Text to video</h3>
       <pre><code class="language-json" data-job="runway">{
   "app_id": "text_to_video/gen4.5",
   "parameters": {
@@ -109,7 +109,7 @@ gev runway run -c job.json</code></pre>
   }
 }</code></pre>
 
-      <h3 id="audio">text から音声を作る</h3>
+      <h3 id="audio">Text to speech</h3>
       <pre><code class="language-json" data-job="runway">{
   "app_id": "text_to_speech/eleven_v3",
   "parameters": {
@@ -121,7 +121,7 @@ gev runway run -c job.json</code></pre>
   }
 }</code></pre>
 
-      <h3 id="mesh">text から 3D メッシュを作る</h3>
+      <h3 id="mesh">Text to 3D mesh</h3>
       <pre><code class="language-json" data-job="runway">{
   "app_id": "text_to_mesh/tripo3d_h3_1",
   "parameters": {
@@ -129,8 +129,8 @@ gev runway run -c job.json</code></pre>
   }
 }</code></pre>
 
-      <h3 id="recipe">商品広告の recipe</h3>
-      <p>商品の PNG を <code>product.png</code> という名前で <code>job.json</code> と同じ directory に置きます。<code>parameters</code> の <code>version</code> には、recipe の schema にある値を書きます。</p>
+      <h3 id="recipe">Product ad recipe</h3>
+      <p>Save a PNG of the product as <code>product.png</code> in the same directory as <code>job.json</code>. Set <code>version</code> in <code>parameters</code> to a value from the recipe's schema.</p>
       <pre><code class="language-json" data-job="runway">{
   "app_id": "recipes/product_ad",
   "parameters": {
@@ -145,8 +145,8 @@ gev runway run -c job.json</code></pre>
   }
 }</code></pre>
 
-      <h2 id="inputs">手元の file を入力にする<a class="anchor" href="#inputs" aria-label="この節へのリンク">#</a></h2>
-      <p>次の job は、手元の画像から動画を作ります。<code>reference.png</code> を <code>job.json</code> と同じ directory に置きます。</p>
+      <h2 id="inputs">Use local files as inputs<a class="anchor" href="#inputs" aria-label="Link to this section">#</a></h2>
+      <p>This job makes a video from a local image. Put <code>reference.png</code> in the same directory as <code>job.json</code>.</p>
       <pre><code class="language-json" data-job="runway">{
   "app_id": "image_to_video/gen4_turbo",
   "parameters": {
@@ -157,78 +157,78 @@ gev runway run -c job.json</code></pre>
   }
 }</code></pre>
       <ul>
-        <li><code>validate</code> と <code>run</code> は、手元の入力 file を接続先の gevanni server へ upload します。path の解決と <code>upload-input</code> の使い方は <a href="jobs.html#inputs">手元の file を入力にする</a>にあります。</li>
-        <li>job を実行する時、server は <code>POST /v1/uploads</code> で一時 upload の URL を得ます。返された form の欄と file を multipart で upload の URL へ送ります。この要求に Runway の認証の header は付きません。server は、返された <code>runway://</code> の URI を入力の欄に入れて生成を依頼します。</li>
-        <li>入力の欄には、ドメイン名を持つ <code>https://</code> の URL、対応する MIME を使う base64 の <code>data:</code> URI、既存の <code>runway://</code> の URI も書けます。server は、これらの値を書かれたとおりに送ります。</li>
+        <li><code>validate</code> and <code>run</code> upload local input files to the gevanni server they connect to. <a href="jobs.html#inputs">Use local files as inputs</a> explains how paths are resolved and how to use <code>upload-input</code>.</li>
+        <li>When the job runs, the server gets a temporary upload URL with <code>POST /v1/uploads</code>. It sends the returned form fields and the file to the upload URL as multipart. This request carries no Runway authentication header. The server puts the returned <code>runway://</code> URI in the input field and requests the generation.</li>
+        <li>An input field can also hold an <code>https://</code> URL with a domain name, a base64 <code>data:</code> URI with a supported MIME type, or an existing <code>runway://</code> URI. The server sends these values as written.</li>
       </ul>
 
-      <h3 id="upload-mime">upload できる file の種類</h3>
-      <p>gevanni は、手元の file の名前から MIME を決め、入力の欄が受け付けるメディアの種類に合うか確かめます。</p>
+      <h3 id="upload-mime">File types you can upload</h3>
+      <p>gevanni determines the MIME type from the local file name and checks that it matches the media type the input field accepts.</p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th scope="col">メディアの種類</th><th scope="col">MIME</th></tr></thead>
+          <thead><tr><th scope="col">Media type</th><th scope="col">MIME</th></tr></thead>
           <tbody>
-            <tr><th scope="row">画像</th><td><code>image/jpeg</code>, <code>image/jpg</code>, <code>image/png</code>, <code>image/webp</code></td></tr>
-            <tr><th scope="row">動画</th><td><code>video/mp4</code>, <code>video/quicktime</code>, <code>video/x-matroska</code>, <code>video/webm</code>, <code>video/3gpp</code>, <code>video/ogg</code>, <code>video/x-msvideo</code>, <code>video/x-flv</code>, <code>video/mpeg</code></td></tr>
-            <tr><th scope="row">音声</th><td><code>audio/mpeg</code>, <code>audio/mp3</code>, <code>audio/wav</code>, <code>audio/wave</code>, <code>audio/x-wav</code>, <code>audio/flac</code>, <code>audio/x-flac</code>, <code>audio/mp4</code>, <code>audio/x-m4a</code>, <code>audio/aac</code>, <code>audio/x-aac</code></td></tr>
+            <tr><th scope="row">Image</th><td><code>image/jpeg</code>, <code>image/jpg</code>, <code>image/png</code>, <code>image/webp</code></td></tr>
+            <tr><th scope="row">Video</th><td><code>video/mp4</code>, <code>video/quicktime</code>, <code>video/x-matroska</code>, <code>video/webm</code>, <code>video/3gpp</code>, <code>video/ogg</code>, <code>video/x-msvideo</code>, <code>video/x-flv</code>, <code>video/mpeg</code></td></tr>
+            <tr><th scope="row">Audio</th><td><code>audio/mpeg</code>, <code>audio/mp3</code>, <code>audio/wav</code>, <code>audio/wave</code>, <code>audio/x-wav</code>, <code>audio/flac</code>, <code>audio/x-flac</code>, <code>audio/mp4</code>, <code>audio/x-m4a</code>, <code>audio/aac</code>, <code>audio/x-aac</code></td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2 id="validation">検証で止まる入力<a class="anchor" href="#validation" aria-label="この節へのリンク">#</a></h2>
-      <p>検証で誤りが見つかると、Runway に upload や生成を依頼する前に、直す欄を示して止まります。</p>
+      <h2 id="validation">Inputs that fail validation<a class="anchor" href="#validation" aria-label="Link to this section">#</a></h2>
+      <p>When validation finds an error, gevanni stops before it uploads anything or requests a generation from Runway, and names the field to fix.</p>
       <ul>
-        <li><code>text_to_video/gen4.5</code> で <code>outputFormat: "mp4"</code> と <code>proresProfile</code> を同時に指定すると拒まれます。MP4 を使う時は <code>proresProfile</code> を省きます。ProRes を使う時は対応する形式とプロファイルを選びます。</li>
-        <li><code>recipes/multi_shot_video</code> で <code>custom</code> を選んだ時は、<code>shots</code> にショットの一覧が要ります。<code>auto</code> を選ぶ時は <code>prompt</code> を書きます。</li>
-        <li><code>image_to_video/gen4_turbo</code> の <code>promptImage</code> に手元の GIF を書くと、MIME の検証で拒まれます。PNG など、対応する画像の file を使います。</li>
+        <li>With <code>text_to_video/gen4.5</code>, setting both <code>outputFormat: "mp4"</code> and <code>proresProfile</code> is rejected. For MP4, leave out <code>proresProfile</code>. For ProRes, choose a matching format and profile.</li>
+        <li>With <code>recipes/multi_shot_video</code>, choosing <code>custom</code> requires a list of shots in <code>shots</code>. When you choose <code>auto</code>, write <code>prompt</code>.</li>
+        <li>A local GIF in <code>promptImage</code> for <code>image_to_video/gen4_turbo</code> fails MIME validation. Use a supported image file, such as a PNG.</li>
       </ul>
 
-      <h2 id="status">状態と取り消し<a class="anchor" href="#status" aria-label="この節へのリンク">#</a></h2>
-      <p>Runway が生成を受け付けた時に返す task の ID は、gevanni の task の <code>reference</code> に <code>request_id</code> として残ります。gevanni は <code>GET /v1/tasks/{id}</code> で状態を取得します。同じ task の状態を自動で取り直す間隔は 5 秒以上です。</p>
+      <h2 id="status">Status and cancellation<a class="anchor" href="#status" aria-label="Link to this section">#</a></h2>
+      <p>The task ID that Runway returns when it accepts a generation stays in the gevanni task's <code>reference</code> as <code>request_id</code>. gevanni gets the state with <code>GET /v1/tasks/{id}</code>. Automatic re-checks of the same task's state are at least 5 seconds apart.</p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th scope="col">Runway の状態</th><th scope="col">gevanni の task の状態</th></tr></thead>
+          <thead><tr><th scope="col">Runway status</th><th scope="col">gevanni task state</th></tr></thead>
           <tbody>
             <tr><th scope="row"><code>PENDING</code>, <code>THROTTLED</code>, <code>RUNNING</code></th><td><code>in_progress</code></td></tr>
             <tr><th scope="row"><code>SUCCEEDED</code></th><td><code>completed</code></td></tr>
-            <tr><th scope="row"><code>FAILED</code> で、<code>failureCode</code> が <code>SAFETY.</code> で始まるか <code>INPUT_PREPROCESSING.SAFETY.TEXT</code> の時</th><td><code>rejected</code></td></tr>
-            <tr><th scope="row">ほかの <code>FAILED</code></th><td><code>failed</code></td></tr>
+            <tr><th scope="row"><code>FAILED</code>, when <code>failureCode</code> starts with <code>SAFETY.</code> or is <code>INPUT_PREPROCESSING.SAFETY.TEXT</code></th><td><code>rejected</code></td></tr>
+            <tr><th scope="row">Other <code>FAILED</code></th><td><code>failed</code></td></tr>
             <tr><th scope="row"><code>CANCELLED</code></th><td><code>cancelled</code></td></tr>
           </tbody>
         </table>
       </div>
-      <p>完了した task の生成物は、Runway の <code>output</code> の配列の順に取得します。結果には、Runway が返した状態と、値がある時は <code>failure</code>、<code>failureCode</code>、<code>layers</code> などの metadata が残ります。task の状態の意味は <a href="results.html#task-status">結果の受け取り</a>にあります。</p>
+      <p>gevanni fetches the artifacts of a completed task in the order of Runway's <code>output</code> array. The result keeps the status that Runway returned and, when present, metadata such as <code>failure</code>, <code>failureCode</code>, and <code>layers</code>. <a href="results.html#task-status">Getting results</a> explains what each task status means.</p>
 
-      <h3 id="cancel">取り消し</h3>
+      <h3 id="cancel">Cancel</h3>
       <pre><code>gev runway cancel --job-id JOB_ID</code></pre>
-      <p>gevanni は、まず Runway から task の状態を取得します。状態が <code>PENDING</code>、<code>THROTTLED</code>、<code>RUNNING</code> のいずれかなら、<code>DELETE /v1/tasks/{id}</code> を一回送ります。既に終わった task には <code>DELETE</code> を送らず、取得した状態を返します。</p>
-      <p>Runway が取り消しの要求を受け付けると、gevanni は状態を取り直し、<code>CANCELLED</code> を確認した時だけ <code>cancelled</code> を返します。状態の取得が HTTP 404 などで失敗した時は、取り消しを頼んだことと、状態を確かめられなかったことを返します。最初の <code>GET</code> と <code>DELETE</code> の間に task が終わると、Runway が生成物を消すことがあります。</p>
+      <p>gevanni first gets the task's state from Runway. If the state is <code>PENDING</code>, <code>THROTTLED</code>, or <code>RUNNING</code>, it sends <code>DELETE /v1/tasks/{id}</code> once. For a task that has already finished, it sends no <code>DELETE</code> and returns the state it got.</p>
+      <p>When Runway accepts the cancellation request, gevanni gets the state again and returns <code>cancelled</code> only when it confirms <code>CANCELLED</code>. If getting the state fails, for example with HTTP 404, gevanni reports that it requested the cancellation and could not confirm the state. If the task finishes between the first <code>GET</code> and the <code>DELETE</code>, Runway may delete the artifacts.</p>
 
-      <h2 id="errors">失敗と再試行<a class="anchor" href="#errors" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="errors">Failures and retries<a class="anchor" href="#errors" aria-label="Link to this section">#</a></h2>
       <ul>
-        <li>状態と生成物の取得では、HTTP 429、502、503、504 や一時的な通信の失敗が起きると再試行できます。<code>Retry-After</code> がある時は、その値を待ち時間の下限にします。</li>
-        <li>gevanni は、生成の要求、一時 upload の要求、取り消しの <code>DELETE</code> を自動では再試行しません。</li>
-        <li>Runway の HTTP の失敗では、応答に値があれば <code>error</code> を message に、<code>reasonCode</code> を code にして返します。Runway の task 自体が失敗した時は、結果の metadata にある <code>failure</code> と <code>failureCode</code> を確かめてください。</li>
+        <li>Getting the state and the artifacts can be retried after HTTP 429, 502, 503, or 504, or after a temporary network failure. When <code>Retry-After</code> is present, its value is the minimum wait.</li>
+        <li>gevanni does not automatically retry generation requests, temporary upload requests, or the cancellation <code>DELETE</code>.</li>
+        <li>For a Runway HTTP failure, gevanni returns the response's <code>error</code> as the message and its <code>reasonCode</code> as the code, when present. When the Runway task itself fails, check <code>failure</code> and <code>failureCode</code> in the result's metadata.</li>
       </ul>
 
-      <h2 id="recovery">回収<a class="anchor" href="#recovery" aria-label="この節へのリンク">#</a></h2>
-      <p>Runway が生成を受け付けた後に、待機が途切れたり手元に file が残っていなかったりする時は、<code>retry</code> で回収します。<code>retry</code> は、受け付け済みの task の状態を確かめ、取得できる結果を取り出します。新しい生成は送りません。</p>
+      <h2 id="recovery">Recovery<a class="anchor" href="#recovery" aria-label="Link to this section">#</a></h2>
+      <p>If waiting is interrupted after Runway accepts a generation, or the files are missing locally, recover them with <code>retry</code>. <code>retry</code> checks the state of the accepted task and retrieves the results that are available. It does not submit a new generation.</p>
       <pre><code>gev runway retry --job-id JOB_ID
 gev runway retry --job-record ./generated/JOB_ID/job.json
 gev runway retry --reference '{"request_id":"REQUEST_ID"}'</code></pre>
-      <p>server がまだ job を知っている時は、<code>--job-id</code> を使えます。標準 server を再起動した後は、保存した <code>job.json</code> か、記録に残った <code>reference</code> を使います。Runway の <code>reference</code> は <code>request_id</code> だけで足ります。書き出し先と task の選び方は <a href="recovery.html#retry">中断からの回収</a>にあります。</p>
+      <p>While the server still knows the job, you can use <code>--job-id</code>. After the standard server restarts, use the saved <code>job.json</code> or the recorded <code>reference</code>. A Runway <code>reference</code> needs only <code>request_id</code>. <a href="recovery.html#retry">Recovery</a> explains how to choose the output directory and the tasks.</p>
 
-      <nav class="pager" aria-label="前後のページ">
-        <a class="prev" href="higgs.html"><span>前のページ</span>Higgsfield</a>
-        <a class="next" href="litellm.html"><span>次のページ</span>LiteLLM</a>
+      <nav class="pager" aria-label="Previous and next pages">
+        <a class="prev" href="higgs.html"><span>Previous</span>Higgsfield</a>
+        <a class="next" href="litellm.html"><span>Next</span>LiteLLM</a>
       </nav>
     </main>
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.64.1 の挙動を説明しています。</p>
-    <nav aria-label="関連する場所">
-      <a href="../index.html">紹介ページ</a>
+    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+    <nav aria-label="Related links">
+      <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
       <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
       <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>

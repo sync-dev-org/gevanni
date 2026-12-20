@@ -1,47 +1,47 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>中断からの回収 | gevanni ドキュメント</title>
-  <meta name="description" content="gev の待機が止まった後や標準 server を再起動した後に、provider が受け付けた生成の結果を retry で取り戻す方法。">
+  <title>Recovery | gevanni guide</title>
+  <meta name="description" content="How to recover, with retry, the results of generations that the provider accepted, after gev stops waiting or the standard server restarts.">
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
-  <a class="skip" href="#main">本文へ移動</a>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+    <a class="brand" href="../index.html" aria-label="gevanni introduction">
       <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
       gevanni
     </a>
-    <nav aria-label="サイトの案内">
-      <a href="index.html">ドキュメント</a>
-      <a href="../index.html">紹介ページ</a>
+    <nav aria-label="Site">
+      <a href="index.html">Guide</a>
+      <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
     </nav>
   </header>
 
   <div class="guide-layout">
-    <aside class="toc" aria-label="ドキュメントの目次">
+    <aside class="toc" aria-label="Guide contents">
       <details open>
-        <summary>目次</summary>
-        <p class="toc-group">はじめに</p>
+        <summary>Contents</summary>
+        <p class="toc-group">Getting started</p>
         <ul>
-          <li><a href="index.html">gevanni とは</a></li>
-          <li><a href="install.html">インストール</a></li>
-          <li><a href="first-generation.html">最初の生成</a></li>
+          <li><a href="index.html">What is gevanni</a></li>
+          <li><a href="install.html">Installation</a></li>
+          <li><a href="first-generation.html">First generation</a></li>
         </ul>
-        <p class="toc-group">job と結果</p>
+        <p class="toc-group">Jobs and results</p>
         <ul>
-          <li><a href="jobs.html">job の書き方</a></li>
-          <li><a href="results.html">結果の受け取り</a></li>
-          <li><a href="recovery.html" aria-current="page">中断からの回収</a></li>
+          <li><a href="jobs.html">Writing jobs</a></li>
+          <li><a href="results.html">Getting results</a></li>
+          <li><a href="recovery.html" aria-current="page">Recovery</a></li>
         </ul>
-        <p class="toc-group">provider</p>
+        <p class="toc-group">Providers</p>
         <ul>
-          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="providers.html">Choosing a provider</a></li>
           <li><a href="gemini.html">Gemini API</a></li>
           <li><a href="vertex-ai.html">Agent Platform</a></li>
           <li><a href="openai.html">OpenAI</a></li>
@@ -51,100 +51,100 @@
           <li><a href="runway.html">Runway</a></li>
           <li><a href="litellm.html">LiteLLM</a></li>
         </ul>
-        <p class="toc-group">組み込みと運用</p>
+        <p class="toc-group">Integration and operations</p>
         <ul>
-          <li><a href="python.html">Python から使う</a></li>
-          <li><a href="rest-api.html">REST の API と SSE</a></li>
-          <li><a href="remote.html">別の machine から使う</a></li>
-          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+          <li><a href="python.html">Use from Python</a></li>
+          <li><a href="rest-api.html">REST API and SSE</a></li>
+          <li><a href="remote.html">Use from another machine</a></li>
+          <li><a href="claude-code.html">Claude Code skill</a></li>
         </ul>
-        <p class="toc-group">参照</p>
+        <p class="toc-group">Reference</p>
         <ul>
-          <li><a href="reference.html">command と環境変数</a></li>
+          <li><a href="reference.html">Commands and environment variables</a></li>
         </ul>
       </details>
     </aside>
 
     <main id="main" class="doc">
-      <h1>中断からの回収</h1>
-      <p class="lede">生成には時間がかかり、その間に <code>gev</code> の待機が止まったり、server を再起動したりすることがあります。provider が生成を受け付けていれば、<code>retry</code> で結果を取り戻せます。<code>retry</code> は provider に結果を問い合わせるだけで、新しい生成を送りません。</p>
+      <h1>Recovery</h1>
+      <p class="lede">Generation takes time, and in the meantime <code>gev</code> may stop waiting or the server may restart. If the provider accepted the generation, you can recover the results with <code>retry</code>. <code>retry</code> only asks the provider for the results; it never submits a new generation.</p>
 
-      <h2 id="which">どの手段を使うか<a class="anchor" href="#which" aria-label="この節へのリンク">#</a></h2>
-      <p>使える手段は、手元に残っている情報と、server がまだ job を知っているかで決まります。</p>
+      <h2 id="which">Which method to use<a class="anchor" href="#which" aria-label="Link to this section">#</a></h2>
+      <p>The methods you can use depend on the information you still have locally and on whether the server still knows the job.</p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th scope="col">起きたこと</th><th scope="col">手段</th></tr></thead>
+          <thead><tr><th scope="col">What happened</th><th scope="col">Method</th></tr></thead>
           <tbody>
-            <tr><td><code>gev</code> の待機を Ctrl-C で止めた。端末や network が切れた。server は動いている</td><td>job の ID で <code>fetch</code> して状態を確かめ、終わっていれば <code>export</code> で書き出します。書き出せていない task は <code>retry --job-id</code> で回収します。</td></tr>
-            <tr><td>標準 server を再起動した。job の ID は使えなくなった</td><td>保存した <code>job.json</code> から <code>retry --job-record</code> で回収します。<code>job.json</code> が無ければ、<code>reference</code> の値から <code>retry --reference</code> で回収します。</td></tr>
-            <tr><td>生成物の URL を持っていて、server が file を書き終えてから 24 時間以内</td><td>その URL で、そのまま取得できます。server を再起動した後も同じ URL を使えます。</td></tr>
-            <tr><td>URL も <code>reference</code> の値も残っていない</td><td>server の API からは結果を取り戻せません。</td></tr>
+            <tr><td>You stopped <code>gev</code> waiting with Ctrl-C, or the terminal or network dropped. The server is still running</td><td>Check the state with <code>fetch</code> and the job ID, and if the job has finished, write the files with <code>export</code>. Recover any tasks whose files were not written with <code>retry --job-id</code>.</td></tr>
+            <tr><td>The standard server restarted, and the job ID no longer works</td><td>Recover from the saved <code>job.json</code> with <code>retry --job-record</code>. Without a <code>job.json</code>, recover from the <code>reference</code> value with <code>retry --reference</code>.</td></tr>
+            <tr><td>You have the artifact URL, and less than 24 hours have passed since the server wrote the file</td><td>Get the file from that URL as it is. The same URL works after the server restarts.</td></tr>
+            <tr><td>You have neither the URL nor the <code>reference</code> value</td><td>You cannot recover the results through the server API.</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2 id="retry">retry の三つの入力<a class="anchor" href="#retry" aria-label="この節へのリンク">#</a></h2>
-      <p><code>retry</code> は、回収する生成を次の三つのどれか一つで受け取ります。どの入力でも、provider の状態を問い合わせ、完了していれば生成物を取得して書き出し、完了していなければ今の状態を表示します。</p>
+      <h2 id="retry">Three inputs to retry<a class="anchor" href="#retry" aria-label="Link to this section">#</a></h2>
+      <p><code>retry</code> takes the generation to recover in one of the following three forms. With any input, it asks the provider for the state; if the generation has completed, it fetches and writes the artifacts, and if not, it prints the current state.</p>
 
-      <h3 id="job-record">保存した job.json から</h3>
+      <h3 id="job-record">From a saved job.json</h3>
       <pre><code>gev gemini retry --job-record ./generated/JOB_ID/job.json</code></pre>
-      <p><code>run</code> や <code>export</code> が書いた <code>job.json</code> を読み、task に残った <code>reference</code> の値で回収します。生成物は <code>job.json</code> と同じ directory に書き、<code>job.json</code> の該当する task に、書いた file の名前と SHA-256 を足します。既にある file と <code>job.json</code> の記載は残します。この入力では <code>--out</code> を使えません。</p>
+      <p>The command reads the <code>job.json</code> that <code>run</code> or <code>export</code> wrote, and recovers with the <code>reference</code> values kept in its tasks. It writes the artifacts in the same directory as <code>job.json</code> and adds the names and SHA-256 of the written files to the matching tasks in <code>job.json</code>. It keeps existing files and existing entries in <code>job.json</code>. You cannot use <code>--out</code> with this input.</p>
 
-      <h3 id="job-id">server がまだ知っている job の ID から</h3>
+      <h3 id="job-id">From a job ID that the server still knows</h3>
       <pre><code>gev gemini retry --job-id JOB_ID --out ./generated</code></pre>
-      <p>server から job の状態を読み、<code>reference</code> の値で回収します。生成物と <code>job.json</code> は <code>--out</code> の directory (省略すると今の作業 directory) の下の、job の ID の directory に書きます。server が job を知らない時は、<code>--job-record</code> か <code>--reference</code> を使うように示して失敗します。</p>
+      <p>The command reads the job state from the server and recovers with the <code>reference</code> values. It writes the artifacts and <code>job.json</code> in a directory named after the job ID, under the <code>--out</code> directory (the current working directory if you omit it). If the server does not know the job, the command fails and tells you to use <code>--job-record</code> or <code>--reference</code>.</p>
 
-      <h3 id="reference"><code>reference</code> の値から</h3>
+      <h3 id="reference">From a <code>reference</code> value</h3>
       <pre><code>gev fal retry --reference '{"request_id":"REQUEST_ID","model":"alibaba/qwen-image-3/edit"}'</code></pre>
-      <p>状態の JSON や <code>job.json</code> の task の <code>reference</code> に残った値を、JSON の object で直接渡します。<code>request_id</code> は必須です。provider によっては、問い合わせ先を決める欄も要ります。</p>
+      <p>Pass the value kept in <code>reference</code> in the state JSON or in a task of <code>job.json</code> directly, as a JSON object. <code>request_id</code> is required. Some providers also need a field that says where to ask.</p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th scope="col">subcommand</th><th scope="col"><code>request_id</code> のほかに要る欄</th></tr></thead>
+          <thead><tr><th scope="col">Subcommand</th><th scope="col">Fields required besides <code>request_id</code></th></tr></thead>
           <tbody>
             <tr><th scope="row"><code>gev fal</code></th><td><code>model</code></td></tr>
             <tr><th scope="row"><code>gev topaz</code></th><td><code>model</code></td></tr>
-            <tr><th scope="row"><code>gev litellm</code></th><td><code>deployment_id</code> か <code>model</code></td></tr>
-            <tr><th scope="row">ほかの subcommand</th><td>無し。<code>reference</code> に残ったほかの欄も、そのまま渡せます</td></tr>
+            <tr><th scope="row"><code>gev litellm</code></th><td><code>deployment_id</code> or <code>model</code></td></tr>
+            <tr><th scope="row">Other subcommands</th><td>None. You can also pass the other fields kept in <code>reference</code> as they are</td></tr>
           </tbody>
         </table>
       </div>
-      <p>この入力では、生成物と、provider が返した結果の情報を持つ <code>result.json</code> を、<code>--out</code> の directory の下の <code>request-&lt;request_id の UTF-8 の bytes の SHA-256&gt;/</code> に書きます。<code>result.json</code> は取得した結果の情報だけを持ち、送った job や確定した parameter は持ちません。</p>
+      <p>With this input, the command writes the artifacts and a <code>result.json</code> with the result information that the provider returned to <code>request-&lt;SHA-256 of the UTF-8 bytes of request_id&gt;/</code> under the <code>--out</code> directory. <code>result.json</code> holds only the fetched result information, not the submitted job or the resolved parameters.</p>
 
-      <h3 id="task">task を選ぶ</h3>
-      <p><code>--job-record</code> と <code>--job-id</code> では、<code>--task 2</code> のように一つの task だけを回収できます。<code>--task</code> を省くと、<code>reference</code> の値を持ち、生成物をまだ書き出していない task を全て回収します。全ての生成物が書き出し済みの時は、そのことを表示して終わります。<code>--reference</code> には <code>--task</code> を付けられません。</p>
+      <h3 id="task">Choose a task</h3>
+      <p>With <code>--job-record</code> and <code>--job-id</code>, you can recover a single task, as in <code>--task 2</code>. Without <code>--task</code>, the command recovers every task that has a <code>reference</code> value and whose artifacts are not written yet. If all artifacts are already written, it says so and exits. You cannot add <code>--task</code> to <code>--reference</code>.</p>
 
-      <h2 id="output">retry の結果<a class="anchor" href="#output" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="output">Output of retry<a class="anchor" href="#output" aria-label="Link to this section">#</a></h2>
       <ul>
-        <li>完了した生成は、書いた file の path を標準出力に表示します。provider が外部の保存先へ出力した時は、受領の内容を表示します。</li>
-        <li>task ごとの状態 (<code>Task 2: completed</code> など) を標準エラー出力に表示します。</li>
-        <li>終了の code は、全てが完了すれば <code>0</code>、まだ処理中などで完了していない物があれば <code>2</code>、回収の入力の不足や通信の失敗があれば <code>1</code> です。</li>
-        <li>既にある生成物の file は上書きしません。同じ job や同じ <code>request_id</code> で何度 <code>retry</code> しても、書き出し済みの file の内容は変わりません。</li>
+        <li>For a completed generation, the command prints the paths of the written files to standard output. When the provider wrote the output to external storage, it prints the receipt.</li>
+        <li>It prints the state of each task (such as <code>Task 2: completed</code>) to standard error.</li>
+        <li>The exit code is <code>0</code> when everything has completed, <code>2</code> when something has not completed, for example because it is still processing, and <code>1</code> when recovery input is missing or communication fails.</li>
+        <li>It never overwrites existing artifact files. However many times you run <code>retry</code> on the same job or the same <code>request_id</code>, the contents of files already written stay the same.</li>
       </ul>
-      <p>標準 server で回収した生成物は、server の cache にも新しく置かれ、新しい URL が付きます。その URL も、書き終えてから 24 時間使えます。</p>
+      <p>Artifacts recovered through the standard server are also stored again in the server cache, with new URLs. Those URLs also work for 24 hours after the server writes the files.</p>
 
-      <h2 id="missing">回収の入力が足りない時<a class="anchor" href="#missing" aria-label="この節へのリンク">#</a></h2>
-      <p><code>retry</code> は、足りない値 (<code>request_id</code>、<code>model</code> など) の名前を示して、その task の回収を止めます。この時、<code>gev</code> が job を送り直すことはありません。</p>
+      <h2 id="missing">When recovery input is missing<a class="anchor" href="#missing" aria-label="Link to this section">#</a></h2>
+      <p><code>retry</code> names the missing values (such as <code>request_id</code> or <code>model</code>) and stops recovering that task. <code>gev</code> never resubmits the job in this case.</p>
       <div class="callout caution">
-        <strong>送り直す前に確かめる</strong>
-        <p>provider が生成を受け付けたかどうかが分からない時、<code>retry</code> は「provider が受け付けている可能性があり、job を送り直すと別の生成が作られうる」ことを示します。同じ job をもう一度 <code>run</code> すると、server は新しい job を作り、provider に新しい生成を依頼します。provider の利用料が二重にかかることがあるので、先に <code>fetch</code> や記録で受理の有無を確かめてください。</p>
-        <p>記録から provider へ送っていないことが分かる時だけ、<code>retry</code> は <code>gev PROVIDER run -c JOB.json</code> で job の全体を送る方法を示します。</p>
+        <strong>Check before you resubmit</strong>
+        <p>When it is unknown whether the provider accepted the generation, <code>retry</code> says that the provider may have accepted it and that sending the job again may create a separate generation. If you <code>run</code> the same job again, the server creates a new job and asks the provider for a new generation. You may pay the provider twice, so first check with <code>fetch</code> or your records whether the provider accepted it.</p>
+        <p>Only when the records show that nothing was sent to the provider does <code>retry</code> suggest submitting the whole job with <code>gev PROVIDER run -c JOB.json</code>.</p>
       </div>
 
-      <h2 id="sync">回収できない生成<a class="anchor" href="#sync" aria-label="この節へのリンク">#</a></h2>
-      <p>受理の ID を返さない同期の API (Agent Platform の画像、音声、音楽の model、OpenAI の画像と書き起こしなど) では、task の <code>request_id</code> は <code>null</code> です。この生成は provider に問い合わせられないので、<code>retry</code> の対象になりません。同期の API の生成で、server が生成物の URL を client に知らせる前に止まった時は、cache に file が残っていても、その結果を API から取り戻せません。</p>
-      <p>標準 server は job の状態を process の中だけに持ち、cache の file の一覧や、失われた job から URL を探し直す操作を持ちません。<code>run</code> と <code>export</code> が書いた <code>job.json</code> を残しておくと、<code>retry --job-record</code> の入力に使えます。</p>
+      <h2 id="sync">Generations you cannot recover<a class="anchor" href="#sync" aria-label="Link to this section">#</a></h2>
+      <p>With synchronous APIs that return no acceptance ID (such as the Agent Platform image, speech, and music models, and OpenAI images and transcription), the task <code>request_id</code> is <code>null</code>. <code>retry</code> cannot ask the provider about these generations, so it does not cover them. If the server stops before it tells the client the artifact URLs of a synchronous generation, you cannot recover that result through the API, even if the files remain in the cache.</p>
+      <p>The standard server keeps job state only in its process, and it has no operation that lists cache files or finds URLs again from a lost job. Keep the <code>job.json</code> that <code>run</code> and <code>export</code> write; you can use it as input to <code>retry --job-record</code>.</p>
 
-      <nav class="pager" aria-label="前後のページ">
-        <a class="prev" href="results.html"><span>前のページ</span>結果の受け取り</a>
-        <a class="next" href="providers.html"><span>次のページ</span>provider の選び方</a>
+      <nav class="pager" aria-label="Previous and next pages">
+        <a class="prev" href="results.html"><span>Previous</span>Getting results</a>
+        <a class="next" href="providers.html"><span>Next</span>Choosing a provider</a>
       </nav>
     </main>
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.64.1 の挙動を説明しています。</p>
-    <nav aria-label="関連する場所">
-      <a href="../index.html">紹介ページ</a>
+    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+    <nav aria-label="Related links">
+      <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
       <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
       <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>

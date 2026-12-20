@@ -1,47 +1,47 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>provider の選び方 | gevanni ドキュメント</title>
-  <meta name="description" content="gev の八つの subcommand の違いと、provider ごとの認証情報、接続先の環境変数、既定の接続先。">
+  <title>Choosing a provider | gevanni guide</title>
+  <meta name="description" content="How the eight gev subcommands differ, and each provider's credentials, endpoint environment variables, and default endpoints.">
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
-  <a class="skip" href="#main">本文へ移動</a>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+    <a class="brand" href="../index.html" aria-label="gevanni introduction">
       <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
       gevanni
     </a>
-    <nav aria-label="サイトの案内">
-      <a href="index.html">ドキュメント</a>
-      <a href="../index.html">紹介ページ</a>
+    <nav aria-label="Site">
+      <a href="index.html">Guide</a>
+      <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
     </nav>
   </header>
 
   <div class="guide-layout">
-    <aside class="toc" aria-label="ドキュメントの目次">
+    <aside class="toc" aria-label="Guide contents">
       <details open>
-        <summary>目次</summary>
-        <p class="toc-group">はじめに</p>
+        <summary>Contents</summary>
+        <p class="toc-group">Getting started</p>
         <ul>
-          <li><a href="index.html">gevanni とは</a></li>
-          <li><a href="install.html">インストール</a></li>
-          <li><a href="first-generation.html">最初の生成</a></li>
+          <li><a href="index.html">What is gevanni</a></li>
+          <li><a href="install.html">Installation</a></li>
+          <li><a href="first-generation.html">First generation</a></li>
         </ul>
-        <p class="toc-group">job と結果</p>
+        <p class="toc-group">Jobs and results</p>
         <ul>
-          <li><a href="jobs.html">job の書き方</a></li>
-          <li><a href="results.html">結果の受け取り</a></li>
-          <li><a href="recovery.html">中断からの回収</a></li>
+          <li><a href="jobs.html">Writing jobs</a></li>
+          <li><a href="results.html">Getting results</a></li>
+          <li><a href="recovery.html">Recovery</a></li>
         </ul>
-        <p class="toc-group">provider</p>
+        <p class="toc-group">Providers</p>
         <ul>
-          <li><a href="providers.html" aria-current="page">provider の選び方</a></li>
+          <li><a href="providers.html" aria-current="page">Choosing a provider</a></li>
           <li><a href="gemini.html">Gemini API</a></li>
           <li><a href="vertex-ai.html">Agent Platform</a></li>
           <li><a href="openai.html">OpenAI</a></li>
@@ -51,44 +51,44 @@
           <li><a href="runway.html">Runway</a></li>
           <li><a href="litellm.html">LiteLLM</a></li>
         </ul>
-        <p class="toc-group">組み込みと運用</p>
+        <p class="toc-group">Integration and operations</p>
         <ul>
-          <li><a href="python.html">Python から使う</a></li>
-          <li><a href="rest-api.html">REST の API と SSE</a></li>
-          <li><a href="remote.html">別の machine から使う</a></li>
-          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+          <li><a href="python.html">Use from Python</a></li>
+          <li><a href="rest-api.html">REST API and SSE</a></li>
+          <li><a href="remote.html">Use from another machine</a></li>
+          <li><a href="claude-code.html">Claude Code skill</a></li>
         </ul>
-        <p class="toc-group">参照</p>
+        <p class="toc-group">Reference</p>
         <ul>
-          <li><a href="reference.html">command と環境変数</a></li>
+          <li><a href="reference.html">Commands and environment variables</a></li>
         </ul>
       </details>
     </aside>
 
     <main id="main" class="doc">
-      <h1>provider の選び方</h1>
-      <p class="lede"><code>gev</code> は、server が呼ぶ provider の API ごとに subcommand を持ちます。どの subcommand でも、job の形と操作の名前は同じです。この page では、八つの subcommand の違いと、認証情報と接続先の設定をまとめます。</p>
+      <h1>Choosing a provider</h1>
+      <p class="lede"><code>gev</code> has one subcommand for each provider API that the server calls. Every subcommand uses the same job format and the same operation names. This page summarizes how the eight subcommands differ and how to set credentials and endpoints.</p>
 
-      <h2 id="subcommands">subcommand の一覧<a class="anchor" href="#subcommands" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="subcommands">Subcommands<a class="anchor" href="#subcommands" aria-label="Link to this section">#</a></h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th scope="col">subcommand</th><th scope="col">server が呼ぶ API</th><th scope="col">作る物</th></tr></thead>
+          <thead><tr><th scope="col">Subcommand</th><th scope="col">API the server calls</th><th scope="col">Generates</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><a href="gemini.html"><code>gev gemini</code></a></th><td>Google の Gemini API</td><td>画像、動画、音声 (TTS)、音楽 (Lyria)</td></tr>
-            <tr><th scope="row"><a href="vertex-ai.html"><code>gev vertex-ai</code></a></th><td>Google Cloud の Agent Platform (旧 Vertex AI)</td><td>画像、動画、音声 (TTS)、音楽 (Lyria)</td></tr>
-            <tr><th scope="row"><a href="openai.html"><code>gev openai</code></a></th><td>OpenAI の API</td><td>text の応答、画像の生成と編集、音声の書き起こし、Decisions API の答え</td></tr>
-            <tr><th scope="row"><a href="fal.html"><code>gev fal</code></a></th><td>fal.ai の queue API</td><td>画像、動画、音声、音楽、3D など</td></tr>
-            <tr><th scope="row"><a href="topaz.html"><code>gev topaz</code></a></th><td>Topaz Labs の API</td><td>画像と動画の高画質化と加工</td></tr>
-            <tr><th scope="row"><a href="higgs.html"><code>gev higgs</code></a></th><td>Higgsfield の API</td><td>画像と動画</td></tr>
-            <tr><th scope="row"><a href="runway.html"><code>gev runway</code></a></th><td>Runway の API</td><td>画像、動画、音声、3D メッシュ、recipe</td></tr>
-            <tr><th scope="row"><a href="litellm.html"><code>gev litellm</code></a></th><td>LiteLLM の proxy</td><td>Gemini と GPT Image の画像、Omni の動画</td></tr>
+            <tr><th scope="row"><a href="gemini.html"><code>gev gemini</code></a></th><td>Google's Gemini API</td><td>Images, video, speech (TTS), and music (Lyria)</td></tr>
+            <tr><th scope="row"><a href="vertex-ai.html"><code>gev vertex-ai</code></a></th><td>Google Cloud Agent Platform (formerly Vertex AI)</td><td>Images, video, speech (TTS), and music (Lyria)</td></tr>
+            <tr><th scope="row"><a href="openai.html"><code>gev openai</code></a></th><td>OpenAI API</td><td>Text responses, image generation and editing, transcription, and Decisions API answers</td></tr>
+            <tr><th scope="row"><a href="fal.html"><code>gev fal</code></a></th><td>fal.ai queue API</td><td>Images, video, audio, music, 3D, and more</td></tr>
+            <tr><th scope="row"><a href="topaz.html"><code>gev topaz</code></a></th><td>Topaz Labs API</td><td>Image and video enhancement and processing</td></tr>
+            <tr><th scope="row"><a href="higgs.html"><code>gev higgs</code></a></th><td>Higgsfield API</td><td>Images and video</td></tr>
+            <tr><th scope="row"><a href="runway.html"><code>gev runway</code></a></th><td>Runway API</td><td>Images, video, audio, 3D meshes, and recipes</td></tr>
+            <tr><th scope="row"><a href="litellm.html"><code>gev litellm</code></a></th><td>A LiteLLM proxy</td><td>Gemini and GPT Image images, and Omni video</td></tr>
           </tbody>
         </table>
       </div>
-      <p>同じ model を、複数の subcommand から呼べることがあります。たとえば <code>gemini-nano-banana-2.1</code> は、<code>gev gemini</code>、<code>gev vertex-ai</code>、<code>gev litellm</code> のどれからも呼べます。subcommand は、どの API を経由して呼ぶかと、どの認証情報を使うかで選びます。</p>
+      <p>You can sometimes call the same model from several subcommands. For example, you can call <code>gemini-nano-banana-2.1</code> from <code>gev gemini</code>, <code>gev vertex-ai</code>, or <code>gev litellm</code>. Choose the subcommand by the API you want to go through and the credentials you want to use.</p>
 
-      <h2 id="common">共通の操作<a class="anchor" href="#common" aria-label="この節へのリンク">#</a></h2>
-      <p>全ての subcommand が、次の操作を持ちます。<code>PROVIDER</code> は subcommand の名前に置き換えます。</p>
+      <h2 id="common">Common operations<a class="anchor" href="#common" aria-label="Link to this section">#</a></h2>
+      <p>Every subcommand has the following operations. Replace <code>PROVIDER</code> with the name of the subcommand.</p>
       <pre><code>gev PROVIDER models
 gev PROVIDER schema MODEL
 gev PROVIDER upload-input FILE
@@ -100,33 +100,33 @@ gev PROVIDER retry --job-id JOB_ID
 gev PROVIDER download --job-id JOB_ID --task 1 --artifact 1 --output out.bin
 gev PROVIDER export --job-id JOB_ID
 gev PROVIDER delete --job-id JOB_ID</code></pre>
-      <p>provider に固有の操作は、<code>gev fal upload</code> と、<code>gev topaz estimate</code>、<code>gev topaz credits</code> の三つです。どれも生成の job を作りません。</p>
+      <p>There are three provider-specific operations: <code>gev fal upload</code>, <code>gev topaz estimate</code>, and <code>gev topaz credits</code>. None of them creates a generation job.</p>
 
-      <h2 id="credentials">認証情報と接続先<a class="anchor" href="#credentials" aria-label="この節へのリンク">#</a></h2>
-      <p>provider の認証情報は、<code>gevanni serve</code> を起動する process の環境変数から読みます。<code>gev</code> の process は provider の認証情報を読みません。gevanni は、認証情報を file や keychain に保存せず、応答、error、記録にその値を写しません。</p>
+      <h2 id="credentials">Credentials and endpoints<a class="anchor" href="#credentials" aria-label="Link to this section">#</a></h2>
+      <p>Provider credentials are read from the environment variables of the process that starts <code>gevanni serve</code>. The <code>gev</code> process does not read provider credentials. gevanni does not save credentials to files or a keychain, and it does not copy their values into responses, errors, or records.</p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th scope="col">subcommand</th><th scope="col">認証情報</th><th scope="col">接続先の環境変数と既定の接続先</th></tr></thead>
+          <thead><tr><th scope="col">Subcommand</th><th scope="col">Credentials</th><th scope="col">Endpoint environment variable and default endpoint</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>gev gemini</code></th><td><code>GEMINI_API_KEY</code></td><td><code>GOOGLE_GEMINI_BASE_URL</code><br>既定 <code class="wrap">https://generativelanguage.googleapis.com</code></td></tr>
-            <tr><th scope="row"><code>gev vertex-ai</code></th><td>Google の ADC と <code>GOOGLE_CLOUD_PROJECT</code></td><td><code>GOOGLE_VERTEX_BASE_URL</code><br>既定 <code class="wrap">https://aiplatform.googleapis.com</code></td></tr>
-            <tr><th scope="row"><code>gev openai</code></th><td><code>OPENAI_API_KEY</code></td><td><code>OPENAI_BASE_URL</code><br>既定 <code class="wrap">https://api.openai.com/v1</code></td></tr>
-            <tr><th scope="row"><code>gev fal</code></th><td><code>FAL_KEY</code></td><td><code>FAL_QUEUE_RUN_HOST</code>、<code>FAL_RUN_HOST</code><br>既定 <code class="wrap">https://queue.fal.run</code></td></tr>
-            <tr><th scope="row"><code>gev topaz</code></th><td><code>TOPAZ_API_KEY</code></td><td><code>TOPAZ_BASE_URL</code><br>既定 <code class="wrap">https://api.topazlabs.com</code></td></tr>
-            <tr><th scope="row"><code>gev higgs</code></th><td><code>HF_KEY</code> (値は <code>&lt;key-id&gt;:&lt;key-secret&gt;</code>)</td><td><code>HIGGSFIELD_BASE_URL</code><br>既定 <code class="wrap">https://api.higgsfield.ai</code></td></tr>
-            <tr><th scope="row"><code>gev runway</code></th><td><code>RUNWAYML_API_SECRET</code></td><td><code>RUNWAYML_BASE_URL</code><br>既定 <code class="wrap">https://api.dev.runwayml.com</code></td></tr>
-            <tr><th scope="row"><code>gev litellm</code></th><td><code>LITELLM_API_KEY</code></td><td><code>LITELLM_BASE_URL</code> (必須)<br>既定は無し</td></tr>
+            <tr><th scope="row"><code>gev gemini</code></th><td><code>GEMINI_API_KEY</code></td><td><code>GOOGLE_GEMINI_BASE_URL</code><br>Default: <code class="wrap">https://generativelanguage.googleapis.com</code></td></tr>
+            <tr><th scope="row"><code>gev vertex-ai</code></th><td>Google ADC and <code>GOOGLE_CLOUD_PROJECT</code></td><td><code>GOOGLE_VERTEX_BASE_URL</code><br>Default: <code class="wrap">https://aiplatform.googleapis.com</code></td></tr>
+            <tr><th scope="row"><code>gev openai</code></th><td><code>OPENAI_API_KEY</code></td><td><code>OPENAI_BASE_URL</code><br>Default: <code class="wrap">https://api.openai.com/v1</code></td></tr>
+            <tr><th scope="row"><code>gev fal</code></th><td><code>FAL_KEY</code></td><td><code>FAL_QUEUE_RUN_HOST</code>, <code>FAL_RUN_HOST</code><br>Default: <code class="wrap">https://queue.fal.run</code></td></tr>
+            <tr><th scope="row"><code>gev topaz</code></th><td><code>TOPAZ_API_KEY</code></td><td><code>TOPAZ_BASE_URL</code><br>Default: <code class="wrap">https://api.topazlabs.com</code></td></tr>
+            <tr><th scope="row"><code>gev higgs</code></th><td><code>HF_KEY</code> (value: <code>&lt;key-id&gt;:&lt;key-secret&gt;</code>)</td><td><code>HIGGSFIELD_BASE_URL</code><br>Default: <code class="wrap">https://api.higgsfield.ai</code></td></tr>
+            <tr><th scope="row"><code>gev runway</code></th><td><code>RUNWAYML_API_SECRET</code></td><td><code>RUNWAYML_BASE_URL</code><br>Default: <code class="wrap">https://api.dev.runwayml.com</code></td></tr>
+            <tr><th scope="row"><code>gev litellm</code></th><td><code>LITELLM_API_KEY</code></td><td><code>LITELLM_BASE_URL</code> (required)<br>No default</td></tr>
           </tbody>
         </table>
       </div>
       <ul>
-        <li>接続先の値が <code>http://</code> と <code>https://</code> のどちらでも始まらない時 (<code>litellm.example.com</code> など)、gevanni は <code>https://</code> を補って使います。</li>
-        <li>補った後も URL として成り立たない値 (host が無い、<code>ftp://</code> のような別の scheme を持つ値) は、provider へ送らずに拒みます。誤りは、環境変数の名前と直し方を示します。</li>
-        <li><code>https://</code> を補った接続先に繋がらない時は、接続先が http で動いているなら、値に <code>http://</code> を書くように示します。</li>
+        <li>When an endpoint value starts with neither <code>http://</code> nor <code>https://</code> (for example <code>litellm.example.com</code>), gevanni adds <code>https://</code> and uses it.</li>
+        <li>gevanni rejects a value that is still not a valid URL after that (no host, or another scheme such as <code>ftp://</code>) without sending anything to the provider. The error names the environment variable and shows how to fix it.</li>
+        <li>When gevanni cannot connect to an endpoint after adding <code>https://</code>, it tells you to write <code>http://</code> in the value if the endpoint runs on http.</li>
       </ul>
 
-      <h3 id="check-credentials">認証情報が揃っているかを確かめる</h3>
-      <p>REST の API の provider の一覧は、provider ごとに、server が認証情報を読めているかを真偽値で返します。秘密値、その一部、長さは返しません。</p>
+      <h3 id="check-credentials">Check that credentials are set</h3>
+      <p>The provider list of the REST API returns a boolean for each provider that shows whether the server can read its credentials. It never returns secrets, parts of them, or their length.</p>
       <pre><code>curl http://127.0.0.1:8716/api/providers</code></pre>
       <pre><code class="language-json">{
   "providers": ["gemini", "vertex-ai", "topaz", "fal", "openai", "litellm", "higgs", "runway"],
@@ -141,22 +141,22 @@ gev PROVIDER delete --job-id JOB_ID</code></pre>
     "runway": {"configured": false}
   }
 }</code></pre>
-      <p>model の一覧、欄の確認、job の検証は、認証情報が無くても使えます。認証情報が揃わない provider の job を送ると、server は provider へ送らずに、その task を失敗にします。</p>
+      <p>Listing models, checking fields, and validating jobs work without credentials. If you submit a job for a provider whose credentials are missing, the server fails its tasks without sending them to the provider.</p>
 
-      <h2 id="validation">送る前の検証<a class="anchor" href="#validation" aria-label="この節へのリンク">#</a></h2>
-      <p>gevanni は、provider の提供元が想定しない送り方の job を、provider へ送る前の検証で止めます。欄の値の範囲や選択肢に加えて、同時に使えない欄の組や、一方を書く時に他方が要る欄の組も確かめます。誤りの message は英語で、欄の名前と直し方を示します。</p>
+      <h2 id="validation">Validation before submission<a class="anchor" href="#validation" aria-label="Link to this section">#</a></h2>
+      <p>gevanni stops jobs that the provider does not expect in validation, before it sends them to the provider. Besides the ranges and choices of field values, it checks pairs of fields that you cannot use together and pairs where one field needs the other. Error messages are in English and show the field name and how to fix it.</p>
 
-      <nav class="pager" aria-label="前後のページ">
-        <a class="prev" href="recovery.html"><span>前のページ</span>中断からの回収</a>
-        <a class="next" href="gemini.html"><span>次のページ</span>Gemini API</a>
+      <nav class="pager" aria-label="Previous and next pages">
+        <a class="prev" href="recovery.html"><span>Previous</span>Recovery</a>
+        <a class="next" href="gemini.html"><span>Next</span>Gemini API</a>
       </nav>
     </main>
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.64.1 の挙動を説明しています。</p>
-    <nav aria-label="関連する場所">
-      <a href="../index.html">紹介ページ</a>
+    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+    <nav aria-label="Related links">
+      <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
       <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
       <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>

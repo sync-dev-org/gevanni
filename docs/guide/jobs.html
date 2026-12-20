@@ -1,47 +1,47 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>job の書き方 | gevanni ドキュメント</title>
-  <meta name="description" content="gevanni の job の JSON の書き方。app_id と parameters、schema と validate、iterations、max_concurrency、matrix_axes、client_metadata、手元の入力 file と upload-input。">
+  <title>Writing jobs | gevanni guide</title>
+  <meta name="description" content="How to write gevanni jobs in JSON: app_id and parameters, schema and validate, iterations, max_concurrency, matrix_axes, client_metadata, local input files, and upload-input.">
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
-  <a class="skip" href="#main">本文へ移動</a>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+    <a class="brand" href="../index.html" aria-label="gevanni introduction">
       <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
       gevanni
     </a>
-    <nav aria-label="サイトの案内">
-      <a href="index.html">ドキュメント</a>
-      <a href="../index.html">紹介ページ</a>
+    <nav aria-label="Site">
+      <a href="index.html">Guide</a>
+      <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
     </nav>
   </header>
 
   <div class="guide-layout">
-    <aside class="toc" aria-label="ドキュメントの目次">
+    <aside class="toc" aria-label="Guide contents">
       <details open>
-        <summary>目次</summary>
-        <p class="toc-group">はじめに</p>
+        <summary>Contents</summary>
+        <p class="toc-group">Getting started</p>
         <ul>
-          <li><a href="index.html">gevanni とは</a></li>
-          <li><a href="install.html">インストール</a></li>
-          <li><a href="first-generation.html">最初の生成</a></li>
+          <li><a href="index.html">What is gevanni</a></li>
+          <li><a href="install.html">Installation</a></li>
+          <li><a href="first-generation.html">First generation</a></li>
         </ul>
-        <p class="toc-group">job と結果</p>
+        <p class="toc-group">Jobs and results</p>
         <ul>
-          <li><a href="jobs.html" aria-current="page">job の書き方</a></li>
-          <li><a href="results.html">結果の受け取り</a></li>
-          <li><a href="recovery.html">中断からの回収</a></li>
+          <li><a href="jobs.html" aria-current="page">Writing jobs</a></li>
+          <li><a href="results.html">Getting results</a></li>
+          <li><a href="recovery.html">Recovery</a></li>
         </ul>
-        <p class="toc-group">provider</p>
+        <p class="toc-group">Providers</p>
         <ul>
-          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="providers.html">Choosing a provider</a></li>
           <li><a href="gemini.html">Gemini API</a></li>
           <li><a href="vertex-ai.html">Agent Platform</a></li>
           <li><a href="openai.html">OpenAI</a></li>
@@ -51,25 +51,25 @@
           <li><a href="runway.html">Runway</a></li>
           <li><a href="litellm.html">LiteLLM</a></li>
         </ul>
-        <p class="toc-group">組み込みと運用</p>
+        <p class="toc-group">Integration and operations</p>
         <ul>
-          <li><a href="python.html">Python から使う</a></li>
-          <li><a href="rest-api.html">REST の API と SSE</a></li>
-          <li><a href="remote.html">別の machine から使う</a></li>
-          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+          <li><a href="python.html">Use from Python</a></li>
+          <li><a href="rest-api.html">REST API and SSE</a></li>
+          <li><a href="remote.html">Use from another machine</a></li>
+          <li><a href="claude-code.html">Claude Code skill</a></li>
         </ul>
-        <p class="toc-group">参照</p>
+        <p class="toc-group">Reference</p>
         <ul>
-          <li><a href="reference.html">command と環境変数</a></li>
+          <li><a href="reference.html">Commands and environment variables</a></li>
         </ul>
       </details>
     </aside>
 
     <main id="main" class="doc">
-      <h1>job の書き方</h1>
-      <p class="lede">job は UTF-8 の JSON の object です。最上位に model の ID の <code>app_id</code> と、model の欄を書く <code>parameters</code> を持ちます。この page では、全ての provider に共通の書き方を説明します。model ごとの欄は、<a href="providers.html">provider ごとのページ</a>と <code>gev PROVIDER schema MODEL</code> で確かめてください。</p>
+      <h1>Writing jobs</h1>
+      <p class="lede">A job is a UTF-8 JSON object. At the top level, it has <code>app_id</code>, the model ID, and <code>parameters</code>, which holds the model's fields. This page covers what all providers have in common. To check each model's fields, see the <a href="providers.html">provider pages</a> and run <code>gev PROVIDER schema MODEL</code>.</p>
 
-      <h2 id="shape">job の形<a class="anchor" href="#shape" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="shape">Job shape<a class="anchor" href="#shape" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
   "parameters": {
@@ -77,70 +77,70 @@
     "aspect_ratio": "16:9"
   }
 }</code></pre>
-      <p>job の最上位に書ける欄は、次の六つです。</p>
+      <p>A job can have these six top-level fields.</p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th scope="col">欄</th><th scope="col">省略</th><th scope="col">意味</th></tr></thead>
+          <thead><tr><th scope="col">Field</th><th scope="col">Required</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>app_id</code></th><td>必須</td><td>model の ID です。<code>gev PROVIDER models</code> の一覧から選びます。</td></tr>
-            <tr><th scope="row"><code>parameters</code></th><td>必須</td><td>model の欄を書く JSON の object です。欄の名前、型、既定値は <code>gev PROVIDER schema MODEL</code> で確かめます。</td></tr>
-            <tr><th scope="row"><code>iterations</code></th><td>既定 1</td><td>同じ内容の生成を何回行うかを、1 以上の整数で書きます。</td></tr>
-            <tr><th scope="row"><code>max_concurrency</code></th><td>既定 8</td><td>この job の task を同時にいくつ動かすかの上限を、1 以上の整数で書きます。</td></tr>
-            <tr><th scope="row"><code>matrix_axes</code></th><td>任意</td><td><code>parameters</code> の値を組み合わせて task を作ります。</td></tr>
-            <tr><th scope="row"><code>client_metadata</code></th><td>任意</td><td>結果の置き先へ渡す任意の JSON の object です。</td></tr>
+            <tr><th scope="row"><code>app_id</code></th><td>Required</td><td>The model ID. Choose one from the <code>gev PROVIDER models</code> list.</td></tr>
+            <tr><th scope="row"><code>parameters</code></th><td>Required</td><td>A JSON object with the model's fields. Check the field names, types, and defaults with <code>gev PROVIDER schema MODEL</code>.</td></tr>
+            <tr><th scope="row"><code>iterations</code></th><td>Default 1</td><td>How many times to run the same generation, as an integer of 1 or more.</td></tr>
+            <tr><th scope="row"><code>max_concurrency</code></th><td>Default 8</td><td>The maximum number of this job's tasks that run at the same time, as an integer of 1 or more.</td></tr>
+            <tr><th scope="row"><code>matrix_axes</code></th><td>Optional</td><td>Creates tasks from combinations of <code>parameters</code> values.</td></tr>
+            <tr><th scope="row"><code>client_metadata</code></th><td>Optional</td><td>Any JSON object to pass on to where the results go.</td></tr>
           </tbody>
         </table>
       </div>
       <ul>
-        <li>最上位に、この六つのほかの欄を書くと、検証で拒まれます。</li>
-        <li><code>gev</code> が読む job の file は JSON に限ります。<code>.yaml</code> と <code>.yml</code> の file は受け付けません。</li>
-        <li>出力先の directory や file の名前は job に書きません。server が生成物を預かり、<code>gev</code> が <code>run</code> と <code>export</code> の時に <code>--out</code> で選んだ directory へ書き出します。</li>
-        <li>API キーは job に書きません。provider の認証情報は、server の process の環境変数から読みます。</li>
+        <li>Validation rejects any other top-level field.</li>
+        <li>Job files that <code>gev</code> reads must be JSON. It doesn't accept <code>.yaml</code> or <code>.yml</code> files.</li>
+        <li>Don't put output directories or file names in the job. The server holds the artifacts, and <code>gev</code> writes them to the directory you choose with <code>--out</code> in <code>run</code> and <code>export</code>.</li>
+        <li>Don't put API keys in the job. The server reads provider credentials from the environment variables of its process.</li>
       </ul>
 
-      <h2 id="schema">model の欄を調べる<a class="anchor" href="#schema" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="schema">Look up a model's fields<a class="anchor" href="#schema" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini models
 gev gemini schema gemini-nano-banana-2.1</code></pre>
-      <p><code>schema</code> は、model の欄の JSON Schema を表示します。<code>required</code> にある欄は必須で、<code>default</code> は欄を省いた時に使う値です。JSON Schema の <code>ui</code> には、画面を作る時の手がかりがあります。<code>ui</code> の値は、検証の結果と provider へ送る値を変えません。</p>
+      <p><code>schema</code> prints the JSON Schema of the model's fields. Fields in <code>required</code> are required, and <code>default</code> is the value used when you leave a field out. <code>ui</code> in the JSON Schema holds hints for building a user interface. <code>ui</code> values don't change the validation result or the values sent to the provider.</p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th scope="col">手がかり</th><th scope="col">意味</th></tr></thead>
+          <thead><tr><th scope="col">Hint</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>"ui": {"important": true}</code></th><td>その model で job を詰める時に、まず触る主要な欄です。</td></tr>
-            <tr><th scope="row"><code>"ui": {"field": "textarea"}</code></th><td>prompt や歌詞のように、複数の行で書く文字列の欄です。</td></tr>
-            <tr><th scope="row"><code>"ui": {"seed": true}</code></th><td>model が seed の欄として宣言した欄です。<a href="#seed">自動の seed</a> の対象になります。</td></tr>
+            <tr><th scope="row"><code>"ui": {"important": true}</code></th><td>A main field to adjust first when you refine a job for that model.</td></tr>
+            <tr><th scope="row"><code>"ui": {"field": "textarea"}</code></th><td>A string field written over several lines, such as a prompt or lyrics.</td></tr>
+            <tr><th scope="row"><code>"ui": {"seed": true}</code></th><td>A field that the model declares as its seed field. It gets an <a href="#seed">automatic seed</a>.</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2 id="validate">送る前に検証する<a class="anchor" href="#validate" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="validate">Validate before you submit<a class="anchor" href="#validate" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini validate -c job.json</code></pre>
-      <p><code>validate</code> は、job を task に展開し、全ての task の値を検証します。検証は provider を呼ばず、provider の API キーも使いません。次のような誤りを、provider へ送る前に止めます。</p>
+      <p><code>validate</code> expands the job into tasks and validates the values of every task. Validation doesn't call the provider or use the provider's API key. It catches errors like these before anything reaches the provider:</p>
       <ul>
-        <li>知らない model の ID、知らない欄、型の違う値</li>
-        <li>値の範囲、選択肢、要素の数の違反</li>
-        <li>同時に使えない欄の組 (一方を書くと他方を書けない欄) と、一方が要る欄の組</li>
-        <li><code>matrix_axes</code> の組み合わせのうち、一つでも誤りを含む job</li>
+        <li>Unknown model IDs, unknown fields, and values of the wrong type</li>
+        <li>Values out of range, values not among the choices, and the wrong number of items</li>
+        <li>Pairs of fields that can't be used together (writing one rules out the other) and pairs where one field requires the other</li>
+        <li>Jobs where even one <code>matrix_axes</code> combination has an error</li>
       </ul>
-      <p>誤りの message は英語で、誤りのある欄の名前と、どの欄を空にするか、どの欄に値を書くかの直し方を示します。<code>run</code> も送る前に同じ検証を行い、一つの task でも誤りがあれば、どの task も送りません。</p>
+      <p>Error messages are in English. They name the field with the error and tell you how to fix it: which field to leave empty or which field needs a value. <code>run</code> runs the same validation before it submits, and if even one task has an error, it submits no tasks.</p>
 
-      <h2 id="iterations">同じ内容を繰り返す<a class="anchor" href="#iterations" aria-label="この節へのリンク">#</a></h2>
-      <p><code>iterations</code> に回数を書くと、同じ内容の task がその数だけ作られます。次の job は 4 つの task になり、同時に動くのは 2 つまでです。</p>
+      <h2 id="iterations">Repeat the same generation<a class="anchor" href="#iterations" aria-label="Link to this section">#</a></h2>
+      <p>When you set a count in <code>iterations</code>, the job gets that many identical tasks. The following job has 4 tasks, and at most 2 run at the same time.</p>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
   "parameters": {"prompt": "A paper boat on a quiet canal"},
   "iterations": 4,
   "max_concurrency": 2
 }</code></pre>
-      <p><code>gev</code> の option で、job の file を書き換えずに二つの値を上書きできます。</p>
+      <p>You can override these two values with <code>gev</code> options without editing the job file.</p>
       <pre><code>gev gemini run -c job.json --iterations 4 --max-concurrency 2</code></pre>
-      <p><code>iterations</code> は、一回の要求で返る生成物の数の欄 (<code>num_images</code>、<code>n</code>、<code>sample_count</code> など) とは別の物です。生成物の数の欄は model の欄として provider へ送られ、一つの task が複数の artifact を返します。</p>
+      <p><code>iterations</code> is not the same as the fields for how many artifacts one request returns (<code>num_images</code>, <code>n</code>, <code>sample_count</code>, and so on). Those fields go to the provider as model fields, and one task returns several artifacts.</p>
 
-      <h3 id="seed">自動の seed</h3>
-      <p>JSON Schema で <code>"ui": {"seed": true}</code> を持つ欄がある model では、job が seed の欄に値を書かない時、server が task ごとに異なる seed を一度だけ決めて与えます。job が seed の値を書いた時は、全ての task がその値を使います。決まった seed は task の記録と <code>job.json</code> に残ります。seed の欄を宣言していない model には、server は seed を足しません。</p>
+      <h3 id="seed">Automatic seeds</h3>
+      <p>For a model whose JSON Schema has a field with <code>"ui": {"seed": true}</code>, if the job doesn't set a value in the seed field, the server picks a different seed for each task, once, and assigns it. If the job sets a seed value, every task uses that value. The chosen seeds are kept in the task records and in <code>job.json</code>. The server doesn't add a seed to models that declare no seed field.</p>
 
-      <h2 id="matrix">値を組み合わせる<a class="anchor" href="#matrix" aria-label="この節へのリンク">#</a></h2>
-      <p><code>matrix_axes</code> は、<code>parameters</code> の欄の値を axis ごとに並べ、全ての組み合わせ (直積) を task にします。<code>mode</code> は <code>"cartesian"</code> だけを使えます。次の job は、prompt の 2 つの値と aspect ratio の 3 つの値で、6 つの task になります。</p>
+      <h2 id="matrix">Combine values<a class="anchor" href="#matrix" aria-label="Link to this section">#</a></h2>
+      <p><code>matrix_axes</code> lists values of <code>parameters</code> fields axis by axis and turns every combination (the Cartesian product) into a task. <code>mode</code> accepts only <code>"cartesian"</code>. The following job has 2 prompt values and 3 aspect ratio values, so it has 6 tasks.</p>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
   "parameters": {"prompt": "A lighthouse at dawn", "aspect_ratio": "1:1"},
@@ -153,14 +153,14 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
   }
 }</code></pre>
       <ul>
-        <li>axis で変える欄は、<code>parameters</code> にも値を書きます。<code>parameters</code> に無い欄を axis に書くと、検証で拒まれます。</li>
-        <li>task の番号は、先に書いた axis を外側に、後に書いた axis を内側にし、各 axis の値を書いた順に並べて付きます。上の job では、task 1 から 3 が <code>"A lighthouse at dawn"</code>、task 4 から 6 が <code>"A lighthouse in fog"</code> です。</li>
-        <li>task は、組み合わせた値を表示用の label として持ちます。</li>
-        <li><code>matrix_axes</code> を持つ job では、<code>iterations</code> は 1 として扱われます。同じ組み合わせを複数回作る時は、job を複数回送るか、seed の欄を axis にします。</li>
+        <li>Also set a value in <code>parameters</code> for each field that an axis changes. Validation rejects an axis that names a field missing from <code>parameters</code>.</li>
+        <li>Task numbers run with the first axis on the outside and the last axis on the inside, with each axis's values in the order you wrote them. In the job above, tasks 1 to 3 use <code>"A lighthouse at dawn"</code> and tasks 4 to 6 use <code>"A lighthouse in fog"</code>.</li>
+        <li>Each task has its combined values as a display label.</li>
+        <li>In a job with <code>matrix_axes</code>, <code>iterations</code> is treated as 1. To create the same combination more than once, submit the job more than once or make the seed field an axis.</li>
       </ul>
 
-      <h3 id="matrix-fields">複数の欄を一緒に変える</h3>
-      <p>一つの axis で複数の欄を一緒に変える時は、<code>fields</code> に欄の名前を並べ、<code>value_set</code> に値の組を並べます。<code>value_set</code> の各行は、<code>fields</code> と同じ順に一つずつ値を持ちます。値の <code>null</code> は、その欄を <code>parameters</code> の値のまま変えないことを表します。</p>
+      <h3 id="matrix-fields">Change several fields together</h3>
+      <p>To change several fields together in one axis, list the field names in <code>fields</code> and the sets of values in <code>value_set</code>. Each row of <code>value_set</code> has one value per field, in the same order as <code>fields</code>. A <code>null</code> value keeps that field at its <code>parameters</code> value.</p>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
   "parameters": {"prompt": "Day", "aspect_ratio": "1:1"},
@@ -171,10 +171,10 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
     ]
   }
 }</code></pre>
-      <p>この job は 2 つの task になります。task 1 は <code>"Day"</code> と <code>"16:9"</code>、task 2 は <code>"Night"</code> と、<code>parameters</code> のままの <code>"1:1"</code> を使います。一つの axis に、<code>field</code> と <code>values</code> の組と、<code>fields</code> と <code>value_set</code> の組を同時に書くことはできません。</p>
+      <p>This job has 2 tasks. Task 1 uses <code>"Day"</code> and <code>"16:9"</code>. Task 2 uses <code>"Night"</code> and <code>"1:1"</code>, unchanged from <code>parameters</code>. One axis can't have both a <code>field</code> and <code>values</code> pair and a <code>fields</code> and <code>value_set</code> pair.</p>
 
-      <h2 id="inputs">手元の file を入力にする<a class="anchor" href="#inputs" aria-label="この節へのリンク">#</a></h2>
-      <p>画像や動画を入力に取る model では、model の入力の欄 (<code>images</code>、<code>source_path</code>、<code>image_urls</code> など) に、手元の file の path を書きます。<code>matrix_axes</code> の値にも path を書けます。</p>
+      <h2 id="inputs">Use local files as inputs<a class="anchor" href="#inputs" aria-label="Link to this section">#</a></h2>
+      <p>For models that take images or video as input, write the paths of local files in the model's input fields (<code>images</code>, <code>source_path</code>, <code>image_urls</code>, and so on). You can also write paths in <code>matrix_axes</code> values.</p>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
   "parameters": {
@@ -183,19 +183,19 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
   }
 }</code></pre>
       <ul>
-        <li><code>gev PROVIDER validate</code> と <code>gev PROVIDER run</code> は、job を送る前に、path の file を接続先の server へ upload し、path を upload の結果に置き換えて送ります。手元の job の file は書き換えません。</li>
-        <li>相対 path は、job の JSON の file がある directory から解決します。絶対 path は書いたとおりに使います。job の JSON の file が symlink の時は、link 先ではなく symlink を置いた directory から解決します。</li>
-        <li>手元の入力の MIME は、job に書いた path の名前から決めます。symlink を書いた時は、symlink の名前の拡張子を使い、中身は link 先の file から読みます。</li>
-        <li><code>~</code> で始まる path (<code>~/ref.png</code>、<code>~user/ref.png</code>) は、どの provider の欄でも home の下の path として読みます。job の隣の <code>~name</code> という名前の directory を指す時は、<code>./~name/ref.png</code> と書きます。</li>
-        <li>URL を受け付ける欄には、公開の URL もそのまま書けます。<code>gev</code> は、<code>http://</code> か <code>https://</code> で始まる値を、scheme の大文字と小文字によらず (<code>HTTPS://</code> など) 公開の URL として扱い、upload せずに書いた綴りのまま送ります。</li>
-        <li>Runway の入力欄が受け付ける URI と手元の file の MIME は <a href="runway.html#inputs">Runway の入力の書き方</a>にあります。</li>
-        <li>読めない手元の path (無い file、読み取りの権限が無い file、自分を指す symlink、長すぎる file 名など) と、URL を受け付ける欄の構文の誤った URL (英字の port、空白を含む host など) は、provider へ送る前に止まります。誤りは、欄の位置を list の添字を含めて示します (<code>image_urls[1]</code> など)。</li>
+        <li>Before submitting the job, <code>gev PROVIDER validate</code> and <code>gev PROVIDER run</code> upload the files at those paths to the server they connect to, and replace the paths with the upload results. They don't edit your local job file.</li>
+        <li>Relative paths resolve from the directory that contains the job's JSON file. Absolute paths are used as written. When the job's JSON file is a symlink, paths resolve from the directory that holds the symlink, not from the link target.</li>
+        <li>The MIME type of a local input comes from the name of the path written in the job. When you write a symlink, the extension of the symlink's name is used, and the content is read from the target file.</li>
+        <li>Paths that start with <code>~</code> (<code>~/ref.png</code>, <code>~user/ref.png</code>) are read as paths under a home directory in every provider's fields. To point to a directory named <code>~name</code> next to the job, write <code>./~name/ref.png</code>.</li>
+        <li>Fields that accept URLs also take public URLs as they are. <code>gev</code> treats values that start with <code>http://</code> or <code>https://</code> as public URLs regardless of the case of the scheme (<code>HTTPS://</code> and so on), and sends them as written without uploading.</li>
+        <li>For the URIs that Runway's input fields accept and the MIME types of local files, see <a href="runway.html#inputs">Runway inputs</a>.</li>
+        <li>Unreadable local paths (missing files, files without read permission, symlinks that point to themselves, file names that are too long, and so on) and URLs with invalid syntax in fields that accept URLs (a port with letters, a host with spaces, and so on) stop before anything reaches the provider. The error gives the field's position, including list indexes (<code>image_urls[1]</code> and so on).</li>
       </ul>
 
-      <h3 id="upload-input">先に upload する</h3>
-      <p><code>upload-input</code> で、file を先に server へ upload することもできます。</p>
+      <h3 id="upload-input">Upload first</h3>
+      <p>You can also upload a file to the server first with <code>upload-input</code>.</p>
       <pre><code>gev gemini upload-input ./reference.png</code></pre>
-      <p>表示される JSON の <code>input</code> の object を、そのまま model の入力の欄に入れます。<code>cache_id</code>、<code>digest</code>、<code>filename</code>、<code>mime_type</code> の四つは組で使い、一部だけを書き換えないでください。</p>
+      <p>Put the <code>input</code> object from the printed JSON into the model's input field unchanged. <code>cache_id</code>, <code>digest</code>, <code>filename</code>, and <code>mime_type</code> go together. Don't edit only some of them.</p>
       <pre><code class="language-json">{
   "input": {
     "cache_id": "CACHE_ID",
@@ -206,39 +206,39 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
   "size_bytes": 182044
 }</code></pre>
       <ul>
-        <li><code>cache_id</code> は、upload した server の中だけで有効です。別の server へ送る job には、その server へ upload し直した <code>input</code> を使います。</li>
-        <li>新しい job に使える <code>cache_id</code> は、upload から 24 時間です。job が受け付けられた後は、その task が終わるまで、server は入力を読める状態に保ちます。</li>
-        <li><code>digest</code>、<code>filename</code>、<code>mime_type</code> は入力の原本を表す値で、job の記録と生成の記録に残ります。<code>cache_id</code> は記録に残りません。</li>
-        <li>curl などで REST の API へ直接 job を送る時は、先に upload した <code>input</code> を書きます。標準 server は、job の中の手元の path を HTTP 422 で拒みます。</li>
+        <li>A <code>cache_id</code> is valid only on the server it was uploaded to. For a job you submit to another server, upload again to that server and use the new <code>input</code>.</li>
+        <li>A <code>cache_id</code> can be used in new jobs for 24 hours after the upload. After a job is accepted, the server keeps its inputs readable until the task finishes.</li>
+        <li><code>digest</code>, <code>filename</code>, and <code>mime_type</code> describe the original input and are kept in the job record and the generation record. <code>cache_id</code> is not kept in the records.</li>
+        <li>When you submit a job directly to the REST API with curl or similar tools, use an <code>input</code> that you uploaded first. The standard server rejects local paths in a job with HTTP 422.</li>
       </ul>
 
-      <h2 id="client-metadata">client_metadata<a class="anchor" href="#client-metadata" aria-label="この節へのリンク">#</a></h2>
-      <p><code>client_metadata</code> は、job の最上位に書く任意の JSON の object です。<code>gev</code> は job と一緒に送り、server は中の欄を解釈せずに、job に対応づけて結果の置き先へ渡します。</p>
+      <h2 id="client-metadata">client_metadata<a class="anchor" href="#client-metadata" aria-label="Link to this section">#</a></h2>
+      <p><code>client_metadata</code> is an optional JSON object at the top level of a job. <code>gev</code> sends it with the job, and the server passes it, uninterpreted and tied to the job, to where the results go.</p>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
   "parameters": {"prompt": "A friendly robot in a sunlit workshop"},
   "client_metadata": {"project": "spring-catalog"}
 }</code></pre>
       <ul>
-        <li><code>client_metadata</code> は provider へ送られず、画像に埋め込む記録と <code>job.json</code> にも書かれません。</li>
-        <li>欄の意味は、結果を受け取る側 (<code>gevanni.server</code> を組み込んだ program など) が決めます。標準 server の cache は、中の欄を使いません。受け取る側の文書が使う欄を示している時だけ書いてください。</li>
-        <li>JSON の object でない値 (文字列や配列) は、検証で拒まれます。</li>
+        <li><code>client_metadata</code> is not sent to the provider, and it is not written to the record embedded in images or to <code>job.json</code>.</li>
+        <li>The side that receives the results (such as a program that embeds <code>gevanni.server</code>) decides what the fields mean. The standard server's cache doesn't use them. Set fields only when the receiving side's documentation names the fields it uses.</li>
+        <li>Validation rejects values that are not JSON objects (strings or arrays).</li>
       </ul>
 
-      <h2 id="resubmit">同じ job を送り直す<a class="anchor" href="#resubmit" aria-label="この節へのリンク">#</a></h2>
-      <p>同じ内容の job を送るたびに、server は新しい job を作り、provider に新しい生成を依頼します。待機が途切れた job の結果が欲しい時は、送り直さずに <a href="results.html">fetch と export</a> か <a href="recovery.html">retry</a> を使ってください。</p>
+      <h2 id="resubmit">Resubmit the same job<a class="anchor" href="#resubmit" aria-label="Link to this section">#</a></h2>
+      <p>Each time you submit a job, even with the same content, the server creates a new job and asks the provider for a new generation. To get the results of a job whose waiting was interrupted, don't resubmit it. Use <a href="results.html">fetch and export</a> or <a href="recovery.html">retry</a> instead.</p>
 
-      <nav class="pager" aria-label="前後のページ">
-        <a class="prev" href="first-generation.html"><span>前のページ</span>最初の生成</a>
-        <a class="next" href="results.html"><span>次のページ</span>結果の受け取り</a>
+      <nav class="pager" aria-label="Previous and next pages">
+        <a class="prev" href="first-generation.html"><span>Previous</span>First generation</a>
+        <a class="next" href="results.html"><span>Next</span>Getting results</a>
       </nav>
     </main>
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.64.1 の挙動を説明しています。</p>
-    <nav aria-label="関連する場所">
-      <a href="../index.html">紹介ページ</a>
+    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+    <nav aria-label="Related links">
+      <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
       <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
       <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>

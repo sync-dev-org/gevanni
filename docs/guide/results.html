@@ -1,47 +1,47 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>結果の受け取り | gevanni ドキュメント</title>
-  <meta name="description" content="gev の run、fetch、cancel、download、export、delete と、出力の配置、job.json、生成物の URL の 24 時間の期限。">
+  <title>Getting results | gevanni guide</title>
+  <meta name="description" content="The gev commands run, fetch, cancel, download, export, and delete, the output layout, job.json, and the 24-hour expiry of artifact URLs.">
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
-  <a class="skip" href="#main">本文へ移動</a>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+    <a class="brand" href="../index.html" aria-label="gevanni introduction">
       <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
       gevanni
     </a>
-    <nav aria-label="サイトの案内">
-      <a href="index.html">ドキュメント</a>
-      <a href="../index.html">紹介ページ</a>
+    <nav aria-label="Site">
+      <a href="index.html">Guide</a>
+      <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
     </nav>
   </header>
 
   <div class="guide-layout">
-    <aside class="toc" aria-label="ドキュメントの目次">
+    <aside class="toc" aria-label="Guide contents">
       <details open>
-        <summary>目次</summary>
-        <p class="toc-group">はじめに</p>
+        <summary>Contents</summary>
+        <p class="toc-group">Getting started</p>
         <ul>
-          <li><a href="index.html">gevanni とは</a></li>
-          <li><a href="install.html">インストール</a></li>
-          <li><a href="first-generation.html">最初の生成</a></li>
+          <li><a href="index.html">What is gevanni</a></li>
+          <li><a href="install.html">Installation</a></li>
+          <li><a href="first-generation.html">First generation</a></li>
         </ul>
-        <p class="toc-group">job と結果</p>
+        <p class="toc-group">Jobs and results</p>
         <ul>
-          <li><a href="jobs.html">job の書き方</a></li>
-          <li><a href="results.html" aria-current="page">結果の受け取り</a></li>
-          <li><a href="recovery.html">中断からの回収</a></li>
+          <li><a href="jobs.html">Writing jobs</a></li>
+          <li><a href="results.html" aria-current="page">Getting results</a></li>
+          <li><a href="recovery.html">Recovery</a></li>
         </ul>
-        <p class="toc-group">provider</p>
+        <p class="toc-group">Providers</p>
         <ul>
-          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="providers.html">Choosing a provider</a></li>
           <li><a href="gemini.html">Gemini API</a></li>
           <li><a href="vertex-ai.html">Agent Platform</a></li>
           <li><a href="openai.html">OpenAI</a></li>
@@ -51,66 +51,66 @@
           <li><a href="runway.html">Runway</a></li>
           <li><a href="litellm.html">LiteLLM</a></li>
         </ul>
-        <p class="toc-group">組み込みと運用</p>
+        <p class="toc-group">Integration and operations</p>
         <ul>
-          <li><a href="python.html">Python から使う</a></li>
-          <li><a href="rest-api.html">REST の API と SSE</a></li>
-          <li><a href="remote.html">別の machine から使う</a></li>
-          <li><a href="claude-code.html">Claude Code の Skill</a></li>
+          <li><a href="python.html">Use from Python</a></li>
+          <li><a href="rest-api.html">REST API and SSE</a></li>
+          <li><a href="remote.html">Use from another machine</a></li>
+          <li><a href="claude-code.html">Claude Code skill</a></li>
         </ul>
-        <p class="toc-group">参照</p>
+        <p class="toc-group">Reference</p>
         <ul>
-          <li><a href="reference.html">command と環境変数</a></li>
+          <li><a href="reference.html">Commands and environment variables</a></li>
         </ul>
       </details>
     </aside>
 
     <main id="main" class="doc">
-      <h1>結果の受け取り</h1>
-      <p class="lede">job を送った後は、server が返した job の ID で状態を確かめ、生成物を手元に書き出します。この page では、<code>run</code>、<code>fetch</code>、<code>cancel</code>、<code>download</code>、<code>export</code>、<code>delete</code> と、手元に書く file の配置を説明します。</p>
+      <h1>Getting results</h1>
+      <p class="lede">After you submit a job, you check its state with the job ID that the server returned and write the artifacts to local files. This page describes <code>run</code>, <code>fetch</code>, <code>cancel</code>, <code>download</code>, <code>export</code>, <code>delete</code>, and the layout of the files written locally.</p>
 
-      <h2 id="operations">操作の一覧<a class="anchor" href="#operations" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="operations">Operations<a class="anchor" href="#operations" aria-label="Link to this section">#</a></h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th scope="col">command</th><th scope="col">すること</th></tr></thead>
+          <thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>run -c job.json</code></th><td>job を送り、終わるまで待ち、生成物と <code>job.json</code> を書き出します。</td></tr>
-            <tr><th scope="row"><code>fetch --job-id JOB_ID</code></th><td>job と task の今の状態を JSON で表示します。</td></tr>
-            <tr><th scope="row"><code>cancel --job-id JOB_ID</code></th><td>終わっていない task の取り消しを頼みます。</td></tr>
-            <tr><th scope="row"><code>download --job-id JOB_ID --task 1 --artifact 1 --output image.jpg</code></th><td>一つの生成物を、新しい file に書きます。</td></tr>
-            <tr><th scope="row"><code>export --job-id JOB_ID</code></th><td>job の生成物と <code>job.json</code> を書き出します。</td></tr>
-            <tr><th scope="row"><code>delete --job-id JOB_ID</code></th><td>job の履歴を持つ接続先に、一件の job の記録の削除を頼みます。標準 server は履歴を持ちません。</td></tr>
+            <tr><th scope="row"><code>run -c job.json</code></th><td>Submits the job, waits until it finishes, and writes the artifacts and <code>job.json</code>.</td></tr>
+            <tr><th scope="row"><code>fetch --job-id JOB_ID</code></th><td>Prints the current state of the job and its tasks as JSON.</td></tr>
+            <tr><th scope="row"><code>cancel --job-id JOB_ID</code></th><td>Requests cancellation of the tasks that have not finished.</td></tr>
+            <tr><th scope="row"><code>download --job-id JOB_ID --task 1 --artifact 1 --output image.jpg</code></th><td>Writes one artifact to a new file.</td></tr>
+            <tr><th scope="row"><code>export --job-id JOB_ID</code></th><td>Writes the job's artifacts and <code>job.json</code>.</td></tr>
+            <tr><th scope="row"><code>delete --job-id JOB_ID</code></th><td>Asks a server that keeps job history to delete the record of one job. The standard server keeps no history.</td></tr>
           </tbody>
         </table>
       </div>
-      <p>どの command も <code>gev PROVIDER</code> の後に書きます (<code>gev gemini fetch --job-id JOB_ID</code> など)。<code>JOB_ID</code> には、<code>run</code> が <code>Job accepted:</code> の後に表示した job の ID を入れます。provider が返す <code>request_id</code> は job の ID ではありません。</p>
+      <p>Write each command after <code>gev PROVIDER</code> (for example, <code>gev gemini fetch --job-id JOB_ID</code>). For <code>JOB_ID</code>, use the job ID that <code>run</code> printed after <code>Job accepted:</code>. The <code>request_id</code> that a provider returns is not the job ID.</p>
 
-      <h2 id="run">run<a class="anchor" href="#run" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="run">run<a class="anchor" href="#run" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini run -c job.json --out ./generated</code></pre>
       <ul>
-        <li><code>run</code> は job を送り、受け付けられた job の ID を <code>Job accepted: &lt;job の ID&gt;</code> の形で標準エラー出力に表示します。</li>
-        <li>その後、server の SSE で状態の変化を受け取りながら、全ての task が終わるまで待ちます。SSE を使えない接続先では、REST の API で状態を取り直して待ちます。</li>
-        <li>待ち終えると、生成物と <code>job.json</code> を <code>--out</code> の directory (省略すると今の作業 directory) の下に書き、job の ID、状態、task の一覧を JSON で標準出力に表示します。</li>
-        <li>失敗した task の理由と helper の警告は、task の番号を付けて標準エラー出力に表示します。</li>
+        <li><code>run</code> submits the job and prints the accepted job ID to standard error as <code>Job accepted: JOB_ID</code>.</li>
+        <li>It then waits until all tasks finish, receiving state changes through the server's SSE. With a server that does not offer SSE, it waits by polling the state through the REST API.</li>
+        <li>When waiting ends, it writes the artifacts and <code>job.json</code> under the <code>--out</code> directory (the current working directory if you omit it) and prints the job ID, state, and task list as JSON to standard output.</li>
+        <li>It prints the reasons for failed tasks and helper warnings to standard error, with the task number.</li>
       </ul>
-      <p>待っている間に Ctrl-C を押すと、<code>gev</code> は <code>Stopped waiting. Job ID: &lt;job の ID&gt;</code> を表示して待つのをやめます。job は server の中で動き続けます。</p>
+      <p>If you press Ctrl-C while it waits, <code>gev</code> prints <code>Stopped waiting. Job ID: JOB_ID</code> and stops waiting. The job keeps running in the server.</p>
 
-      <h3 id="exit-codes">終了の code</h3>
+      <h3 id="exit-codes">Exit codes</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th scope="col">code</th><th scope="col">意味</th></tr></thead>
+          <thead><tr><th scope="col">Code</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>0</code></th><td>全ての task が完了し、生成物を書き出せた。</td></tr>
-            <tr><th scope="row"><code>1</code></th><td>検証、通信、保存のいずれかで失敗した。task の理由が表示された時も <code>1</code> です。</td></tr>
-            <tr><th scope="row"><code>2</code></th><td>終わった task の中に、<code>failed</code> や <code>cancelled</code> のように完了していない task がある。または、command の引数が誤っている。</td></tr>
+            <tr><th scope="row"><code>0</code></th><td>All tasks completed, and the artifacts were written.</td></tr>
+            <tr><th scope="row"><code>1</code></th><td>Validation, communication, or saving failed. The code is also <code>1</code> when a task reason is printed.</td></tr>
+            <tr><th scope="row"><code>2</code></th><td>Among the finished tasks, some did not complete, such as <code>failed</code> or <code>cancelled</code>. Or the command arguments are wrong.</td></tr>
           </tbody>
         </table>
       </div>
-      <p>引数の誤りには、必須の option が無い、<code>--iterations</code> などの値が正の整数でない、<code>retry</code> に三つの入力のどれも無い、などがあります。この時、<code>gev</code> は使い方と理由を標準エラー出力に表示し、server に繋がずに終わります。</p>
-      <p>provider が <code>completed</code> を返しても、生成物を cache に保存できなかった task は失敗になります。状態だけでなく、終了の code も確かめてください。通信に失敗しても、<code>gev</code> は job を自動で送り直しません。</p>
+      <p>Wrong arguments include a missing required option, a value such as <code>--iterations</code> that is not a positive integer, and <code>retry</code> without any of its three inputs. In these cases, <code>gev</code> prints the usage and the reason to standard error and exits without connecting to the server.</p>
+      <p>A task fails if its artifacts cannot be saved to the cache, even when the provider returned <code>completed</code>. Check the exit code as well as the state. <code>gev</code> never resubmits a job automatically, even when communication fails.</p>
 
-      <h2 id="snapshot">状態の JSON<a class="anchor" href="#snapshot" aria-label="この節へのリンク">#</a></h2>
-      <p><code>run</code>、<code>fetch</code>、<code>cancel</code> は、次の形の JSON を表示します。下の例は、紹介ページの job (6 つの task) の task 1 で、task の欄の一部だけを示しています。</p>
+      <h2 id="snapshot">State JSON<a class="anchor" href="#snapshot" aria-label="Link to this section">#</a></h2>
+      <p><code>run</code>, <code>fetch</code>, and <code>cancel</code> print JSON in the following form. The example shows task 1 of the job on the introduction page (six tasks), with only some of the task fields.</p>
       <pre><code class="language-json">{
   "id": "1135d115b9194d82b87a845af614c5f5",
   "status": "completed",
@@ -144,59 +144,59 @@
   ]
 }</code></pre>
       <dl>
-        <dt><code>id</code></dt><dd>server が発行した job の ID です。</dd>
-        <dt><code>status</code> (job)</dt><dd>job 全体の状態です。<code>queued</code>、<code>in_progress</code>、<code>completed</code>、<code>failed</code>、<code>partial_failure</code> (完了した task と失敗した task が混ざる)、<code>cancelled</code> などを取ります。</dd>
-        <dt><code>tasks[].label</code></dt><dd><code>matrix_axes</code> で組み合わせた値です。確定した全ての欄の値は <code>tasks[].parameters</code> にあります。</dd>
-        <dt><code>tasks[].seed</code></dt><dd>model が seed の欄を宣言している時の、その欄の確定した値です。<a href="jobs.html#seed">自動の seed</a> もここに残ります。seed の欄を宣言していない model では <code>null</code> で、seed は <code>parameters</code> に書いた値のまま送られます。</dd>
-        <dt><code>tasks[].reference</code></dt><dd>provider が受け付けた生成を後から問い合わせるための値です。<code>request_id</code> と、provider が後の操作に要る欄を持ちます。<a href="recovery.html">retry</a> はこの値を使います。受理の ID を返さない同期の API では <code>null</code> です。</dd>
-        <dt><code>tasks[].artifacts</code></dt><dd>生成物の一覧です。task の中の順番、MIME、provider が示した拡張子、server の上の URL を持ちます。provider が外部の保存先へ出力した時は、受領の内容 (<code>receipt</code>) を持ちます。</dd>
-        <dt><code>tasks[].error</code></dt><dd>task が失敗した時の理由です。provider の失敗と、保存の失敗を区別します。</dd>
-        <dt><code>tasks[].helper_warnings</code></dt><dd>画像への記録の埋め込みのように、生成の結果を変えない操作の警告の一覧です。各要素は <code>message</code> を持ちます。<code>gev</code> は、警告を task の番号を付けて標準エラー出力にも表示します。</dd>
+        <dt><code>id</code></dt><dd>The job ID that the server issued.</dd>
+        <dt><code>status</code> (job)</dt><dd>The state of the whole job. Values include <code>queued</code>, <code>in_progress</code>, <code>completed</code>, <code>failed</code>, <code>partial_failure</code> (some tasks completed and some failed), and <code>cancelled</code>.</dd>
+        <dt><code>tasks[].label</code></dt><dd>The values combined by <code>matrix_axes</code>. The resolved values of all fields are in <code>tasks[].parameters</code>.</dd>
+        <dt><code>tasks[].seed</code></dt><dd>The resolved value of the seed field, when the model declares one. An <a href="jobs.html#seed">automatic seed</a> is also kept here. For a model that declares no seed field, this is <code>null</code>, and any seed is sent as written in <code>parameters</code>.</dd>
+        <dt><code>tasks[].reference</code></dt><dd>The value used to ask later about a generation that the provider accepted. It holds <code>request_id</code> and the fields the provider needs for later operations. <a href="recovery.html">retry</a> uses this value. It is <code>null</code> for synchronous APIs that return no acceptance ID.</dd>
+        <dt><code>tasks[].artifacts</code></dt><dd>The list of artifacts. Each has its index within the task, its MIME type, the extension the provider suggested, and its URL on the server. When the provider wrote the output to external storage, it holds the receipt (<code>receipt</code>).</dd>
+        <dt><code>tasks[].error</code></dt><dd>The reason the task failed. It distinguishes provider failures from saving failures.</dd>
+        <dt><code>tasks[].helper_warnings</code></dt><dd>The list of warnings from operations that do not change the generation result, such as embedding the record in an image. Each item has a <code>message</code>. <code>gev</code> also prints the warnings to standard error, with the task number.</dd>
       </dl>
-      <p>受け付けた後に生成や保存が失敗しても、状態の JSON は、job の ID、分かっている <code>request_id</code>、task の状態、保存できた生成物を持ちます。</p>
+      <p>Even if generation or saving fails after the job is accepted, the state JSON holds the job ID, any known <code>request_id</code>, the task states, and the artifacts that were saved.</p>
 
-      <h3 id="task-status">task の状態</h3>
+      <h3 id="task-status">Task states</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th scope="col">状態</th><th scope="col">意味</th></tr></thead>
+          <thead><tr><th scope="col">State</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>queued</code></th><td>まだ provider へ送っていない。</td></tr>
-            <tr><th scope="row"><code>in_progress</code></th><td>provider へ送った、または provider が処理している。</td></tr>
-            <tr><th scope="row"><code>completed</code></th><td>生成が終わり、生成物を受け取った。</td></tr>
-            <tr><th scope="row"><code>failed</code></th><td>provider の処理か、生成物の保存が失敗した。</td></tr>
-            <tr><th scope="row"><code>cancelled</code></th><td>provider が取り消しを確かめた。</td></tr>
-            <tr><th scope="row"><code>rejected</code></th><td>provider が内容の審査で生成を拒んだ。</td></tr>
-            <tr><th scope="row"><code>incomplete</code></th><td>provider が生成を途中で打ち切った。</td></tr>
-            <tr><th scope="row"><code>not_submitted</code></th><td>取り消しなどで、provider へ送らずに終えた。</td></tr>
-            <tr><th scope="row"><code>requires_action</code></th><td>provider が利用者の操作を待っている。gevanni は状態を自動で取り直しません。</td></tr>
+            <tr><th scope="row"><code>queued</code></th><td>Not sent to the provider yet.</td></tr>
+            <tr><th scope="row"><code>in_progress</code></th><td>Sent to the provider, or the provider is processing it.</td></tr>
+            <tr><th scope="row"><code>completed</code></th><td>Generation finished, and the artifacts were received.</td></tr>
+            <tr><th scope="row"><code>failed</code></th><td>The provider's processing or saving the artifacts failed.</td></tr>
+            <tr><th scope="row"><code>cancelled</code></th><td>The provider confirmed the cancellation.</td></tr>
+            <tr><th scope="row"><code>rejected</code></th><td>The provider refused the generation in content moderation.</td></tr>
+            <tr><th scope="row"><code>incomplete</code></th><td>The provider stopped the generation before it finished.</td></tr>
+            <tr><th scope="row"><code>not_submitted</code></th><td>Ended without being sent to the provider, for example because of cancellation.</td></tr>
+            <tr><th scope="row"><code>requires_action</code></th><td>The provider is waiting for an action by the user. gevanni does not poll the state automatically.</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2 id="fetch">fetch<a class="anchor" href="#fetch" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="fetch">fetch<a class="anchor" href="#fetch" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini fetch --job-id JOB_ID</code></pre>
-      <p><code>fetch</code> は、server が持つ job と task の今の状態を表示します。新しい生成は送りません。処理中の task は、処理中のまま表示されます。標準 server が知らない job の ID には HTTP 404 が返り、<code>gev</code> は理由を表示して失敗します。標準 server は、process を止めると job の ID を忘れます。</p>
+      <p><code>fetch</code> prints the current state of the job and its tasks as the server has them. It never submits a new generation. Tasks in progress are shown as in progress. For a job ID that the standard server does not know, the server returns HTTP 404, and <code>gev</code> prints the reason and fails. The standard server forgets job IDs when its process stops.</p>
 
-      <h2 id="cancel">cancel<a class="anchor" href="#cancel" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="cancel">cancel<a class="anchor" href="#cancel" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini cancel --job-id JOB_ID</code></pre>
       <ul>
-        <li>まだ送っていない task は、送らずに終えます (<code>not_submitted</code>)。</li>
-        <li>provider が受け付けて終わっていない task には、provider が対応していれば取り消しを頼みます。取り消しの要求が受け付けられただけでは <code>cancelled</code> にせず、provider の状態を取り直して確かめます。</li>
-        <li>完了した task の生成物は残ります。</li>
+        <li>Tasks not sent yet end without being sent (<code>not_submitted</code>).</li>
+        <li>For tasks that the provider accepted and that have not finished, gevanni requests cancellation if the provider supports it. An accepted cancellation request alone does not make a task <code>cancelled</code>; gevanni fetches the provider state again to confirm it.</li>
+        <li>Artifacts of completed tasks remain.</li>
       </ul>
-      <p>全ての task が <code>cancelled</code>、<code>completed</code>、<code>not_submitted</code> のどれかになった時、<code>cancel</code> は終了の code <code>0</code> で終わります。取り消しに対応しない provider では、provider が確かめた状態がそのまま表示されます。</p>
+      <p>When every task is <code>cancelled</code>, <code>completed</code>, or <code>not_submitted</code>, <code>cancel</code> exits with code <code>0</code>. For a provider that does not support cancellation, the state that the provider confirmed is shown as it is.</p>
 
-      <h2 id="export">export と download<a class="anchor" href="#export" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="export">export and download<a class="anchor" href="#export" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini export --job-id JOB_ID --out ./generated</code></pre>
-      <p><code>export</code> は、<code>--out</code> の directory の下に job の ID の directory を作り、job の全ての生成物と <code>job.json</code> を書き出して、書いた file の path を表示します。<code>--out</code> を省くと、今の作業 directory の下に書きます。</p>
+      <p><code>export</code> creates a directory named after the job ID under the <code>--out</code> directory, writes all of the job's artifacts and <code>job.json</code>, and prints the paths of the written files. If you omit <code>--out</code>, it writes under the current working directory.</p>
       <ul>
-        <li>出力先に同じ job の ID の directory が既にある時、<code>export</code> は何も書かずに失敗します (終了の code <code>1</code>)。<code>run</code> が書き出した job をもう一度書き出す時は、別の <code>--out</code> を選ぶか、既にある directory を移してから実行します。</li>
-        <li>書き出しの途中で失敗した時は、その実行で書いた file を消します。</li>
+        <li>If a directory with the same job ID already exists in the destination, <code>export</code> writes nothing and fails (exit code <code>1</code>). To export a job that <code>run</code> already wrote, choose another <code>--out</code>, or move the existing directory first.</li>
+        <li>If writing fails partway, it deletes the files written in that run.</li>
       </ul>
       <pre><code>gev gemini download --job-id JOB_ID --task 2 --artifact 1 --output second.jpg</code></pre>
-      <p><code>download</code> は、task の番号と task の中の順番で選んだ一つの生成物を、<code>--output</code> の新しい file に書きます。同じ名前の file が既にある時は、書かずに失敗します。</p>
+      <p><code>download</code> writes one artifact, chosen by task number and its index within the task, to a new file given by <code>--output</code>. If a file with the same name already exists, it writes nothing and fails.</p>
 
-      <h2 id="layout">出力の配置<a class="anchor" href="#layout" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="layout">Output layout<a class="anchor" href="#layout" aria-label="Link to this section">#</a></h2>
       <pre class="no-copy"><code>generated/
   1135d115b9194d82b87a845af614c5f5/
     1-1.jpg
@@ -204,45 +204,45 @@
     3-1.jpg
     job.json</code></pre>
       <ul>
-        <li>job ごとに、server が返した job の ID の directory を作ります。</li>
-        <li>生成物の file の名前は <code>&lt;task の番号&gt;-&lt;task の中の順番&gt;.&lt;拡張子&gt;</code> です。拡張子は生成物の MIME から決まり、MIME で決まらない時は provider が示した拡張子を使います。</li>
-        <li>受領の内容だけを持つ artifact (provider が外部の保存先へ出力した結果) は、file に書きません。受領の内容は <code>job.json</code> と状態の JSON に残ります。</li>
+        <li>Each job gets a directory named after the job ID that the server returned.</li>
+        <li>Artifact files are named <code>&lt;task number&gt;-&lt;index within the task&gt;.&lt;extension&gt;</code>. The extension comes from the artifact's MIME type; when the MIME type does not determine it, the extension that the provider suggested is used.</li>
+        <li>An artifact that holds only a receipt (the result of a provider writing output to external storage) is not written to a file. The receipt is kept in <code>job.json</code> and the state JSON.</li>
       </ul>
 
       <h3 id="job-json">job.json</h3>
-      <p><code>job.json</code> は、その job の生成の記録です。次の内容を持ちます。</p>
+      <p><code>job.json</code> is the generation record of the job. It holds:</p>
       <ul>
-        <li>server が確定した job の内容と、task ごとの確定した parameter と seed</li>
-        <li>task ごとの <code>reference</code> の値 (<code>request_id</code> など) と、provider が返した metadata</li>
-        <li>書き出した生成物の file の名前と、その bytes の SHA-256</li>
-        <li>入力の file の原本を表す値 (<code>digest</code>、<code>filename</code>、<code>mime_type</code>)。server の中の <code>cache_id</code> と path は書きません</li>
+        <li>The job contents as the server resolved them, and the resolved parameters and seed of each task</li>
+        <li>The <code>reference</code> value of each task (such as <code>request_id</code>) and the metadata that the provider returned</li>
+        <li>The names of the written artifact files and the SHA-256 of their bytes</li>
+        <li>Values that identify the original input files (<code>digest</code>, <code>filename</code>, <code>mime_type</code>). The server-side <code>cache_id</code> and paths are not written</li>
       </ul>
-      <p><code>client_metadata</code> は <code>job.json</code> に書きません。provider の署名付きの URL のように、model が記録に書き返さないと宣言した欄も省きます。保存した <code>job.json</code> は、<a href="recovery.html">retry</a> の入力に使えます。</p>
+      <p><code>client_metadata</code> is not written to <code>job.json</code>. Fields that the model declares should not be written back to the record, such as provider signed URLs, are also left out. You can use a saved <code>job.json</code> as input to <a href="recovery.html">retry</a>.</p>
 
-      <h2 id="expiry">生成物の URL の期限<a class="anchor" href="#expiry" aria-label="この節へのリンク">#</a></h2>
-      <p>標準 server は、生成物を server の host の disk の cache に置き、<code>/api/artifacts/...</code> の URL で渡します。</p>
+      <h2 id="expiry">Artifact URL expiry<a class="anchor" href="#expiry" aria-label="Link to this section">#</a></h2>
+      <p>The standard server stores artifacts in a disk cache on the server host and serves them at <code>/api/artifacts/...</code> URLs.</p>
       <ul>
-        <li>URL は、server が file を書き終えた時から 24 時間使えます。server を再起動しても、期限までは同じ URL で何度でも取得できます。</li>
-        <li>期限が過ぎると、server はその URL の取得を拒み、file を cache から消します。</li>
-        <li>cache の容量は、既定で 10 GiB です。容量が一杯の時、server は新しい生成物の受け取りを断り、その task を容量不足の理由で失敗にします。期限の前の file を消して空きを作ることはしません。</li>
+        <li>A URL works for 24 hours from when the server finishes writing the file. Until it expires, you can get the file from the same URL any number of times, even after the server restarts.</li>
+        <li>After the URL expires, the server refuses requests for it and deletes the file from the cache.</li>
+        <li>The cache size is 10 GiB by default. When the cache is full, the server refuses new artifacts and fails the task with a lack of space as the reason. It never deletes unexpired files to make room.</li>
       </ul>
-      <p>生成物を長く残す時は、期限の前に <code>run</code> か <code>export</code> で手元に書き出してください。cache の置き場所と容量は、<code>gevanni serve</code> の <code>--cache-dir</code> と <code>--cache-max-bytes</code> で変えられます。</p>
+      <p>To keep artifacts longer, write them to local files with <code>run</code> or <code>export</code> before they expire. You can change the cache location and size with the <code>--cache-dir</code> and <code>--cache-max-bytes</code> options of <code>gevanni serve</code>.</p>
 
-      <h2 id="delete">delete<a class="anchor" href="#delete" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="delete">delete<a class="anchor" href="#delete" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini delete --job-id JOB_ID</code></pre>
-      <p><code>delete</code> は、job の履歴を持つ接続先に、一件の job の記録の削除を頼みます。削除は生成物の原本を消しません。処理中の job の削除を接続先が断った時は、<code>cancel</code> で取り消すか、終わるのを待ってから、もう一度削除します。標準 server は履歴を持たないので、削除する記録が無いことを表示します。</p>
+      <p><code>delete</code> asks a server that keeps job history to delete the record of one job. Deleting does not remove the original artifacts. If the server refuses to delete a job in progress, cancel it with <code>cancel</code> or wait until it finishes, then delete it again. With the standard server, which keeps no history, the command reports that there is no record to delete.</p>
 
-      <nav class="pager" aria-label="前後のページ">
-        <a class="prev" href="jobs.html"><span>前のページ</span>job の書き方</a>
-        <a class="next" href="recovery.html"><span>次のページ</span>中断からの回収</a>
+      <nav class="pager" aria-label="Previous and next pages">
+        <a class="prev" href="jobs.html"><span>Previous</span>Writing jobs</a>
+        <a class="next" href="recovery.html"><span>Next</span>Recovery</a>
       </nav>
     </main>
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.64.1 の挙動を説明しています。</p>
-    <nav aria-label="関連する場所">
-      <a href="../index.html">紹介ページ</a>
+    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+    <nav aria-label="Related links">
+      <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
       <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
       <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>

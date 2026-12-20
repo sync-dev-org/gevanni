@@ -3,7 +3,7 @@
 The `gev` command and a Python client library for the gevanni REST API. The only
 runtime dependency is an HTTP client.
 
-- Documentation (in Japanese): https://sync-dev-org.github.io/gevanni/guide/
+- Documentation: https://sync-dev-org.github.io/gevanni/guide/
 - Repository: https://github.com/sync-dev-org/gevanni
 
 ## Run gev

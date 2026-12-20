@@ -1,47 +1,47 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Claude Code の Skill | gevanni ドキュメント</title>
-  <meta name="description" content="gevanni-cli に同梱の Claude Code の Skill を gev skill install で入れ、更新し、外す方法。">
+  <title>Claude Code skill | gevanni guide</title>
+  <meta name="description" content="How to install, update, and remove the Claude Code skill bundled with gevanni-cli, using gev skill install.">
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
-  <a class="skip" href="#main">本文へ移動</a>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni の紹介ページ">
+    <a class="brand" href="../index.html" aria-label="gevanni introduction">
       <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
       gevanni
     </a>
-    <nav aria-label="サイトの案内">
-      <a href="index.html">ドキュメント</a>
-      <a href="../index.html">紹介ページ</a>
+    <nav aria-label="Site">
+      <a href="index.html">Guide</a>
+      <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
     </nav>
   </header>
 
   <div class="guide-layout">
-    <aside class="toc" aria-label="ドキュメントの目次">
+    <aside class="toc" aria-label="Guide contents">
       <details open>
-        <summary>目次</summary>
-        <p class="toc-group">はじめに</p>
+        <summary>Contents</summary>
+        <p class="toc-group">Getting started</p>
         <ul>
-          <li><a href="index.html">gevanni とは</a></li>
-          <li><a href="install.html">インストール</a></li>
-          <li><a href="first-generation.html">最初の生成</a></li>
+          <li><a href="index.html">What is gevanni</a></li>
+          <li><a href="install.html">Installation</a></li>
+          <li><a href="first-generation.html">First generation</a></li>
         </ul>
-        <p class="toc-group">job と結果</p>
+        <p class="toc-group">Jobs and results</p>
         <ul>
-          <li><a href="jobs.html">job の書き方</a></li>
-          <li><a href="results.html">結果の受け取り</a></li>
-          <li><a href="recovery.html">中断からの回収</a></li>
+          <li><a href="jobs.html">Writing jobs</a></li>
+          <li><a href="results.html">Getting results</a></li>
+          <li><a href="recovery.html">Recovery</a></li>
         </ul>
-        <p class="toc-group">provider</p>
+        <p class="toc-group">Providers</p>
         <ul>
-          <li><a href="providers.html">provider の選び方</a></li>
+          <li><a href="providers.html">Choosing a provider</a></li>
           <li><a href="gemini.html">Gemini API</a></li>
           <li><a href="vertex-ai.html">Agent Platform</a></li>
           <li><a href="openai.html">OpenAI</a></li>
@@ -51,69 +51,69 @@
           <li><a href="runway.html">Runway</a></li>
           <li><a href="litellm.html">LiteLLM</a></li>
         </ul>
-        <p class="toc-group">組み込みと運用</p>
+        <p class="toc-group">Integration and operations</p>
         <ul>
-          <li><a href="python.html">Python から使う</a></li>
-          <li><a href="rest-api.html">REST の API と SSE</a></li>
-          <li><a href="remote.html">別の machine から使う</a></li>
-          <li><a href="claude-code.html" aria-current="page">Claude Code の Skill</a></li>
+          <li><a href="python.html">Use from Python</a></li>
+          <li><a href="rest-api.html">REST API and SSE</a></li>
+          <li><a href="remote.html">Use from another machine</a></li>
+          <li><a href="claude-code.html" aria-current="page">Claude Code skill</a></li>
         </ul>
-        <p class="toc-group">参照</p>
+        <p class="toc-group">Reference</p>
         <ul>
-          <li><a href="reference.html">command と環境変数</a></li>
+          <li><a href="reference.html">Commands and environment variables</a></li>
         </ul>
       </details>
     </aside>
 
     <main id="main" class="doc">
-      <h1>Claude Code の Skill</h1>
-      <p class="lede"><code>gevanni-cli</code> には、Claude Code の Skill <code>gevanni</code> が入っています。Skill は、接続先の設定、model の選び方、job の JSON の書き方、送信と結果の受け取り、失敗の時の手当てを、同じ package の <code>gev</code> の command と option に合わせて Claude Code に教えます。</p>
+      <h1>Claude Code skill</h1>
+      <p class="lede"><code>gevanni-cli</code> includes the Claude Code skill <code>gevanni</code>. The skill teaches Claude Code how to set the server URL, choose a model, write a job JSON, submit jobs and get results, and handle failures, using the commands and options of <code>gev</code> from the same package.</p>
 
-      <h2 id="install">入れる<a class="anchor" href="#install" aria-label="この節へのリンク">#</a></h2>
-      <p>macOS と Linux では、<code>gevanni-cli</code> を入れた後に一度、次を実行します。</p>
+      <h2 id="install">Install<a class="anchor" href="#install" aria-label="Link to this section">#</a></h2>
+      <p>On macOS and Linux, run this command once after you install <code>gevanni-cli</code>:</p>
       <pre><code>gev skill install</code></pre>
       <ul>
-        <li>Skill は <code>~/.claude/skills/gevanni/</code> に入ります。環境変数 <code>CLAUDE_CONFIG_DIR</code> がある時は、<code>&lt;CLAUDE_CONFIG_DIR&gt;/skills/gevanni/</code> に入ります。</li>
-        <li><code>gev</code> は、書き込んだ directory に、gevanni が書いたことを示す marker の file <code>.gevanni-skill</code> を置き、書いた path を表示します。</li>
-        <li>marker を持つ前の Skill は、同梱の Skill で置き換えます。</li>
-        <li>marker を持たない <code>gevanni</code> の directory が既にある時は、書き込まずに、理由と回避の方法を示して失敗します。その directory を退避して移すか、別の <code>CLAUDE_CONFIG_DIR</code> を選んでください。</li>
-        <li>入れる時に、server と provider の認証情報は要りません。network にも繋ぎません。</li>
+        <li>The skill goes into <code>~/.claude/skills/gevanni/</code>. If the environment variable <code>CLAUDE_CONFIG_DIR</code> is set, it goes into <code>&lt;CLAUDE_CONFIG_DIR&gt;/skills/gevanni/</code>.</li>
+        <li><code>gev</code> puts a marker file, <code>.gevanni-skill</code>, in the directory it writes to show that gevanni wrote it, and prints the path it wrote.</li>
+        <li>If an earlier skill with the marker is already there, the bundled skill replaces it.</li>
+        <li>If a <code>gevanni</code> directory without the marker already exists, the command writes nothing and fails with the reason and a way around it. Move that directory out of the way, or choose another <code>CLAUDE_CONFIG_DIR</code>.</li>
+        <li>Installing needs no server or provider credentials, and it does not connect to the network.</li>
       </ul>
 
-      <h2 id="update">gevanni-cli を更新した後<a class="anchor" href="#update" aria-label="この節へのリンク">#</a></h2>
-      <p>Skill は <code>gev</code> の command を教えるので、入っている <code>gev</code> と同じ version の Skill を使います。<code>gevanni-cli</code> を更新した後にも、<code>gev skill install</code> をもう一度実行してください。</p>
+      <h2 id="update">After you upgrade gevanni-cli<a class="anchor" href="#update" aria-label="Link to this section">#</a></h2>
+      <p>The skill teaches the commands of <code>gev</code>, so use the skill from the same version as the installed <code>gev</code>. Run <code>gev skill install</code> again after each upgrade of <code>gevanni-cli</code>.</p>
       <pre><code>python -m pip install --upgrade gevanni-cli
 gev skill install</code></pre>
 
-      <h2 id="use">使う<a class="anchor" href="#use" aria-label="この節へのリンク">#</a></h2>
-      <p>Claude Code に、gevanni で生成するように頼みます。<code>/gevanni</code> で Skill を直接呼ぶこともできます。</p>
+      <h2 id="use">Use<a class="anchor" href="#use" aria-label="Link to this section">#</a></h2>
+      <p>Ask Claude Code to generate with gevanni. You can also call the skill directly with <code>/gevanni</code>.</p>
       <ul>
-        <li>Claude Code は、Skill に従って <code>gev PROVIDER models</code> と <code>schema</code> で model と欄を確かめ、job の JSON を書き、<code>validate</code> の後に <code>run</code> で送ります。</li>
-        <li>Claude Code が <code>gev</code> を呼べるように、Claude Code が動く環境に <code>gevanni-cli</code> を入れ、<code>GEVANNI_SERVER_URL</code> で接続先を設定しておきます。provider の API キーは、これまでどおり server の process に置きます。</li>
-        <li>Skill は、秘密値を job の file、command の引数、報告に書かないように Claude Code に教えます。</li>
-        <li>待機が途切れた時、Claude Code は job の ID と <code>reference</code> の値を使い、<code>fetch</code> と <code>retry</code> で結果を受け取ります。</li>
+        <li>Following the skill, Claude Code checks models and fields with <code>gev PROVIDER models</code> and <code>schema</code>, writes a job JSON, and submits it with <code>run</code> after <code>validate</code>.</li>
+        <li>So that Claude Code can call <code>gev</code>, install <code>gevanni-cli</code> in the environment where Claude Code runs, and set the server URL with <code>GEVANNI_SERVER_URL</code>. Keep provider API keys in the server process, as before.</li>
+        <li>The skill tells Claude Code to keep secrets out of job files, command arguments, and reports.</li>
+        <li>If waiting is interrupted, Claude Code uses the job ID and the <code>reference</code> values to get the results with <code>fetch</code> and <code>retry</code>.</li>
       </ul>
 
-      <h2 id="uninstall">外す<a class="anchor" href="#uninstall" aria-label="この節へのリンク">#</a></h2>
+      <h2 id="uninstall">Uninstall<a class="anchor" href="#uninstall" aria-label="Link to this section">#</a></h2>
       <pre><code>gev skill uninstall</code></pre>
       <ul>
-        <li><code>gev skill uninstall</code> は、marker の file <code>.gevanni-skill</code> を持つ <code>gevanni</code> の directory だけを消し、消した path を表示します。</li>
-        <li>marker を持たない directory は消さずに、理由を示します。</li>
-        <li>Skill が入っていない時は、入っていないことを示して成功します。</li>
+        <li><code>gev skill uninstall</code> removes only a <code>gevanni</code> directory that has the marker file <code>.gevanni-skill</code>, and prints the path it removed.</li>
+        <li>It leaves a directory without the marker in place and shows the reason.</li>
+        <li>If the skill is not installed, it says so and succeeds.</li>
       </ul>
-      <p>二つの command の例とエラーの回避は、<code>gev skill --help</code>、<code>gev skill install --help</code>、<code>gev skill uninstall --help</code> で確かめられます。</p>
+      <p>For examples of the two commands and ways around their errors, see <code>gev skill --help</code>, <code>gev skill install --help</code>, and <code>gev skill uninstall --help</code>.</p>
 
-      <nav class="pager" aria-label="前後のページ">
-        <a class="prev" href="remote.html"><span>前のページ</span>別の machine から使う</a>
-        <a class="next" href="reference.html"><span>次のページ</span>command と環境変数</a>
+      <nav class="pager" aria-label="Previous and next pages">
+        <a class="prev" href="remote.html"><span>Previous</span>Use from another machine</a>
+        <a class="next" href="reference.html"><span>Next</span>Commands and environment variables</a>
       </nav>
     </main>
   </div>
 
   <footer class="site-footer">
-    <p>このドキュメントは、gevanni と gevanni-cli の v0.64.1 の挙動を説明しています。</p>
-    <nav aria-label="関連する場所">
-      <a href="../index.html">紹介ページ</a>
+    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+    <nav aria-label="Related links">
+      <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
       <a href="https://pypi.org/project/gevanni/">PyPI: gevanni</a>
       <a href="https://pypi.org/project/gevanni-cli/">PyPI: gevanni-cli</a>

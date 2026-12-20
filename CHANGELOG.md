@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.64.2
+
+### Documentation
+
+- The landing page and the guide are in English. Package behavior does not
+  change.
+
 ## 0.64.1
 
 ### Documentation

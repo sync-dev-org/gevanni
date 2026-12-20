@@ -34,19 +34,19 @@
     var button = document.createElement("button");
     button.type = "button";
     button.className = "copy-button";
-    button.textContent = "コピー";
-    button.setAttribute("aria-label", "このコードをコピー");
+    button.textContent = "Copy";
+    button.setAttribute("aria-label", "Copy this code");
     button.addEventListener("click", function () {
       var text = code.innerText;
       navigator.clipboard.writeText(text).then(function () {
-        button.textContent = "コピーしました";
+        button.textContent = "Copied";
         button.dataset.state = "done";
         window.setTimeout(function () {
-          button.textContent = "コピー";
+          button.textContent = "Copy";
           delete button.dataset.state;
         }, 1600);
       }, function () {
-        button.textContent = "コピーできません";
+        button.textContent = "Copy failed";
       });
     });
     code.parentElement.appendChild(button);
