@@ -1,6 +1,6 @@
 """Build provider operations and their display values in one validation pass."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from hashlib import file_digest
 from pathlib import Path
@@ -147,21 +147,30 @@ def public_job(job: WholeJob, inputs: _InputPaths, model: type[Model]) -> dict:
     return written
 
 
+def _draw_seeds(choices: range, count: int) -> Iterator[int]:
+    while count:
+        batch = min(count, len(choices))
+        yield from sample(choices, batch)
+        count -= batch
+
+
 def expand(
     provider: type[Provider],
     job: WholeJob,
     input_resolver: InputResolver | None,
 ) -> tuple[GenerationUnit, ...]:
     try:
-        seed_field = provider.model_for(job.app_id).seed_field
+        job_model = provider.model_for(job.app_id)
     except ValueError as error:
         raise validation_error(error) from None
 
     candidates = tuple(cells(job))
+    seed_field = job_model.seed_field
     seed_count = sum(
         seed_field is not None and values.get(seed_field) is None for values, _ in candidates
     )
-    seeds = iter(sample(range(2**31), seed_count))
+    choices = job_model.automatic_seed_range() if seed_count else range(0)
+    seeds = _draw_seeds(choices, seed_count)
     issues = []
     units = []
     destinations = set()
@@ -181,7 +190,12 @@ def expand(
             )
             continue
 
-        if seed_field is not None and values.get(seed_field) is None:
+        if (
+            seed_field is not None
+            and choices
+            and values.get(seed_field) is None
+            and parameters.accepts_automatic_seed()
+        ):
             seed = {seed_field: next(seeds)}
             parameters = parameters.model_copy(update=seed)
             child = child.model_copy(update={"parameters": {**child.parameters, **seed}})

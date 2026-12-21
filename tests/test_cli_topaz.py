@@ -55,6 +55,7 @@ def test_registration_adds_estimate_and_credits_commands_with_the_shared_transpo
 
 @pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-23")
+@pytest.mark.req("SP-GEVANNI-61")
 def test_image_estimate_reads_uploaded_dimensions_and_sends_form_fields(
     tmp_path, monkeypatch, create_cli
 ):
@@ -71,7 +72,7 @@ def test_image_estimate_reads_uploaded_dimensions_and_sends_form_fields(
         assert request.url.path == "/image/v1/estimate-gen"
         form = parse_qs(request.content.decode())
         assert (form["input_width"], form["input_height"]) == (["3"], ["2"])
-        assert form["seed"] == ["2"]
+        assert "seed" not in form
         return httpx.Response(200, json={"credits": 2, "duration": 3})
 
     app = create_cli(transport=httpx.MockTransport(respond))

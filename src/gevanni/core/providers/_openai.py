@@ -144,6 +144,14 @@ class GPTImageEditModel(GPTImageModel):
         }
 
 
+class GPTImage26Sunburst(GPTImageModel):
+    app_id = "gpt-image-2.6-sunburst"
+
+
+class GPTImage26Flare(GPTImageModel):
+    app_id = "gpt-image-2.6-flare"
+
+
 class GPTImage25Sunburst(GPTImageModel):
     app_id = "gpt-image-2.5-sunburst"
 
@@ -154,6 +162,14 @@ class GPTImage25Flare(GPTImageModel):
 
 class GPTImage2(GPTImageModel):
     app_id = "gpt-image-2"
+
+
+class GPTImage26SunburstEdit(GPTImageEditModel):
+    app_id = GPTImage26Sunburst.app_id + "/edit"
+
+
+class GPTImage26FlareEdit(GPTImageEditModel):
+    app_id = GPTImage26Flare.app_id + "/edit"
 
 
 class GPTImage25SunburstEdit(GPTImageEditModel):

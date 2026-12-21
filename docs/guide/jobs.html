@@ -112,7 +112,7 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
           <tbody>
             <tr><th scope="row"><code>"ui": {"important": true}</code></th><td data-label="Meaning">A main field to adjust first when you refine a job for that model.</td></tr>
             <tr><th scope="row"><code>"ui": {"field": "textarea"}</code></th><td data-label="Meaning">A string field written over several lines, such as a prompt or lyrics.</td></tr>
-            <tr><th scope="row"><code>"ui": {"seed": true}</code></th><td data-label="Meaning">A field that the model declares as its seed field. It gets an <a href="#seed">automatic seed</a>.</td></tr>
+            <tr><th scope="row"><code>"ui": {"seed": true}</code></th><td data-label="Meaning">A field eligible for an <a href="#seed">automatic seed</a>.</td></tr>
           </tbody>
         </table>
       </div>
@@ -141,7 +141,8 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
       <p><code>iterations</code> is not the same as the fields for how many artifacts one request returns (<code>num_images</code>, <code>n</code>, <code>sample_count</code>, and so on). Those fields go to the provider as model fields, and one task returns several artifacts.</p>
 
       <h3 id="seed">Automatic seeds</h3>
-      <p>For a model whose JSON Schema has a field with <code>"ui": {"seed": true}</code>, if the job doesn't set a value in the seed field, the server picks a different seed for each task, once, and assigns it. If the job sets a seed value, every task uses that value. The chosen seeds are kept in the task records and in <code>job.json</code>. The server doesn't add a seed to models that declare no seed field.</p>
+      <p>Models that support automatic seeds mark their seed field with <code>"ui": {"seed": true}</code> in the JSON Schema. When a task omits that field, the server chooses a seed once as it expands the job. A seed you write is used as supplied. The server keeps resolved seeds in the task records and in <code>job.json</code>.</p>
+      <p>The server draws automatic seeds from the field's accepted range, between 0 and 2,147,483,647. Within a job it uses every available value once before repeating any. The server adds no seed when the task uses settings that prevent a seed, such as <code>sample_count</code> on Lyria 2 or <code>prompt</code> on ElevenLabs Music v2.5. For a matrix job it checks each cell separately.</p>
 
       <h2 id="matrix"><span class="no">05</span>Combine values<a class="anchor" href="#matrix" aria-label="Link to this section">#</a></h2>
       <p><code>matrix_axes</code> lists values of <code>parameters</code> fields axis by axis and turns every combination (the Cartesian product) into a task. <code>mode</code> accepts only <code>"cartesian"</code>. The following job has 2 prompt values and 3 aspect ratio values, so it has 6 tasks.</p>
@@ -256,7 +257,7 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.0.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

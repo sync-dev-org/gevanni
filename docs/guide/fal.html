@@ -82,6 +82,15 @@ gevanni serve</code></pre>
       <pre><code>gev fal models
 gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
       <p>A model ID is the same as the fal.ai endpoint ID (<code>alibaba/qwen-image-3/edit</code>, <code>kling/v4/flash/reference-to-video</code>, and so on). Field names, defaults, and value ranges differ by model, so check them with <code>schema</code> before you write a job. Models for endpoints that fal.ai has retired are not registered, and validation before submission rejects a job with such an ID as an unknown model.</p>
+      <dl>
+        <dt>FLUX 3.1</dt><dd>Use <code>blackforestlabs/flux-3.1/text-to-image</code> or <code>blackforestlabs/flux-3.1/edit-image</code> for still images. For video, use <code>blackforestlabs/flux-3.1/text-to-video</code>, <code>blackforestlabs/flux-3.1/image-to-video</code>, or <code>blackforestlabs/flux-3.1/reference-to-video</code>. Reference-to-video accepts one to eight references across <code>image_urls</code>, <code>video_urls</code>, and <code>audio_urls</code>.</dd>
+        <dt>Muse Image 2</dt><dd>Use <code>meta/muse-image-2</code> for generation and <code>meta/muse-image-2/edit</code> to edit up to ten reference images. Set <code>image_size</code> for exact dimensions or a preset.</dd>
+        <dt>Meshy 7.5</dt><dd>Use <code>meshy/v7.5/text-to-3d</code>, <code>meshy/v7.5/image-to-3d</code>, or <code>meshy/v7.5/multi-image-to-3d</code>. Set <code>mode</code> to <code>preview</code> in text-to-3D to generate geometry without textures. Meshy V7 retexturing remains available as <code>meshy/v7/retexture</code>.</dd>
+        <dt>ElevenLabs</dt><dd>Use <code>elevenlabs/tts/eleven-v4</code> or <code>elevenlabs/tts/eleven-v4-turbo</code> for speech. Use <code>elevenlabs/music/v2.5</code> to generate music from a prompt or a composition plan.</dd>
+      </dl>
+      <p>Seedance 2.6 (<code>bytedance/seedance-2.6/</code>), HappyWan (<code>alibaba/happy-wan/</code>), Muse Video 2 (<code>meta/muse-video-2/</code>), and PixVerse V7 (<code>pixverse/v7/</code>) each have <code>text-to-video</code>, <code>image-to-video</code>, and <code>reference-to-video</code> models. HappyWan also has <code>edit-video</code> and <code>extend-video</code>. For example, run <code>gev fal schema pixverse/v7/reference-to-video</code> to see how to supply named image, video, and audio references.</p>
+      <p>On <code>topaz/upscale/video/generative</code>, set <code>model</code> to <code>Starlight 2.7</code> or <code>Starlight Fast 3</code>. The default is <code>Starlight Precise 2.6</code>. Use <code>sharpness</code> with Starlight 2.7, or <code>softness</code> with Starlight Precise 2.6. To use <code>ten_bit_output</code>, leave <code>H264_output</code> false.</p>
+      <p>On <code>topaz/sdr-to-hdr/video</code>, set <code>model</code> to <code>Hyperion 3 HDR</code> to use the new converter. The default is <code>Hyperion 2.5</code>.</p>
 
       <h2 id="image"><span class="no">03</span>Image example<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="fal">{
@@ -93,7 +102,7 @@ gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
 }</code></pre>
       <ul>
         <li>A field that sets how many artifacts one request returns, such as <code>num_images</code>, goes to fal.ai as a model field, and one task returns several artifacts. It is separate from <code>iterations</code>.</li>
-        <li>For a model that declares a seed field (a model with <code>"ui": {"seed": true}</code> on a field in its JSON Schema), when the job does not set a seed, the server gives each task a different seed. See <a href="jobs.html#seed">Automatic seeds</a> for details.</li>
+        <li>When a model marks a field with <code>"ui": {"seed": true}</code> and the job omits it, the server assigns an <a href="jobs.html#seed">automatic seed</a> where the model accepts one. ElevenLabs Music v2.5 allows a seed with <code>composition_plan</code>.</li>
       </ul>
 
       <h2 id="inputs"><span class="no">04</span>Input images and video<a class="anchor" href="#inputs" aria-label="Link to this section">#</a></h2>
@@ -176,7 +185,7 @@ gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.0.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

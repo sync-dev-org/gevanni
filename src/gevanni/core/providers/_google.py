@@ -47,28 +47,33 @@ class GeminiImage(ImageParameters, GeminiModel):
 
 class NanoBanana(GeminiImage):
     app_id = "gemini-nano-banana-2.1"
+    seed_field = "seed"
 
     images: GeminiReferenceImages = Field(default_factory=list)
 
 
 class NanoBanana3(NanoBanana3Parameters, GeminiImage):
     app_id = "gemini-nano-banana-3"
+    seed_field = "seed"
 
     images: GeminiReferenceImages = Field(default_factory=list)
 
 
 class ProImage(ProImageParameters, GeminiImage):
     app_id = "gemini-3-pro-image"
+    seed_field = "seed"
 
     images: GeminiReferenceImages = Field(default_factory=list)
 
 
 class FlashLiteImage(FlashLiteImageParameters, GeminiImage):
     app_id = "gemini-3.1-flash-lite-image"
+    seed_field = "seed"
 
 
 class OmniFlash(GeminiModel):
     app_id = "gemini-omni-1.2-flash"
+    seed_field = "seed"
     output_type = "video"
     background: ClassVar[bool] = True
 

@@ -68,9 +68,40 @@ APP_IDS = [
     "alibaba/wan-3.0/text-to-video",
 ]
 
+IMAGE_URL = "https://input.test/start.png"
+VIDEO_URL = "https://input.test/source.mp4"
+V1_PARAMETERS = {
+    "alibaba/happy-wan/edit-video": {"video_url": VIDEO_URL},
+    "alibaba/happy-wan/extend-video": {"video_url": VIDEO_URL},
+    "alibaba/happy-wan/image-to-video": {"start_image_url": IMAGE_URL},
+    "alibaba/happy-wan/reference-to-video": {"reference_image_urls": [IMAGE_URL]},
+    "alibaba/happy-wan/text-to-video": {},
+    "bytedance/seedance-2.6/image-to-video": {"image_url": IMAGE_URL},
+    "bytedance/seedance-2.6/reference-to-video": {"image_urls": [IMAGE_URL]},
+    "bytedance/seedance-2.6/text-to-video": {},
+    "meta/muse-video-2/image-to-video": {"image_url": IMAGE_URL},
+    "meta/muse-video-2/reference-to-video": {"reference_image_urls": [IMAGE_URL]},
+    "meta/muse-video-2/text-to-video": {},
+    "pixverse/v7/image-to-video": {"image_url": IMAGE_URL},
+    "pixverse/v7/reference-to-video": {"image_references": [{"image_url": IMAGE_URL}]},
+    "pixverse/v7/text-to-video": {},
+}
+V1_SEEDED_MODELS = {
+    "bytedance/seedance-2.6/reference-to-video",
+    "pixverse/v7/image-to-video",
+    "pixverse/v7/reference-to-video",
+    "pixverse/v7/text-to-video",
+}
+REGISTERED_CASES = [
+    *(pytest.param(app_id, marks=pytest.mark.req("SP-GEVANNI-59")) for app_id in APP_IDS),
+    *(pytest.param(app_id, marks=pytest.mark.req("SP-GEVANNI-222")) for app_id in V1_PARAMETERS),
+]
+
 
 def parameters_for(app_id):
     parameters = {"prompt": "A quiet ocean"}
+    if app_id in V1_PARAMETERS:
+        return parameters | V1_PARAMETERS[app_id]
     if app_id.startswith("lightricks/"):
         parameters = {"video_url": "https://input.test/source.mp4"}
         if app_id.endswith("upscale"):
@@ -138,8 +169,7 @@ def parameters_for(app_id):
     return parameters
 
 
-@pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize("app_id", APP_IDS)
+@pytest.mark.parametrize("app_id", REGISTERED_CASES)
 def test_video_model_schemas_and_validation_without_credentials(app_id, monkeypatch):
     """Video models omit app_id from their schemas and reject unknown options without a key."""
     monkeypatch.delenv("FAL_KEY", raising=False)
@@ -153,11 +183,10 @@ def test_video_model_schemas_and_validation_without_credentials(app_id, monkeypa
     assert "app_id" not in schema["properties"]
 
 
-@pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.req("SP-GEVANNI-43")
 @pytest.mark.req("SP-GEVANNI-45")
 @pytest.mark.req("SP-GEVANNI-51")
-@pytest.mark.parametrize("app_id", APP_IDS)
+@pytest.mark.parametrize("app_id", REGISTERED_CASES)
 def test_video_families_send_parameters_to_the_selected_endpoint_and_save_each_take(
     tmp_path, app_id
 ):
@@ -168,7 +197,8 @@ def test_video_families_send_parameters_to_the_selected_endpoint_and_save_each_t
     if is_image:
         parameters["num_images"] = 2
     if (
-        app_id.startswith("lightricks/")
+        (app_id in V1_PARAMETERS and app_id not in V1_SEEDED_MODELS)
+        or app_id.startswith("lightricks/")
         or app_id.startswith("luma/")
         or app_id.endswith("3d-to-video")
         or is_image

@@ -8,7 +8,7 @@ from pydantic import ConfigDict, Field, model_validator
 
 from gevanni.core.errors import FieldRuleError, reject_repeats
 from gevanni.core.inputs import FileURLFields
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import FalModel, Omittable, limit_total
 
 Flux3Resolution = Literal["720p", "1080p", "1440p", "2160p"]
 
@@ -22,7 +22,7 @@ Flux3FlexibleDuration = Literal["auto", 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 1
 Flux3FixedDuration = Literal[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
 
 
-class Flux3BaseConfig(FalModel):
+class _FluxVideoConfig(FalModel):
     seed_field: ClassVar[str | None] = None
 
     prompt: str = Field(
@@ -47,10 +47,14 @@ class Flux3BaseConfig(FalModel):
             "0 is the strictest and 4 is the most permissive."
         ),
     )
+
+
+class Flux3BaseConfig(_FluxVideoConfig):
     generate_audio: bool = Field(
         default=True,
         description="Whether to generate audio for the video.",
     )
+
     aspect_ratio: Flux3AspectRatio = Field(
         default="auto",
         description="Aspect ratio of the generated video. `auto` lets the model choose.",
@@ -891,4 +895,65 @@ class Flux3EditImageConfig(Flux3ImageBaseConfig):
     @model_validator(mode="after")
     def validate_layout_sources(self) -> Self:
         validate_source_image_indexes(self)
+        return self
+
+
+Flux31ImageResolution = Literal["1k", "2k", "4k"]
+Flux31VideoAspectRatio = Literal["auto", "21:9", "2:1", "16:9", "4:3", "1:1", "3:4", "9:16", "9:21"]
+
+
+class Flux31TextToImageConfig(Flux3TextToImageConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3.1/text-to-image"
+    resolution: Flux31ImageResolution = Field(default="1k", description="Output resolution tier.")
+
+
+class Flux31EditImageConfig(Flux3EditImageConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3.1/edit-image"
+    resolution: Flux31ImageResolution = Field(default="1k", description="Output resolution tier.")
+
+
+class Flux31TextToVideoConfig(_FluxVideoConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3.1/text-to-video"
+    aspect_ratio: Flux31VideoAspectRatio = Field(
+        default="auto", description="Aspect ratio. Auto chooses based on the prompt and inputs."
+    )
+    duration: Flux3FlexibleDuration = Field(
+        default="auto",
+        description="Duration in whole seconds from 5 to 20, or auto to let the model pick.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+
+
+class Flux31ImageToVideoConfig(Flux31TextToVideoConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3.1/image-to-video"
+    image_url: str = Field(
+        description="URL or data URI of the opening frame.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+
+
+class Flux31ReferenceToVideoConfig(Flux31TextToVideoConfig):
+    app_id: ClassVar[str] = "blackforestlabs/flux-3.1/reference-to-video"
+    image_urls: Omittable[list[str]] = Field(
+        max_length=8,
+        description="Reference images, named image 1, image 2, and so on in the prompt.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    video_urls: Omittable[list[str]] = Field(
+        max_length=8,
+        description="Reference clips for editing or motion, named video 1, video 2, and so on.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    audio_urls: Omittable[list[str]] = Field(
+        max_length=8,
+        description="Reference audio clips, named audio 1, audio 2, and so on.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+
+    @model_validator(mode="after")
+    def validate_reference_count(self) -> Self:
+        sources = ("image_urls", "video_urls", "audio_urls")
+        if not (self.image_urls or self.video_urls or self.audio_urls):
+            raise FieldRuleError.one_of(*sources)
+        limit_total(self, 8, *sources, unit="references")
         return self

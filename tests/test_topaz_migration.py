@@ -3,8 +3,9 @@
 import asyncio
 import copy
 import json
+from email.parser import BytesParser
+from email.policy import default
 from pathlib import Path
-from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -86,7 +87,7 @@ def test_session_validates_migrated_models_offline(app_id, monkeypatch, migratio
 def test_migrated_model_schema_preserves_settings_and_endpoint_source_requirements(
     app_id, migration_job
 ):
-    """Topazx settings remain; regular video requires a local or stored source."""
+    """Regular video requires a local or stored source, and Bloom has no default seed."""
     contract = MODELS[app_id]
     common = REFERENCE["common"][contract["family"]]
     schema = TopazProvider.model_for(app_id).model_json_schema()
@@ -104,6 +105,10 @@ def test_migrated_model_schema_preserves_settings_and_endpoint_source_requiremen
         expected["source_path"]["anyOf"] = [path_options[0], STORED_INPUT_SCHEMA, *path_options[1:]]
     parameters = parameters_for(app_id)
     model = TopazProvider.validate(migration_job(app_id, parameters))
+    if app_id.startswith("topaz/bloom-"):
+        expected["seed"].pop("default")
+        assert "default" not in schema["properties"]["seed"]
+        assert model.seed is None
     for name, field in expected.items():
         if "default" in field and name not in parameters:
             assert getattr(model, name) == field["default"], name
@@ -128,14 +133,17 @@ def test_migrated_model_schema_preserves_settings_and_endpoint_source_requiremen
 @pytest.mark.req("SP-GEVANNI-61")
 @pytest.mark.parametrize("app_id,case", CASES)
 def test_migrated_model_preserves_default_and_configured_api_requests(app_id, case, migration_job):
-    """The original model codes, optional fields and output settings reach the same API payload."""
+    """The migrated API payload preserves configured fields and omits an unwritten Bloom seed."""
     model = TopazProvider.validate(migration_job(app_id, case["parameters"]))
     payload = (
         model.to_form_fields()
         if MODELS[app_id]["family"] == "image"
         else model.to_create_request_payload()
     )
-    assert payload == case["payload"]
+    expected = dict(case["payload"])
+    if app_id.startswith("topaz/bloom-") and "seed" not in case["parameters"]:
+        expected.pop("seed")
+    assert payload == expected
 
 
 @pytest.mark.req("SP-GEVANNI-61")
@@ -278,9 +286,17 @@ def test_new_models_send_original_payloads_through_the_shared_transport(app_id):
             posts.append(request)
             if image:
                 assert request.url.path == "/image/v1/enhance-gen/async"
-                assert parse_qs(request.content.decode(), keep_blank_values=True) == {
-                    key: [value] for key, value in case["payload"].items()
-                }
+                form = BytesParser(policy=default).parsebytes(
+                    f"Content-Type: {request.headers['content-type']}\r\n\r\n".encode()
+                    + request.content
+                )
+                assert form.get_content_type() == "multipart/form-data"
+                assert {
+                    part.get_param("name", header="content-disposition"): part.get_payload(
+                        decode=True
+                    )
+                    for part in form.iter_parts()
+                } == {key: value.encode() for key, value in case["payload"].items()}
                 return httpx.Response(200, json={"process_id": "image"})
             assert request.url.path == "/video/express"
             payload = json.loads(request.content)

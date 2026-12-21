@@ -7,7 +7,8 @@ from typing import ClassVar, Literal, Self
 from pydantic import Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.inputs import FileURLFields
+from gevanni.core.providers._fal_models import FalModel, FalParameterFields, Omittable
 
 
 class PixverseV6BaseConfig(FalModel):
@@ -167,3 +168,110 @@ class PixverseV6TransitionConfig(PixverseV6MaxBaseConfig):
         default="16:9",
         description="The aspect ratio of the generated video",
     )
+
+
+PixverseV7AspectRatio = Literal["16:9", "4:3", "3:2", "21:9", "1:1", "9:16", "3:4", "2:3"]
+
+
+class PixverseV7BaseConfig(FalModel):
+    seed_field = "seed"
+
+    prompt: str = Field(
+        max_length=20_000,
+        description="Text describing the video to generate.",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )
+    resolution: Literal["480p", "720p", "1080p", "2k"] = Field(
+        default="720p", description="Output video resolution."
+    )
+    duration: int = Field(default=5, ge=3, le=60, description="Video duration in seconds.")
+    seed: int | None = Field(
+        default_factory=lambda: None, description="Random seed for generation."
+    )
+    generate_audio_switch: bool = Field(
+        default=False,
+        description="Generate audio for this video.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    enable_safety_checker: bool = Field(
+        default=True, description="Enable fal's content moderation."
+    )
+
+
+class PixverseV7TextToVideoConfig(PixverseV7BaseConfig):
+    app_id: ClassVar[str] = "pixverse/v7/text-to-video"
+    aspect_ratio: PixverseV7AspectRatio = Field(default="16:9", description="Output aspect ratio.")
+
+
+class PixverseV7ImageToVideoConfig(PixverseV7BaseConfig):
+    app_id: ClassVar[str] = "pixverse/v7/image-to-video"
+    image_url: str = Field(description="Image to animate. It sets the output aspect ratio.")
+    prompt: str | None = Field(
+        default_factory=lambda: None,
+        max_length=20_000,
+        description="Text describing the motion.",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )
+
+
+class PixverseV7NamedReference(FalParameterFields, FileURLFields):
+    ref_name: str | None = Field(
+        default_factory=lambda: None, description="Unique name to use as @ref_name in the prompt."
+    )
+
+
+class PixverseV7ImageReference(PixverseV7NamedReference):
+    image_url: str = Field(description="URL of the reference image.")
+
+
+class PixverseV7VideoReference(PixverseV7NamedReference):
+    video_url: str = Field(description="URL of the reference video.")
+
+
+class PixverseV7AudioReference(PixverseV7NamedReference):
+    audio_url: str = Field(description="URL of the reference audio.")
+
+
+class PixverseV7ReferenceToVideoConfig(PixverseV7BaseConfig):
+    app_id: ClassVar[str] = "pixverse/v7/reference-to-video"
+    prompt: str = Field(
+        max_length=20_000,
+        description="Text describing the video and the role of each @ref_name.",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )
+    aspect_ratio: Literal["auto", PixverseV7AspectRatio] = Field(
+        default="auto", description="Output aspect ratio. Use auto to let the model choose."
+    )
+    image_references: Omittable[list[PixverseV7ImageReference]] = Field(
+        max_length=30, description="Reference images. Provide an image or video reference."
+    )
+    video_references: Omittable[list[PixverseV7VideoReference]] = Field(
+        max_length=5, description="Reference videos. Provide an image or video reference."
+    )
+    audio_references: Omittable[list[PixverseV7AudioReference]] = Field(
+        max_length=5, description="Reference audio clips."
+    )
+
+    @model_validator(mode="after")
+    def validate_references(self) -> Self:
+        if not self.image_references and not self.video_references:
+            raise FieldRuleError(
+                "A visual reference is required. Add an entry to {any_field}.",
+                "image_references",
+                "video_references",
+            )
+
+        names = {}
+        for field in ("image_references", "video_references", "audio_references"):
+            for index, reference in enumerate(getattr(self, field) or []):
+                if reference.ref_name is None:
+                    continue
+                location = (field, index, "ref_name")
+                first = names.setdefault(reference.ref_name, location)
+                if first != location:
+                    raise FieldRuleError(
+                        "{0} and {1} use the same name. Use a different name in {1}.",
+                        first,
+                        location,
+                    )
+        return self

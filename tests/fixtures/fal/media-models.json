@@ -462,6 +462,105 @@
     "seed_field": null,
     "canonical_app_id": "blackforestlabs/flux-3/text-to-video/draft"
   },
+  "blackforestlabs/flux-3.1/edit-image": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_urls": [
+        "https://input.test/reference.png"
+      ]
+    },
+    "expected": {
+      "aspect_ratio": "auto",
+      "bounding_boxes": null,
+      "enable_prompt_expansion": false,
+      "image_urls": [
+        "https://input.test/reference.png"
+      ],
+      "output_format": "jpeg",
+      "prompt": "A scene",
+      "resolution": "1k",
+      "safety_tolerance": 2,
+      "sync_mode": false,
+      "version": "latest"
+    },
+    "seed_field": null,
+    "requirement": "SP-GEVANNI-222",
+    "canonical_app_id": "blackforestlabs/flux-3.1/edit-image"
+  },
+  "blackforestlabs/flux-3.1/image-to-video": {
+    "parameters": {
+      "prompt": "A scene",
+      "image_url": "https://input.test/reference.png"
+    },
+    "expected": {
+      "aspect_ratio": "auto",
+      "duration": "auto",
+      "image_url": "https://input.test/reference.png",
+      "prompt": "A scene",
+      "resolution": "720p",
+      "safety_tolerance": 2
+    },
+    "seed_field": null,
+    "requirement": "SP-GEVANNI-222",
+    "canonical_app_id": "blackforestlabs/flux-3.1/image-to-video"
+  },
+  "blackforestlabs/flux-3.1/reference-to-video": {
+    "parameters": {
+      "prompt": "Use the reference image.",
+      "image_urls": [
+        "https://input.test/reference.png"
+      ]
+    },
+    "expected": {
+      "aspect_ratio": "auto",
+      "audio_urls": null,
+      "duration": "auto",
+      "image_urls": [
+        "https://input.test/reference.png"
+      ],
+      "prompt": "Use the reference image.",
+      "resolution": "720p",
+      "safety_tolerance": 2,
+      "video_urls": null
+    },
+    "seed_field": null,
+    "requirement": "SP-GEVANNI-222",
+    "canonical_app_id": "blackforestlabs/flux-3.1/reference-to-video"
+  },
+  "blackforestlabs/flux-3.1/text-to-image": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "aspect_ratio": "auto",
+      "bounding_boxes": null,
+      "enable_prompt_expansion": false,
+      "output_format": "jpeg",
+      "prompt": "A scene",
+      "resolution": "1k",
+      "safety_tolerance": 2,
+      "sync_mode": false,
+      "version": "latest"
+    },
+    "seed_field": null,
+    "requirement": "SP-GEVANNI-222",
+    "canonical_app_id": "blackforestlabs/flux-3.1/text-to-image"
+  },
+  "blackforestlabs/flux-3.1/text-to-video": {
+    "parameters": {
+      "prompt": "A scene"
+    },
+    "expected": {
+      "aspect_ratio": "auto",
+      "duration": "auto",
+      "prompt": "A scene",
+      "resolution": "720p",
+      "safety_tolerance": 2
+    },
+    "seed_field": null,
+    "requirement": "SP-GEVANNI-222",
+    "canonical_app_id": "blackforestlabs/flux-3.1/text-to-video"
+  },
   "blackforestlabs/flux-video-upscale": {
     "parameters": {
       "video_url": "https://input.test/source.png"

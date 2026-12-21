@@ -122,7 +122,7 @@
     {
       "number": 1,
       "label": {"prompt": "A white teapot on an oak table, morning light", "seed": 7},
-      "seed": null,
+      "seed": 7,
       "status": "completed",
       "request_id": "REQUEST_ID",
       "reference": {
@@ -151,7 +151,7 @@
         <dt><code>id</code></dt><dd>The job ID that the server issued.</dd>
         <dt><code>status</code> (job)</dt><dd>The state of the whole job. Values include <code>queued</code>, <code>in_progress</code>, <code>completed</code>, <code>failed</code>, <code>partial_failure</code> (some tasks completed and some failed), and <code>cancelled</code>.</dd>
         <dt><code>tasks[].label</code></dt><dd>The values combined by <code>matrix_axes</code>. The resolved values of all fields are in <code>tasks[].parameters</code>.</dd>
-        <dt><code>tasks[].seed</code></dt><dd>The resolved value of the seed field, when the model declares one. An <a href="jobs.html#seed">automatic seed</a> is also kept here. For a model that declares no seed field, this is <code>null</code>, and any seed is sent as written in <code>parameters</code>.</dd>
+        <dt><code>tasks[].seed</code></dt><dd>The value of the model's declared seed field, whether written in the job or <a href="jobs.html#seed">assigned by the server</a>. The value is <code>null</code> when the model declares no seed field or the task leaves it empty. A written seed for an undeclared field appears in <code>parameters</code>.</dd>
         <dt><code>tasks[].reference</code></dt><dd>The value used to ask later about a generation that the provider accepted. It holds <code>request_id</code> and the fields the provider needs for later operations. <a href="recovery.html">retry</a> uses this value. It is <code>null</code> for synchronous APIs that return no acceptance ID.</dd>
         <dt><code>tasks[].artifacts</code></dt><dd>The list of artifacts. Each has its index within the task, its MIME type, the extension the provider suggested, and its URL on the server. When the provider wrote the output to external storage, it holds the receipt (<code>receipt</code>).</dd>
         <dt><code>tasks[].error</code></dt><dd>The reason the task failed. It distinguishes provider failures from saving failures.</dd>
@@ -261,7 +261,7 @@
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.0.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

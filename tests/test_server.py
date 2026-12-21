@@ -28,7 +28,7 @@ def service(tmp_path, monkeypatch):
 
 @pytest.mark.req("SP-GEVANNI-64")
 def test_lists_and_schemas_use_registered_models_without_credentials(service):
-    """All providers expose their own model identifiers and unchanged parameter schemas."""
+    """All providers expose their own model identifiers and parameter schemas."""
     response = service.get("/api/providers")
     assert response.status_code == 200
     assert response.json()["providers"] == [p.name for p in default_registry().all()]
@@ -38,12 +38,31 @@ def test_lists_and_schemas_use_registered_models_without_credentials(service):
         model = next(iter(provider.models))
         schema = service.get(f"/api/providers/{provider.name}/schema", params={"model": model})
         assert schema.status_code == 200
-        assert schema.json() == provider.model_for(model).model_json_schema()
+        assert schema.json() == provider.model_for(model).parameter_schema()
     assert service.get("/api/providers/missing/models").status_code == 404
     assert (
         service.get("/api/providers/fal/schema", params={"model": "unknown/model"}).status_code
         == 404
     )
+
+
+@pytest.mark.req("SP-GEVANNI-64")
+@pytest.mark.req("SP-GEVANNI-77")
+def test_openai_lists_gpt_63_astra_with_the_same_question_schema_as_gpt_62_astra(service):
+    """The OpenAI model list exposes GPT-6.3 Astra with the same text fields and rules."""
+    model = "gpt-6.3-astra"
+    models = service.get("/api/providers/openai/models")
+    assert models.status_code == 200
+    assert model in models.json()["models"]
+
+    route = "/api/providers/openai/schema"
+    current = service.get(route, params={"model": model})
+    previous = service.get(route, params={"model": "gpt-6.2-astra"})
+    assert current.status_code == previous.status_code == 200
+    current_schema, previous_schema = current.json(), previous.json()
+    current_schema.pop("title")
+    previous_schema.pop("title")
+    assert current_schema == previous_schema
 
 
 @pytest.mark.req("SP-GEVANNI-64")

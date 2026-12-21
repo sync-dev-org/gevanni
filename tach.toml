@@ -90,6 +90,10 @@ path = "gevanni.core.providers._fal_bria"
 depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
+path = "gevanni.core.providers._fal_elevenlabs"
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.providers._fal_models"]
+
+[[modules]]
 path = "gevanni.core.providers._fal_flux"
 depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.providers._fal_models"]
 
@@ -111,6 +115,10 @@ depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.provid
 
 [[modules]]
 path = "gevanni.core.providers._fal_happy_horse"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
+
+[[modules]]
+path = "gevanni.core.providers._fal_happy_wan"
 depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
@@ -190,6 +198,10 @@ path = "gevanni.core.providers._fal_mureka"
 depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
+path = "gevanni.core.providers._fal_muse_video"
+depends_on = ["gevanni.core.providers._fal_models"]
+
+[[modules]]
 path = "gevanni.core.providers._fal_nano_banana"
 depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.providers._fal_models"]
 
@@ -199,7 +211,7 @@ depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_pixverse"
-depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
+depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.providers._fal_models"]
 
 [[modules]]
 path = "gevanni.core.providers._fal_qwen_audio"
@@ -460,12 +472,14 @@ depends_on = [
     "gevanni.core.media",
     "gevanni.core.models",
     "gevanni.core.providers._fal_bria",
+    "gevanni.core.providers._fal_elevenlabs",
     "gevanni.core.providers._fal_flux",
     "gevanni.core.providers._fal_gemini_omni",
     "gevanni.core.providers._fal_gemini_tts",
     "gevanni.core.providers._fal_gpt_image",
     "gevanni.core.providers._fal_grok",
     "gevanni.core.providers._fal_happy_horse",
+    "gevanni.core.providers._fal_happy_wan",
     "gevanni.core.providers._fal_heygen",
     "gevanni.core.providers._fal_hyper3d",
     "gevanni.core.providers._fal_ideogram",
@@ -485,6 +499,7 @@ depends_on = [
     "gevanni.core.providers._fal_minimax",
     "gevanni.core.providers._fal_models",
     "gevanni.core.providers._fal_mureka",
+    "gevanni.core.providers._fal_muse_video",
     "gevanni.core.providers._fal_nano_banana",
     "gevanni.core.providers._fal_other",
     "gevanni.core.providers._fal_pixverse",

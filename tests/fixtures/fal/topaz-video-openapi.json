@@ -1,0 +1,113 @@
+{
+  "source": "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=",
+  "retrieved": "2026-12-21",
+  "models": {
+    "topaz/upscale/video/generative": {
+      "properties": {
+        "sharpness": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target_fps": {
+          "anyOf": [
+            {
+              "maximum": 60,
+              "minimum": 16,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "enable_safety_checker": {
+          "type": "boolean",
+          "default": true
+        },
+        "model": {
+          "type": "string",
+          "enum": [
+            "Starlight 2.7",
+            "Starlight Precise 2.6",
+            "Starlight Fast 3",
+            "Starlight HQ",
+            "Starlight Mini",
+            "Starlight Sharp",
+            "Starlight Fast 2"
+          ],
+          "default": "Starlight 2.7"
+        },
+        "video_url": {
+          "type": "string"
+        },
+        "softness": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ten_bit_output": {
+          "type": "boolean",
+          "default": false
+        },
+        "H264_output": {
+          "type": "boolean",
+          "default": false
+        },
+        "upscale_factor": {
+          "maximum": 4,
+          "minimum": 1,
+          "type": "number",
+          "default": 2
+        }
+      },
+      "required": [
+        "video_url"
+      ]
+    },
+    "topaz/sdr-to-hdr/video": {
+      "properties": {
+        "enable_safety_checker": {
+          "type": "boolean",
+          "default": true
+        },
+        "video_url": {
+          "type": "string"
+        },
+        "output_format": {
+          "type": "string",
+          "enum": [
+            "mp4",
+            "prores"
+          ],
+          "default": "mp4"
+        },
+        "model": {
+          "type": "string",
+          "enum": [
+            "Hyperion 2.5",
+            "Hyperion 3 HDR"
+          ],
+          "default": "Hyperion 2.5"
+        }
+      },
+      "required": [
+        "video_url"
+      ]
+    }
+  }
+}

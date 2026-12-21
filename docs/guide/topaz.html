@@ -85,13 +85,16 @@ gevanni serve</code></pre>
         <table>
           <thead><tr><th scope="col">Input</th><th scope="col">Model</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Image</th><td data-label="Model"><code>topaz/bloom-2</code>, <code>topaz/bloom-creative</code>, <code>topaz/bloom-realism</code></td></tr>
-            <tr><th scope="row">Video</th><td data-label="Model"><code>topaz/proteus</code>, <code>topaz/astra-2</code></td></tr>
-            <tr><th scope="row">Video (Starlight)</th><td data-label="Model"><code>topaz/starlight-precise-2.5</code>, <code>topaz/starlight-precise-2.6</code>, <code>topaz/starlight-fast-2</code>, <code>topaz/starlight-hq</code>, <code>topaz/starlight-mini</code>, <code>topaz/starlight-sharp</code></td></tr>
+            <tr><th scope="row">Image</th><td data-label="Model"><code>topaz/bloom-2</code>, <code>topaz/bloom-creative</code>, <code>topaz/bloom-realism</code>, <code>topaz/wonder-4</code>, <code>topaz/standard-2</code></td></tr>
+            <tr><th scope="row">Video</th><td data-label="Model"><code>topaz/proteus</code>, <code>topaz/astra-2</code>, <code>topaz/hyperion-3-hdr</code></td></tr>
+            <tr><th scope="row">Video (Starlight)</th><td data-label="Model"><code>topaz/starlight-precise-2.5</code>, <code>topaz/starlight-precise-2.6</code>, <code>topaz/starlight-2.7</code>, <code>topaz/starlight-fast-2</code>, <code>topaz/starlight-fast-3</code>, <code>topaz/starlight-hq</code>, <code>topaz/starlight-mini</code>, <code>topaz/starlight-sharp</code></td></tr>
             <tr><th scope="row">Video (express)</th><td data-label="Model">Each video model ID followed by <code>/express</code> (<code>topaz/proteus/express</code> and so on)</td></tr>
           </tbody>
         </table>
       </div>
+      <p>Wonder 4 enhances images automatically. Standard 2 lets you set <code>sharpen</code>, <code>fix_compression</code>, and <code>denoise</code> from 0 to 1. Each control defaults to 0.5.</p>
+      <p>Starlight 2.7 offers <code>sharpness</code> from 1 to 5 and caps each output dimension at 4096 pixels. Both Starlight 2.7 and Hyperion 3 HDR support H.265 in MKV and ProRes 422 Proxy or 422 LT in MOV. For ProRes Standard in MOV, Starlight Fast 3 accepts both <code>422</code> and <code>422 Std</code> in <code>video_profile</code>.</p>
+      <p>Hyperion 3 HDR uses Main 10 for H.265. To get a ZIP of EXR frames, set its <code>video_encoder</code> to <code>EXR</code> and leave <code>output_container</code> unset.</p>
 
       <h2 id="image"><span class="no">03</span>Images<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="topaz">{
@@ -104,7 +107,7 @@ gevanni serve</code></pre>
       <ul>
         <li>For the input, set exactly one of <code>source_path</code> (a local file path or an <code>input</code> object), <code>source_url</code>, and <code>source_id</code>.</li>
         <li><code>source_url</code> for image models accepts only values with valid HTTP or HTTPS URL syntax. <code>source_path</code> must point to a readable local file. Other values cause an error before submission to the provider, which shows the field's position.</li>
-        <li>The default <code>seed</code> is 2 for Bloom 2 and 1 for Bloom Creative and Bloom Realism.</li>
+        <li>Bloom 2, Bloom Creative, and Bloom Realism accept a <code>seed</code> from 1 to 2,000. If you omit it in a job, the server assigns an <a href="jobs.html#seed">automatic seed</a>. A direct <code>gevanni.core</code> call sends a seed only when you supply one.</li>
         <li>The credits used, as returned by the image API, are kept in the result metadata.</li>
       </ul>
 
@@ -121,6 +124,8 @@ gevanni serve</code></pre>
       <ul>
         <li>The server sends a request to Topaz <code>video/</code>, then transfers the video it holds to Topaz.</li>
         <li>For the input size, frame rate, frame count, duration, file size, and container, the server uses the values in the job as they are, and fills in missing values from the uploaded video and the original file name. Reading video information needs the <code>media</code> extra. When the job sets all the information, you can validate it without the <code>media</code> extra.</li>
+        <li>Starlight 2.7, Starlight Fast 3, and Hyperion 3 HDR keep the source frame rate on both endpoints. Omit <code>output_frame_rate</code> or set it to match <code>frame_rate</code>. Hyperion 3 HDR also keeps the source size. Set <code>output_width</code> and <code>output_height</code> to the input dimensions.</li>
+        <li>If the server cannot infer the container from the file extension, set <code>source_container</code> to the actual input format, such as <code>mp4</code>.</li>
         <li>A local <code>source_path</code> must point to a readable local file, for both standard and express models. A missing file or a file without read permission causes an error before submission to the provider, which shows the position of <code>source_path</code>, even when the job sets all the video information.</li>
         <li>The server waits for completion by polling the state every 2 seconds for up to 1800 seconds for images, and every 15 seconds for up to 64800 seconds for video.</li>
       </ul>
@@ -128,8 +133,9 @@ gevanni serve</code></pre>
       <h3 id="express">Express models</h3>
       <p>A model whose ID ends with <code>/express</code> always goes to Topaz <code>video/express</code>. Neither standard nor express models accept a field named <code>express</code>.</p>
       <ul>
-        <li>Express models accept an uploaded <code>source_path</code> without reading the video information.</li>
+        <li>You can give an express model an uploaded <code>source_path</code>. The express variants of Starlight 2.7, Starlight Fast 3, and Hyperion 3 HDR read missing video metadata from the input.</li>
         <li>Only express models accept the S3 input <code>source_external</code>. In that case, also set <code>source_container</code>. <code>source_external.presigned_url</code> accepts only values with valid HTTP or HTTPS URL syntax; validation before submission rejects other values.</li>
+        <li>For an S3 input with Starlight 2.7, Starlight Fast 3, or Hyperion 3 HDR, also set <code>frame_count</code>, <code>frame_rate</code>, <code>input_width</code>, and <code>input_height</code>.</li>
         <li>Check the cost of express in the <code>estimates</code> that the API returns after submission.</li>
       </ul>
 
@@ -182,7 +188,7 @@ gev topaz credits</code></pre>
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.0.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

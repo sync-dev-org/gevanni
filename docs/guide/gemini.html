@@ -130,7 +130,7 @@ gevanni serve</code></pre>
         <li><code>aspect_ratio</code> and <code>image_size</code> are optional. Write the <code>"512"</code> value of <code>image_size</code> as a string, not a number.</li>
         <li><code>gemini-nano-banana-3</code> has the fields of <code>gemini-nano-banana-2.1</code>, plus <code>8K</code> in <code>image_size</code> and <code>background</code> (<code>auto</code>, <code>transparent</code>, or <code>opaque</code>), which selects a transparent background. A job with <code>background: "transparent"</code> receives a PNG with an alpha channel. The server puts <code>background</code> in the request's <code>response_format.background</code>.</li>
         <li><code>gemini-nano-banana-2.1</code>, <code>gemini-nano-banana-3</code>, <code>gemini-3-pro-image</code>, and <code>gemini-3.1-flash-image</code> accept up to 14 reference images (<code>images</code>). Validation rejects a job with 15 or more before the API is called.</li>
-        <li><code>seed</code> is also optional. <code>gev gemini</code> puts the seed you write in the request's <code>generation_config.seed</code>, but its effect on each model has not been measured.</li>
+        <li>The server sends a written or <a href="jobs.html#seed">automatic seed</a> in <code>generation_config.seed</code>. With the same seed, Nano Banana 3 produced nearly identical images in testing. Nano Banana 2.1, Gemini 3 Pro Image, and both Gemini 3.1 Flash Image models produced more similar images. Gemini 2.5 Flash Image receives a seed only when you write one. Testing found no clear effect for that model.</li>
         <li>The server sends reference images, videos, and PDFs as inline data. An image request puts <code>type: image</code> and the <code>aspect_ratio</code> and <code>image_size</code> you wrote in <code>response_format</code>.</li>
         <li>The server does not save supplementary text returned with the images.</li>
       </ul>
@@ -175,6 +175,7 @@ gevanni serve</code></pre>
   }
 }</code></pre>
       <p><code>gemini-omni-1.2-flash</code> accepts reference images and videos in <code>images</code> and <code>videos</code>. Video generation takes time on the provider side, so after the provider accepts the generation, the server polls its state until it completes, then fetches the finished video and puts it in the cache. Video requests carry <code>background: true</code> and <code>store: true</code>. The provider returns an ID when it accepts the request, so if waiting is interrupted, you can recover the result with <a href="recovery.html">retry</a>.</p>
+      <p>Omni uses the seed you write or an <a href="jobs.html#seed">automatic seed</a>. In testing, the same seed produced nearly identical videos.</p>
 
       <h2 id="speech"><span class="no">05</span>Speech (TTS)<a class="anchor" href="#speech" aria-label="Link to this section">#</a></h2>
       <p>For one speaker, write the text to read aloud in <code>prompt</code>. <code>voice</code> and <code>style</code> are optional.</p>
@@ -249,7 +250,7 @@ gevanni serve</code></pre>
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.0.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

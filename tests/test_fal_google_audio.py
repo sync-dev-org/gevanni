@@ -17,10 +17,9 @@ def validate_parameters(app_id, parameters):
 
 
 GEMINI_TTS = "fal-ai/gemini-tts"
-GEMINI_31 = "fal-ai/gemini-3.1-flash-tts"
 GEMINI_38 = ("google/gemini-3.8-flash-tts", "google/gemini-3.8-flash-lite-tts")
 LYRIA = ("fal-ai/lyria2", "fal-ai/lyria3", "fal-ai/lyria3/pro", "google/lyria-3.5")
-APP_IDS = (GEMINI_TTS, GEMINI_31, *GEMINI_38, *LYRIA)
+APP_IDS = (GEMINI_TTS, *GEMINI_38, *LYRIA)
 PROMPT = "A warm welcome."
 SPEAKERS = [{"speaker_id": "Alice", "voice": "Kore"}, {"speaker_id": "Bob", "voice": "Puck"}]
 
@@ -39,7 +38,7 @@ def test_google_audio_endpoints_are_registered(app_id: str) -> None:
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize("app_id", (GEMINI_TTS, GEMINI_31, *GEMINI_38))
+@pytest.mark.parametrize("app_id", (GEMINI_TTS, *GEMINI_38))
 def test_gemini_tts_accepts_single_speaker_defaults(app_id: str) -> None:
     """Gemini tts accepts single speaker defaults."""
     config = validate(app_id, prompt=PROMPT)
@@ -53,22 +52,21 @@ def test_gemini_tts_accepts_single_speaker_defaults(app_id: str) -> None:
     if app_id in GEMINI_38:
         expected["turns"] = None
     else:
-        expected.update(language_code=None, temperature=1, output_format="mp3")
-    if app_id == GEMINI_TTS:
-        expected["model"] = "gemini-2.5-flash-tts"
+        expected.update(
+            language_code=None, temperature=1, output_format="mp3", model="gemini-2.5-flash-tts"
+        )
     assert config.model_dump() == expected
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize("app_id", (GEMINI_TTS, GEMINI_31))
 @pytest.mark.parametrize("temperature", [0, 2])
 @pytest.mark.parametrize("output_format", ["wav", "mp3", "ogg_opus"])
 def test_gemini_tts_accepts_prompt_style_and_temperature_boundaries(
-    app_id: str, temperature: int, output_format: str
+    temperature: int, output_format: str
 ) -> None:
     """Gemini tts accepts prompt style and temperature boundaries."""
     config = validate(
-        app_id,
+        GEMINI_TTS,
         prompt="x" * 50000,
         style_instructions="x" * 4000,
         voice="Zubenelgenubi",
@@ -93,7 +91,6 @@ def test_gemini_tts_accepts_both_model_choices(model: str) -> None:
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize("app_id", (GEMINI_TTS, GEMINI_31))
 @pytest.mark.parametrize(
     ("parameters", "field"),
     [
@@ -125,19 +122,18 @@ def test_gemini_tts_accepts_both_model_choices(model: str) -> None:
     ],
 )
 def test_gemini_tts_rejects_invalid_speech_inputs(
-    app_id: str, parameters: dict[str, object], field: str
+    parameters: dict[str, object], field: str
 ) -> None:
     """Gemini tts rejects invalid speech inputs."""
     with pytest.raises(ValidationError, match=field):
-        validate(app_id, **parameters)
+        validate(GEMINI_TTS, **parameters)
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-def test_gemini_tts_rejects_empty_speaker_list_but_31_accepts_it() -> None:
-    """Gemini tts rejects empty speaker list but 31 accepts it."""
+def test_gemini_tts_rejects_empty_speaker_list() -> None:
+    """Gemini TTS rejects an empty speaker list."""
     with pytest.raises(ValidationError, match="speakers"):
         validate(GEMINI_TTS, prompt="x", speakers=[])
-    assert validate(GEMINI_31, prompt="x", speakers=[]).speakers == []
 
 
 @pytest.mark.req("SP-GEVANNI-59")
@@ -168,6 +164,27 @@ def test_gemini_38_accepts_dialogue_and_preserves_turns(app_id: str) -> None:
                 "turns": [{"speaker_id": "Bob", "text": "Hello"}],
             },
             "speaker_id",
+        ),
+        (
+            {
+                "speakers": [{"voice": "Kore"}, SPEAKERS[1]],
+                "turns": [{"speaker_id": "Bob", "text": "Hello"}],
+            },
+            "speaker_id",
+        ),
+        (
+            {
+                "speakers": [{"speaker_id": "Alice"}, SPEAKERS[1]],
+                "turns": [{"speaker_id": "Bob", "text": "Hello"}],
+            },
+            "voice",
+        ),
+        (
+            {
+                "speakers": [{"speaker_id": "Alice", "voice": "unknown"}, SPEAKERS[1]],
+                "turns": [{"speaker_id": "Bob", "text": "Hello"}],
+            },
+            "voice",
         ),
         ({"speakers": SPEAKERS, "turns": [{"speaker_id": "Alice", "text": ""}]}, "text"),
         ({"speakers": SPEAKERS, "turns": [{"speaker_id": "", "text": "Hello"}]}, "speaker_id"),

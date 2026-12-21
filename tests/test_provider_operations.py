@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+from email.parser import BytesParser
+from email.policy import default
 from urllib.parse import parse_qs
 
 import httpx
@@ -13,8 +15,17 @@ from gevanni.core import APIError, FalConfig, Job, JobValidationError, Session, 
 
 @pytest.mark.req("SP-GEVANNI-125")
 @pytest.mark.req("SP-GEVANNI-37")
-@pytest.mark.parametrize("operation", ["image", "video", "credits"])
-def test_topaz_accessory_operations_use_explicit_session_settings(tmp_path, operation):
+@pytest.mark.parametrize(
+    ("operation", "app_id", "path"),
+    [
+        ("image", "topaz/bloom-2", "/image/v1/estimate-gen"),
+        ("video", "topaz/proteus", "/video/"),
+        ("credits", "topaz/proteus", "/account/v1/credits/balance"),
+    ],
+)
+def test_topaz_accessory_operations_use_explicit_session_settings(
+    tmp_path, operation, app_id, path
+):
     """Core reads image dimensions, sends video estimates and preserves account values."""
     source = tmp_path / "input.ppm"
     source.write_bytes(b"P6\n3 2\n255\n" + bytes([20, 30, 40]) * 6)
@@ -22,7 +33,7 @@ def test_topaz_accessory_operations_use_explicit_session_settings(tmp_path, oper
         pytest.importorskip("cv2")
     job = Job.from_mapping(
         {
-            "app_id": "topaz/bloom-2" if operation == "image" else "topaz/proteus",
+            "app_id": app_id,
             "parameters": {"source_path": str(source)}
             if operation == "image"
             else video_parameters(source),
@@ -35,16 +46,13 @@ def test_topaz_accessory_operations_use_explicit_session_settings(tmp_path, oper
     def respond(request):
         requests.append(request)
         assert request.url.host == "topaz.test"
+        assert request.url.path == path
         assert request.headers["X-API-Key"] == "session-key"
         if operation == "image":
-            assert request.url.path == "/image/v1/estimate-gen"
             fields = parse_qs(request.content.decode())
             assert (fields["input_width"], fields["input_height"]) == (["3"], ["2"])
         elif operation == "video":
-            assert request.url.path == "/video/"
             assert json.loads(request.content)["source"]["size"] == source.stat().st_size
-        else:
-            assert request.url.path == "/account/v1/credits/balance"
         return httpx.Response(200, json=payload)
 
     async def exercise():
@@ -60,6 +68,65 @@ def test_topaz_accessory_operations_use_explicit_session_settings(tmp_path, oper
 
     asyncio.run(exercise())
     assert len(requests) == 1
+
+
+@pytest.mark.req("SP-GEVANNI-223")
+@pytest.mark.parametrize(
+    ("app_id", "path", "model", "estimates"),
+    [
+        ("topaz/standard-2", "/image/v1/estimate", b"Standard V2", {"credits": 1, "duration": 5}),
+        ("topaz/wonder-4", "/image/v1/estimate-gen", b"Wonder 4", {"credits": 2, "duration": 12}),
+    ],
+)
+def test_topaz_upscalers_send_multipart_estimates(tmp_path, app_id, path, model, estimates):
+    """On 2026-12-21 both endpoints accepted multipart forms with 512x512 input.
+
+    Standard V2 with 512x512 output returned HTTP 200, credits=1 and duration=5.
+    For 3072x3072 output, estimate-gen returned HTTP 200, credits=2 and duration=12
+    for Wonder 4, matching the URL-encoded request. The same multipart form with
+    Wonder returned HTTP 200, credits=3 and duration=28.
+    """
+    pytest.importorskip("cv2")
+    source = tmp_path / "input.ppm"
+    source.write_bytes(b"P6\n3 2\n255\n" + bytes([20, 30, 40]) * 6)
+    job = Job(
+        app_id=app_id,
+        parameters={"source_path": str(source), "output_width": 6, "output_height": 4},
+    )
+
+    def respond(request):
+        assert request.method == "POST"
+        assert request.url.path == path
+        content_type = request.headers["content-type"]
+        assert content_type.startswith("multipart/form-data; boundary=")
+        body = BytesParser(policy=default).parsebytes(
+            f"Content-Type: {content_type}\r\n\r\n".encode() + request.content
+        )
+        assert all(part.get_filename() is None for part in body.iter_parts())
+        fields = {
+            part.get_param("name", header="content-disposition"): part.get_payload(decode=True)
+            for part in body.iter_parts()
+        }
+        assert fields == {
+            "model": model,
+            "input_width": b"3",
+            "input_height": b"2",
+            "output_width": b"6",
+            "output_height": b"4",
+            "output_format": b"jpeg",
+            "crop_to_fill": b"false",
+        }
+        return httpx.Response(200, json=estimates)
+
+    async def exercise():
+        async with Session(
+            "topaz",
+            config=TopazConfig(api_key="session-key", base_url="https://topaz.test"),
+            transport=httpx.MockTransport(respond),
+        ) as session:
+            assert await session.estimate(job) == estimates
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.req("SP-GEVANNI-125")

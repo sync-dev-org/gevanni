@@ -38,6 +38,8 @@ LITELLM_IMAGES = {
     "gemini-nano-banana-3": {"n", "aspect_ratio", "image_size"},
     "gemini-3-pro-image": {"n", "aspect_ratio", "image_size"},
     "gemini-3.1-flash-lite-image": {"n", "aspect_ratio"},
+    "gpt-image-2.6-sunburst": IMAGE_CONTROLS,
+    "gpt-image-2.6-flare": IMAGE_CONTROLS,
     "gpt-image-2.5-sunburst": IMAGE_CONTROLS,
     "gpt-image-2.5-flare": IMAGE_CONTROLS,
     "gpt-image-2": IMAGE_CONTROLS,
@@ -47,17 +49,22 @@ TOPAZ_VIDEO = {
     "topaz/astra-2": {"output_frame_rate", "creativity", "realism", "sharp", "prompt"},
     "topaz/starlight-precise-2.5": {"output_frame_rate", "upscaling_factor"},
     "topaz/starlight-precise-2.6": {"output_frame_rate", "upscaling_factor", "sharpness"},
+    "topaz/starlight-2.7": {"sharpness"},
     "topaz/starlight-fast-2": {"output_frame_rate", "upscaling_factor"},
+    "topaz/starlight-fast-3": {"output_frame_rate"},
     "topaz/starlight-hq": {"output_frame_rate", "upscaling_factor"},
     "topaz/starlight-mini": {"output_frame_rate", "upscaling_factor"},
     "topaz/starlight-sharp": {"output_frame_rate", "upscaling_factor"},
+    "topaz/hyperion-3-hdr": {"video_encoder"},
 }
+TOPAZ_IMAGE_CONTROLS = {"source_path", "source_url", "source_id", "output_width", "output_height"}
 EXPECTED_IMPORTANT = {
     "gemini": {**GOOGLE_IMAGES, "lyria-3.5": {"images"}, "lyria-4": {"reference_audio"}},
     "vertex-ai": {**GOOGLE_IMAGES, "lyria-002": set()},
     "openai": {
         **dict.fromkeys(
             (
+                "gpt-6.3-astra",
                 "gpt-6.2-astra",
                 "gpt-6.2-sol",
                 "gpt-6.1-terra",
@@ -86,16 +93,10 @@ EXPECTED_IMPORTANT = {
     "topaz": {
         **dict.fromkeys(
             ("topaz/bloom-2", "topaz/bloom-creative", "topaz/bloom-realism"),
-            {
-                "source_path",
-                "source_url",
-                "source_id",
-                "output_width",
-                "output_height",
-                "prompt",
-                "creativity",
-            },
+            TOPAZ_IMAGE_CONTROLS | {"prompt", "creativity"},
         ),
+        "topaz/wonder-4": TOPAZ_IMAGE_CONTROLS,
+        "topaz/standard-2": TOPAZ_IMAGE_CONTROLS | {"sharpen", "fix_compression", "denoise"},
         **TOPAZ_VIDEO,
         **{
             model + "/express": controls | {"source_path", "source_external", "source_container"}
@@ -140,5 +141,5 @@ def test_model_schema_exposes_authored_main_controls(schema_service, provider, m
     }
     assert important == EXPECTED_IMPORTANT[provider][model]
     assert set(schema.get("required", ())) | important
-    declared = PROVIDERS[provider].model_for(model).model_json_schema()
+    declared = PROVIDERS[provider].model_for(model).parameter_schema()
     assert schema == declared

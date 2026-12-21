@@ -66,7 +66,8 @@ def test_openapi_nullability_record_covers_the_fal_registry():
 def test_optional_parameters_advertise_fal_nullability(app_id):
     """Optional job parameters match the recorded public fal OpenAPI.
 
-    Nano Banana 3 schemas were retrieved on 2026-12-18. The original collection is from 2026-12-15.
+    The collection dates are 2026-12-15 for the original models, 2026-12-18 for Nano Banana 3,
+    and 2026-12-21 for FLUX 3.1, Muse Image 2, Meshy 7.5, and ElevenLabs speech and music.
     The 2026-12-15 API responses in #53 take precedence. Response 040 accepted
     null for SAM image point_prompts. Responses 044–046 required Grok edit
     image_urls, which is therefore no longer an optional parameter.
@@ -131,7 +132,7 @@ def test_fal_run_refuses_explicit_null_before_http(app_id, parameters, field):
         ("blackforestlabs/flux-3/klein/text-to-image", PROMPT, "bounding_boxes"),
         ("recraft/v4.1/flash/v2/text-to-image", PROMPT, "background_color"),
         ("fal-ai/sam-3-1/image", {"image_url": IMAGE_URL}, "point_prompts"),
-        ("fal-ai/gemini-3.1-flash-tts", {"prompt": "Hello."}, "speakers"),
+        ("google/gemini-3.8-flash-tts", {"prompt": "Hello."}, "speakers"),
         ("ideogram/vector/text-to-vector", PROMPT, "image_urls"),
         (
             "kotoba-technologies/kotoba-stt/v1/speech-to-text",
@@ -145,8 +146,9 @@ def test_fal_run_refuses_explicit_null_before_http(app_id, parameters, field):
 def test_fal_payload_keeps_explicit_null_when_the_api_accepts_it(app_id, parameters, field):
     """Explicit nulls accepted by fal remain in the request.
 
-    The 2026-12-15 fal API probe (#53 responses 031, 037, 040, 043, 052, 061, 076, 058)
-    accepted these null parameters.
+    The 2026-12-15 fal API probe (#53 responses 031, 037, 040, 052, 061, 076, 058)
+    accepted these null parameters for the probed models. The recorded Gemini 3.8
+    Flash TTS schema permits null for speakers.
     """
     job = Job(app_id=app_id, parameters={**parameters, field: None})
     assert Session("fal").validate(job).app_id == app_id

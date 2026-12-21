@@ -42,6 +42,12 @@ from gevanni.core.providers._fal_bria import (
     BriaVideoErasePromptConfig,
     BriaVideoIncreaseResolutionConfig,
 )
+from gevanni.core.providers._fal_elevenlabs import (
+    ElevenLabsMusicV25Config,
+    ElevenLabsSoundEffectsV3Config,
+    ElevenLabsTtsV4Config,
+    ElevenLabsTtsV4TurboConfig,
+)
 from gevanni.core.providers._fal_flux import (
     Flux3DraftEnhanceConfig,
     Flux3EditImageConfig,
@@ -66,6 +72,11 @@ from gevanni.core.providers._fal_flux import (
     Flux3TextToImageConfig,
     Flux3TextToVideoConfig,
     Flux3TextToVideoDraftConfig,
+    Flux31EditImageConfig,
+    Flux31ImageToVideoConfig,
+    Flux31ReferenceToVideoConfig,
+    Flux31TextToImageConfig,
+    Flux31TextToVideoConfig,
     FluxVideoUpscaleConfig,
 )
 from gevanni.core.providers._fal_gemini_omni import (
@@ -85,7 +96,6 @@ from gevanni.core.providers._fal_gemini_omni import (
     GeminiOmniFlashV12UpscaleConfig,
 )
 from gevanni.core.providers._fal_gemini_tts import (
-    Gemini31FlashTtsConfig,
     Gemini38FlashLiteTtsConfig,
     Gemini38FlashTtsConfig,
     GeminiTtsConfig,
@@ -116,6 +126,13 @@ from gevanni.core.providers._fal_happy_horse import (
     HappyHorseReferenceToVideoConfig,
     HappyHorseTextToVideoConfig,
     HappyHorseVideoEditConfig,
+)
+from gevanni.core.providers._fal_happy_wan import (
+    HappyWanEditVideoConfig,
+    HappyWanExtendVideoConfig,
+    HappyWanImageToVideoConfig,
+    HappyWanReferenceToVideoConfig,
+    HappyWanTextToVideoConfig,
 )
 from gevanni.core.providers._fal_heygen import (
     HeygenVideoImageToVideoConfig,
@@ -242,9 +259,10 @@ from gevanni.core.providers._fal_meshy import (
     MeshyT25TextTo3dConfig,
     MeshyV6LiteRetextureConfig,
     MeshyV6RetextureConfig,
-    MeshyV7ImageTo3dConfig,
     MeshyV7RetextureConfig,
-    MeshyV7TextTo3dConfig,
+    MeshyV75ImageTo3dConfig,
+    MeshyV75MultiImageTo3dConfig,
+    MeshyV75TextTo3dConfig,
 )
 from gevanni.core.providers._fal_minimax import (
     MinimaxH3ImageEditConfig,
@@ -290,6 +308,11 @@ from gevanni.core.providers._fal_mureka import (
     MurekaSoundtrackConfig,
     MurekaTrackConfig,
 )
+from gevanni.core.providers._fal_muse_video import (
+    MuseVideo2ImageToVideoConfig,
+    MuseVideo2ReferenceToVideoConfig,
+    MuseVideo2TextToVideoConfig,
+)
 from gevanni.core.providers._fal_nano_banana import (
     NanoBanana2Config,
     NanoBanana2EditConfig,
@@ -305,7 +328,6 @@ from gevanni.core.providers._fal_nano_banana import (
     NanoBananaProEditConfig,
 )
 from gevanni.core.providers._fal_other import (
-    ElevenLabsSoundEffectsV3Config,
     FlashvsrPlusConfig,
     MarigoldV2Config,
     MireloSfx20TextToAudioConfig,
@@ -317,6 +339,8 @@ from gevanni.core.providers._fal_other import (
     MossImageConfig,
     MotionToCodeGlslConfig,
     MotionToCodeGsapConfig,
+    MuseImage2EditConfig,
+    MuseImage2TextToImageConfig,
     MuseImageEditConfig,
     MuseImageTextToImageConfig,
     VeedDubbingConfig,
@@ -329,6 +353,9 @@ from gevanni.core.providers._fal_pixverse import (
     PixverseV6MaxImageToVideoConfig,
     PixverseV6MaxTextToVideoConfig,
     PixverseV6TransitionConfig,
+    PixverseV7ImageToVideoConfig,
+    PixverseV7ReferenceToVideoConfig,
+    PixverseV7TextToVideoConfig,
 )
 from gevanni.core.providers._fal_qwen_audio import (
     QwenAudio3TtsConfig,
@@ -369,6 +396,9 @@ from gevanni.core.providers._fal_seedance import (
     Seedance25UsImageToVideoConfig,
     Seedance25UsReferenceToVideoConfig,
     Seedance25UsTextToVideoConfig,
+    Seedance26ImageToVideoConfig,
+    Seedance26ReferenceToVideoConfig,
+    Seedance26TextToVideoConfig,
 )
 from gevanni.core.providers._fal_seedream import (
     SeedreamV5FlashEditConfig,
@@ -556,7 +586,6 @@ class FalProvider(Provider):
                 MurekaFilesUploadConfig,
                 Sam31ImageRleConfig,
                 Sam31VideoRleConfig,
-                Gemini31FlashTtsConfig,
                 Gemini38FlashLiteTtsConfig,
                 Gemini38FlashTtsConfig,
                 GeminiOmniFlashEditConfig,
@@ -654,12 +683,20 @@ class FalProvider(Provider):
                 NanoBanana21EditConfig,
                 NanoBanana3Config,
                 NanoBanana3EditConfig,
+                ElevenLabsMusicV25Config,
                 ElevenLabsSoundEffectsV3Config,
+                ElevenLabsTtsV4Config,
+                ElevenLabsTtsV4TurboConfig,
                 FlashvsrPlusConfig,
                 HappyHorseImageToVideoConfig,
                 HappyHorseReferenceToVideoConfig,
                 HappyHorseTextToVideoConfig,
                 HappyHorseVideoEditConfig,
+                HappyWanEditVideoConfig,
+                HappyWanExtendVideoConfig,
+                HappyWanImageToVideoConfig,
+                HappyWanReferenceToVideoConfig,
+                HappyWanTextToVideoConfig,
                 HeygenVideoImageToVideoConfig,
                 HeygenVideoReferenceToVideoConfig,
                 HeygenVideoTextToVideoConfig,
@@ -679,9 +716,10 @@ class FalProvider(Provider):
                 MeshyT2TextTo3dConfig,
                 MeshyV6LiteRetextureConfig,
                 MeshyV6RetextureConfig,
-                MeshyV7ImageTo3dConfig,
                 MeshyV7RetextureConfig,
-                MeshyV7TextTo3dConfig,
+                MeshyV75ImageTo3dConfig,
+                MeshyV75MultiImageTo3dConfig,
+                MeshyV75TextTo3dConfig,
                 MireloSfx20TextToAudioConfig,
                 MireloSfx20VideoToAudioConfig,
                 MireloSfx20VideoToVideoConfig,
@@ -697,8 +735,13 @@ class FalProvider(Provider):
                 MurekaSongRemixConfig,
                 MurekaSoundtrackConfig,
                 MurekaTrackConfig,
+                MuseImage2EditConfig,
+                MuseImage2TextToImageConfig,
                 MuseImageEditConfig,
                 MuseImageTextToImageConfig,
+                MuseVideo2ImageToVideoConfig,
+                MuseVideo2ReferenceToVideoConfig,
+                MuseVideo2TextToVideoConfig,
                 Sam31ImageConfig,
                 Sam31VideoConfig,
                 SoniloV11TextToMusicConfig,
@@ -758,6 +801,11 @@ class FalProvider(Provider):
                 Flux3MaxImageToVideoConfig,
                 Flux3MaxKeyframesToVideoConfig,
                 Flux3MaxTextToVideoConfig,
+                Flux31EditImageConfig,
+                Flux31ImageToVideoConfig,
+                Flux31ReferenceToVideoConfig,
+                Flux31TextToImageConfig,
+                Flux31TextToVideoConfig,
                 Flux3TextToImageConfig,
                 Flux3TextToVideoConfig,
                 Flux3TextToVideoDraftConfig,
@@ -806,6 +854,9 @@ class FalProvider(Provider):
                 Seedance25UsImageToVideoConfig,
                 Seedance25UsReferenceToVideoConfig,
                 Seedance25UsTextToVideoConfig,
+                Seedance26ImageToVideoConfig,
+                Seedance26ReferenceToVideoConfig,
+                Seedance26TextToVideoConfig,
                 Seedance2FastImageToVideoConfig,
                 Seedance2FastReferenceToVideoConfig,
                 Seedance2FastTextToVideoConfig,
@@ -872,6 +923,9 @@ class FalProvider(Provider):
                 PixverseV6MaxImageToVideoConfig,
                 PixverseV6MaxTextToVideoConfig,
                 PixverseV6TransitionConfig,
+                PixverseV7ImageToVideoConfig,
+                PixverseV7ReferenceToVideoConfig,
+                PixverseV7TextToVideoConfig,
                 ViduQ3ImageToVideoConfig,
                 ViduQ3ImageToVideoTurboConfig,
                 ViduQ3ReferenceToVideoConfig,

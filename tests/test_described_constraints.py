@@ -78,14 +78,15 @@ def test_marigold_image_size_beyond_sixteen_to_one_is_reported_on_width_and_heig
     _accepts("fal-ai/marigold-v2", parameters | {"image_size": {"width": 2048, "height": 128}})
 
 
-_MESHY_V7 = {
-    "meshy/v7/image-to-3d": {"image_url": f"{URL}/a.png"},
-    "meshy/v7/text-to-3d": {"prompt": "A chair."},
+_MESHY_V75 = {
+    "meshy/v7.5/image-to-3d": {"image_url": f"{URL}/a.png"},
+    "meshy/v7.5/text-to-3d": {"prompt": "A chair."},
+    "meshy/v7.5/multi-image-to-3d": {"image_urls": [f"{URL}/a.png"]},
 }
 
 
 @pytest.mark.req("SP-GEVANNI-165")
-@pytest.mark.parametrize("app_id", list(_MESHY_V7))
+@pytest.mark.parametrize("app_id", list(_MESHY_V75))
 @pytest.mark.parametrize(
     ("changes", "locations", "fix"),
     [
@@ -101,14 +102,14 @@ _MESHY_V7 = {
         ),
     ],
 )
-def test_meshy_v7_animation_needs_rigging_and_a_library_id(app_id, changes, locations, fix):
-    """Meshy 7 animation names enable_rigging or the action ID outside 0 to 696, with the fix."""
-    message = _rule(_issues(app_id, _MESHY_V7[app_id] | changes), *locations)
+def test_meshy_v75_animation_needs_rigging_and_a_library_id(app_id, changes, locations, fix):
+    """Meshy 7.5 animation names enable_rigging or the action ID outside 0 to 696, with the fix."""
+    message = _rule(_issues(app_id, _MESHY_V75[app_id] | changes), *locations)
     assert fix in message
 
 
 @pytest.mark.req("SP-GEVANNI-165")
-@pytest.mark.parametrize("app_id", list(_MESHY_V7))
+@pytest.mark.parametrize("app_id", list(_MESHY_V75))
 @pytest.mark.parametrize(
     ("changes", "locations"),
     [
@@ -120,11 +121,9 @@ def test_meshy_v7_animation_needs_rigging_and_a_library_id(app_id, changes, loca
         ),
     ],
 )
-def test_meshy_v7_n1_texture_model_refuses_its_unsupported_options(app_id, changes, locations):
-    """Meshy 7 with the meshy-n1 texture model names the option it refuses and the fix."""
-    parameters = _MESHY_V7[app_id] | {"texture_model": "meshy-n1"} | changes
-    if app_id.endswith("text-to-3d"):
-        parameters["texture_image_url"] = f"{URL}/front.png"
+def test_meshy_v75_n1_texture_model_refuses_its_unsupported_options(app_id, changes, locations):
+    """Meshy 7.5 with the meshy-n1 texture model names the option it refuses and the fix."""
+    parameters = _MESHY_V75[app_id] | {"texture_model": "meshy-n1"} | changes
     message = _rule(_issues(app_id, parameters), *locations)
     assert message.startswith('texture_model "meshy-n1" cannot use')
     _accepts(
@@ -133,14 +132,10 @@ def test_meshy_v7_n1_texture_model_refuses_its_unsupported_options(app_id, chang
 
 
 @pytest.mark.req("SP-GEVANNI-165")
-def test_meshy_v7_text_to_3d_texture_needs_its_image_and_takes_one_source():
-    """Meshy 7 text-to-3D full mode: meshy-n1 needs an image; prompt and image are exclusive."""
-    app_id = "meshy/v7/text-to-3d"
-    _rule(
-        _issues(app_id, {"prompt": "A chair.", "texture_model": "meshy-n1"}),
-        ("texture_model",),
-        ("texture_image_url",),
-    )
+def test_meshy_v75_text_to_3d_takes_one_texture_source():
+    """Meshy 7.5 text-to-3D accepts an implicit texture image in full mode."""
+    app_id = "meshy/v7.5/text-to-3d"
+    _accepts(app_id, {"prompt": "A chair.", "texture_model": "meshy-n1"})
     _rule(
         _issues(
             app_id,
@@ -167,7 +162,12 @@ def test_ideogram_tiling_mask_requires_the_image(app_id):
 
 @pytest.mark.req("SP-GEVANNI-165")
 @pytest.mark.parametrize(
-    "app_id", ["blackforestlabs/flux-3/edit-image", "blackforestlabs/flux-3/klein/edit-image"]
+    "app_id",
+    [
+        "blackforestlabs/flux-3/edit-image",
+        "blackforestlabs/flux-3/klein/edit-image",
+        "blackforestlabs/flux-3.1/edit-image",
+    ],
 )
 def test_flux_layout_reference_index_beyond_the_images_is_reported_on_both_fields(app_id):
     """A layout box taken from a reference that image_urls lacks names the index and image_urls."""
@@ -1289,3 +1289,302 @@ def test_higgsfield_soul_v2_custom_reference_requires_positive_strength():
     _accepts(app_id, base, "higgs")
     _accepts(app_id, base | fields | {"custom_reference_strength": 0.1}, "higgs")
     _accepts("higgsfield-ai/soul/standard", base | fields, "higgs")
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_flux_31_reference_video_requires_one_to_eight_media_references():
+    """FLUX 3.1 counts references across images, videos, and audio."""
+    app_id = "blackforestlabs/flux-3.1/reference-to-video"
+    parameters = {"prompt": "Animate the drawing."}
+    locations = (("image_urls",), ("video_urls",), ("audio_urls",))
+    assert "Write a value" in _rule(_issues(app_id, parameters), *locations)
+    images = [f"{URL}/{index}.png" for index in range(7)]
+    videos = [f"{URL}/clip.mp4"]
+    assert "Remove" in _rule(
+        _issues(
+            app_id,
+            parameters
+            | {"image_urls": images, "video_urls": videos, "audio_urls": [f"{URL}/clip.wav"]},
+        ),
+        *locations,
+    )
+    _accepts(app_id, parameters | {"image_urls": images, "video_urls": videos})
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_muse_image_2_checks_custom_dimensions_after_rounding():
+    """Muse Image 2 rounds dimensions upward to a multiple of 16 before checking area."""
+    app_id = "meta/muse-image-2"
+    parameters = {"prompt": "A line drawing."}
+    _accepts(app_id, parameters | {"image_size": {"width": 497, "height": 497}})
+    message = _rule(
+        _issues(app_id, parameters | {"image_size": {"width": 496, "height": 496}}),
+        ("image_size", "width"),
+        ("image_size", "height"),
+    )
+    assert "Change image_size.width or image_size.height" in message
+    assert "1:4 and 4:1" in _rule(
+        _issues(app_id, parameters | {"aspect_ratio": "5:1"}), ("aspect_ratio",)
+    )
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("parameters", "locations", "fix"),
+    [
+        ({"seed": 3, "prompt": "Piano."}, ("seed", "composition_plan"), "Write a value"),
+        ({}, ("prompt", "composition_plan"), "Write a value"),
+        (
+            {
+                "composition_plan": {
+                    "chunks": [{"text": "", "positive_styles": ["piano"], "duration_ms": 120000}]
+                    * 6
+                }
+            },
+            (("composition_plan", "chunks"),),
+            "Shorten",
+        ),
+        (
+            {
+                "composition_plan": {
+                    "chunks": [
+                        {
+                            "text": "",
+                            "positive_styles": ["piano"],
+                            "duration_ms": 3000,
+                            "audio_reference": {
+                                "audio_url": f"{URL}/piano.wav",
+                                "start_ms": 10,
+                                "end_ms": 10,
+                            },
+                        }
+                    ]
+                }
+            },
+            (
+                ("composition_plan", "chunks", 0, "audio_reference", "start_ms"),
+                ("composition_plan", "chunks", 0, "audio_reference", "end_ms"),
+            ),
+            "Adjust",
+        ),
+    ],
+)
+def test_elevenlabs_music_rejects_unusable_composition_parameters(parameters, locations, fix):
+    """ElevenLabs reports how to repair incompatible controls, timing, and composition plans."""
+    paths = tuple((name,) if isinstance(name, str) else name for name in locations)
+    assert fix in _rule(_issues("elevenlabs/music/v2.5", parameters), *paths)
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("changes", "locations", "fix"),
+    [
+        ({"origin_at": "center"}, ("origin_at", "auto_size"), "Set auto_size to true"),
+        (
+            {"low_poly_detail": "high"},
+            ("low_poly_detail", "add_low_poly"),
+            "Set add_low_poly to true",
+        ),
+        (
+            {"save_pre_remeshed_model": True},
+            ("save_pre_remeshed_model", "should_remesh"),
+            "Set should_remesh to true",
+        ),
+        (
+            {"texture_image_urls": [f"{URL}/a.png"], "texture_prompt": "Oak."},
+            ("texture_image_urls", "texture_prompt"),
+            "Leave texture_image_urls or texture_prompt empty",
+        ),
+    ],
+)
+def test_meshy_75_reports_incompatible_3d_controls(changes, locations, fix):
+    """Meshy 7.5 explains which flags to enable or which competing texture controls to clear."""
+    parameters = {"image_urls": [f"{URL}/a.png"]} | changes
+    assert fix in _rule(
+        _issues("meshy/v7.5/multi-image-to-3d", parameters),
+        *((name,) for name in locations),
+    )
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("app_id", "texture_model"),
+    [
+        ("meshy/v7.5/text-to-3d", "meshy-6-lite"),
+        ("meshy/v7.5/image-to-3d", "meshy-n1"),
+        ("meshy/v7.5/multi-image-to-3d", "meshy-n1"),
+    ],
+)
+def test_meshy_75_high_resolution_textures_require_meshy_7(app_id, texture_model):
+    """Meshy requires the Meshy 7 texture model for 4k and 8k textures."""
+    parameters = _MESHY_V75[app_id] | {"texture_model": texture_model, "texture_resolution": "4k"}
+    message = _rule(_issues(app_id, parameters), ("texture_resolution",), ("texture_model",))
+    assert 'Set texture_resolution to "2k"' in message
+    _accepts(app_id, parameters | {"texture_model": "meshy-7"})
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_meshy_75_uses_the_first_four_views_but_requires_an_image():
+    """Meshy 7.5 can trim excess views, while a job with no views has no input."""
+    app_id = "meshy/v7.5/multi-image-to-3d"
+    assert [issue.location for issue in _issues(app_id, {"image_urls": []})] == [("image_urls",)]
+    _accepts(app_id, {"image_urls": [f"{URL}/{index}.png" for index in range(5)]})
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_elevenlabs_music_plans_allow_seeds_and_reject_prompt_only_controls():
+    """ElevenLabs accepts a seeded plan and identifies controls that require a prompt."""
+    app_id = "elevenlabs/music/v2.5"
+    plan = {"chunks": [{"text": "Words", "positive_styles": ["piano"], "duration_ms": 3000}]}
+    parameters = {"composition_plan": plan, "seed": 5}
+    _accepts(app_id, parameters)
+    for field, value in (("force_instrumental", True), ("music_length_ms", 3000)):
+        message = _rule(_issues(app_id, parameters | {field: value}), (field,), ("prompt",))
+        assert "Write a value in prompt" in message
+    message = _rule(
+        _issues(app_id, parameters | {"prompt": "A song."}), ("prompt",), ("composition_plan",)
+    )
+    assert "leave the others empty" in message
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("app_id", ["elevenlabs/tts/eleven-v4", "elevenlabs/tts/eleven-v4-turbo"])
+@pytest.mark.parametrize("voice", ["", " \t\n"])
+def test_elevenlabs_speech_requires_a_nonblank_voice_name_or_id(app_id, voice):
+    """A blank voice names the field and tells the caller to use a preset or a custom voice ID."""
+    message = _rule(_issues(app_id, {"text": "Hello.", "voice": voice}), ("voice",))
+    assert "preset name or an ElevenLabs voice ID in voice" in message
+    _accepts(app_id, {"text": "Hello.", "voice": "custom_voice_ID"})
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-222")
+def test_happy_wan_image_generation_needs_a_first_or_last_frame():
+    """fal returned 422 'start_image_url or end_image_url is required' on 2026-12-21."""
+    app_id = "alibaba/happy-wan/image-to-video"
+    base = {"prompt": "A cloud drifts past the horizon."}
+    fixes = _rule(_issues(app_id, base), ("start_image_url",), ("end_image_url",))
+    assert "Write a value" in fixes
+    _accepts(app_id, base | {"start_image_url": URL})
+    _accepts(app_id, base | {"end_image_url": URL})
+    _accepts(app_id, base | {"start_image_url": URL, "end_image_url": URL})
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-222")
+@pytest.mark.parametrize("task", ["editing", "extension"])
+def test_seedance_26_video_tasks_need_a_reference_video(task):
+    """The editing and extension tasks use a source video."""
+    app_id = "bytedance/seedance-2.6/reference-to-video"
+    base = {"task": task}
+    fixes = _rule(_issues(app_id, base), ("task",), ("video_urls",))
+    assert "Write a video URL in video_urls" in fixes
+    _accepts(app_id, base | {"video_urls": [URL]})
+    _accepts(app_id, {"prompt": "A cloud drifts past the horizon."})
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-222")
+def test_pixverse_v7_reference_generation_needs_a_visual_reference():
+    """fal returned 422 'Provide at least one image_references or video_references entry'
+    on 2026-12-21 for the example shape in the API guide.
+    """
+    app_id = "pixverse/v7/reference-to-video"
+    base = {"prompt": "A cloud drifts past the horizon."}
+    fixes = _rule(
+        _issues(app_id, base | {"audio_references": [{"audio_url": URL}]}),
+        ("image_references",),
+        ("video_references",),
+    )
+    assert "Add an entry" in fixes
+    _accepts(app_id, base | {"image_references": [{"image_url": URL}]})
+    _accepts(app_id, base | {"video_references": [{"video_url": URL}]})
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-222")
+def test_pixverse_v7_reference_names_are_unique_across_media():
+    """Two references with the same name are reported at both nested fields."""
+    app_id = "pixverse/v7/reference-to-video"
+    base = {
+        "prompt": "Use @lake for the setting.",
+        "image_references": [{"image_url": URL, "ref_name": "lake"}],
+    }
+    fixes = _rule(
+        _issues(app_id, base | {"audio_references": [{"audio_url": URL, "ref_name": "lake"}]}),
+        ("image_references", 0, "ref_name"),
+        ("audio_references", 0, "ref_name"),
+    )
+    assert "Use a different name" in fixes
+    _accepts(app_id, base | {"audio_references": [{"audio_url": URL, "ref_name": "music"}]})
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-222")
+def test_topaz_generative_sharpness_requires_starlight_2_7():
+    """fal's 2026-12-21 OpenAPI reserves sharpness for Starlight 2.7."""
+    app_id = "topaz/upscale/video/generative"
+    parameters = {"video_url": URL, "sharpness": 3}
+    message = _rule(_issues(app_id, parameters), ("sharpness",), ("model",))
+    assert "Leave sharpness empty" in message
+    assert "Starlight 2.7" in message
+    _accepts(app_id, parameters | {"model": "Starlight 2.7"})
+    _accepts(app_id, parameters | {"sharpness": None})
+    _accepts(app_id, {"video_url": URL, "model": "Starlight Fast 3"})
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-222")
+def test_topaz_generative_ten_bit_output_requires_h265():
+    """fal's 2026-12-21 OpenAPI makes ten_bit_output and H264_output mutually exclusive."""
+    app_id = "topaz/upscale/video/generative"
+    parameters = {"video_url": URL, "ten_bit_output": True, "H264_output": True}
+    message = _rule(_issues(app_id, parameters), ("ten_bit_output",), ("H264_output",))
+    assert "ten_bit_output" in message
+    assert "H264_output" in message
+    assert "false" in message
+    _accepts(app_id, parameters | {"H264_output": False})
+    _accepts(app_id, parameters | {"ten_bit_output": False})
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-223")
+@pytest.mark.parametrize(
+    ("app_id", "invalid", "corrected", "fields", "message_fragment"),
+    [
+        (
+            "topaz/starlight-2.7",
+            {"audio_codec": "AC3", "audio_transfer": "Convert"},
+            {"audio_codec": "AAC", "audio_transfer": "Convert"},
+            ("audio_codec", "audio_transfer"),
+            'Set audio_codec to "AAC"',
+        ),
+        (
+            "topaz/starlight-2.7",
+            {"video_encoder": "AV1", "video_profile": "10-bit"},
+            {"video_encoder": "AV1", "video_profile": "8-bit"},
+            ("video_profile", "video_encoder"),
+            "Choose one of them for video_profile",
+        ),
+        (
+            "topaz/hyperion-3-hdr",
+            {"video_encoder": "EXR", "output_container": "mov"},
+            {"video_encoder": "EXR"},
+            ("output_container", "video_encoder"),
+            "Leave output_container empty",
+        ),
+    ],
+)
+def test_topaz_direct_video_format_rules_name_the_fields_and_the_fix(
+    tmp_path, app_id, invalid, corrected, fields, message_fragment
+):
+    """The 2026-12-21 Topaz format tables specify compatible codecs, profiles and containers."""
+    from test_topaz_endpoints import endpoint_parameters
+
+    source = tmp_path / "video.mp4"
+    source.write_bytes(b"video")
+    base = endpoint_parameters(app_id, source)
+    issues = _issues(app_id, base | invalid, "topaz")
+    message = _rule(issues, *((field,) for field in fields))
+    assert message_fragment in message
+    _accepts(app_id, base | corrected, "topaz")

@@ -4,9 +4,10 @@ import asyncio
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from email.parser import BytesParser
+from email.policy import default
 from pathlib import Path
 from typing import Annotated, Literal, TypedDict
-from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -713,15 +714,46 @@ def test_topaz_reports_the_unusable_source_before_http(tmp_path, location, refer
 
 
 @pytest.mark.req("SP-GEVANNI-61")
-@pytest.mark.req("SP-GEVANNI-200")
-def test_bloom_passes_the_signed_source_url_as_written():
-    """Bloom sends the full URL, including the original authority and signature spelling."""
-    signed = "HTTPS://Images.test:443/%e5%9b%b3.png?signature=a%2B%2fb&name=x+y"
-    job = Job(app_id="topaz/bloom-2", parameters={"source_url": signed})
+@pytest.mark.parametrize(
+    ("app_id", "model"),
+    [
+        ("topaz/bloom-2", "Bloom 2"),
+        ("topaz/bloom-creative", "Bloom"),
+        ("topaz/bloom-realism", "Bloom Realism"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("source_field", "source_value"),
+    [
+        pytest.param(
+            "source_url",
+            "HTTPS://Images.test:443/%e5%9b%b3.png?signature=a%2B%2fb&name=x+y",
+            marks=pytest.mark.req("SP-GEVANNI-200"),
+            id="url",
+        ),
+        pytest.param("source_id", "existing-image", id="image-id"),
+    ],
+)
+def test_bloom_sends_the_selected_source_as_a_multipart_text_field(
+    app_id, model, source_field, source_value
+):
+    """Bloom sends the original URL or image ID as a multipart text part.
+
+    On 2026-12-21, Topaz rejected a form-urlencoded Bloom 2 request for Bird.png
+    with HTTP 400 "Request must be multipart/form-data" and no provider request ID.
+    """
+    job = Job(app_id=app_id, parameters={source_field: source_value, "output_width": 912})
     forms = []
 
     def respond(request):
-        forms.append(parse_qs(request.content.decode("ascii")))
+        assert request.method == "POST"
+        assert request.url.path == "/image/v1/enhance-gen/async"
+        forms.append(
+            BytesParser(policy=default).parsebytes(
+                f"Content-Type: {request.headers['content-type']}\r\n\r\n".encode()
+                + request.content
+            )
+        )
         return httpx.Response(400, json={"message": "Stop after capturing the submission"})
 
     async def run():
@@ -733,7 +765,17 @@ def test_bloom_passes_the_signed_source_url_as_written():
 
     asyncio.run(run())
     (submitted,) = forms
-    assert submitted["source_url"] == [signed]
+    assert submitted.get_content_type() == "multipart/form-data"
+    parts = list(submitted.iter_parts())
+    assert all(part.get_filename() is None for part in parts)
+    fields = {
+        part.get_param("name", header="content-disposition"): part.get_payload(decode=True)
+        for part in parts
+    }
+    assert fields.keys() & {"image", "source_id", "source_url"} == {source_field}
+    assert fields[source_field] == source_value.encode()
+    assert fields["model"] == model.encode()
+    assert fields["output_width"] == b"912"
 
 
 @pytest.mark.req("SP-GEVANNI-39")

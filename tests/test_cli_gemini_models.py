@@ -100,6 +100,7 @@ def saved(result):
 @pytest.mark.req("SP-GEVANNI-5")
 @pytest.mark.req("SP-GEVANNI-25")
 @pytest.mark.req("SP-GEVANNI-219")
+@pytest.mark.req("SP-GEVANNI-43")
 @pytest.mark.parametrize("model,settings,video", IMAGE_SETTINGS)
 @pytest.mark.parametrize("seed", [None, 0, 42])
 @pytest.mark.req("SP-GEVANNI-56")
@@ -141,8 +142,17 @@ def test_gemini_images_send_geometry_media_and_seed_and_save_only_images(
         "input": [{"type": "user_input", "content": content}],
         "response_format": {"type": "image", **settings},
     }
-    if seed is not None:
-        expected["generation_config"] = {"seed": seed}
+    task_seed = json.loads(result.stdout)["tasks"][0]["seed"]
+    if model == "gemini-2.5-flash-image":
+        assert task_seed is None
+        if seed is not None:
+            expected["generation_config"] = {"seed": seed}
+    else:
+        if seed is None:
+            assert 0 <= task_seed <= 2**31 - 1
+        else:
+            assert task_seed == seed
+        expected["generation_config"] = {"seed": task_seed}
     assert json.loads(request.content) == expected
     assert path.read_bytes() == original
 

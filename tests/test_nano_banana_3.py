@@ -391,11 +391,13 @@ def _run_job(client, provider, model, parameters):
     (task,) = job["tasks"]
     (artifact,) = task["artifacts"]
     assert client.get(artifact["url"]).raise_for_status().content == GENERATED
+    return task
 
 
 @pytest.mark.req("SP-GEVANNI-205")
 @pytest.mark.req("SP-GEVANNI-60")
 @pytest.mark.req("SP-GEVANNI-189")
+@pytest.mark.req("SP-GEVANNI-43")
 @pytest.mark.parametrize("provider", GOOGLE_PROVIDERS)
 def test_google_nano_banana_3_sends_edit_and_image_output_options(service, tmp_path, provider):
     """An edit sends local image and PDF data, Google controls, and 8K transparent output.
@@ -419,7 +421,7 @@ def test_google_nano_banana_3_sends_edit_and_image_output_options(service, tmp_p
         "image_size": "8K",
         "aspect_ratio": "1:1",
     }
-    _run_job(
+    task = _run_job(
         client,
         provider,
         GOOGLE_MODEL,
@@ -434,6 +436,9 @@ def test_google_nano_banana_3_sends_edit_and_image_output_options(service, tmp_p
         },
     )
     if provider == "gemini":
+        seed = submissions[0][1]["generation_config"]["seed"]
+        assert 0 <= seed <= 2**31 - 1
+        assert task["seed"] == seed
         assert submissions == [
             (
                 "/v1beta/interactions",
@@ -450,7 +455,7 @@ def test_google_nano_banana_3_sends_edit_and_image_output_options(service, tmp_p
                         }
                     ],
                     "response_format": {"type": "image", **output},
-                    "generation_config": {"thinking_level": "high"},
+                    "generation_config": {"thinking_level": "high", "seed": seed},
                     "tools": [tool],
                     "system_instruction": instruction,
                     "safety_settings": [safety],

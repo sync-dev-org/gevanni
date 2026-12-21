@@ -132,6 +132,7 @@ class VertexFlashLiteTTS(VertexFlashTTS):
 
 class VertexLyria(Model):
     app_id = "lyria-002"
+    seed_field = "seed"
     generation_api: ClassVar[str] = "predict"
 
     prompt: str = Field(min_length=1, json_schema_extra={"ui": {"field": "textarea"}})
@@ -141,9 +142,12 @@ class VertexLyria(Model):
     seed: int | None = Field(default=None, strict=True)
     sample_count: int | None = Field(default=None, ge=1, le=4, strict=True)
 
+    def accepts_automatic_seed(self) -> bool:
+        return self.sample_count is None
+
     @model_validator(mode="after")
     def exclusive_sample_controls(self) -> Self:
-        if self.seed is not None and self.sample_count is not None:
+        if self.seed is not None and not self.accepts_automatic_seed():
             raise FieldRuleError.conflict("seed", "sample_count")
         return self
 

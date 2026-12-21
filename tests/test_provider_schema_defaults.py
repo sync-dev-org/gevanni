@@ -20,6 +20,33 @@ MODELS = [
 ]
 
 
+@pytest.mark.req("SP-GEVANNI-43")
+def test_top_level_seed_fields_are_declared_when_the_provider_uses_them():
+    """The registry declares every effective top-level seed and excludes the measured exceptions."""
+    gemini_25 = "gemini-2.5-flash-image"
+    exceptions = {
+        ("gemini", gemini_25),
+        *(
+            ("vertex-ai", model)
+            for model in (
+                gemini_25,
+                "gemini-nano-banana-2.1",
+                "gemini-nano-banana-3",
+                "gemini-3-pro-image",
+                "gemini-3.1-flash-image",
+                "gemini-3.1-flash-lite-image",
+            )
+        ),
+    }
+    undeclared = {
+        (provider.name, name)
+        for provider in default_registry().all()
+        for name, model in provider.models.items()
+        if "seed" in model.model_fields and model.seed_field != "seed"
+    }
+    assert undeclared == exceptions
+
+
 def required_value(schema, definitions, audio_file, name=""):
     """Supply small inputs; provider validation checks their cross-field constraints."""
     if "$ref" in schema:
@@ -113,6 +140,12 @@ def input_examples(provider, app_id, schema, definitions, audio_file):
         "source_url",
         "lyrics",
     )
+    if provider.name == "fal":
+        alternatives += {
+            "alibaba/happy-wan/image-to-video": ("start_image_url", "end_image_url"),
+            "elevenlabs/music/v2.5": ("composition_plan",),
+            "pixverse/v7/reference-to-video": ("image_references", "video_references"),
+        }.get(app_id, ())
     for name in alternatives:
         if name in schema["properties"] and name not in base:
             field_schema = {k: v for k, v in schema["properties"][name].items() if k != "default"}
@@ -137,37 +170,55 @@ def input_examples(provider, app_id, schema, definitions, audio_file):
         }
     if {"keyframes", "keyframe_indexes"} <= schema["properties"].keys():
         yield base | {"keyframes": ["https://input.test/image.png"], "keyframe_indexes": [0]}
-    if provider.name == "topaz" and "source_container" in schema["properties"]:
+    if provider.name == "topaz" and "source_container" in properties:
+        width, height = 32, 24
+        frame_rate = 24
+        metadata = {
+            "frame_count": 24,
+            "frame_rate": frame_rate,
+            "input_width": width,
+            "input_height": height,
+        }
+        if app_id.removesuffix("/express") == "topaz/hyperion-3-hdr":
+            base = base | {"output_width": width, "output_height": height}
         video_file = audio_file.with_suffix(".mp4")
         video_file.write_bytes(b"video source")
         yield base | {
             "source_path": str(video_file),
             "source_container": "mp4",
-            "source_size": 12,
+            "source_size": video_file.stat().st_size,
             "duration": 1,
-            "frame_count": 24,
-            "frame_rate": 24,
-            "input_width": 32,
-            "input_height": 24,
+            **metadata,
         }
-        if "source_external" in schema["properties"]:
-            yield base | {
+        if "source_external" in properties:
+            external_source = base | {
                 "source_external": {"presigned_url": "https://input.test/source.mp4"},
                 "source_container": "mp4",
             }
-            yield base | {"source_path": str(video_file)}
-        else:
-            cv2 = pytest.importorskip("cv2")
-            video_file = audio_file.with_suffix(".avi")
-            image_file = audio_file.with_suffix(".ppm")
-            image_file.write_bytes(b"P6\n32 24\n255\n" + bytes([20, 30, 40]) * 32 * 24)
-            writer = cv2.VideoWriter(str(video_file), cv2.VideoWriter_fourcc(*"MJPG"), 24, (32, 24))
-            assert writer.isOpened()
-            try:
-                writer.write(cv2.imread(str(image_file)))
-            finally:
-                writer.release()
-            yield base | {"source_path": str(video_file)}
+            if app_id not in {
+                "topaz/starlight-2.7/express",
+                "topaz/starlight-fast-3/express",
+                "topaz/hyperion-3-hdr/express",
+            }:
+                yield external_source
+                yield base | {"source_path": str(video_file)}
+                return
+            yield external_source | metadata
+        # A readable source lets validation recover omitted or explicitly null metadata.
+        cv2 = pytest.importorskip("cv2")
+        video_file = audio_file.with_suffix(".avi")
+        image_file = audio_file.with_suffix(".ppm")
+        header = f"P6\n{width} {height}\n255\n".encode("ascii")
+        image_file.write_bytes(header + bytes([20, 30, 40]) * width * height)
+        writer = cv2.VideoWriter(
+            str(video_file), cv2.VideoWriter_fourcc(*"MJPG"), frame_rate, (width, height)
+        )
+        assert writer.isOpened()
+        try:
+            writer.write(cv2.imread(str(image_file)))
+        finally:
+            writer.release()
+        yield base | {"source_path": str(video_file)}
 
 
 @pytest.fixture

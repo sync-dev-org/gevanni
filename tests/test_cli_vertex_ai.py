@@ -918,6 +918,7 @@ def lyria_response():
 @pytest.mark.req("SP-GEVANNI-24")
 @pytest.mark.req("SP-GEVANNI-25")
 @pytest.mark.req("SP-GEVANNI-220")
+@pytest.mark.req("SP-GEVANNI-43")
 @pytest.mark.parametrize(
     "optional,instance_fields,api_parameters,returned_clips",
     [
@@ -989,16 +990,67 @@ def test_vertex_lyria_submits_predict_fields_and_saves_every_returned_wav(
     )
     assert request.headers["authorization"] == "Bearer synthetic-adc-initial-token"
     assert "x-goog-api-key" not in request.headers
-    assert json.loads(request.content) == {
+    sent = json.loads(request.content)
+    task = json.loads(result.stdout)["tasks"][0]
+    if not ({"seed", "sample_count"} & optional.keys()):
+        seed = sent["instances"][0]["seed"]
+        assert 0 <= seed <= 2**31 - 1
+        instance_fields = {**instance_fields, "seed": seed}
+    assert sent == {
         "instances": [{"prompt": prompt, **instance_fields}],
         "parameters": api_parameters,
     }
+    assert task["seed"] == instance_fields.get("seed")
     outputs = artifact_files(result, create_cli)
     assert json.loads(result.stdout)["tasks"][0]["provider_result"]["request_id"] is None
     assert json.loads(result.stdout)["tasks"][0]["provider_result"]["status"] == "completed"
     assert [output.read_bytes() for output in outputs] == clips
     assert set(outputs[0].parent.iterdir()) == set(outputs)
     assert path.read_bytes() == original
+
+
+@pytest.mark.req("SP-GEVANNI-43")
+@pytest.mark.req("SP-GEVANNI-44")
+def test_vertex_lyria_matrix_only_seeds_cells_without_sample_count(
+    adc, create_cli, write_job, lyria_response
+):
+    """Lyria sends a seed only for cells whose resolved job has no sample count."""
+    sent = {}
+
+    def respond(request):
+        payload = json.loads(request.content)
+        sent[payload["instances"][0]["prompt"]] = payload
+        return httpx.Response(
+            200,
+            json={"predictions": [{"audioContent": base64.b64encode(lyria_response[0]).decode()}]},
+        )
+
+    path = write_job(
+        "lyria-002",
+        {"prompt": "With a seed", "sample_count": None},
+        matrix_axes={
+            "mode": "cartesian",
+            "axes": [
+                {
+                    "fields": ["prompt", "sample_count"],
+                    "value_set": [[None, None], ["With two clips", 2]],
+                }
+            ],
+        },
+    )
+    result = CliRunner().invoke(
+        create_cli(transport=httpx.MockTransport(respond)), ["vertex-ai", "run", "-c", str(path)]
+    )
+    assert result.exit_code == 0, result.output
+    tasks = json.loads(result.stdout)["tasks"]
+    assert sent["With two clips"] == {
+        "instances": [{"prompt": "With two clips"}],
+        "parameters": {"sample_count": 2},
+    }
+    seed = sent["With a seed"]["instances"][0]["seed"]
+    assert 0 <= seed <= 2**31 - 1
+    assert tasks[0]["seed"] == seed
+    assert tasks[1]["seed"] is None
 
 
 @pytest.mark.req("SP-GEVANNI-4")

@@ -153,6 +153,8 @@ LITELLM_IMAGES = (
     "gemini-nano-banana-3",
     "gemini-3-pro-image",
     "gemini-3.1-flash-lite-image",
+    "gpt-image-2.6-sunburst",
+    "gpt-image-2.6-flare",
     "gpt-image-2.5-sunburst",
     "gpt-image-2.5-flare",
     "gpt-image-2",
@@ -161,10 +163,13 @@ TOPAZ_VIDEO = (
     "topaz/proteus",
     "topaz/starlight-precise-2.5",
     "topaz/starlight-precise-2.6",
+    "topaz/starlight-2.7",
     "topaz/starlight-fast-2",
+    "topaz/starlight-fast-3",
     "topaz/starlight-hq",
     "topaz/starlight-mini",
     "topaz/starlight-sharp",
+    "topaz/hyperion-3-hdr",
 )
 # The author's choice for the other providers (SP-GEVANNI-162): prompts, system instructions, text
 # to read aloud, style text, text input to a text model and a decision question's instructions.
@@ -174,6 +179,7 @@ EXPECTED_TEXTAREA = {
     "openai": {
         **dict.fromkeys(
             (
+                "gpt-6.3-astra",
                 "gpt-6.2-astra",
                 "gpt-6.2-sol",
                 "gpt-6.1-terra",
@@ -204,6 +210,7 @@ EXPECTED_TEXTAREA = {
             ("topaz/bloom-2", "topaz/bloom-creative", "topaz/bloom-realism"), {"prompt"}
         ),
         **dict.fromkeys(("topaz/astra-2", "topaz/astra-2/express"), {"prompt"}),
+        **dict.fromkeys(("topaz/wonder-4", "topaz/standard-2"), set()),
         **dict.fromkeys(TOPAZ_VIDEO, set()),
         **dict.fromkeys((model + "/express" for model in TOPAZ_VIDEO), set()),
     },

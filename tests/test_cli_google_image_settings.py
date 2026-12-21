@@ -176,6 +176,7 @@ def test_image_jobs_send_pdf_instruction_safety_and_thinking(
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-60")
 @pytest.mark.req("SP-GEVANNI-25")
+@pytest.mark.req("SP-GEVANNI-43")
 @pytest.mark.parametrize("provider", ["gemini", "vertex-ai"])
 @pytest.mark.parametrize("model,search_types,vertex_search", SEARCH_CASES)
 def test_image_jobs_map_web_and_image_search(
@@ -194,12 +195,15 @@ def test_image_jobs_map_web_and_image_search(
     assert len(requests) == 1
     body = json.loads(requests[0].content)
     if provider == "gemini":
+        seed = json.loads(result.stdout)["tasks"][0]["seed"]
+        assert 0 <= seed <= 2**31 - 1
         assert body == {
             "model": model,
             "input": [
                 {"type": "user_input", "content": [{"type": "text", "text": "Draw a butterfly"}]}
             ],
             "response_format": {"type": "image"},
+            "generation_config": {"seed": seed},
             "tools": [tool],
         }
     else:
@@ -212,6 +216,7 @@ def test_image_jobs_map_web_and_image_search(
 
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-60")
+@pytest.mark.req("SP-GEVANNI-43")
 @pytest.mark.parametrize("provider", ["gemini", "vertex-ai"])
 @pytest.mark.parametrize(
     "model,level", [(m, level) for m, levels in THINKING_LEVELS for level in levels]
@@ -219,7 +224,7 @@ def test_image_jobs_map_web_and_image_search(
 def test_each_image_model_sends_its_documented_thinking_levels(
     write_job, image_cli, provider, model, level
 ):
-    """Every documented thinking level validates locally and is sent without an implicit seed."""
+    """Every documented thinking level is sent alongside any applicable automatic seed."""
     invoke, requests = image_cli
     path = write_job(model, {"prompt": "p", "thinking_level": level})
     result = invoke(provider, "validate", path)
@@ -230,7 +235,11 @@ def test_each_image_model_sends_its_documented_thinking_levels(
     assert len(requests) == 1
     body = json.loads(requests[0].content)
     if provider == "gemini":
-        assert body["generation_config"] == {"thinking_level": level}
+        generation_config = body["generation_config"]
+        seed = generation_config.pop("seed")
+        assert 0 <= seed <= 2**31 - 1
+        assert json.loads(result.stdout)["tasks"][0]["seed"] == seed
+        assert generation_config == {"thinking_level": level}
     else:
         assert body["generationConfig"] == {
             "responseModalities": ["IMAGE"],

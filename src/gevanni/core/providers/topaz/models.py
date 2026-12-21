@@ -63,6 +63,9 @@ class ImageJobConfig(TopazModel):
     api_family: ClassVar[str] = "image"
     poll_interval: ClassVar[float] = 2.0
     poll_timeout: ClassVar[float] = 1800.0
+    create_endpoint: ClassVar[str] = "image/v1/enhance-gen/async"
+    estimate_endpoint: ClassVar[str] = "image/v1/estimate-gen"
+    form_parameter_names: ClassVar[tuple[str, ...]] = ()
 
     source_path: str | InputFile | None = Field(
         default=None,
@@ -155,6 +158,14 @@ class ImageJobConfig(TopazModel):
                 fields[name] = self._stringify(value)
         return fields
 
+    def to_form_fields(self) -> dict[str, str]:
+        fields = self._base_form_fields()
+        for name in self.form_parameter_names:
+            value: Any = getattr(self, name)
+            if value is not None:
+                fields[name] = self._stringify(value)
+        return fields
+
 
 class Bloom2(ImageJobConfig):
     """Bloom 2 image enhancement config.
@@ -165,6 +176,7 @@ class Bloom2(ImageJobConfig):
     """
 
     app_id: ClassVar[str] = "topaz/bloom-2"
+    seed_field = "seed"
     model_name: ClassVar[str] = "Bloom 2"
     form_parameter_names: ClassVar[tuple[str, ...]] = (
         "color_preservation",
@@ -194,17 +206,60 @@ class Bloom2(ImageJobConfig):
         max_length=1024,
         json_schema_extra={"ui": {"important": True, "field": "textarea"}},
     )
-    seed: int = Field(default=2, ge=1, le=2000)
-
-    def to_form_fields(self) -> dict[str, str]:
-        fields = self._base_form_fields()
-        for name in self.form_parameter_names:
-            value: Any = getattr(self, name)
-            if value is not None:
-                fields[name] = self._stringify(value)
-        return fields
+    seed: int = Field(default_factory=lambda: None, ge=1, le=2000)
 
 
+class UpscaleImageJobConfig(ImageJobConfig):
+    """Image upscalers with a 256 MP output limit."""
+
+    @model_validator(mode="after")
+    def validate_output_pixels(self) -> Self:
+        if (
+            self.output_width is not None
+            and self.output_height is not None
+            and self.output_width * self.output_height > 256_000_000
+        ):
+            raise FieldRuleError(
+                "The product of {0} and {1} exceeds 256 MP. "
+                "Lower {0} or {1} to stay within this limit.",
+                "output_width",
+                "output_height",
+            )
+        return self
+
+
+class Wonder4(UpscaleImageJobConfig):
+    """Wonder 4 automatic image enhancement.
+
+    Source (2026-12-21):
+    https://developer.topazlabs.com/image-models/upscaling-and-enhancement/generative/wonder-4.md
+    """
+
+    app_id: ClassVar[str] = "topaz/wonder-4"
+    model_name: ClassVar[str] = "Wonder 4"
+
+
+class Standard2(UpscaleImageJobConfig):
+    """Standard 2 precision image enhancement.
+
+    Source (2026-12-21):
+    https://developer.topazlabs.com/image-models/upscaling-and-enhancement/precision/standard-2.md
+    """
+
+    app_id: ClassVar[str] = "topaz/standard-2"
+    model_name: ClassVar[str] = "Standard V2"
+    create_endpoint: ClassVar[str] = "image/v1/enhance/async"
+    estimate_endpoint: ClassVar[str] = "image/v1/estimate"
+    form_parameter_names: ClassVar[tuple[str, ...]] = ("sharpen", "fix_compression", "denoise")
+
+    sharpen: float = Field(default=0.5, ge=0, le=1, json_schema_extra={"ui": {"important": True}})
+    fix_compression: float = Field(
+        default=0.5, ge=0, le=1, json_schema_extra={"ui": {"important": True}}
+    )
+    denoise: float = Field(default=0.5, ge=0, le=1, json_schema_extra={"ui": {"important": True}})
+
+
+SourceSize = Annotated[int, Field(ge=1)]
 SourceContainer = Literal[
     "3gp",
     "avi",
@@ -368,10 +423,12 @@ class VideoJobConfig(TopazModel):
     poll_timeout: ClassVar[float] = 64800.0
 
     express: ClassVar[bool] = False
+    encoder_profiles: ClassVar[dict[str, tuple[str, ...]]] = _ENCODER_PROFILES
+    encoder_containers: ClassVar[dict[str, tuple[OutputContainer, ...]]] = _ENCODER_CONTAINERS
     source_path: str | InputFile
     destination_external: ExternalStorage | None = None
     source_container: SourceContainer | None = None
-    source_size: int | None = Field(default=None, ge=1)
+    source_size: SourceSize | None = None
     duration: float | None = Field(default=None, gt=0)
     frame_count: int | None = Field(default=None, ge=1)
     frame_rate: float | None = Field(default=None, gt=0)
@@ -448,27 +505,14 @@ class VideoJobConfig(TopazModel):
         if self.source_container is None:
             object.__setattr__(self, "source_container", _container_from_path(source))
         if self.source_size is None:
-            object.__setattr__(self, "source_size", source.stat().st_size)
-            if self.source_size <= 0:
-                raise ValueError(f"{source}: source_size has invalid stat value {self.source_size}")
+            size = source.stat().st_size
+            if size <= 0:
+                raise FieldRuleError(
+                    "The file in {0} is empty. Use a readable video in {0}.", "source_path"
+                )
+            object.__setattr__(self, "source_size", size)
 
-        capture_fields = {
-            "frame_count": self.frame_count is None,
-            "frame_rate": self.frame_rate is None,
-            "input_width": self.input_width is None,
-            "input_height": self.input_height is None,
-        }
-        if any(capture_fields.values()):
-            metadata = _read_capture_metadata(source, capture_fields)
-            if self.frame_count is None:
-                object.__setattr__(self, "frame_count", int(metadata["frame_count"]))
-            if self.frame_rate is None:
-                object.__setattr__(self, "frame_rate", metadata["frame_rate"])
-            if self.input_width is None:
-                object.__setattr__(self, "input_width", int(metadata["input_width"]))
-            if self.input_height is None:
-                object.__setattr__(self, "input_height", int(metadata["input_height"]))
-
+        self._fill_capture_metadata(source)
         if self.duration is None:
             if self.frame_count is None:
                 raise ValueError(f"{source}: frame_count is required to calculate duration")
@@ -477,6 +521,31 @@ class VideoJobConfig(TopazModel):
             object.__setattr__(self, "duration", self.frame_count / self.frame_rate)
 
         return self
+
+    def _fill_capture_metadata(self, source: LocalFile | None) -> None:
+        required = ("frame_count", "frame_rate", "input_width", "input_height")
+        missing = tuple(field for field in required if getattr(self, field) is None)
+        if not missing:
+            return
+        if source is None:
+            raise FieldRuleError(
+                "This express model requires {all_fields} for an external video. "
+                "Fill in the missing metadata, or use source_path.",
+                "source_external",
+                *missing,
+            )
+        try:
+            metadata = _read_capture_metadata(source, missing)
+        except (OSError, ValueError):
+            raise FieldRuleError(
+                "Could not read video metadata from {0}. Use a readable video with "
+                "gevanni[media], or supply {metadata}.",
+                "source_path",
+                metadata=", ".join(missing),
+            ) from None
+        for field in missing:
+            value = metadata[field]
+            object.__setattr__(self, field, value if field == "frame_rate" else int(value))
 
     def _needs_source_metadata_autofill(self) -> bool:
         return any(
@@ -495,7 +564,7 @@ class VideoJobConfig(TopazModel):
     @model_validator(mode="after")
     def validate_output_settings(self) -> VideoJobConfig:
         encoder = self.video_encoder or "H265"
-        allowed_profiles = _ENCODER_PROFILES[encoder]
+        allowed_profiles = self.encoder_profiles[encoder]
         if self.video_profile is not None and self.video_profile.casefold() not in {
             profile.casefold() for profile in allowed_profiles
         }:
@@ -509,8 +578,15 @@ class VideoJobConfig(TopazModel):
                 profile=self.video_profile,
             )
 
-        allowed_containers = _ENCODER_CONTAINERS[encoder]
+        allowed_containers = self.encoder_containers[encoder]
         if self.output_container is not None and self.output_container not in allowed_containers:
+            if not allowed_containers:
+                raise FieldRuleError(
+                    '{0} must be empty when {1} is "{encoder}". Leave {0} empty or change {1}.',
+                    "output_container",
+                    "video_encoder",
+                    encoder=encoder,
+                )
             raise FieldRuleError(
                 '{0} must be one of {allowed} when {1} is "{encoder}", but it is "{container}". '
                 "Choose one of them for {0}, or choose another {1}.",
@@ -543,7 +619,7 @@ class VideoJobConfig(TopazModel):
             )
         if self.video_bitrate is not None:
             bitrate_kbps = _parse_video_bitrate_kbps(self.video_bitrate)
-            limit_kbps = _ENCODER_MAX_BITRATE_KBPS[encoder]
+            limit_kbps = _ENCODER_MAX_BITRATE_KBPS.get(encoder)
             if limit_kbps is not None and bitrate_kbps > limit_kbps:
                 raise FieldRuleError(
                     '{0} must be at most {limit}m when {1} is "{encoder}", but it is '
@@ -555,20 +631,24 @@ class VideoJobConfig(TopazModel):
                     bitrate=self.video_bitrate,
                 )
 
-        max_width, max_height = _ENCODER_MAX_RESOLUTION[encoder]
-        actual_long, actual_short = sorted((self.output_width, self.output_height), reverse=True)
-        maximum_long, maximum_short = sorted((max_width, max_height), reverse=True)
-        if actual_long > maximum_long or actual_short > maximum_short:
-            raise FieldRuleError(
-                "{0} and {1} must fit within {maximum} in either orientation when {2} is "
-                '"{encoder}", but they are {actual}. Lower {0} and {1}, or choose another {2}.',
-                "output_width",
-                "output_height",
-                "video_encoder",
-                maximum=f"{max_width}x{max_height}",
-                encoder=encoder,
-                actual=f"{self.output_width}x{self.output_height}",
+        encoder_resolution = _ENCODER_MAX_RESOLUTION.get(encoder)
+        if encoder_resolution is not None:
+            max_width, max_height = encoder_resolution
+            actual_long, actual_short = sorted(
+                (self.output_width, self.output_height), reverse=True
             )
+            maximum_long, maximum_short = sorted(encoder_resolution, reverse=True)
+            if actual_long > maximum_long or actual_short > maximum_short:
+                raise FieldRuleError(
+                    "{0} and {1} must fit within {maximum} in either orientation when {2} is "
+                    '"{encoder}", but they are {actual}. Lower {0} and {1}, or choose another {2}.',
+                    "output_width",
+                    "output_height",
+                    "video_encoder",
+                    maximum=f"{max_width}x{max_height}",
+                    encoder=encoder,
+                    actual=f"{self.output_width}x{self.output_height}",
+                )
 
         if self.audio_bitrate is not None and self.audio_transfer == "None":
             raise FieldRuleError(
@@ -601,9 +681,9 @@ class VideoJobConfig(TopazModel):
         payload.update(
             audioCodec=self.audio_codec,
             audioTransfer=self.audio_transfer,
-            container=self._effective_output_container(),
         )
         optional_map = {
+            "container": self._effective_output_container(),
             "audioBitrate": self.audio_bitrate,
             "videoBitrate": self.video_bitrate,
             "videoEncoder": self.video_encoder,
@@ -625,7 +705,7 @@ class VideoJobConfig(TopazModel):
             payload["destination"] = {"external": self.destination_external.to_api_payload()}
         return payload
 
-    def _effective_output_container(self) -> OutputContainer:
+    def _effective_output_container(self) -> OutputContainer | None:
         if self.output_container is not None:
             return self.output_container
         if self.video_encoder == "ProRes":
@@ -633,19 +713,23 @@ class VideoJobConfig(TopazModel):
         return "mp4"
 
 
+ExpressSourcePath = Annotated[
+    str | InputFile | None, Field(json_schema_extra={"ui": {"important": True}})
+]
+ExpressSourceContainer = Annotated[
+    SourceContainer | None, Field(json_schema_extra={"ui": {"important": True}})
+]
+
+
 class ExpressVideoJobConfig(VideoJobConfig):
     """Express submission accepts a local upload or an external source without decoding it."""
 
     express: ClassVar[bool] = True
-    source_path: str | InputFile | None = Field(
-        default=None, json_schema_extra={"ui": {"important": True}}
-    )
+    source_path: ExpressSourcePath = None
     source_external: ExternalStorage | None = Field(
         default=None, json_schema_extra={"ui": {"important": True}}
     )
-    source_container: SourceContainer | None = Field(
-        default=None, json_schema_extra={"ui": {"important": True}}
-    )
+    source_container: ExpressSourceContainer = None
 
     @model_validator(mode="after")
     def autofill_source_metadata(self) -> ExpressVideoJobConfig:
@@ -685,12 +769,32 @@ class ExpressVideoJobConfig(VideoJobConfig):
         return payload
 
 
+class ExpressVideoWithMetadata(ExpressVideoJobConfig):
+    """Express submission whose filter needs the source frame count, rate and dimensions."""
+
+    @model_validator(mode="after")
+    def autofill_source_metadata(self) -> Self:
+        super().autofill_source_metadata()
+        self._fill_capture_metadata(None if self.source_external is not None else self.source_file)
+        return self
+
+    def to_create_express_request_payload(self) -> dict[str, Any]:
+        payload = super().to_create_express_request_payload()
+        payload["source"].update(
+            frameCount=self.frame_count,
+            frameRate=self.frame_rate,
+            resolution={"width": self.input_width, "height": self.input_height},
+        )
+        return payload
+
+
 def _container_from_path(source: LocalFile) -> SourceContainer:
     container = source.suffix.removeprefix(".").lower()
     if container not in _SUPPORTED_SOURCE_CONTAINERS:
-        supported = ", ".join(sorted(_SUPPORTED_SOURCE_CONTAINERS))
-        raise ValueError(
-            f"{source}: unsupported source container {container!r}; supported: {supported}"
+        raise FieldRuleError(
+            "Cannot infer the video container from the file extension in {0}. "
+            "Set source_container to the input video's container.",
+            "source_path",
         )
     return cast(SourceContainer, container)
 
@@ -706,7 +810,7 @@ def _parse_video_bitrate_kbps(value: object) -> int:
     return amount * 1000 if match.group(2) == "m" else amount
 
 
-def _read_capture_metadata(source: LocalFile, required_fields: dict[str, bool]) -> dict[str, float]:
+def _read_capture_metadata(source: LocalFile, required_fields: tuple[str, ...]) -> dict[str, float]:
     cv2 = _opencv()
     with materialize(source) as path:
         return _capture_metadata(cv2, path, required_fields)
@@ -727,8 +831,8 @@ def _capture_metadata(cv2, source, required_fields):
     finally:
         capture.release()
 
-    for field, required in required_fields.items():
-        if required and metadata[field] <= 0:
+    for field in required_fields:
+        if metadata[field] <= 0:
             raise ValueError(f"{source}: {field} has invalid cv2 value {metadata[field]!r}")
     return metadata
 
@@ -816,6 +920,7 @@ class BloomCommon(ImageJobConfig):
     """Shared Bloom generative image enhancement parameters."""
 
     model_name: ClassVar[str]
+    seed_field = "seed"
     form_parameter_names: ClassVar[tuple[str, ...]] = (
         "face_enhancement",
         "face_enhancement_strength",
@@ -849,7 +954,7 @@ class BloomCommon(ImageJobConfig):
     detail: bool = False
     detail_strength: float | None = Field(default=None, ge=0, le=10)
 
-    seed: int = Field(default=1, ge=1, le=2000)
+    seed: int = Field(default_factory=lambda: None, ge=1, le=2000)
 
     @model_validator(mode="after")
     def validate_dependent_fields(self) -> BloomCommon:
@@ -1004,25 +1109,11 @@ class Astra2(VideoJobConfig):
         return self._with_destination(payload)
 
 
-class StarlightCommon(VideoJobConfig):
-    """Shared Starlight generative video enhancement parameters."""
+class SingleFilterVideoJobConfig(VideoJobConfig):
+    """Video API mapping for a job that selects one fixed filter."""
 
     model_code: ClassVar[str]
-    filter_parameter_names: ClassVar[tuple[str, ...]] = (
-        "start_idx",
-        "end_idx",
-        "upscaling_factor",
-        "ffmpeg_encoding",
-        "ffmpeg_preproc_filters",
-    )
-
-    start_idx: int | None = Field(default=None, ge=0)
-    end_idx: float | None = Field(default=None, ge=0)
-    upscaling_factor: float | None = Field(
-        default=None, gt=0, json_schema_extra={"ui": {"important": True}}
-    )
-    ffmpeg_encoding: str | None = None
-    ffmpeg_preproc_filters: str | None = None
+    filter_parameter_names: ClassVar[tuple[str, ...]] = ()
 
     def _filter_payload(self) -> dict[str, Any]:
         payload: dict[str, Any] = {"model": self.model_code}
@@ -1041,6 +1132,26 @@ class StarlightCommon(VideoJobConfig):
         if self.webhook_url is not None:
             payload["notifications"] = {"webhookUrl": self.webhook_url}
         return self._with_destination(payload)
+
+
+class StarlightCommon(SingleFilterVideoJobConfig):
+    """Shared Starlight generative video enhancement parameters."""
+
+    filter_parameter_names: ClassVar[tuple[str, ...]] = (
+        "start_idx",
+        "end_idx",
+        "upscaling_factor",
+        "ffmpeg_encoding",
+        "ffmpeg_preproc_filters",
+    )
+
+    start_idx: int | None = Field(default=None, ge=0)
+    end_idx: float | None = Field(default=None, ge=0)
+    upscaling_factor: float | None = Field(
+        default=None, gt=0, json_schema_extra={"ui": {"important": True}}
+    )
+    ffmpeg_encoding: str | None = None
+    ffmpeg_preproc_filters: str | None = None
 
 
 class StarlightPrecise25(StarlightCommon):
@@ -1107,6 +1218,71 @@ class StarlightPrecise26(StarlightPrecise25):
         return payload
 
 
+class SourceFrameRateVideo(SingleFilterVideoJobConfig):
+    """Enhancement filters that preserve the input frame rate on both video endpoints."""
+
+    codec_id: ClassVar[None] = None
+    encoder_profiles: ClassVar[dict[str, tuple[str, ...]]] = {
+        **_ENCODER_PROFILES,
+        "ProRes": (*_ENCODER_PROFILES["ProRes"], "422"),
+    }
+    source_size: SourceSize | None = Field(default=None, lt=100_000_000_000)
+    output_container: Literal["mp4", "mov", "mkv"] | None = None
+    video_encoder: VideoEncoder | None = "H265"
+
+    @model_validator(mode="after")
+    def validate_output_frame_rate(self) -> Self:
+        if self.output_frame_rate is not None and self.output_frame_rate != self.frame_rate:
+            raise FieldRuleError(
+                "This model keeps the source frame rate. Leave {0} empty or set it "
+                "to match {1} ({rate} fps).",
+                "output_frame_rate",
+                "frame_rate",
+                rate=self.frame_rate,
+            )
+        return self
+
+
+class Starlight27(SourceFrameRateVideo):
+    """Starlight 2.7 video enhancement.
+
+    Source (2026-12-21):
+    https://developer.topazlabs.com/video-models/upscaling-and-enhancement/generative/starlight-2.7.md
+    """
+
+    app_id: ClassVar[str] = "topaz/starlight-2.7"
+    model_code: ClassVar[str] = "sl-2.7"
+    filter_parameter_names: ClassVar[tuple[str, ...]] = ("sharpness",)
+    encoder_profiles: ClassVar[dict[str, tuple[str, ...]]] = {
+        **SourceFrameRateVideo.encoder_profiles,
+        "AV1": ("8-bit",),
+    }
+    output_width: int = Field(ge=1, le=4096)
+    output_height: int = Field(ge=1, le=4096)
+    output_frame_rate: float | None = Field(
+        default=None, gt=0, description="Starlight 2.7 keeps the source frame rate."
+    )
+    crop_to_fit: Literal[False] | None = None
+    sharpness: int = Field(
+        default=5,
+        ge=1,
+        le=5,
+        description="Sharpening strength from 1 (softest) to 5 (sharpest).",
+        json_schema_extra={"ui": {"important": True}},
+    )
+
+    @model_validator(mode="after")
+    def validate_audio_conversion(self) -> Self:
+        if self.audio_codec == "AC3" and self.audio_transfer == "Convert":
+            raise FieldRuleError(
+                '{0} cannot be "AC3" when {1} is "Convert" for Starlight 2.7. '
+                'Set {0} to "AAC" or change {1}.',
+                "audio_codec",
+                "audio_transfer",
+            )
+        return self
+
+
 class StarlightFast2(StarlightCommon):
     """Starlight Fast 2 video enhancement config.
 
@@ -1137,6 +1313,17 @@ class StarlightFast2(StarlightCommon):
     keep_original: bool = False
     ffmpeg_preproc_filters: str = ""
     wm_path: str | None = None
+
+
+class StarlightFast3(SourceFrameRateVideo):
+    """Starlight Fast 3 video enhancement.
+
+    Source (2026-12-21):
+    https://developer.topazlabs.com/video-models/upscaling-and-enhancement/generative/starlight-fast-3.md
+    """
+
+    app_id: ClassVar[str] = "topaz/starlight-fast-3"
+    model_code: ClassVar[str] = "slf-3"
 
 
 class StarlightHQ(StarlightCommon):
@@ -1216,6 +1403,55 @@ class StarlightSharp(StarlightCommon):
     wm_path: str | None = None
 
 
+class Hyperion3Hdr(SourceFrameRateVideo):
+    """Hyperion 3 SDR to HDR conversion.
+
+    Source (2026-12-21):
+    https://developer.topazlabs.com/video-models/other-utilities/hyperion-3-hdr-sdr-to-hdr.md
+    """
+
+    app_id: ClassVar[str] = "topaz/hyperion-3-hdr"
+    model_code: ClassVar[str] = "hyp-3"
+    encoder_profiles: ClassVar[dict[str, tuple[str, ...]]] = {
+        "H265": ("Main10",),
+        "ProRes": (*SourceFrameRateVideo.encoder_profiles["ProRes"], "4444 XQ"),
+        "EXR": ("Rec2020",),
+    }
+    encoder_containers: ClassVar[dict[str, tuple[OutputContainer, ...]]] = {
+        "H265": _ENCODER_CONTAINERS["H265"],
+        "ProRes": _ENCODER_CONTAINERS["ProRes"],
+        "EXR": (),
+    }
+    video_encoder: Literal["H265", "ProRes", "EXR"] | None = Field(
+        default="H265", json_schema_extra={"ui": {"important": True}}
+    )
+    output_frame_rate: float | None = Field(
+        default=None, gt=0, description="Hyperion 3 HDR keeps the source frame rate."
+    )
+
+    @model_validator(mode="after")
+    def validate_output_dimensions(self) -> Self:
+        fields = []
+        if self.output_width != self.input_width:
+            fields.extend(("output_width", "input_width"))
+        if self.output_height != self.input_height:
+            fields.extend(("output_height", "input_height"))
+        if fields:
+            raise FieldRuleError(
+                "Hyperion 3 HDR keeps the source resolution, but {all_fields} disagree. "
+                "Set the output dimensions to the input size ({width}x{height}).",
+                *fields,
+                width=self.input_width,
+                height=self.input_height,
+            )
+        return self
+
+    def _effective_output_container(self) -> OutputContainer | None:
+        if self.video_encoder == "EXR":
+            return None
+        return super()._effective_output_container()
+
+
 class ProteusExpress(ExpressVideoJobConfig, Proteus):
     """Proteus on the video/express endpoint."""
 
@@ -1246,6 +1482,26 @@ class StarlightFast2Express(ExpressVideoJobConfig, StarlightFast2):
     app_id: ClassVar[str] = "topaz/starlight-fast-2/express"
 
 
+class Starlight27Express(Starlight27, ExpressVideoWithMetadata):
+    """Starlight 2.7 on the video/express endpoint."""
+
+    app_id: ClassVar[str] = "topaz/starlight-2.7/express"
+    source_path: ExpressSourcePath = None
+    source_container: ExpressSourceContainer = None
+    source_size: SourceSize | None = None
+    audio_transfer: Literal["Copy", "Convert", "None"] = "None"
+
+
+class StarlightFast3Express(StarlightFast3, ExpressVideoWithMetadata):
+    """Starlight Fast 3 on the video/express endpoint."""
+
+    app_id: ClassVar[str] = "topaz/starlight-fast-3/express"
+    source_path: ExpressSourcePath = None
+    source_container: ExpressSourceContainer = None
+    source_size: SourceSize | None = None
+    audio_transfer: Literal["Copy", "Convert", "None"] = "None"
+
+
 class StarlightHQExpress(ExpressVideoJobConfig, StarlightHQ):
     """Starlight HQ on the video/express endpoint."""
 
@@ -1262,3 +1518,13 @@ class StarlightSharpExpress(ExpressVideoJobConfig, StarlightSharp):
     """Starlight Sharp on the video/express endpoint."""
 
     app_id: ClassVar[str] = "topaz/starlight-sharp/express"
+
+
+class Hyperion3HdrExpress(Hyperion3Hdr, ExpressVideoWithMetadata):
+    """Hyperion 3 HDR on the video/express endpoint."""
+
+    app_id: ClassVar[str] = "topaz/hyperion-3-hdr/express"
+    source_path: ExpressSourcePath = None
+    source_container: ExpressSourceContainer = None
+    source_size: SourceSize | None = None
+    audio_transfer: Literal["Copy", "Convert", "None"] = "None"

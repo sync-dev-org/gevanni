@@ -90,6 +90,8 @@ gevanni serve</code></pre>
             <tr><th scope="row"><code>gemini-3-pro-image</code> (image)</th><td data-label="API format sent">OpenAI Images API, generation</td><td data-label="Subcommand with the same definition">None</td></tr>
             <tr><th scope="row"><code>gemini-3.1-flash-lite-image</code> (image)</th><td data-label="API format sent">OpenAI Images API, generation</td><td data-label="Subcommand with the same definition">None</td></tr>
             <tr><th scope="row"><code>gemini-omni-1.2-flash</code> (video)</th><td data-label="API format sent">Google Interactions API</td><td data-label="Subcommand with the same definition"><code>gev gemini</code></td></tr>
+            <tr><th scope="row"><code>gpt-image-2.6-sunburst</code> (image)</th><td data-label="API format sent">OpenAI Images API</td><td data-label="Subcommand with the same definition"><code>gev openai</code></td></tr>
+            <tr><th scope="row"><code>gpt-image-2.6-flare</code> (image)</th><td data-label="API format sent">OpenAI Images API</td><td data-label="Subcommand with the same definition"><code>gev openai</code></td></tr>
             <tr><th scope="row"><code>gpt-image-2.5-sunburst</code> (image)</th><td data-label="API format sent">OpenAI Images API</td><td data-label="Subcommand with the same definition"><code>gev openai</code></td></tr>
             <tr><th scope="row"><code>gpt-image-2.5-flare</code> (image)</th><td data-label="API format sent">OpenAI Images API</td><td data-label="Subcommand with the same definition"><code>gev openai</code></td></tr>
             <tr><th scope="row"><code>gpt-image-2</code> (image)</th><td data-label="API format sent">OpenAI Images API</td><td data-label="Subcommand with the same definition"><code>gev openai</code></td></tr>
@@ -133,6 +135,7 @@ gevanni serve</code></pre>
 
       <h2 id="omni-gpt-image"><span class="no">04</span>Omni and GPT Image<a class="anchor" href="#omni-gpt-image" aria-label="Link to this section">#</a></h2>
       <p>The Omni model accepts the same fields, defaults, value ranges, and validation as the model with the same name in <a href="gemini.html#video"><code>gev gemini</code></a>, and the GPT Image models do the same as those in <a href="openai.html#image"><code>gev openai</code></a>. For GPT Image editing, write local paths or <code>input</code> objects in <code>image</code>, or URLs in <code>images</code>; write only one of the two.</p>
+      <p>When you omit <code>seed</code> on Omni, the server sends an <a href="jobs.html#seed">automatic seed</a> through the proxy.</p>
 
       <h2 id="routing"><span class="no">05</span>How requests reach the proxy<a class="anchor" href="#routing" aria-label="Link to this section">#</a></h2>
       <ul>
@@ -166,7 +169,7 @@ gevanni serve</code></pre>
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.0.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

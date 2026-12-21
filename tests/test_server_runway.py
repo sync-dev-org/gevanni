@@ -13,8 +13,9 @@ from server_fixtures import upload_input
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.req("SP-GEVANNI-23")
 @pytest.mark.req("SP-GEVANNI-217")
+@pytest.mark.req("SP-GEVANNI-43")
 def test_runway_cli_resolves_nested_matrix_inputs_through_rest(tmp_path, monkeypatch, cli_service):
-    """Send local and cached files via ephemeral uploads and pass remote inputs unchanged."""
+    """Send matrix inputs via ephemeral uploads and give each Gen-4 image a distinct seed."""
     body_requests = []
     uploads = []
     uploaded_uri = "runway://test-upload-generated"
@@ -108,6 +109,9 @@ def test_runway_cli_resolves_nested_matrix_inputs_through_rest(tmp_path, monkeyp
     sent_uris = {tuple(image["uri"] for image in body["referenceImages"]) for body in body_requests}
     assert len(body_requests) == 2
     assert all(body["model"] == "gen4_image" for body in body_requests)
+    seeds = {body["seed"] for body in body_requests}
+    assert len(seeds) == 2 and all(0 <= seed <= 2**31 - 1 for seed in seeds)
+    assert {task["seed"] for task in json.loads(run.stdout)["tasks"]} == seeds
     assert sent_uris == {
         (uploaded_uri, uploaded_uri, https_uri),
         (runway_uri, data_uri, https_uri),

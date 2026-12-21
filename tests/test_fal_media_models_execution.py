@@ -1,6 +1,6 @@
 """Image, video, audio and geometry endpoints use the shared fal job pipeline.
 
-Fixture parameters and defaults come from falx's model definitions at 00425e8.
+Fixture defaults come from falx at 00425e8 and the 2026-12-21 fal OpenAPI snapshot.
 """
 
 import asyncio
@@ -19,9 +19,13 @@ CASES = json.loads(
     (Path(__file__).parent / "fixtures/fal/media-models.json").read_text(encoding="utf-8")
 )
 
+CONTRACTS = [
+    pytest.param(app_id, marks=pytest.mark.req(case.get("requirement", "SP-GEVANNI-59")))
+    for app_id, case in CASES.items()
+]
 
-@pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize("app_id", CASES)
+
+@pytest.mark.parametrize("app_id", CONTRACTS)
 def test_media_model_validation_without_credentials(app_id, monkeypatch):
     """Local validation identifies unsupported parameters without sending a request."""
     monkeypatch.delenv("FAL_KEY", raising=False)
@@ -35,11 +39,10 @@ def test_media_model_validation_without_credentials(app_id, monkeypatch):
     assert any("unsupported_option" in issue.location for issue in failure.value.issues)
 
 
-@pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.req("SP-GEVANNI-43")
-@pytest.mark.parametrize("app_id", CASES)
+@pytest.mark.parametrize("app_id", CONTRACTS)
 def test_endpoints_preserve_parameters_defaults_and_seed_declarations(app_id):
-    """Each endpoint retains falx's fields and defaults, with declared seeds left unset."""
+    """Endpoints expose their contract fields and defaults, with seeds left unset."""
     case = CASES[app_id]
     assert app_id in FalProvider.models
     model = FalProvider.model_for(app_id)

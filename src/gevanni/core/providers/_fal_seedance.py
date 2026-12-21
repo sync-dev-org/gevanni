@@ -7,7 +7,7 @@ from typing import ClassVar, Literal, Self
 from pydantic import Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.providers._fal_models import FalModel, limit_total
+from gevanni.core.providers._fal_models import FalModel, Omittable, limit_total
 
 
 def validate_reference_files(model: FalModel) -> None:
@@ -1682,3 +1682,143 @@ class Seedance2UsTextToVideoConfig(SeedanceUsVideoConfig):
         description="The text prompt used to generate the video",
         json_schema_extra={"ui": {"field": "textarea"}},
     )
+
+
+class Seedance26VideoConfig(FalModel):
+    output_format: Literal["mp4", "mov"] = Field(
+        default="mp4", description="Video container. MP4 suits playback and MOV suits editing."
+    )
+    aspect_ratio: Literal["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
+        default="auto", description="Video aspect ratio. Use auto to let the model choose."
+    )
+    resolution: Literal["720p", "1080p", "4k"] = Field(
+        default="720p",
+        description="Output video resolution.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    duration: Literal[
+        "auto",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "30",
+    ] = Field(
+        default="auto",
+        description="Video duration in seconds. Use auto to let the model choose.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    bitrate_mode: Literal["standard", "high"] = Field(
+        default="standard", description="Select high for higher quality and a larger file."
+    )
+    generate_audio: bool = Field(
+        default=True,
+        description="Generate synchronized audio with the video.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    return_last_frame: bool = Field(
+        default=False, description="Also return the video's last frame as an image."
+    )
+    end_user_id: str | None = Field(
+        default_factory=lambda: None,
+        description="Unique identifier of the end user.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    codec: Literal["auto", "H264", "H265"] = Field(
+        default="auto", description="Video codec. Use auto for the provider's default."
+    )
+
+
+class Seedance26TextToVideoConfig(Seedance26VideoConfig):
+    app_id: ClassVar[str] = "bytedance/seedance-2.6/text-to-video"
+    prompt: str = Field(
+        description="Text describing the video to generate.",
+        json_schema_extra={"ui": {"field": "textarea"}},
+    )
+
+
+class Seedance26ImageToVideoConfig(Seedance26VideoConfig):
+    app_id: ClassVar[str] = "bytedance/seedance-2.6/image-to-video"
+    prompt: str | None = Field(
+        default_factory=lambda: None,
+        description="Text describing the motion and action.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
+    )
+    image_url: str = Field(description="The image to animate as the starting frame.")
+    end_image_url: str | None = Field(
+        default_factory=lambda: None,
+        description="Target image for the animation's final frame.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    aspect_ratio: Literal["auto"] = Field(
+        default="auto", description="The aspect ratio follows the input image."
+    )
+
+
+class Seedance26ReferenceToVideoConfig(Seedance26VideoConfig):
+    app_id: ClassVar[str] = "bytedance/seedance-2.6/reference-to-video"
+    seed_field = "seed"
+
+    task: Literal["auto", "reference", "editing", "extension"] = Field(
+        default="reference",
+        description=(
+            "Editing and extension use a reference video. The provider sets aspect_ratio to "
+            "auto for both tasks and duration to auto for editing."
+        ),
+    )
+    prompt: str | None = Field(
+        default_factory=lambda: None,
+        description="Text describing the video and how to use the references.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
+    )
+    image_urls: Omittable[list[str]] = Field(
+        max_length=30,
+        description="Reference images in prompt order, starting with @Image1.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    video_urls: Omittable[list[str]] = Field(
+        max_length=10,
+        description="Reference videos in prompt order, starting with @Video1.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    audio_urls: Omittable[list[str]] = Field(
+        max_length=10,
+        description="Reference audio in prompt order, starting with @Audio1.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    seed: int | None = Field(
+        default_factory=lambda: None, description="Random seed for reproducibility."
+    )
+
+    @model_validator(mode="after")
+    def require_video_for_video_tasks(self) -> Self:
+        if self.task in ("editing", "extension") and not self.video_urls:
+            raise FieldRuleError(
+                '{0} "{task}" requires a video. Write a video URL in {1}, or change {0}.',
+                "task",
+                "video_urls",
+                task=self.task,
+            )
+        return self

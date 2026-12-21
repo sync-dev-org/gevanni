@@ -27,6 +27,10 @@ from gevanni.core.providers._openai import (
     GPTImage25FlareEdit,
     GPTImage25Sunburst,
     GPTImage25SunburstEdit,
+    GPTImage26Flare,
+    GPTImage26FlareEdit,
+    GPTImage26Sunburst,
+    GPTImage26SunburstEdit,
     GPTImageEditModel,
     GPTImageModel,
     RequestFields,
@@ -64,6 +68,10 @@ class ResponsesModel(Model):
         and select its route here without registering the model ID twice.
         """
         return "responses", {"model": self.app_id, "input": self.input, "background": True}
+
+
+class GPT63Astra(ResponsesModel):
+    app_id = "gpt-6.3-astra"
 
 
 class GPT62Astra(ResponsesModel):
@@ -156,14 +164,6 @@ class GPT6Cyber(ResponsesModel):
     app_id = "gpt-6-cyber"
 
 
-class GPTImage26Sunburst(GPTImageModel):
-    app_id = "gpt-image-2.6-sunburst"
-
-
-class GPTImage26Flare(GPTImageModel):
-    app_id = "gpt-image-2.6-flare"
-
-
 class GPTImage25SunburstSnapshot(GPTImageModel):
     app_id = "gpt-image-2.5-sunburst-2026-09-08"
 
@@ -174,14 +174,6 @@ class GPTImage25FlareSnapshot(GPTImageModel):
 
 class GPTImage2Snapshot(GPTImageModel):
     app_id = "gpt-image-2-2026-04-21"
-
-
-class GPTImage26SunburstEdit(GPTImageEditModel):
-    app_id = GPTImage26Sunburst.app_id + "/edit"
-
-
-class GPTImage26FlareEdit(GPTImageEditModel):
-    app_id = GPTImage26Flare.app_id + "/edit"
 
 
 class GPTImage25SunburstSnapshotEdit(GPTImageEditModel):
@@ -244,6 +236,7 @@ class OpenAIProvider(Provider):
     models = {
         model.app_id: model
         for model in (
+            GPT63Astra,
             GPT62Astra,
             GPT62Sol,
             GPT61Terra,

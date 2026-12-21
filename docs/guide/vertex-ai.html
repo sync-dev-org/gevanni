@@ -150,7 +150,7 @@ gevanni serve</code></pre>
       <ul>
         <li>Write <code>prompt</code> in US English.</li>
         <li><code>negative_prompt</code> and <code>sample_count</code> are optional. <code>sample_count</code> is 1 to 4.</li>
-        <li><code>seed</code> is also optional, but you cannot use it together with <code>sample_count</code>. To use a seed, replace <code>"sample_count": 2</code> in the example above with <code>"seed": 98765</code>. gevanni does not add <code>sample_count</code> to a job that has a seed.</li>
+        <li><code>seed</code> and <code>sample_count</code> are mutually exclusive. To supply a seed, replace <code>"sample_count": 2</code> in the example above with <code>"seed": 98765</code>. When you omit both fields, the server assigns an <a href="jobs.html#seed">automatic seed</a>.</li>
         <li>The server puts <code>prompt</code>, <code>negative_prompt</code>, and <code>seed</code> in the <code>instances</code> of <code>predict</code>, and <code>sample_count</code> in its <code>parameters</code>.</li>
         <li>The artifacts are all the WAV files returned in <code>predictions</code>, saved unchanged.</li>
         <li>The field mapping follows Google's <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/lyria-music-generation">Lyria API reference</a>. The limit on the number of artifacts and the prompt language follow the <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/lyria/lyria-002">Lyria 2 model documentation</a>.</li>
@@ -172,6 +172,7 @@ gevanni serve</code></pre>
 
       <h2 id="video"><span class="no">06</span>Video<a class="anchor" href="#video" aria-label="Link to this section">#</a></h2>
       <p>Write <code>gemini-omni-1.2-flash</code> jobs with the same fields as <a href="gemini.html#video">video in <code>gev gemini</code></a>. Video has an acceptance ID, so if waiting is interrupted, you can recover the result with <code>retry</code>.</p>
+      <p>The server supplies an <a href="jobs.html#seed">automatic seed</a> when you omit <code>seed</code> on Omni.</p>
 
       <nav class="pager" aria-label="Previous and next pages">
         <a class="prev" href="gemini.html"><span><span aria-hidden="true">← </span>Previous · 08</span><b>Gemini API</b></a>
@@ -195,7 +196,7 @@ gevanni serve</code></pre>
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.0.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

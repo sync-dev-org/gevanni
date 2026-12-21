@@ -358,12 +358,15 @@ def limit_image_size(
     max_area: int | None = None,
     max_ratio: int | None = None,
     field: str = "image_size",
+    round_to: int = 1,
 ) -> None:
     """A custom size stays within its stated area and aspect ratio, named on both sides."""
     size = getattr(model, field)
     if not hasattr(size, "width"):
         return
-    width, height, area = size.width, size.height, size.width * size.height
+    width = ((size.width + round_to - 1) // round_to) * round_to
+    height = ((size.height + round_to - 1) // round_to) * round_to
+    area = width * height
     if (min_area is not None and area < min_area) or (max_area is not None and area > max_area):
         bounds = (
             f"between {min_area} and {max_area}"

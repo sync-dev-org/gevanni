@@ -176,6 +176,8 @@ class TopazRestoreImageConfig(TopazProcessImageCommon):
 
 
 class TopazSdrToHdrVideoConfig(FalModel):
+    """SDR-to-HDR conversion. Queue OpenAPI retrieved 2026-12-21."""
+
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "topaz/sdr-to-hdr/video"
@@ -183,6 +185,11 @@ class TopazSdrToHdrVideoConfig(FalModel):
     video_url: str = Field(
         ...,
         description="URL of the SDR video to convert to HDR",
+    )
+    model: Literal["Hyperion 2.5", "Hyperion 3 HDR"] = Field(
+        default="Hyperion 2.5",
+        description="SDR-to-HDR model. Both versions output PQ HDR with BT.2020 primaries.",
+        json_schema_extra={"ui": {"important": True}},
     )
     output_format: Literal["mp4", "prores"] = Field(
         default="mp4",
@@ -598,6 +605,8 @@ class TopazUpscaleVideoCreativeConfig(FalModel):
 
 
 class TopazUpscaleVideoGenerativeConfig(FalModel):
+    """Generative video upscaling. Queue OpenAPI retrieved 2026-12-21."""
+
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "topaz/upscale/video/generative"
@@ -607,7 +616,9 @@ class TopazUpscaleVideoGenerativeConfig(FalModel):
         description="URL of the video to upscale",
     )
     model: Literal[
+        "Starlight 2.7",
         "Starlight Precise 2.6",
+        "Starlight Fast 3",
         "Starlight HQ",
         "Starlight Mini",
         "Starlight Sharp",
@@ -615,8 +626,10 @@ class TopazUpscaleVideoGenerativeConfig(FalModel):
     ] = Field(
         default="Starlight Precise 2.6",
         description=(
-            "Generative diffusion enhancement model. Starlight Precise 2.6 adds realism to "
-            "AI-generated video; Starlight HQ maximizes quality on high-resolution sources; "
+            "Generative diffusion enhancement model. Starlight 2.7 is the newest precise "
+            "upscaler; Starlight Precise 2.6 adds realism to AI-generated video; Starlight Fast 3 "
+            "speeds up precise enhancement; Starlight HQ maximizes quality on high-resolution "
+            "sources; "
             "Starlight Mini restores archival footage; Starlight Sharp is fast restoration "
             "with sharper detail; Starlight Fast 2 is the fastest, cheapest diffusion "
             "upscaler."
@@ -648,13 +661,23 @@ class TopazUpscaleVideoGenerativeConfig(FalModel):
             "(softest). Starlight Precise 2.6 only; leave unset for Topaz's default."
         ),
     )
+    sharpness: int | None = Field(
+        default=None,
+        ge=1,
+        le=5,
+        description="Sharpness from 1 (softest) to 5 (sharpest). Starlight 2.7 only.",
+    )
     H264_output: bool = Field(
         default=False,
         description="Whether to use H264 codec for output video. Default is H265.",
     )
+    ten_bit_output: bool = Field(
+        default=False,
+        description="Encode 10-bit H.265 Main 10. Leave H264_output false to use it.",
+    )
 
     @model_validator(mode="after")
-    def validate_softness_model(self) -> Self:
+    def validate_generative_options(self) -> Self:
         # fal's backend refused softness with Starlight Fast 2 (HTTP 422, 2026-12-10).
         if self.softness is not None and self.model != "Starlight Precise 2.6":
             raise FieldRuleError(
@@ -662,6 +685,19 @@ class TopazUpscaleVideoGenerativeConfig(FalModel):
                 'Leave {0} empty, or set {1} to "Starlight Precise 2.6".',
                 "softness",
                 "model",
+            )
+        if self.sharpness is not None and self.model != "Starlight 2.7":
+            raise FieldRuleError(
+                '{0} works only when {1} is "Starlight 2.7". '
+                'Leave {0} empty, or set {1} to "Starlight 2.7".',
+                "sharpness",
+                "model",
+            )
+        if self.ten_bit_output and self.H264_output:
+            raise FieldRuleError(
+                "{0} and {1} cannot both be true. Set either {0} or {1} to false.",
+                "ten_bit_output",
+                "H264_output",
             )
         return self
 

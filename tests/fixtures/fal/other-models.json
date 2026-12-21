@@ -651,39 +651,6 @@
       },
       "seed_field": null
     },
-    "MeshyV7ImageTo3dConfig": {
-      "app_ids": [
-        "meshy/v7/image-to-3d"
-      ],
-      "parameters": {
-        "image_url": "https://input.test/reference.png"
-      },
-      "expected": {
-        "image_url": "https://input.test/reference.png",
-        "model_type": "standard",
-        "topology": "triangle",
-        "target_polycount": 30000,
-        "symmetry_mode": "auto",
-        "should_remesh": true,
-        "should_texture": true,
-        "texture_model": null,
-        "enable_pbr": false,
-        "is_a_t_pose": false,
-        "pose_mode": "",
-        "texture_prompt": null,
-        "texture_image_url": null,
-        "enable_rigging": false,
-        "rigging_height_meters": 1.7,
-        "skeleton_template": null,
-        "include_fingers": false,
-        "enable_animation": false,
-        "animation_action_id": 92,
-        "enable_safety_checker": true,
-        "geometry_resolution": null,
-        "ultra_mode": false
-      },
-      "seed_field": null
-    },
     "MeshyV7RetextureConfig": {
       "app_ids": [
         "meshy/v7/retexture"
@@ -703,40 +670,47 @@
       },
       "seed_field": null
     },
-    "MeshyV7TextTo3dConfig": {
+    "MuseImage2TextToImageConfig": {
       "app_ids": [
-        "meshy/v7/text-to-3d"
+        "meta/muse-image-2"
       ],
       "parameters": {
-        "prompt": "A small wooden fox."
+        "prompt": "A scene"
       },
       "expected": {
-        "prompt": "A small wooden fox.",
-        "mode": "full",
-        "seed": null,
-        "model_type": "standard",
-        "topology": "triangle",
-        "target_polycount": 30000,
-        "should_remesh": true,
-        "symmetry_mode": "auto",
-        "enable_pbr": false,
-        "is_a_t_pose": false,
-        "pose_mode": "",
-        "enable_prompt_expansion": false,
-        "texture_prompt": null,
-        "texture_image_url": null,
-        "texture_model": null,
-        "enable_rigging": false,
-        "rigging_height_meters": 1.7,
-        "skeleton_template": null,
-        "include_fingers": false,
-        "enable_animation": false,
-        "animation_action_id": 92,
-        "enable_safety_checker": true,
-        "geometry_resolution": null,
-        "ultra_mode": false
+        "aspect_ratio": null,
+        "image_size": null,
+        "num_images": 1,
+        "output_format": "webp",
+        "prompt": "A scene",
+        "sync_mode": false
       },
-      "seed_field": "seed"
+      "seed_field": null,
+      "requirement": "SP-GEVANNI-222"
+    },
+    "MuseImage2EditConfig": {
+      "app_ids": [
+        "meta/muse-image-2/edit"
+      ],
+      "parameters": {
+        "prompt": "A scene",
+        "image_urls": [
+          "https://input.test/reference.png"
+        ]
+      },
+      "expected": {
+        "aspect_ratio": null,
+        "image_size": null,
+        "image_urls": [
+          "https://input.test/reference.png"
+        ],
+        "num_images": 1,
+        "output_format": "webp",
+        "prompt": "A scene",
+        "sync_mode": false
+      },
+      "seed_field": null,
+      "requirement": "SP-GEVANNI-222"
     },
     "MuseImageEditConfig": {
       "app_ids": [
@@ -811,6 +785,143 @@
         "apply_mask": true
       },
       "seed_field": null
+    },
+    "MeshyV75ImageTo3dConfig": {
+      "app_ids": [
+        "meshy/v7.5/image-to-3d"
+      ],
+      "parameters": {
+        "image_url": "https://input.test/reference.png"
+      },
+      "expected": {
+        "add_low_poly": false,
+        "alpha_thumbnail": false,
+        "animation_action_id": 92,
+        "auto_size": false,
+        "decimation_mode": null,
+        "enable_animation": false,
+        "enable_pbr": false,
+        "enable_rigging": false,
+        "enable_safety_checker": true,
+        "geometry_resolution": null,
+        "image_enhancement": true,
+        "image_url": "https://input.test/reference.png",
+        "include_fingers": false,
+        "is_a_t_pose": false,
+        "low_poly_detail": null,
+        "low_poly_target_formats": null,
+        "model_type": "standard",
+        "multi_view_thumbnails": false,
+        "origin_at": null,
+        "pose_mode": "",
+        "rigging_height_meters": 1.7,
+        "save_pre_remeshed_model": false,
+        "should_remesh": false,
+        "should_texture": true,
+        "skeleton_template": null,
+        "symmetry_mode": "auto",
+        "target_formats": null,
+        "target_polycount": 30000,
+        "texture_image_url": null,
+        "texture_model": null,
+        "texture_prompt": null,
+        "texture_resolution": "2k",
+        "thumbnail_resolution": 512,
+        "topology": "triangle"
+      },
+      "seed_field": null,
+      "requirement": "SP-GEVANNI-222"
+    },
+    "MeshyV75MultiImageTo3dConfig": {
+      "app_ids": [
+        "meshy/v7.5/multi-image-to-3d"
+      ],
+      "parameters": {
+        "image_urls": [
+          "https://input.test/reference.png"
+        ]
+      },
+      "expected": {
+        "add_low_poly": false,
+        "alpha_thumbnail": false,
+        "animation_action_id": 92,
+        "auto_size": false,
+        "decimation_mode": null,
+        "enable_animation": false,
+        "enable_pbr": false,
+        "enable_rigging": false,
+        "enable_safety_checker": true,
+        "geometry_resolution": null,
+        "image_enhancement": true,
+        "image_urls": [
+          "https://input.test/reference.png"
+        ],
+        "include_fingers": false,
+        "is_a_t_pose": false,
+        "low_poly_detail": null,
+        "low_poly_target_formats": null,
+        "multi_view_thumbnails": false,
+        "origin_at": null,
+        "pose_mode": "",
+        "rigging_height_meters": 1.7,
+        "save_pre_remeshed_model": false,
+        "should_remesh": false,
+        "should_texture": true,
+        "skeleton_template": null,
+        "symmetry_mode": "auto",
+        "target_formats": null,
+        "target_polycount": 30000,
+        "texture_image_url": null,
+        "texture_image_urls": null,
+        "texture_model": null,
+        "texture_prompt": null,
+        "texture_resolution": "2k",
+        "thumbnail_resolution": 512,
+        "topology": "triangle"
+      },
+      "seed_field": null,
+      "requirement": "SP-GEVANNI-222"
+    },
+    "MeshyV75TextTo3dConfig": {
+      "app_ids": [
+        "meshy/v7.5/text-to-3d"
+      ],
+      "parameters": {
+        "prompt": "A small wooden fox."
+      },
+      "expected": {
+        "add_low_poly": false,
+        "alpha_thumbnail": false,
+        "animation_action_id": 92,
+        "auto_size": false,
+        "decimation_mode": null,
+        "enable_animation": false,
+        "enable_pbr": false,
+        "enable_prompt_expansion": false,
+        "enable_rigging": false,
+        "enable_safety_checker": true,
+        "geometry_resolution": null,
+        "include_fingers": false,
+        "low_poly_detail": null,
+        "low_poly_target_formats": null,
+        "mode": "full",
+        "origin_at": null,
+        "pose_mode": "",
+        "prompt": "A small wooden fox.",
+        "rigging_height_meters": 1.7,
+        "should_remesh": false,
+        "skeleton_template": null,
+        "target_formats": null,
+        "target_polycount": 30000,
+        "texture_image_url": null,
+        "texture_model": null,
+        "texture_prompt": null,
+        "texture_resolution": "2k",
+        "thumbnail_resolution": 512,
+        "topology": "triangle"
+      },
+      "seed_field": null,
+      "requirement": "SP-GEVANNI-222"
     },
     "MireloSfx20TextToAudioConfig": {
       "app_ids": [
@@ -980,6 +1091,109 @@
         "lyrics": "A small wooden fox."
       },
       "seed_field": null
+    },
+    "ElevenLabsMusicV25Config": {
+      "app_ids": [
+        "elevenlabs/music/v2.5"
+      ],
+      "parameters": {
+        "composition_plan": {
+          "chunks": [
+            {
+              "text": "[Intro]",
+              "duration_ms": 5000,
+              "positive_styles": [
+                "solo piano"
+              ],
+              "negative_styles": [
+                "drums"
+              ],
+              "context_adherence": "low",
+              "audio_reference": {
+                "audio_url": "https://input.test/reference.mp3",
+                "start_ms": 0,
+                "end_ms": 5000,
+                "strength": "low"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "composition_plan": {
+          "chunks": [
+            {
+              "text": "[Intro]",
+              "duration_ms": 5000,
+              "positive_styles": [
+                "solo piano"
+              ],
+              "negative_styles": [
+                "drums"
+              ],
+              "context_adherence": "low",
+              "audio_reference": {
+                "audio_url": "https://input.test/reference.mp3",
+                "start_ms": 0,
+                "end_ms": 5000,
+                "strength": "low"
+              }
+            }
+          ]
+        },
+        "enable_safety_checker": true,
+        "force_instrumental": false,
+        "music_length_ms": null,
+        "output_format": "mp3_48000_192",
+        "prompt": null,
+        "seed": null
+      },
+      "seed_field": "seed",
+      "requirement": "SP-GEVANNI-222"
+    },
+    "ElevenLabsTtsV4Config": {
+      "app_ids": [
+        "elevenlabs/tts/eleven-v4"
+      ],
+      "parameters": {
+        "text": "Hello there."
+      },
+      "expected": {
+        "apply_text_normalization": "auto",
+        "enable_safety_checker": true,
+        "language_code": null,
+        "output_format": "mp3_44100_128",
+        "seed": null,
+        "similarity_boost": 0.75,
+        "stability": 0.5,
+        "text": "Hello there.",
+        "timestamps": false,
+        "voice": "Rachel"
+      },
+      "seed_field": "seed",
+      "requirement": "SP-GEVANNI-222"
+    },
+    "ElevenLabsTtsV4TurboConfig": {
+      "app_ids": [
+        "elevenlabs/tts/eleven-v4-turbo"
+      ],
+      "parameters": {
+        "text": "Hello there."
+      },
+      "expected": {
+        "apply_text_normalization": "auto",
+        "enable_safety_checker": true,
+        "language_code": null,
+        "output_format": "mp3_44100_128",
+        "seed": null,
+        "similarity_boost": 0.75,
+        "stability": 0.5,
+        "text": "Hello there.",
+        "timestamps": false,
+        "voice": "Rachel"
+      },
+      "seed_field": "seed",
+      "requirement": "SP-GEVANNI-222"
     },
     "FlashvsrPlusConfig": {
       "app_ids": [
@@ -1223,6 +1437,7 @@
       "expected": {
         "enable_safety_checker": true,
         "video_url": "https://input.test/reference.png",
+        "model": "Hyperion 2.5",
         "output_format": "mp4"
       },
       "seed_field": null
@@ -1364,7 +1579,9 @@
         "upscale_factor": 2.0,
         "target_fps": null,
         "softness": null,
-        "H264_output": false
+        "sharpness": null,
+        "H264_output": false,
+        "ten_bit_output": false
       },
       "seed_field": null
     },
@@ -1423,5 +1640,6 @@
       },
       "seed_field": null
     }
-  }
+  },
+  "openapi_source": "flux-muse-meshy-elevenlabs-openapi.json"
 }

@@ -84,8 +84,9 @@ def test_written_parameters_omit_only_declared_fields_in_independent_json_copies
 
 @pytest.mark.req("SP-GEVANNI-43")
 @pytest.mark.req("SP-GEVANNI-25")
-def test_bloom_defaults_and_form_preserve_seed_and_sources(tmp_path):
-    """Bloom sends its existing seed and form defaults and resolves job-relative input files."""
+@pytest.mark.req("SP-GEVANNI-61")
+def test_bloom_form_omits_unwritten_seed_and_preserves_sources(tmp_path):
+    """Bloom's form keeps its other defaults and includes a seed only when supplied."""
     (tmp_path / "input.png").write_bytes(b"image")
     job = Job.from_mapping(
         {"app_id": "topaz/bloom-2", "parameters": {"source_path": "input.png"}}, base_dir=tmp_path
@@ -95,7 +96,8 @@ def test_bloom_defaults_and_form_preserve_seed_and_sources(tmp_path):
     assert model.source_file == tmp_path / "input.png"
     form = model.to_form_fields()
     assert form["model"] == "Bloom 2"
-    assert form["seed"] == "2"
+    assert "seed" not in form
+    assert "default" not in Bloom2.model_json_schema()["properties"]["seed"]
     assert form["creativity"] == "3"
     assert form["grain"] == "false"
     assert form["color_preservation"] == "true"

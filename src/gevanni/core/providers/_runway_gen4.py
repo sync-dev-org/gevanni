@@ -38,6 +38,7 @@ class Gen4Image(RunwayModel):
     endpoint = "text_to_image"
     model_name = "gen4_image"
     model_config = ConfigDict(extra="allow")
+    seed_field = "seed"
 
     promptText: VisualPrompt
     ratio: Literal[

@@ -18,8 +18,10 @@ from gevanni.core.results import InteractionReference
 from gevanni.core.runner import Runner
 from gevanni.server import Job
 
+BASELINE_MODEL = "gpt-6.2-astra"
+ASTRA_MODELS = ("gpt-6.3-astra", BASELINE_MODEL)
 MODELS = (
-    "gpt-6.2-astra",
+    *ASTRA_MODELS,
     "gpt-6.2-sol",
     "gpt-6.1-terra",
     "gpt-6-luna",
@@ -40,7 +42,7 @@ def response(status="completed", **overrides):
     return {
         "id": "resp-1",
         "object": "response",
-        "model": MODELS[0],
+        "model": BASELINE_MODEL,
         "status": status,
         "output": [
             {"type": "reasoning", "summary": []},
@@ -60,7 +62,7 @@ def response(status="completed", **overrides):
     }
 
 
-def question(model=MODELS[0]):
+def question(model=BASELINE_MODEL):
     return Job(app_id=model, parameters={"input": "日本語で答えてください。"})
 
 
@@ -81,25 +83,31 @@ def test_text_models_validate_without_credentials_or_requests(monkeypatch, model
 
 @pytest.mark.req("SP-GEVANNI-25")
 @pytest.mark.req("SP-GEVANNI-77")
+@pytest.mark.parametrize("model", ASTRA_MODELS)
 @pytest.mark.parametrize(
     "parameters", [{}, {"input": 7}, {"input": []}, {"input": "Question", "not_a_parameter": True}]
 )
-def test_invalid_question_parameters_are_rejected_before_http(parameters):
+def test_invalid_question_parameters_are_rejected_before_http(model, parameters):
     """Missing, nontext and unknown parameters fail the model's job validation."""
     session = Session("openai", transport=httpx.MockTransport(lambda request: pytest.fail()))
     with pytest.raises(JobValidationError):
-        session.validate(Job(app_id=MODELS[0], parameters=parameters))
+        session.validate(Job(app_id=model, parameters=parameters))
 
 
 @pytest.mark.req("SP-GEVANNI-77")
 @pytest.mark.req("SP-GEVANNI-75")
 @pytest.mark.req("SP-GEVANNI-36")
 @pytest.mark.req("SP-GEVANNI-49")
-@pytest.mark.parametrize("stored", [False])
-def test_background_response_polls_then_preserves_the_complete_answer(tmp_path, stored):
+@pytest.mark.parametrize("model", ASTRA_MODELS)
+def test_background_response_polls_then_preserves_the_complete_answer(tmp_path, model):
     """Queued and running responses become a complete JSON artifact with all answer metadata."""
     requests, events = ([], [])
-    payloads = [response("queued", output=[]), response("in_progress", output=[]), response()]
+    job = question(model)
+    payloads = [
+        response("queued", model=model, output=[]),
+        response("in_progress", model=model, output=[]),
+        response(model=model),
+    ]
 
     def respond(request):
         requests.append(request)
@@ -111,7 +119,7 @@ def test_background_response_polls_then_preserves_the_complete_answer(tmp_path, 
         async with Session(
             "openai", transport=httpx.MockTransport(respond), poll_interval=0
         ) as session:
-            return await run_task(session, question(), on_event=events.append)
+            return await run_task(session, job, on_event=events.append)
 
     result = asyncio.run(exercise())
     assert [(r.method, r.url.path) for r in requests] == [
@@ -120,8 +128,8 @@ def test_background_response_polls_then_preserves_the_complete_answer(tmp_path, 
         ("GET", "/v1/responses/resp-1"),
     ]
     assert json.loads(requests[0].content) == {
-        "model": MODELS[0],
-        "input": question().parameters["input"],
+        "model": model,
+        "input": job.parameters["input"],
         "background": True,
     }
     assert all(r.headers["Authorization"] == "Bearer openai-test-secret" for r in requests)
@@ -130,7 +138,7 @@ def test_background_response_polls_then_preserves_the_complete_answer(tmp_path, 
         "completed",
         "completed",
     )
-    assert result.reference.model == MODELS[0]
+    assert result.reference.model == model
     assert result.metadata["usage"] == payloads[-1]["usage"]
     assert result.metadata["request_id"] == "http-request-1"
     assert [(e.kind, e.result.provider_status) for e in events] == [
@@ -171,15 +179,17 @@ def test_terminal_response_states_stop_polling_without_artifacts(tmp_path, statu
 @pytest.mark.req("SP-GEVANNI-77")
 @pytest.mark.req("SP-GEVANNI-47")
 @pytest.mark.req("SP-GEVANNI-48")
-@pytest.mark.parametrize("reference", ["resp-1", InteractionReference("resp-1", model=MODELS[0])])
-def test_retrieval_and_cancellation_work_in_a_fresh_session(reference):
+@pytest.mark.parametrize("model", ASTRA_MODELS)
+@pytest.mark.parametrize("retained", [False, True])
+def test_retrieval_and_cancellation_work_in_a_fresh_session(model, retained):
     """Accepted IDs and retained references fetch results and cancel via the configured API."""
     requests = []
+    reference = InteractionReference("resp-1", model=model) if retained else "resp-1"
 
     def respond(request):
         requests.append(request)
         return httpx.Response(
-            200, json=response("queued" if request.method == "GET" else "cancelled")
+            200, json=response("queued" if request.method == "GET" else "cancelled", model=model)
         )
 
     async def exercise():
@@ -191,9 +201,9 @@ def test_retrieval_and_cancellation_work_in_a_fresh_session(reference):
         assert fetched.request_id == cancelled.request_id == "resp-1"
 
     asyncio.run(exercise())
-    assert [(r.method, r.url.path) for r in requests] == [
-        ("GET", "/v1/responses/resp-1"),
-        ("POST", "/v1/responses/resp-1/cancel"),
+    assert [(r.method, r.url.path, r.content) for r in requests] == [
+        ("GET", "/v1/responses/resp-1", b""),
+        ("POST", "/v1/responses/resp-1/cancel", b""),
     ]
 
 

@@ -55,6 +55,7 @@ class GeminiConfig:
 
 class FlashImage(FlashImageParameters, GeminiImage):
     app_id = "gemini-3.1-flash-image"
+    seed_field = "seed"
 
     images: GeminiReferenceImages = Field(default_factory=list)
 

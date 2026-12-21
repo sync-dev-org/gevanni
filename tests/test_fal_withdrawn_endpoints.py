@@ -2,6 +2,11 @@
 
 fal.ai's queue API answered HTTP 410 "This endpoint is deprecated and no longer available."
 for both Kandinsky 6 Pro endpoints on 2026-12-10.
+On 2026-12-21, the queue accepted a request for fal-ai/gemini-3.1-flash-tts, but
+fetching the result returned HTTP 422 (feature_not_supported): the model was
+no longer available.
+fal announced the Meshy V7 text/image endpoints' retirement for 2026-12-31;
+SP-GEVANNI-59 removes them before that date.
 """
 
 import httpx
@@ -18,6 +23,9 @@ WITHDRAWN = {
         "image_url": "https://input.test/cat.png",
     },
     "fal-ai/kandinsky6-pro/text-to-video": {"prompt": "A cat walks."},
+    "fal-ai/gemini-3.1-flash-tts": {"prompt": "Hello."},
+    "meshy/v7/text-to-3d": {"prompt": "A small wooden chair."},
+    "meshy/v7/image-to-3d": {"image_url": "https://input.test/chair.png"},
 }
 
 
@@ -32,6 +40,7 @@ def service(tmp_path, monkeypatch):
         yield client
 
 
+@pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.req("SP-GEVANNI-164")
 def test_withdrawn_fal_endpoints_are_not_listed(service):
     """The fal model list of the library and of the REST API leaves out withdrawn endpoints."""
@@ -41,6 +50,7 @@ def test_withdrawn_fal_endpoints_are_not_listed(service):
     assert [app_id for app_id in WITHDRAWN if app_id in listed] == []
 
 
+@pytest.mark.req("SP-GEVANNI-59")
 @pytest.mark.req("SP-GEVANNI-164")
 @pytest.mark.parametrize("app_id", WITHDRAWN)
 def test_jobs_naming_a_withdrawn_fal_endpoint_are_refused_as_unknown_models(service, app_id):
@@ -56,3 +66,17 @@ def test_jobs_naming_a_withdrawn_fal_endpoint_are_refused_as_unknown_models(serv
     response = service.post("/api/providers/fal/jobs/validate", json=job)
     assert response.status_code == 422
     assert [issue["message"] for issue in response.json()["error"]["issues"]] == [message]
+
+
+@pytest.mark.req("SP-GEVANNI-59")
+def test_meshy_v7_retexture_still_accepts_jobs(service):
+    """Meshy v7 retexture remains available after its 3D generation endpoints retire."""
+    job = {
+        "app_id": "meshy/v7/retexture",
+        "parameters": {
+            "model_url": "https://input.test/chair.glb",
+            "text_style_prompt": "Dark wood.",
+        },
+    }
+    response = service.post("/api/providers/fal/jobs/validate", json=job)
+    assert response.status_code == 200, response.json()

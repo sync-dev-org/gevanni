@@ -18,6 +18,12 @@ MODELS = json.loads(
 )["models"]
 ENDPOINTS = [(app_id, case) for case in MODELS.values() for app_id in case["app_ids"]]
 CASES = dict(ENDPOINTS)
+CONTRACTS = [
+    pytest.param(
+        app_id, case, id=app_id, marks=pytest.mark.req(case.get("requirement", "SP-GEVANNI-59"))
+    )
+    for app_id, case in ENDPOINTS
+]
 URL = "https://input.test/reference.png"
 
 
@@ -143,10 +149,9 @@ INVALID_REQUESTS = [
 ]
 
 
-@pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize(("app_id", "case"), ENDPOINTS, ids=[app for app, _ in ENDPOINTS])
+@pytest.mark.parametrize(("app_id", "case"), CONTRACTS)
 def test_session_validates_migrated_endpoints_without_credentials(app_id, case, monkeypatch):
-    """Every migrated model validates offline and identifies unrecognized parameters."""
+    """Every model in the fixture validates offline and identifies unrecognized parameters."""
     monkeypatch.delenv("FAL_KEY", raising=False)
     transport = httpx.MockTransport(lambda request: pytest.fail("Validation sent a request"))
     session = Session("fal", transport=transport)
@@ -170,10 +175,9 @@ def test_model_relationships_and_nested_constraints_reject_invalid_requests(
         Session("fal").validate(Job(app_id=app_id, parameters=parameters))
 
 
-@pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize(("app_id", "case"), ENDPOINTS, ids=[app for app, _ in ENDPOINTS])
+@pytest.mark.parametrize(("app_id", "case"), CONTRACTS)
 def test_registered_models_preserve_all_fields_and_defaults(app_id, case):
-    """Each migrated endpoint retains falx's defaults, parameter fields, and seed policy."""
+    """Each endpoint exposes the fields, defaults, and seed policy in its input contract."""
     assert app_id in FalProvider.models
     config = validate(app_id)
     assert config.model_dump(mode="json") == case["expected"]
@@ -187,8 +191,7 @@ def test_registered_models_preserve_all_fields_and_defaults(app_id, case):
         validate(app_id, unexpected=True)
 
 
-@pytest.mark.req("SP-GEVANNI-59")
-@pytest.mark.parametrize(("app_id", "case"), ENDPOINTS, ids=[app for app, _ in ENDPOINTS])
+@pytest.mark.parametrize(("app_id", "case"), CONTRACTS)
 def test_requests_send_defaults_to_the_selected_endpoint_and_preserve_results(app_id, case):
     """Every endpoint, including aliases, sends its model parameters and retains metadata."""
     parameters = dict(case["parameters"])
@@ -242,7 +245,6 @@ BOUNDS = [
     ("hyper3d/lowpoly/text-to-3d", "face_count", 200, 10000),
     ("meshy/t2/image-to-3d", "target_polycount", 100, 15000),
     ("meshy/t2.5/text-to-3d", "target_polycount", 100, 30000),
-    ("meshy/v7/text-to-3d", "target_polycount", 100, 300000),
     ("meshy/relief", "size_mm", 20, 250),
     ("meshy/relief", "carving_depth_mm", 0, 60),
     ("meshy/relief", "mesh_resolution", 512, 2048),

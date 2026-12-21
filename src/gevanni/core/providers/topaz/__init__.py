@@ -21,11 +21,18 @@ from gevanni.core.providers.topaz.models import (
     Bloom2,
     BloomCreative,
     BloomRealism,
+    Hyperion3Hdr,
+    Hyperion3HdrExpress,
     ImageJobConfig,
     Proteus,
     ProteusExpress,
+    Standard2,
+    Starlight27,
+    Starlight27Express,
     StarlightFast2,
     StarlightFast2Express,
+    StarlightFast3,
+    StarlightFast3Express,
     StarlightHQ,
     StarlightHQExpress,
     StarlightMini,
@@ -37,6 +44,7 @@ from gevanni.core.providers.topaz.models import (
     StarlightSharp,
     StarlightSharpExpress,
     VideoJobConfig,
+    Wonder4,
 )
 from gevanni.core.results import ExternalReceipt, InteractionReference
 
@@ -73,18 +81,26 @@ class TopazProvider(Provider):
             Astra2Express,
             BloomCreative,
             BloomRealism,
+            Wonder4,
+            Standard2,
             StarlightPrecise25,
             StarlightPrecise25Express,
             StarlightPrecise26,
             StarlightPrecise26Express,
+            Starlight27,
+            Starlight27Express,
             StarlightFast2,
             StarlightFast2Express,
+            StarlightFast3,
+            StarlightFast3Express,
             StarlightHQ,
             StarlightHQExpress,
             StarlightMini,
             StarlightMiniExpress,
             StarlightSharp,
             StarlightSharpExpress,
+            Hyperion3Hdr,
+            Hyperion3HdrExpress,
         )
     }
     status_map = {
@@ -184,17 +200,29 @@ class TopazProvider(Provider):
             height, width = image.shape[:2]
             fields = parameters.to_form_fields()
             fields.update(input_width=str(width), input_height=str(height))
-            return "image", fields
+            return parameters.estimate_endpoint, fields
         if parameters.express:
             raise ValueError("Express video estimates are available only after submission")
-        return "video", parameters.to_create_request_payload()
+        return "video/", parameters.to_create_request_payload()
 
     async def estimate(self, prepared: Any) -> Any:
-        kind, payload = prepared
-        if kind == "image":
-            response = await self.client.request("POST", "image/v1/estimate-gen", data=payload)
+        endpoint, payload = prepared
+        if endpoint == "video/":
+            response = await self.client.request("POST", endpoint, json=payload, create=True)
+        elif payload["model"] in (Standard2.model_name, Wonder4.model_name):
+            fields = (
+                "model",
+                "input_width",
+                "input_height",
+                "output_width",
+                "output_height",
+                "output_format",
+                "crop_to_fill",
+            )
+            form = {name: (None, payload[name]) for name in fields if name in payload}
+            response = await self.client.request("POST", endpoint, files=form)
         else:
-            response = await self.client.request("POST", "video/", json=payload, create=True)
+            response = await self.client.request("POST", endpoint, data=payload)
         return response.json()
 
     async def credits(self) -> Any:
@@ -206,15 +234,17 @@ class TopazProvider(Provider):
             fields = parameters.to_form_fields()
             source = parameters.source_file
             if source is None:
+                # HTTPX needs a files entry to send multipart even without an upload.
+                form = {name: (None, value) for name, value in fields.items()}
                 response = await self.client.request(
-                    "POST", "image/v1/enhance-gen/async", data=fields, create=True, generation=True
+                    "POST", parameters.create_endpoint, files=form, create=True, generation=True
                 )
             else:
                 media_type = input_mime(source) or "application/octet-stream"
                 with source.open("rb") as file:
                     response = await self.client.request(
                         "POST",
-                        "image/v1/enhance-gen/async",
+                        parameters.create_endpoint,
                         data=fields,
                         files={"image": (source.name, file, media_type)},
                         create=True,

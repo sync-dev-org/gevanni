@@ -95,6 +95,7 @@ gev runway schema recipes/product_ad</code></pre>
 gev runway run -c job.json</code></pre>
 
       <h3 id="image">Text to image</h3>
+      <p>When you omit <code>seed</code> on <code>text_to_image/gen4_image</code>, the server assigns an <a href="jobs.html#seed">automatic seed</a>.</p>
       <pre><code class="language-json" data-job="runway">{
   "app_id": "text_to_image/gen4_image",
   "parameters": {
@@ -246,7 +247,7 @@ gev runway retry --reference '{"request_id":"REQUEST_ID"}'</code></pre>
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.0.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

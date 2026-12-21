@@ -12,7 +12,6 @@ from gevanni.server import JobService, ResultAcknowledgement
 
 FAL = next(provider for provider in default_registry().all() if provider.name == "fal")
 ENDPOINTS = [
-    ("fal-ai/gemini-3.1-flash-tts", {"prompt": "A friendly robot"}, None),
     ("fal-ai/gemini-tts", {"prompt": "A friendly robot"}, None),
     ("fal-ai/lyria2", {"prompt": "A friendly robot"}, "seed"),
     ("fal-ai/lyria3", {"prompt": "A friendly robot"}, None),

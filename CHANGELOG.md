@@ -1,5 +1,90 @@
 # Changelog
 
+## 1.0.0
+
+### Features
+
+- `gev openai` accepts `gpt-6.3-astra`, OpenAI's newest text model, for
+  one-question jobs on the Responses API in background mode. It takes the same
+  fields as `gpt-6.2-astra`. `gev litellm` does not offer it.
+- `gev litellm` accepts GPT Image 2.6 (`gpt-image-2.6-sunburst` and
+  `gpt-image-2.6-flare`), each also as an `/edit` model, with the same fields
+  as in `gev openai`. The proxy must offer the model.
+- `gev fal` accepts FLUX 3.1 (`blackforestlabs/flux-3.1/text-to-image`,
+  `edit-image`, `text-to-video`, `image-to-video` and `reference-to-video`),
+  Muse Image 2 (`meta/muse-image-2` and `meta/muse-image-2/edit`), Meshy 7.5
+  (`meshy/v7.5/text-to-3d`, `image-to-3d` and `multi-image-to-3d`) and
+  ElevenLabs (`elevenlabs/tts/eleven-v4`, `elevenlabs/tts/eleven-v4-turbo` and
+  `elevenlabs/music/v2.5`). Each takes the fields, types, ranges and defaults
+  of fal.ai's published schema, and jobs that break a documented condition are
+  rejected before anything is sent, with the field location and the fix. An
+  empty `voice` on the two speech models is rejected.
+- `gev fal` accepts the video models Seedance 2.6
+  (`bytedance/seedance-2.6/text-to-video`, `image-to-video` and
+  `reference-to-video`), HappyWan (`alibaba/happy-wan/text-to-video`,
+  `image-to-video`, `reference-to-video`, `edit-video` and `extend-video`),
+  Muse Video 2 (`meta/muse-video-2/text-to-video`, `image-to-video` and
+  `reference-to-video`) and PixVerse V7 (`pixverse/v7/text-to-video`,
+  `image-to-video` and `reference-to-video`), with the fields of fal.ai's
+  published schema. A HappyWan image-to-video job needs a first or last frame,
+  and a PixVerse V7 reference-to-video job needs at least one image or video
+  reference; such jobs are rejected before anything is sent, with the fix.
+- `gev topaz` accepts the video models `topaz/starlight-2.7`,
+  `topaz/starlight-fast-3` and `topaz/hyperion-3-hdr`, each also as an
+  `/express` model, and the image models `topaz/wonder-4` and
+  `topaz/standard-2`, with the fields of Topaz's model documents. The new
+  video models keep the source frame rate (Hyperion 3 HDR also keeps the
+  source size), so a job asking for a different output frame rate or size is
+  rejected before anything is sent, with the fix; Hyperion 3 HDR with H.265
+  takes the Main 10 profile. The new express models send the source frame
+  count, frame rate and size that Topaz requires, read from a local video when
+  they are not written. Wonder 4 and Standard 2 take a local file, a URL or an
+  image ID, limit the output to 256 MP, and estimate costs with `gev topaz
+  estimate`.
+- `gev fal` lets `topaz/upscale/video/generative` choose Starlight 2.7 and
+  Starlight Fast 3, and `topaz/sdr-to-hdr/video` choose Hyperion 3 HDR. The
+  defaults stay Starlight Precise 2.6 and Hyperion 2.5.
+
+### Changes
+
+- Every model whose seed takes effect now gets an automatic seed: when a job
+  omits `seed`, the server gives each task a different seed and records
+  it, so a task can be repeated from its record. New in this version are the
+  Gemini API image models except `gemini-2.5-flash-image`, Omni in `gev gemini`,
+  `gev vertex-ai` and `gev litellm`, `lyria-002`, the Topaz Bloom models,
+  Runway `text_to_image/gen4_image`, and the seeded fal.ai models added above.
+  A job whose other fields rule out a seed, such as `lyria-002` with
+  `sample_count`, gets none.
+- The Topaz Bloom models no longer default to a fixed seed (2 for Bloom 2, 1
+  for Creative and Realism). To keep the earlier result, write that value in
+  `seed`.
+- `gev fal` no longer offers `fal-ai/gemini-3.1-flash-tts`. fal.ai withdrew
+  it on 2026-12-18; it still accepts requests but every result fails with
+  "no longer available". A job naming it is now rejected before anything is
+  sent, as an unknown model. Use `google/gemini-3.8-flash-tts` instead.
+- `gev fal` no longer offers Meshy V7 text-to-3D and image-to-3D
+  (`meshy/v7/text-to-3d` and `meshy/v7/image-to-3d`). fal.ai announced their
+  retirement for 2026-12-31, and gevanni drops them ahead of that date. A job
+  naming either is rejected before anything is sent, as an unknown model. Use
+  `meshy/v7.5/text-to-3d` or `meshy/v7.5/image-to-3d` instead.
+  `meshy/v7/retexture` stays.
+- A Topaz video job whose local file cannot be read, or whose container
+  cannot be told from the file name, is now rejected at `source_path` with the
+  fix (use a readable video, or write `source_container`), without showing
+  internal paths.
+
+### Fixes
+
+- Automatic seeds stay inside the range each model accepts. Jobs without a seed
+  on Higgsfield's `higgsfield-ai/soul/standard`, `higgsfield-ai/soul/v2/standard`,
+  `higgsfield-ai/soul/cinema`, `wan/v2.6/text-to-video` and
+  `wan/v2.6/image-to-video` were almost always sent a seed above the model's
+  maximum.
+- `gev topaz` jobs on `topaz/bloom-2`, `topaz/bloom-creative` and
+  `topaz/bloom-realism` that name the image with `source_url` or `source_id`
+  now run. Topaz refused them with "Request must be multipart/form-data";
+  gevanni now sends them as multipart, like local files.
+
 ## 0.65.0
 
 ### Features

@@ -154,8 +154,9 @@ def test_bloom_variants_accept_each_valid_image_source(tmp_path, app_id, field, 
 @pytest.mark.req("SP-GEVANNI-26")
 @pytest.mark.req("SP-GEVANNI-49")
 @pytest.mark.req("SP-GEVANNI-53")
+@pytest.mark.req("SP-GEVANNI-61")
 def test_bloom_multipart_poll_download_and_saved_output_use_shared_execution(tmp_path, config):
-    """Bloom uploads multipart fields, polls, and saves signed output without an API key on S3."""
+    """Bloom omits an unwritten seed and saves signed output without an API key on S3."""
     source = tmp_path / "input.png"
     source.write_bytes(b"source-png")
     requests = []
@@ -179,7 +180,7 @@ def test_bloom_multipart_poll_download_and_saved_output_use_shared_execution(tmp
                 for item in multipart.iter_parts()
             }
             assert parts["image"] == b"source-png"
-            assert parts["seed"] == b"2"
+            assert "seed" not in parts
             assert parts["model"] == b"Bloom 2"
             return httpx.Response(
                 200, json={"process_id": "image-1", "source_id": "source-1", "eta": 7}

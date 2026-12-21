@@ -29,7 +29,13 @@ GEMINI_IMAGE_MODELS = (
     "gemini-3.1-flash-lite-image",
 )
 INTERACTIONS_MODELS = ("gemini-omni-1.2-flash",)
-IMAGES_MODELS = ("gpt-image-2.5-sunburst", "gpt-image-2.5-flare", "gpt-image-2")
+IMAGES_MODELS = (
+    "gpt-image-2.6-sunburst",
+    "gpt-image-2.6-flare",
+    "gpt-image-2.5-sunburst",
+    "gpt-image-2.5-flare",
+    "gpt-image-2",
+)
 EDIT_MODELS = tuple(model + "/edit" for model in GEMINI_IMAGE_MODELS + IMAGES_MODELS)
 MODELS = GEMINI_IMAGE_MODELS + INTERACTIONS_MODELS + IMAGES_MODELS + EDIT_MODELS
 PNG = b"\x89PNG\r\n\x1a\n" + b"generated"
@@ -256,8 +262,9 @@ def test_generation_rejects_image_inputs_and_editing_requires_them(tmp_path, mod
         "gemini-3.8-flash-tts",
         "gemini-3.1-flash-image",
         "lyria-3.5",
+        "gpt-6.3-astra",
         "gpt-6.2-astra",
-        "gpt-image-2.6-flare",
+        "gpt-image-2.5-flare-2026-09-08",
         "gpt-transcribe",
     ],
 )
@@ -649,7 +656,7 @@ def test_rest_discovery_lists_litellm_models_with_the_shared_schemas(tmp_path, m
             source = registered["gemini" if model in INTERACTIONS_MODELS else "openai"]
             response = client.get("/api/providers/litellm/schema", params={"model": model})
             assert response.status_code == 200
-            assert response.json() == source.model_for(model).model_json_schema()
+            assert response.json() == source.model_for(model).parameter_schema()
 
 
 @pytest.mark.req("SP-GEVANNI-152")

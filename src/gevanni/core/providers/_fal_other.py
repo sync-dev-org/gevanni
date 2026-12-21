@@ -8,68 +8,14 @@ from typing import Annotated, ClassVar, Literal, Self
 from pydantic import Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import (
+    FalModel,
+    ImageSize,
+    ImageSizePreset,
+    limit_image_size,
+)
 
 _MP3_BITRATES = (32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
-
-
-class ElevenLabsSoundEffectsV3Config(FalModel):
-    app_id: ClassVar[str] = "elevenlabs/sound-effects/v3"
-    text: str = Field(
-        ...,
-        max_length=450,
-        description="The text describing the sound effect to generate",
-        json_schema_extra={"ui": {"field": "textarea"}},
-    )
-    enable_safety_checker: bool = Field(
-        default=True,
-        description="Check input content for safety. Disabling requires account authorization.",
-    )
-    duration_seconds: float | None = Field(
-        default=None,
-        ge=0.5,
-        le=30,
-        description=(
-            "Duration in seconds (0.5-30). If None, optimal duration will be determined "
-            "from prompt."
-        ),
-    )
-    prompt_influence: float = Field(
-        default=0.3,
-        ge=0,
-        le=1,
-        description="How closely to follow the prompt (0-1). Higher values mean less variation.",
-    )
-    output_format: Literal[
-        "mp3_22050_32",
-        "mp3_44100_32",
-        "mp3_44100_64",
-        "mp3_44100_96",
-        "mp3_44100_128",
-        "mp3_44100_192",
-        "pcm_8000",
-        "pcm_16000",
-        "pcm_22050",
-        "pcm_24000",
-        "pcm_44100",
-        "pcm_48000",
-        "ulaw_8000",
-        "alaw_8000",
-        "opus_48000_32",
-        "opus_48000_64",
-        "opus_48000_96",
-        "opus_48000_128",
-        "opus_48000_192",
-    ] = Field(
-        default="mp3_44100_128",
-        description=(
-            "Output format of the generated audio. Formatted as codec_sample_rate_bitrate."
-        ),
-    )
-    loop: bool = Field(
-        default=False,
-        description="Whether to create a sound effect that loops smoothly.",
-    )
 
 
 class FlashvsrPlusConfig(FalModel):
@@ -702,6 +648,7 @@ MuseImageAspectRatio = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,4}:[1-9][0-9
 
 class MuseImageBaseConfig(FalModel):
     seed_field: ClassVar[str | None] = None
+    _aspect_limit: ClassVar[int] = 16
 
     prompt: str = Field(
         ...,
@@ -744,12 +691,13 @@ class MuseImageBaseConfig(FalModel):
     def validate_aspect_ratio(self) -> Self:
         if self.aspect_ratio is not None:
             width, height = map(int, self.aspect_ratio.split(":"))
-            if width > 16 * height or height > 16 * width:
+            if max(width, height) > self._aspect_limit * min(width, height):
                 raise FieldRuleError(
-                    '{0} is "{value}", but the ratio must be between 1:16 and 16:1. '
+                    '{0} is "{value}", but the ratio must be between 1:{limit} and {limit}:1. '
                     "Write a ratio within that range in {0}.",
                     "aspect_ratio",
                     value=self.aspect_ratio,
+                    limit=self._aspect_limit,
                 )
         return self
 
@@ -773,6 +721,40 @@ class MuseImageEditConfig(MuseImageBaseConfig):
         description=(
             "Reference images used for the edit. Provide between 1 and 10 HTTP(S) or data URLs."
         ),
+    )
+
+
+class MuseImage2TextToImageConfig(MuseImageBaseConfig):
+    app_id: ClassVar[str] = "meta/muse-image-2"
+    _aspect_limit: ClassVar[int] = 4
+
+    aspect_ratio: MuseImageAspectRatio | None = Field(
+        default=None,
+        description='Custom output ratio "width:height", between 1:4 and 4:1.',
+        json_schema_extra={"ui": {"important": True}},
+    )
+    image_size: ImageSizePreset | ImageSize | None = Field(
+        default=None,
+        description=(
+            "An exact size in pixels or an image size preset. Overrides aspect_ratio. "
+            "Dimensions are rounded up to multiples of 16, with an area from "
+            "262,144 to 4,608,000 pixels and an aspect ratio between 1:4 and 4:1."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def validate_image_size(self) -> Self:
+        limit_image_size(
+            self, min_area=262_144, max_area=4_608_000, max_ratio=self._aspect_limit, round_to=16
+        )
+        return self
+
+
+class MuseImage2EditConfig(MuseImage2TextToImageConfig):
+    app_id: ClassVar[str] = "meta/muse-image-2/edit"
+
+    image_urls: list[str] = Field(
+        min_length=1, max_length=10, description="Reference images used for the edit."
     )
 
 

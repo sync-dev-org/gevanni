@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from math import ceil, floor
 from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
@@ -361,6 +362,33 @@ class Model(BaseModel, frozen=True):
         field = properties[seed_field]
         ui = {**field.get("ui", {}), "seed": True}
         return {**schema, "properties": {**properties, seed_field: {**field, "ui": ui}}}
+
+    @classmethod
+    def automatic_seed_range(cls) -> range:
+        """Return the declared field's integer range for server-assigned seeds."""
+        if cls.seed_field is None:
+            return range(0)
+        field = cls.model_fields[cls.seed_field]
+        schema = TypeAdapter(field.rebuild_annotation()).json_schema()
+        # Optional seed fields put their integer constraints in a nullable union.
+        schema = next(
+            (branch for branch in schema.get("anyOf", ()) if branch.get("type") == "integer"),
+            schema,
+        )
+        cap = 2**31 - 1
+        lower = max(
+            0, ceil(schema.get("minimum", 0)), floor(schema.get("exclusiveMinimum", -1)) + 1
+        )
+        upper = min(
+            cap,
+            floor(schema.get("maximum", cap)),
+            ceil(schema.get("exclusiveMaximum", cap + 1)) - 1,
+        )
+        return range(lower, upper + 1)
+
+    def accepts_automatic_seed(self) -> bool:
+        """Return whether this validated set of parameters can receive an automatic seed."""
+        return self.seed_field is not None
 
     def external_destination(self) -> str | None:
         """Return the external output location without requiring generation inputs.
