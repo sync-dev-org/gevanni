@@ -6,70 +6,74 @@
   <title>Commands and environment variables | gevanni guide</title>
   <meta name="description" content="Every operation and option of gev and gevanni serve, the exit codes, and the environment variables that gevanni reads.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html" aria-current="page">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html" aria-current="page">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Reference · 20</p>
       <h1>Commands and environment variables</h1>
       <p class="lede">This page lists every operation and option of <code>gev</code> and <code>gevanni serve</code>, and the environment variables that gevanni reads. You can also check each command's examples and error fixes with <code>--help</code>.</p>
 
-      <h2 id="gev">gev<a class="anchor" href="#gev" aria-label="Link to this section">#</a></h2>
+      <h2 id="gev"><span class="no">01</span>gev<a class="anchor" href="#gev" aria-label="Link to this section">#</a></h2>
       <p><code>gev</code> is the command of <code>gevanni-cli</code>. <code>gev --version</code> prints the version, and <code>gev --help</code> and <code>gev PROVIDER --help</code> print usage. Help works without connecting to a server.</p>
       <ul>
         <li>Every operation that calls the server accepts <code>--server URL</code>. <code>--server</code> takes precedence over the environment variable <code>GEVANNI_SERVER_URL</code>.</li>
@@ -128,26 +132,26 @@
         <table>
           <thead><tr><th scope="col">Code</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>0</code></th><td>Success.</td></tr>
-            <tr><th scope="row"><code>1</code></th><td>A validation, communication, storage, or input failure. A missing server URL also gives <code>1</code>.</td></tr>
-            <tr><th scope="row"><code>2</code></th><td>In <code>run</code> and <code>fetch</code>, some task ended as <code>failed</code>, <code>cancelled</code>, or similar. In <code>cancel</code>, some task is neither cancelled, completed, nor unsubmitted. In <code>retry</code>, a recovered generation is not complete yet. In any command, the arguments are wrong (a required option is missing, a value is not a positive integer, <code>retry</code> has none of its three inputs, and so on). For wrong arguments, <code>gev</code> prints the usage and the reason to standard error and doesn't connect to the server.</td></tr>
-            <tr><th scope="row"><code>130</code></th><td>Stopped with Ctrl-C.</td></tr>
+            <tr><th scope="row"><code>0</code></th><td data-label="Meaning">Success.</td></tr>
+            <tr><th scope="row"><code>1</code></th><td data-label="Meaning">A validation, communication, storage, or input failure. A missing server URL also gives <code>1</code>.</td></tr>
+            <tr><th scope="row"><code>2</code></th><td data-label="Meaning">In <code>run</code> and <code>fetch</code>, some task ended as <code>failed</code>, <code>cancelled</code>, or similar. In <code>cancel</code>, some task is neither cancelled, completed, nor unsubmitted. In <code>retry</code>, a recovered generation is not complete yet. In any command, the arguments are wrong (a required option is missing, a value is not a positive integer, <code>retry</code> has none of its three inputs, and so on). For wrong arguments, <code>gev</code> prints the usage and the reason to standard error and doesn't connect to the server.</td></tr>
+            <tr><th scope="row"><code>130</code></th><td data-label="Meaning">Stopped with Ctrl-C.</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2 id="serve">gevanni serve<a class="anchor" href="#serve" aria-label="Link to this section">#</a></h2>
+      <h2 id="serve"><span class="no">02</span>gevanni serve<a class="anchor" href="#serve" aria-label="Link to this section">#</a></h2>
       <pre><code>gevanni serve --root ./workspace --port 8716 --max-concurrency 8</code></pre>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">Option</th><th scope="col">Default</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>--root</code></th><td><code>~/.gevanni</code></td><td>The server's working directory.</td></tr>
-            <tr><th scope="row"><code>--host</code></th><td><code>127.0.0.1</code></td><td>The address to listen on.</td></tr>
-            <tr><th scope="row"><code>--port</code></th><td><code>8716</code></td><td>The TCP port to listen on. Match it with <code>--server</code> or <code>GEVANNI_SERVER_URL</code> for <code>gev</code>.</td></tr>
-            <tr><th scope="row"><code>--max-concurrency</code></th><td><code>8</code></td><td>The maximum number of tasks that run at the same time across all jobs. Each job's <code>max_concurrency</code> also applies. Result recovery uses the same limit.</td></tr>
-            <tr><th scope="row"><code>--cache-dir</code></th><td><code>&lt;root&gt;/cache</code></td><td>The cache directory for inputs and artifacts.</td></tr>
-            <tr><th scope="row"><code>--cache-max-bytes</code></th><td>10 GiB</td><td>The maximum size of the cache, in bytes.</td></tr>
+            <tr><th scope="row"><code>--root</code></th><td data-label="Default"><code>~/.gevanni</code></td><td data-label="Meaning">The server's working directory.</td></tr>
+            <tr><th scope="row"><code>--host</code></th><td data-label="Default"><code>127.0.0.1</code></td><td data-label="Meaning">The address to listen on.</td></tr>
+            <tr><th scope="row"><code>--port</code></th><td data-label="Default"><code>8716</code></td><td data-label="Meaning">The TCP port to listen on. Match it with <code>--server</code> or <code>GEVANNI_SERVER_URL</code> for <code>gev</code>.</td></tr>
+            <tr><th scope="row"><code>--max-concurrency</code></th><td data-label="Default"><code>8</code></td><td data-label="Meaning">The maximum number of tasks that run at the same time across all jobs. Each job's <code>max_concurrency</code> also applies. Result recovery uses the same limit.</td></tr>
+            <tr><th scope="row"><code>--cache-dir</code></th><td data-label="Default"><code>&lt;root&gt;/cache</code></td><td data-label="Meaning">The cache directory for inputs and artifacts.</td></tr>
+            <tr><th scope="row"><code>--cache-max-bytes</code></th><td data-label="Default">10 GiB</td><td data-label="Meaning">The maximum size of the cache, in bytes.</td></tr>
           </tbody>
         </table>
       </div>
@@ -158,14 +162,14 @@
         <li>If the root is not writable, leave out <code>--root</code> to use <code>~/.gevanni</code>, or choose a writable directory. If the server dependencies are missing, install <code>gevanni[server]</code>.</li>
       </ul>
 
-      <h2 id="environment">Environment variables<a class="anchor" href="#environment" aria-label="Link to this section">#</a></h2>
+      <h2 id="environment"><span class="no">03</span>Environment variables<a class="anchor" href="#environment" aria-label="Link to this section">#</a></h2>
       <h3 id="env-client">Environment variables that gev reads</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">Environment variable</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>GEVANNI_SERVER_URL</code></th><td>The server URL for <code>gev</code> (for example, <code>http://127.0.0.1:8716</code>). <code>--server</code> takes precedence.</td></tr>
-            <tr><th scope="row"><code>CLAUDE_CONFIG_DIR</code></th><td>When set, <code>gev skill install</code> installs the skill in <code>&lt;CLAUDE_CONFIG_DIR&gt;/skills/gevanni/</code>.</td></tr>
+            <tr><th scope="row"><code>GEVANNI_SERVER_URL</code></th><td data-label="Meaning">The server URL for <code>gev</code> (for example, <code>http://127.0.0.1:8716</code>). <code>--server</code> takes precedence.</td></tr>
+            <tr><th scope="row"><code>CLAUDE_CONFIG_DIR</code></th><td data-label="Meaning">When set, <code>gev skill install</code> installs the skill in <code>&lt;CLAUDE_CONFIG_DIR&gt;/skills/gevanni/</code>.</td></tr>
           </tbody>
         </table>
       </div>
@@ -176,38 +180,49 @@
         <table>
           <thead><tr><th scope="col">Environment variable</th><th scope="col">Subcommand</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>GEMINI_API_KEY</code></th><td><code>gemini</code></td><td>The Gemini API key</td></tr>
-            <tr><th scope="row"><code>GOOGLE_GEMINI_BASE_URL</code></th><td><code>gemini</code></td><td>The endpoint (default <code class="wrap">https://generativelanguage.googleapis.com</code>)</td></tr>
-            <tr><th scope="row"><code>GOOGLE_CLOUD_PROJECT</code></th><td><code>vertex-ai</code></td><td>The Google Cloud project ID (required)</td></tr>
-            <tr><th scope="row"><code>GOOGLE_CLOUD_LOCATION</code></th><td><code>vertex-ai</code></td><td>The location (default <code>global</code>)</td></tr>
-            <tr><th scope="row"><code>GOOGLE_VERTEX_BASE_URL</code></th><td><code>vertex-ai</code></td><td>The endpoint (default <code class="wrap">https://aiplatform.googleapis.com</code>)</td></tr>
-            <tr><th scope="row"><code>GOOGLE_APPLICATION_CREDENTIALS</code></th><td><code>vertex-ai</code></td><td>The ADC credentials file. When unset, the default file that gcloud writes is used</td></tr>
-            <tr><th scope="row"><code>OPENAI_API_KEY</code></th><td><code>openai</code></td><td>The OpenAI API key</td></tr>
-            <tr><th scope="row"><code>OPENAI_BASE_URL</code></th><td><code>openai</code></td><td>The endpoint (default <code class="wrap">https://api.openai.com/v1</code>)</td></tr>
-            <tr><th scope="row"><code>FAL_KEY</code></th><td><code>fal</code></td><td>The fal.ai API key</td></tr>
-            <tr><th scope="row"><code>FAL_QUEUE_RUN_HOST</code></th><td><code>fal</code></td><td>The queue API endpoint (default: <code>queue.</code> followed by the <code>FAL_RUN_HOST</code> host)</td></tr>
-            <tr><th scope="row"><code>FAL_RUN_HOST</code></th><td><code>fal</code></td><td>The fal.ai host (default <code>fal.run</code>)</td></tr>
-            <tr><th scope="row"><code>TOPAZ_API_KEY</code></th><td><code>topaz</code></td><td>The Topaz Labs API key</td></tr>
-            <tr><th scope="row"><code>TOPAZ_BASE_URL</code></th><td><code>topaz</code></td><td>The endpoint for images, video, and the account (default <code class="wrap">https://api.topazlabs.com</code>)</td></tr>
-            <tr><th scope="row"><code>HF_KEY</code></th><td><code>higgs</code></td><td>The Higgsfield key: the key ID and secret joined with <code>:</code> (<code>&lt;key-id&gt;:&lt;key-secret&gt;</code>)</td></tr>
-            <tr><th scope="row"><code>HIGGSFIELD_BASE_URL</code></th><td><code>higgs</code></td><td>The endpoint (default <code class="wrap">https://api.higgsfield.ai</code>)</td></tr>
-            <tr><th scope="row"><code>RUNWAYML_API_SECRET</code></th><td><code>runway</code></td><td>The Runway API key</td></tr>
-            <tr><th scope="row"><code>RUNWAYML_BASE_URL</code></th><td><code>runway</code></td><td>The endpoint (default <code class="wrap">https://api.dev.runwayml.com</code>)</td></tr>
-            <tr><th scope="row"><code>LITELLM_API_KEY</code></th><td><code>litellm</code></td><td>The API key issued by the LiteLLM proxy</td></tr>
-            <tr><th scope="row"><code>LITELLM_BASE_URL</code></th><td><code>litellm</code></td><td>The proxy endpoint (required, no default)</td></tr>
+            <tr><th scope="row"><code>GEMINI_API_KEY</code></th><td data-label="Subcommand"><code>gemini</code></td><td data-label="Meaning">The Gemini API key</td></tr>
+            <tr><th scope="row"><code>GOOGLE_GEMINI_BASE_URL</code></th><td data-label="Subcommand"><code>gemini</code></td><td data-label="Meaning">The endpoint (default <code class="wrap">https://generativelanguage.googleapis.com</code>)</td></tr>
+            <tr><th scope="row"><code>GOOGLE_CLOUD_PROJECT</code></th><td data-label="Subcommand"><code>vertex-ai</code></td><td data-label="Meaning">The Google Cloud project ID (required)</td></tr>
+            <tr><th scope="row"><code>GOOGLE_CLOUD_LOCATION</code></th><td data-label="Subcommand"><code>vertex-ai</code></td><td data-label="Meaning">The location (default <code>global</code>)</td></tr>
+            <tr><th scope="row"><code>GOOGLE_VERTEX_BASE_URL</code></th><td data-label="Subcommand"><code>vertex-ai</code></td><td data-label="Meaning">The endpoint (default <code class="wrap">https://aiplatform.googleapis.com</code>)</td></tr>
+            <tr><th scope="row"><code>GOOGLE_APPLICATION_CREDENTIALS</code></th><td data-label="Subcommand"><code>vertex-ai</code></td><td data-label="Meaning">The ADC credentials file. When unset, the default file that gcloud writes is used</td></tr>
+            <tr><th scope="row"><code>OPENAI_API_KEY</code></th><td data-label="Subcommand"><code>openai</code></td><td data-label="Meaning">The OpenAI API key</td></tr>
+            <tr><th scope="row"><code>OPENAI_BASE_URL</code></th><td data-label="Subcommand"><code>openai</code></td><td data-label="Meaning">The endpoint (default <code class="wrap">https://api.openai.com/v1</code>)</td></tr>
+            <tr><th scope="row"><code>FAL_KEY</code></th><td data-label="Subcommand"><code>fal</code></td><td data-label="Meaning">The fal.ai API key</td></tr>
+            <tr><th scope="row"><code>FAL_QUEUE_RUN_HOST</code></th><td data-label="Subcommand"><code>fal</code></td><td data-label="Meaning">The queue API endpoint (default: <code>queue.</code> followed by the <code>FAL_RUN_HOST</code> host)</td></tr>
+            <tr><th scope="row"><code>FAL_RUN_HOST</code></th><td data-label="Subcommand"><code>fal</code></td><td data-label="Meaning">The fal.ai host (default <code>fal.run</code>)</td></tr>
+            <tr><th scope="row"><code>TOPAZ_API_KEY</code></th><td data-label="Subcommand"><code>topaz</code></td><td data-label="Meaning">The Topaz Labs API key</td></tr>
+            <tr><th scope="row"><code>TOPAZ_BASE_URL</code></th><td data-label="Subcommand"><code>topaz</code></td><td data-label="Meaning">The endpoint for images, video, and the account (default <code class="wrap">https://api.topazlabs.com</code>)</td></tr>
+            <tr><th scope="row"><code>HF_KEY</code></th><td data-label="Subcommand"><code>higgs</code></td><td data-label="Meaning">The Higgsfield key: the key ID and secret joined with <code>:</code> (<code>&lt;key-id&gt;:&lt;key-secret&gt;</code>)</td></tr>
+            <tr><th scope="row"><code>HIGGSFIELD_BASE_URL</code></th><td data-label="Subcommand"><code>higgs</code></td><td data-label="Meaning">The endpoint (default <code class="wrap">https://api.higgsfield.ai</code>)</td></tr>
+            <tr><th scope="row"><code>RUNWAYML_API_SECRET</code></th><td data-label="Subcommand"><code>runway</code></td><td data-label="Meaning">The Runway API key</td></tr>
+            <tr><th scope="row"><code>RUNWAYML_BASE_URL</code></th><td data-label="Subcommand"><code>runway</code></td><td data-label="Meaning">The endpoint (default <code class="wrap">https://api.dev.runwayml.com</code>)</td></tr>
+            <tr><th scope="row"><code>LITELLM_API_KEY</code></th><td data-label="Subcommand"><code>litellm</code></td><td data-label="Meaning">The API key issued by the LiteLLM proxy</td></tr>
+            <tr><th scope="row"><code>LITELLM_BASE_URL</code></th><td data-label="Subcommand"><code>litellm</code></td><td data-label="Meaning">The proxy endpoint (required, no default)</td></tr>
           </tbody>
         </table>
       </div>
       <p>When an endpoint value has no scheme, <code>https://</code> is added. See <a href="providers.html#credentials">Choosing a provider</a> for how the values are handled.</p>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="claude-code.html"><span>Previous</span>Claude Code skill</a>
+        <a class="prev" href="claude-code.html"><span><span aria-hidden="true">← </span>Previous · 19</span><b>Claude Code skill</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#gev">gev</a></li>
+          <li><a href="#serve">gevanni serve</a></li>
+          <li><a href="#environment">Environment variables</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

@@ -6,73 +6,77 @@
   <title>Use from another machine | gevanni guide</title>
   <meta name="description" content="How to use the standard server's REST API and artifacts from another device on your tailnet, with Tailscale Serve and grants.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html" aria-current="page">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html" aria-current="page">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Integration and operations · 18</p>
       <h1>Use from another machine</h1>
       <p class="lede">The standard server can keep listening on <code>127.0.0.1</code> while Tailscale Serve on the same host acts as its HTTPS entry point. Other machines on your tailnet can then use the REST API, inputs, and artifacts. Use Tailscale grants to limit access to your own devices.</p>
-      <div class="callout">
+      <div class="note" role="note">
         <p>You don't need the setup on this page to use gevanni from localhost on the same host. Follow <a href="first-generation.html">First generation</a> instead. Adding the Tailscale entry point doesn't add authentication, tokens, or extra settings for the CLI, scripts, or browsers on localhost.</p>
       </div>
 
-      <h2 id="grants">Limit access with grants<a class="anchor" href="#grants" aria-label="Link to this section">#</a></h2>
+      <h2 id="grants"><span class="no">01</span>Limit access with grants<a class="anchor" href="#grants" aria-label="Link to this section">#</a></h2>
       <p>In the grants of your tailnet policy, specify the devices you allow and TCP 443 on the server host. The following example allows only one device. Replace the three example IPs in <code>hosts</code> with the Tailscale IPs of the allowed device, the gevanni host, and a test device that is not allowed. Then add the grants and tests to your existing policy.</p>
       <pre><code class="language-json">{
   "hosts": {
@@ -98,7 +102,7 @@
         <li>For details, see Tailscale's <a href="https://tailscale.com/docs/features/access-control/grants/grants-explained">grants explained</a>, <a href="https://tailscale.com/docs/reference/syntax/grants">grants syntax</a>, and <a href="https://tailscale.com/docs/reference/syntax/policy-file#tests">policy tests</a>.</li>
       </ul>
 
-      <h2 id="serve">Set up Tailscale Serve<a class="anchor" href="#serve" aria-label="Link to this section">#</a></h2>
+      <h2 id="serve"><span class="no">02</span>Set up Tailscale Serve<a class="anchor" href="#serve" aria-label="Link to this section">#</a></h2>
       <p>On the host that runs <code>gevanni serve</code>, run the following. If Tailscale asks you to enable HTTPS, follow its instructions.</p>
       <pre><code>tailscale serve --bg --https=443 http://127.0.0.1:8716
 tailscale serve status</code></pre>
@@ -109,25 +113,37 @@ tailscale serve status</code></pre>
         <li>For command details, see the <a href="https://tailscale.com/docs/reference/tailscale-cli/serve">Tailscale Serve documentation</a>.</li>
       </ul>
 
-      <h2 id="client">Use from another device<a class="anchor" href="#client" aria-label="Link to this section">#</a></h2>
+      <h2 id="client"><span class="no">03</span>Use from another device<a class="anchor" href="#client" aria-label="Link to this section">#</a></h2>
       <p>On the allowed device, you only need <code>gevanni-cli</code>. The provider API keys stay with the <code>gevanni serve</code> process on the server host. Replace <code>HOST.TAILNET.ts.net</code> with the host in the URL that <code>tailscale serve status</code> shows.</p>
       <pre><code>python -m pip install gevanni-cli
 export GEVANNI_SERVER_URL=https://HOST.TAILNET.ts.net
 gev providers</code></pre>
       <p>In a browser, open <code>/docs</code> at the same URL to read the API description. Confirm that the allowed device can reach the API and files, and that other devices are denied.</p>
 
-      <h2 id="limits">Unsupported uses<a class="anchor" href="#limits" aria-label="Link to this section">#</a></h2>
+      <h2 id="limits"><span class="no">04</span>Unsupported uses<a class="anchor" href="#limits" aria-label="Link to this section">#</a></h2>
       <p>The standard server doesn't support connecting to the REST API from a LAN without Tailscale. It doesn't manage authentication, tokens, or certificates of its own. It checks <code>Origin</code> on browser requests that change state with the same rules on localhost and on the tailnet (<a href="rest-api.html#origin">Requests from browsers</a>).</p>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="rest-api.html"><span>Previous</span>REST API and SSE</a>
-        <a class="next" href="claude-code.html"><span>Next</span>Claude Code skill</a>
+        <a class="prev" href="rest-api.html"><span><span aria-hidden="true">← </span>Previous · 17</span><b>REST API and SSE</b></a>
+        <a class="next" href="claude-code.html"><span>Next · 19<span aria-hidden="true"> →</span></span><b>Claude Code skill</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#grants">Limit access with grants</a></li>
+          <li><a href="#serve">Set up Tailscale Serve</a></li>
+          <li><a href="#client">Use from another device</a></li>
+          <li><a href="#limits">Unsupported uses</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

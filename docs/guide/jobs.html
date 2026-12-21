@@ -6,70 +6,74 @@
   <title>Writing jobs | gevanni guide</title>
   <meta name="description" content="How to write gevanni jobs in JSON: app_id and parameters, schema and validate, iterations, max_concurrency, matrix_axes, client_metadata, local input files, and upload-input.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html" aria-current="page">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html" aria-current="page">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Jobs and results · 04</p>
       <h1>Writing jobs</h1>
       <p class="lede">A job is a UTF-8 JSON object. At the top level, it has <code>app_id</code>, the model ID, and <code>parameters</code>, which holds the model's fields. This page covers what all providers have in common. To check each model's fields, see the <a href="providers.html">provider pages</a> and run <code>gev PROVIDER schema MODEL</code>.</p>
 
-      <h2 id="shape">Job shape<a class="anchor" href="#shape" aria-label="Link to this section">#</a></h2>
+      <h2 id="shape"><span class="no">01</span>Job shape<a class="anchor" href="#shape" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
   "parameters": {
@@ -82,12 +86,12 @@
         <table>
           <thead><tr><th scope="col">Field</th><th scope="col">Required</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>app_id</code></th><td>Required</td><td>The model ID. Choose one from the <code>gev PROVIDER models</code> list.</td></tr>
-            <tr><th scope="row"><code>parameters</code></th><td>Required</td><td>A JSON object with the model's fields. Check the field names, types, and defaults with <code>gev PROVIDER schema MODEL</code>.</td></tr>
-            <tr><th scope="row"><code>iterations</code></th><td>Default 1</td><td>How many times to run the same generation, as an integer of 1 or more.</td></tr>
-            <tr><th scope="row"><code>max_concurrency</code></th><td>Default 8</td><td>The maximum number of this job's tasks that run at the same time, as an integer of 1 or more.</td></tr>
-            <tr><th scope="row"><code>matrix_axes</code></th><td>Optional</td><td>Creates tasks from combinations of <code>parameters</code> values.</td></tr>
-            <tr><th scope="row"><code>client_metadata</code></th><td>Optional</td><td>Any JSON object to pass on to where the results go.</td></tr>
+            <tr><th scope="row"><code>app_id</code></th><td data-label="Required">Required</td><td data-label="Meaning">The model ID. Choose one from the <code>gev PROVIDER models</code> list.</td></tr>
+            <tr><th scope="row"><code>parameters</code></th><td data-label="Required">Required</td><td data-label="Meaning">A JSON object with the model's fields. Check the field names, types, and defaults with <code>gev PROVIDER schema MODEL</code>.</td></tr>
+            <tr><th scope="row"><code>iterations</code></th><td data-label="Required">Default 1</td><td data-label="Meaning">How many times to run the same generation, as an integer of 1 or more.</td></tr>
+            <tr><th scope="row"><code>max_concurrency</code></th><td data-label="Required">Default 8</td><td data-label="Meaning">The maximum number of this job's tasks that run at the same time, as an integer of 1 or more.</td></tr>
+            <tr><th scope="row"><code>matrix_axes</code></th><td data-label="Required">Optional</td><td data-label="Meaning">Creates tasks from combinations of <code>parameters</code> values.</td></tr>
+            <tr><th scope="row"><code>client_metadata</code></th><td data-label="Required">Optional</td><td data-label="Meaning">Any JSON object to pass on to where the results go.</td></tr>
           </tbody>
         </table>
       </div>
@@ -98,7 +102,7 @@
         <li>Don't put API keys in the job. The server reads provider credentials from the environment variables of its process.</li>
       </ul>
 
-      <h2 id="schema">Look up a model's fields<a class="anchor" href="#schema" aria-label="Link to this section">#</a></h2>
+      <h2 id="schema"><span class="no">02</span>Look up a model's fields<a class="anchor" href="#schema" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini models
 gev gemini schema gemini-nano-banana-2.1</code></pre>
       <p><code>schema</code> prints the JSON Schema of the model's fields. Fields in <code>required</code> are required, and <code>default</code> is the value used when you leave a field out. <code>ui</code> in the JSON Schema holds hints for building a user interface. <code>ui</code> values don't change the validation result or the values sent to the provider.</p>
@@ -106,14 +110,14 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
         <table>
           <thead><tr><th scope="col">Hint</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>"ui": {"important": true}</code></th><td>A main field to adjust first when you refine a job for that model.</td></tr>
-            <tr><th scope="row"><code>"ui": {"field": "textarea"}</code></th><td>A string field written over several lines, such as a prompt or lyrics.</td></tr>
-            <tr><th scope="row"><code>"ui": {"seed": true}</code></th><td>A field that the model declares as its seed field. It gets an <a href="#seed">automatic seed</a>.</td></tr>
+            <tr><th scope="row"><code>"ui": {"important": true}</code></th><td data-label="Meaning">A main field to adjust first when you refine a job for that model.</td></tr>
+            <tr><th scope="row"><code>"ui": {"field": "textarea"}</code></th><td data-label="Meaning">A string field written over several lines, such as a prompt or lyrics.</td></tr>
+            <tr><th scope="row"><code>"ui": {"seed": true}</code></th><td data-label="Meaning">A field that the model declares as its seed field. It gets an <a href="#seed">automatic seed</a>.</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2 id="validate">Validate before you submit<a class="anchor" href="#validate" aria-label="Link to this section">#</a></h2>
+      <h2 id="validate"><span class="no">03</span>Validate before you submit<a class="anchor" href="#validate" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini validate -c job.json</code></pre>
       <p><code>validate</code> expands the job into tasks and validates the values of every task. Validation doesn't call the provider or use the provider's API key. It catches errors like these before anything reaches the provider:</p>
       <ul>
@@ -124,7 +128,7 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
       </ul>
       <p>Error messages are in English. They name the field with the error and tell you how to fix it: which field to leave empty or which field needs a value. <code>run</code> runs the same validation before it submits, and if even one task has an error, it submits no tasks.</p>
 
-      <h2 id="iterations">Repeat the same generation<a class="anchor" href="#iterations" aria-label="Link to this section">#</a></h2>
+      <h2 id="iterations"><span class="no">04</span>Repeat the same generation<a class="anchor" href="#iterations" aria-label="Link to this section">#</a></h2>
       <p>When you set a count in <code>iterations</code>, the job gets that many identical tasks. The following job has 4 tasks, and at most 2 run at the same time.</p>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
@@ -139,7 +143,7 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
       <h3 id="seed">Automatic seeds</h3>
       <p>For a model whose JSON Schema has a field with <code>"ui": {"seed": true}</code>, if the job doesn't set a value in the seed field, the server picks a different seed for each task, once, and assigns it. If the job sets a seed value, every task uses that value. The chosen seeds are kept in the task records and in <code>job.json</code>. The server doesn't add a seed to models that declare no seed field.</p>
 
-      <h2 id="matrix">Combine values<a class="anchor" href="#matrix" aria-label="Link to this section">#</a></h2>
+      <h2 id="matrix"><span class="no">05</span>Combine values<a class="anchor" href="#matrix" aria-label="Link to this section">#</a></h2>
       <p><code>matrix_axes</code> lists values of <code>parameters</code> fields axis by axis and turns every combination (the Cartesian product) into a task. <code>mode</code> accepts only <code>"cartesian"</code>. The following job has 2 prompt values and 3 aspect ratio values, so it has 6 tasks.</p>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
@@ -173,7 +177,7 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
 }</code></pre>
       <p>This job has 2 tasks. Task 1 uses <code>"Day"</code> and <code>"16:9"</code>. Task 2 uses <code>"Night"</code> and <code>"1:1"</code>, unchanged from <code>parameters</code>. One axis can't have both a <code>field</code> and <code>values</code> pair and a <code>fields</code> and <code>value_set</code> pair.</p>
 
-      <h2 id="inputs">Use local files as inputs<a class="anchor" href="#inputs" aria-label="Link to this section">#</a></h2>
+      <h2 id="inputs"><span class="no">06</span>Use local files as inputs<a class="anchor" href="#inputs" aria-label="Link to this section">#</a></h2>
       <p>For models that take images or video as input, write the paths of local files in the model's input fields (<code>images</code>, <code>source_path</code>, <code>image_urls</code>, and so on). You can also write paths in <code>matrix_axes</code> values.</p>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
@@ -212,7 +216,7 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
         <li>When you submit a job directly to the REST API with curl or similar tools, use an <code>input</code> that you uploaded first. The standard server rejects local paths in a job with HTTP 422.</li>
       </ul>
 
-      <h2 id="client-metadata">client_metadata<a class="anchor" href="#client-metadata" aria-label="Link to this section">#</a></h2>
+      <h2 id="client-metadata"><span class="no">07</span>client_metadata<a class="anchor" href="#client-metadata" aria-label="Link to this section">#</a></h2>
       <p><code>client_metadata</code> is an optional JSON object at the top level of a job. <code>gev</code> sends it with the job, and the server passes it, uninterpreted and tied to the job, to where the results go.</p>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
@@ -225,18 +229,34 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
         <li>Validation rejects values that are not JSON objects (strings or arrays).</li>
       </ul>
 
-      <h2 id="resubmit">Resubmit the same job<a class="anchor" href="#resubmit" aria-label="Link to this section">#</a></h2>
+      <h2 id="resubmit"><span class="no">08</span>Resubmit the same job<a class="anchor" href="#resubmit" aria-label="Link to this section">#</a></h2>
       <p>Each time you submit a job, even with the same content, the server creates a new job and asks the provider for a new generation. To get the results of a job whose waiting was interrupted, don't resubmit it. Use <a href="results.html">fetch and export</a> or <a href="recovery.html">retry</a> instead.</p>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="first-generation.html"><span>Previous</span>First generation</a>
-        <a class="next" href="results.html"><span>Next</span>Getting results</a>
+        <a class="prev" href="first-generation.html"><span><span aria-hidden="true">← </span>Previous · 03</span><b>First generation</b></a>
+        <a class="next" href="results.html"><span>Next · 05<span aria-hidden="true"> →</span></span><b>Getting results</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#shape">Job shape</a></li>
+          <li><a href="#schema">Look up a model's fields</a></li>
+          <li><a href="#validate">Validate before you submit</a></li>
+          <li><a href="#iterations">Repeat the same generation</a></li>
+          <li><a href="#matrix">Combine values</a></li>
+          <li><a href="#inputs">Use local files as inputs</a></li>
+          <li><a href="#client-metadata">client_metadata</a></li>
+          <li><a href="#resubmit">Resubmit the same job</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

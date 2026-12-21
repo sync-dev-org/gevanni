@@ -6,86 +6,90 @@
   <title>Getting results | gevanni guide</title>
   <meta name="description" content="The gev commands run, fetch, cancel, download, export, and delete, the output layout, job.json, and the 24-hour expiry of artifact URLs.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html" aria-current="page">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html" aria-current="page">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Jobs and results · 05</p>
       <h1>Getting results</h1>
       <p class="lede">After you submit a job, you check its state with the job ID that the server returned and write the artifacts to local files. This page describes <code>run</code>, <code>fetch</code>, <code>cancel</code>, <code>download</code>, <code>export</code>, <code>delete</code>, and the layout of the files written locally.</p>
 
-      <h2 id="operations">Operations<a class="anchor" href="#operations" aria-label="Link to this section">#</a></h2>
+      <h2 id="operations"><span class="no">01</span>Operations<a class="anchor" href="#operations" aria-label="Link to this section">#</a></h2>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>run -c job.json</code></th><td>Submits the job, waits until it finishes, and writes the artifacts and <code>job.json</code>.</td></tr>
-            <tr><th scope="row"><code>fetch --job-id JOB_ID</code></th><td>Prints the current state of the job and its tasks as JSON.</td></tr>
-            <tr><th scope="row"><code>cancel --job-id JOB_ID</code></th><td>Requests cancellation of the tasks that have not finished.</td></tr>
-            <tr><th scope="row"><code>download --job-id JOB_ID --task 1 --artifact 1 --output image.jpg</code></th><td>Writes one artifact to a new file.</td></tr>
-            <tr><th scope="row"><code>export --job-id JOB_ID</code></th><td>Writes the job's artifacts and <code>job.json</code>.</td></tr>
-            <tr><th scope="row"><code>delete --job-id JOB_ID</code></th><td>Asks a server that keeps job history to delete the record of one job. The standard server keeps no history.</td></tr>
+            <tr><th scope="row"><code>run -c job.json</code></th><td data-label="What it does">Submits the job, waits until it finishes, and writes the artifacts and <code>job.json</code>.</td></tr>
+            <tr><th scope="row"><code>fetch --job-id JOB_ID</code></th><td data-label="What it does">Prints the current state of the job and its tasks as JSON.</td></tr>
+            <tr><th scope="row"><code>cancel --job-id JOB_ID</code></th><td data-label="What it does">Requests cancellation of the tasks that have not finished.</td></tr>
+            <tr><th scope="row"><code>download --job-id JOB_ID --task 1 --artifact 1 --output image.jpg</code></th><td data-label="What it does">Writes one artifact to a new file.</td></tr>
+            <tr><th scope="row"><code>export --job-id JOB_ID</code></th><td data-label="What it does">Writes the job's artifacts and <code>job.json</code>.</td></tr>
+            <tr><th scope="row"><code>delete --job-id JOB_ID</code></th><td data-label="What it does">Asks a server that keeps job history to delete the record of one job. The standard server keeps no history.</td></tr>
           </tbody>
         </table>
       </div>
       <p>Write each command after <code>gev PROVIDER</code> (for example, <code>gev gemini fetch --job-id JOB_ID</code>). For <code>JOB_ID</code>, use the job ID that <code>run</code> printed after <code>Job accepted:</code>. The <code>request_id</code> that a provider returns is not the job ID.</p>
 
-      <h2 id="run">run<a class="anchor" href="#run" aria-label="Link to this section">#</a></h2>
+      <h2 id="run"><span class="no">02</span>run<a class="anchor" href="#run" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini run -c job.json --out ./generated</code></pre>
       <ul>
         <li><code>run</code> submits the job and prints the accepted job ID to standard error as <code>Job accepted: JOB_ID</code>.</li>
@@ -100,16 +104,16 @@
         <table>
           <thead><tr><th scope="col">Code</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>0</code></th><td>All tasks completed, and the artifacts were written.</td></tr>
-            <tr><th scope="row"><code>1</code></th><td>Validation, communication, or saving failed. The code is also <code>1</code> when a task reason is printed.</td></tr>
-            <tr><th scope="row"><code>2</code></th><td>Among the finished tasks, some did not complete, such as <code>failed</code> or <code>cancelled</code>. Or the command arguments are wrong.</td></tr>
+            <tr><th scope="row"><code>0</code></th><td data-label="Meaning">All tasks completed, and the artifacts were written.</td></tr>
+            <tr><th scope="row"><code>1</code></th><td data-label="Meaning">Validation, communication, or saving failed. The code is also <code>1</code> when a task reason is printed.</td></tr>
+            <tr><th scope="row"><code>2</code></th><td data-label="Meaning">Among the finished tasks, some did not complete, such as <code>failed</code> or <code>cancelled</code>. Or the command arguments are wrong.</td></tr>
           </tbody>
         </table>
       </div>
       <p>Wrong arguments include a missing required option, a value such as <code>--iterations</code> that is not a positive integer, and <code>retry</code> without any of its three inputs. In these cases, <code>gev</code> prints the usage and the reason to standard error and exits without connecting to the server.</p>
       <p>A task fails if its artifacts cannot be saved to the cache, even when the provider returned <code>completed</code>. Check the exit code as well as the state. <code>gev</code> never resubmits a job automatically, even when communication fails.</p>
 
-      <h2 id="snapshot">State JSON<a class="anchor" href="#snapshot" aria-label="Link to this section">#</a></h2>
+      <h2 id="snapshot"><span class="no">03</span>State JSON<a class="anchor" href="#snapshot" aria-label="Link to this section">#</a></h2>
       <p><code>run</code>, <code>fetch</code>, and <code>cancel</code> print JSON in the following form. The example shows task 1 of the job on the introduction page (six tasks), with only some of the task fields.</p>
       <pre><code class="language-json">{
   "id": "1135d115b9194d82b87a845af614c5f5",
@@ -160,24 +164,24 @@
         <table>
           <thead><tr><th scope="col">State</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>queued</code></th><td>Not sent to the provider yet.</td></tr>
-            <tr><th scope="row"><code>in_progress</code></th><td>Sent to the provider, or the provider is processing it.</td></tr>
-            <tr><th scope="row"><code>completed</code></th><td>Generation finished, and the artifacts were received.</td></tr>
-            <tr><th scope="row"><code>failed</code></th><td>The provider's processing or saving the artifacts failed.</td></tr>
-            <tr><th scope="row"><code>cancelled</code></th><td>The provider confirmed the cancellation.</td></tr>
-            <tr><th scope="row"><code>rejected</code></th><td>The provider refused the generation in content moderation.</td></tr>
-            <tr><th scope="row"><code>incomplete</code></th><td>The provider stopped the generation before it finished.</td></tr>
-            <tr><th scope="row"><code>not_submitted</code></th><td>Ended without being sent to the provider, for example because of cancellation.</td></tr>
-            <tr><th scope="row"><code>requires_action</code></th><td>The provider is waiting for an action by the user. gevanni does not poll the state automatically.</td></tr>
+            <tr><th scope="row"><code>queued</code></th><td data-label="Meaning">Not sent to the provider yet.</td></tr>
+            <tr><th scope="row"><code>in_progress</code></th><td data-label="Meaning">Sent to the provider, or the provider is processing it.</td></tr>
+            <tr><th scope="row"><code>completed</code></th><td data-label="Meaning">Generation finished, and the artifacts were received.</td></tr>
+            <tr><th scope="row"><code>failed</code></th><td data-label="Meaning">The provider's processing or saving the artifacts failed.</td></tr>
+            <tr><th scope="row"><code>cancelled</code></th><td data-label="Meaning">The provider confirmed the cancellation.</td></tr>
+            <tr><th scope="row"><code>rejected</code></th><td data-label="Meaning">The provider refused the generation in content moderation.</td></tr>
+            <tr><th scope="row"><code>incomplete</code></th><td data-label="Meaning">The provider stopped the generation before it finished.</td></tr>
+            <tr><th scope="row"><code>not_submitted</code></th><td data-label="Meaning">Ended without being sent to the provider, for example because of cancellation.</td></tr>
+            <tr><th scope="row"><code>requires_action</code></th><td data-label="Meaning">The provider is waiting for an action by the user. gevanni does not poll the state automatically.</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2 id="fetch">fetch<a class="anchor" href="#fetch" aria-label="Link to this section">#</a></h2>
+      <h2 id="fetch"><span class="no">04</span>fetch<a class="anchor" href="#fetch" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini fetch --job-id JOB_ID</code></pre>
       <p><code>fetch</code> prints the current state of the job and its tasks as the server has them. It never submits a new generation. Tasks in progress are shown as in progress. For a job ID that the standard server does not know, the server returns HTTP 404, and <code>gev</code> prints the reason and fails. The standard server forgets job IDs when its process stops.</p>
 
-      <h2 id="cancel">cancel<a class="anchor" href="#cancel" aria-label="Link to this section">#</a></h2>
+      <h2 id="cancel"><span class="no">05</span>cancel<a class="anchor" href="#cancel" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini cancel --job-id JOB_ID</code></pre>
       <ul>
         <li>Tasks not sent yet end without being sent (<code>not_submitted</code>).</li>
@@ -186,7 +190,7 @@
       </ul>
       <p>When every task is <code>cancelled</code>, <code>completed</code>, or <code>not_submitted</code>, <code>cancel</code> exits with code <code>0</code>. For a provider that does not support cancellation, the state that the provider confirmed is shown as it is.</p>
 
-      <h2 id="export">export and download<a class="anchor" href="#export" aria-label="Link to this section">#</a></h2>
+      <h2 id="export"><span class="no">06</span>export and download<a class="anchor" href="#export" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini export --job-id JOB_ID --out ./generated</code></pre>
       <p><code>export</code> creates a directory named after the job ID under the <code>--out</code> directory, writes all of the job's artifacts and <code>job.json</code>, and prints the paths of the written files. If you omit <code>--out</code>, it writes under the current working directory.</p>
       <ul>
@@ -196,7 +200,7 @@
       <pre><code>gev gemini download --job-id JOB_ID --task 2 --artifact 1 --output second.jpg</code></pre>
       <p><code>download</code> writes one artifact, chosen by task number and its index within the task, to a new file given by <code>--output</code>. If a file with the same name already exists, it writes nothing and fails.</p>
 
-      <h2 id="layout">Output layout<a class="anchor" href="#layout" aria-label="Link to this section">#</a></h2>
+      <h2 id="layout"><span class="no">07</span>Output layout<a class="anchor" href="#layout" aria-label="Link to this section">#</a></h2>
       <pre class="no-copy"><code>generated/
   1135d115b9194d82b87a845af614c5f5/
     1-1.jpg
@@ -219,7 +223,7 @@
       </ul>
       <p><code>client_metadata</code> is not written to <code>job.json</code>. Fields that the model declares should not be written back to the record, such as provider signed URLs, are also left out. You can use a saved <code>job.json</code> as input to <a href="recovery.html">retry</a>.</p>
 
-      <h2 id="expiry">Artifact URL expiry<a class="anchor" href="#expiry" aria-label="Link to this section">#</a></h2>
+      <h2 id="expiry"><span class="no">08</span>Artifact URL expiry<a class="anchor" href="#expiry" aria-label="Link to this section">#</a></h2>
       <p>The standard server stores artifacts in a disk cache on the server host and serves them at <code>/api/artifacts/...</code> URLs.</p>
       <ul>
         <li>A URL works for 24 hours from when the server finishes writing the file. Until it expires, you can get the file from the same URL any number of times, even after the server restarts.</li>
@@ -228,19 +232,36 @@
       </ul>
       <p>To keep artifacts longer, write them to local files with <code>run</code> or <code>export</code> before they expire. You can change the cache location and size with the <code>--cache-dir</code> and <code>--cache-max-bytes</code> options of <code>gevanni serve</code>.</p>
 
-      <h2 id="delete">delete<a class="anchor" href="#delete" aria-label="Link to this section">#</a></h2>
+      <h2 id="delete"><span class="no">09</span>delete<a class="anchor" href="#delete" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini delete --job-id JOB_ID</code></pre>
       <p><code>delete</code> asks a server that keeps job history to delete the record of one job. Deleting does not remove the original artifacts. If the server refuses to delete a job in progress, cancel it with <code>cancel</code> or wait until it finishes, then delete it again. With the standard server, which keeps no history, the command reports that there is no record to delete.</p>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="jobs.html"><span>Previous</span>Writing jobs</a>
-        <a class="next" href="recovery.html"><span>Next</span>Recovery</a>
+        <a class="prev" href="jobs.html"><span><span aria-hidden="true">← </span>Previous · 04</span><b>Writing jobs</b></a>
+        <a class="next" href="recovery.html"><span>Next · 06<span aria-hidden="true"> →</span></span><b>Recovery</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#operations">Operations</a></li>
+          <li><a href="#run">run</a></li>
+          <li><a href="#snapshot">State JSON</a></li>
+          <li><a href="#fetch">fetch</a></li>
+          <li><a href="#cancel">cancel</a></li>
+          <li><a href="#export">export and download</a></li>
+          <li><a href="#layout">Output layout</a></li>
+          <li><a href="#expiry">Artifact URL expiry</a></li>
+          <li><a href="#delete">delete</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

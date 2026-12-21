@@ -6,80 +6,84 @@
   <title>fal.ai | gevanni guide</title>
   <meta name="description" content="How to use fal.ai queue API models with gev fal: finding models, input images and video, gev fal upload, and recovery and cancellation.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html" aria-current="page">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html" aria-current="page">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Providers · 11</p>
       <h1>fal.ai (<code>gev fal</code>)</h1>
       <p class="lede"><code>gev fal</code> calls the fal.ai queue API with an API key. You can use more than 300 models that fal.ai publishes, for images, video, audio, music, 3D, and more, with jobs of one shape.</p>
 
-      <h2 id="setup">Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
+      <h2 id="setup"><span class="no">01</span>Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
       <pre><code>export FAL_KEY='&lt;your-api-key&gt;'
 gevanni serve</code></pre>
       <p>The default endpoint is <code>https://queue.fal.run</code>. To change it, set the queue API host in the <code>FAL_QUEUE_RUN_HOST</code> environment variable. Without <code>FAL_QUEUE_RUN_HOST</code>, gevanni uses the host <code>FAL_RUN_HOST</code> (default <code>fal.run</code>) with <code>queue.</code> in front.</p>
 
-      <h2 id="models">Find a model<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
+      <h2 id="models"><span class="no">02</span>Find a model<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
       <pre><code>gev fal models
 gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
       <p>A model ID is the same as the fal.ai endpoint ID (<code>alibaba/qwen-image-3/edit</code>, <code>kling/v4/flash/reference-to-video</code>, and so on). Field names, defaults, and value ranges differ by model, so check them with <code>schema</code> before you write a job. Models for endpoints that fal.ai has retired are not registered, and validation before submission rejects a job with such an ID as an unknown model.</p>
 
-      <h2 id="image">Image example<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
+      <h2 id="image"><span class="no">03</span>Image example<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="fal">{
   "app_id": "alibaba/qwen-image-3/text-to-image",
   "parameters": {
@@ -92,7 +96,7 @@ gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
         <li>For a model that declares a seed field (a model with <code>"ui": {"seed": true}</code> on a field in its JSON Schema), when the job does not set a seed, the server gives each task a different seed. See <a href="jobs.html#seed">Automatic seeds</a> for details.</li>
       </ul>
 
-      <h2 id="inputs">Input images and video<a class="anchor" href="#inputs" aria-label="Link to this section">#</a></h2>
+      <h2 id="inputs"><span class="no">04</span>Input images and video<a class="anchor" href="#inputs" aria-label="Link to this section">#</a></h2>
       <p>URL fields such as <code>image_urls</code>, <code>video_urls</code>, <code>start_image_url</code>, and the ones inside <code>elements</code> accept a local file path, a public URL, or an <code>input</code> object returned by <code>upload-input</code>. When the job runs, the server uploads the files it holds to the fal.ai CDN and sends the returned URLs.</p>
       <pre><code class="language-json" data-job="fal">{
   "app_id": "alibaba/qwen-image-3/edit",
@@ -106,7 +110,7 @@ gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
         <li>A URL with invalid syntax (a port with letters, a host with spaces, and so on) and a local file path that cannot be read cause an error before submission to the provider, which shows the field's position (including the list index).</li>
       </ul>
 
-      <h2 id="nano-banana-3">Nano Banana 3<a class="anchor" href="#nano-banana-3" aria-label="Link to this section">#</a></h2>
+      <h2 id="nano-banana-3"><span class="no">05</span>Nano Banana 3<a class="anchor" href="#nano-banana-3" aria-label="Link to this section">#</a></h2>
       <p>Google's Nano Banana 3 is available as <code>google/nano-banana-3</code> for generation and <code>google/nano-banana-3/edit</code> for editing. The two models have the same fields as <code>google/nano-banana-2.1</code> and <code>google/nano-banana-2.1/edit</code>, respectively, with the following differences.</p>
       <dl>
         <dt><code>resolution</code></dt><dd>The resolution of the generated image. Besides <code>1K</code> (default), <code>2K</code>, and <code>4K</code>, you can choose <code>8K</code>.</dd>
@@ -132,7 +136,7 @@ gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
 }</code></pre>
       <p>Like <code>google/nano-banana-2.1/edit</code>, the editing model requires at least one of <code>image_urls</code>, <code>video_url</code>, and <code>pdf_url</code>. <code>google/nano-banana-3/edit</code> does not have the 14-image limit on <code>image_urls</code> that <code>google/nano-banana-2.1/edit</code> has, and gevanni does not check the image count before submission. Check all the fields with <code>gev fal schema google/nano-banana-3</code>.</p>
 
-      <h2 id="upload">gev fal upload<a class="anchor" href="#upload" aria-label="Link to this section">#</a></h2>
+      <h2 id="upload"><span class="no">06</span>gev fal upload<a class="anchor" href="#upload" aria-label="Link to this section">#</a></h2>
       <p>When you want a fal.ai CDN URL, upload a local file with <code>gev fal upload</code>. It does not create a generation job.</p>
       <pre><code>gev fal upload reference.png reference.mp4</code></pre>
       <ul>
@@ -144,20 +148,35 @@ gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
         <li>Files larger than 100 MiB are sent as a multipart upload in 10 MiB parts. When an upload of a file of 100 MiB or less to the CDN fails, the server switches to a PUT to a signed URL that the fal.ai REST API returns.</li>
       </ul>
 
-      <h2 id="recovery">Recovery and cancellation<a class="anchor" href="#recovery" aria-label="Link to this section">#</a></h2>
+      <h2 id="recovery"><span class="no">07</span>Recovery and cancellation<a class="anchor" href="#recovery" aria-label="Link to this section">#</a></h2>
       <p>A fal.ai generation has an acceptance ID, so when waiting is interrupted, you can recover it with <code>retry</code>. To recover with <code>--reference</code>, you need <code>model</code> in addition to <code>request_id</code>.</p>
       <pre><code>gev fal retry --reference '{"request_id":"REQUEST_ID","model":"alibaba/qwen-image-3/edit"}'</code></pre>
       <p>An accepted cancellation request alone does not count as completion. gevanni gets the provider's state again, then returns <code>cancelled</code>, in progress, or another state.</p>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="openai.html"><span>Previous</span>OpenAI</a>
-        <a class="next" href="topaz.html"><span>Next</span>Topaz</a>
+        <a class="prev" href="openai.html"><span><span aria-hidden="true">← </span>Previous · 10</span><b>OpenAI</b></a>
+        <a class="next" href="topaz.html"><span>Next · 12<span aria-hidden="true"> →</span></span><b>Topaz</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#setup">Setup</a></li>
+          <li><a href="#models">Find a model</a></li>
+          <li><a href="#image">Image example</a></li>
+          <li><a href="#inputs">Input images and video</a></li>
+          <li><a href="#nano-banana-3">Nano Banana 3</a></li>
+          <li><a href="#upload">gev fal upload</a></li>
+          <li><a href="#recovery">Recovery and cancellation</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

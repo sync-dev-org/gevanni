@@ -6,70 +6,74 @@
   <title>Agent Platform | gevanni guide</title>
   <meta name="description" content="Call Google Cloud Agent Platform with ADC using gev vertex-ai: setup, models and the APIs they call, images, speech, Lyria 2, Lyria 3, and video.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html" aria-current="page">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html" aria-current="page">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Providers · 09</p>
       <h1>Agent Platform (<code>gev vertex-ai</code>)</h1>
       <p class="lede"><code>gev vertex-ai</code> calls Google Cloud Agent Platform (formerly Vertex AI) with Google's ADC (Application Default Credentials). You write image, speech, and music jobs in the same format as for <a href="gemini.html"><code>gev gemini</code></a>.</p>
 
-      <h2 id="setup">Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
+      <h2 id="setup"><span class="no">01</span>Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
       <p>Install the Google Cloud CLI on the host that runs the server, and create ADC. Replace <code>&lt;project-id&gt;</code> with the ID of the Google Cloud project that uses the Agent Platform API.</p>
       <pre><code>gcloud auth application-default login --no-launch-browser
 gcloud auth application-default set-quota-project &lt;project-id&gt;
@@ -83,31 +87,31 @@ gevanni serve</code></pre>
         <li>To use another location, also set <code>GOOGLE_VERTEX_BASE_URL</code> to that location's endpoint. gevanni does not build the endpoint host name from the location. The default endpoint is <code>https://aiplatform.googleapis.com</code>.</li>
       </ul>
 
-      <h2 id="models">Models and the APIs they call<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
+      <h2 id="models"><span class="no">02</span>Models and the APIs they call<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">Model</th><th scope="col">Generates</th><th scope="col">API called</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>gemini-nano-banana-2.1</code></th><td>Images</td><td><code>generateContent</code> (synchronous)</td></tr>
-            <tr><th scope="row"><code>gemini-nano-banana-3</code></th><td>Images</td><td><code>generateContent</code> (synchronous)</td></tr>
-            <tr><th scope="row"><code>gemini-3-pro-image</code></th><td>Images</td><td><code>generateContent</code> (synchronous)</td></tr>
-            <tr><th scope="row"><code>gemini-3.1-flash-image</code></th><td>Images</td><td><code>generateContent</code> (synchronous)</td></tr>
-            <tr><th scope="row"><code>gemini-3.1-flash-lite-image</code></th><td>Images</td><td><code>generateContent</code> (synchronous)</td></tr>
-            <tr><th scope="row"><code>gemini-2.5-flash-image</code></th><td>Images</td><td><code>generateContent</code> (synchronous)</td></tr>
-            <tr><th scope="row"><code>gemini-omni-1.2-flash</code></th><td>Video</td><td>Interactions API</td></tr>
-            <tr><th scope="row"><code>gemini-3.8-flash-tts</code></th><td>Speech (TTS)</td><td><code>generateContent</code> (synchronous)</td></tr>
-            <tr><th scope="row"><code>gemini-3.8-flash-lite-tts</code></th><td>Speech (TTS)</td><td><code>generateContent</code> (synchronous)</td></tr>
-            <tr><th scope="row"><code>lyria-002</code></th><td>Music (Lyria 2)</td><td><code>predict</code> (synchronous)</td></tr>
-            <tr><th scope="row"><code>lyria-3-pro-preview</code></th><td>Music</td><td>Interactions API (streaming; saved after completion)</td></tr>
-            <tr><th scope="row"><code>lyria-3-clip-preview</code></th><td>Music (short clips)</td><td>Interactions API (streaming; saved after completion)</td></tr>
+            <tr><th scope="row"><code>gemini-nano-banana-2.1</code></th><td data-label="Generates">Images</td><td data-label="API called"><code>generateContent</code> (synchronous)</td></tr>
+            <tr><th scope="row"><code>gemini-nano-banana-3</code></th><td data-label="Generates">Images</td><td data-label="API called"><code>generateContent</code> (synchronous)</td></tr>
+            <tr><th scope="row"><code>gemini-3-pro-image</code></th><td data-label="Generates">Images</td><td data-label="API called"><code>generateContent</code> (synchronous)</td></tr>
+            <tr><th scope="row"><code>gemini-3.1-flash-image</code></th><td data-label="Generates">Images</td><td data-label="API called"><code>generateContent</code> (synchronous)</td></tr>
+            <tr><th scope="row"><code>gemini-3.1-flash-lite-image</code></th><td data-label="Generates">Images</td><td data-label="API called"><code>generateContent</code> (synchronous)</td></tr>
+            <tr><th scope="row"><code>gemini-2.5-flash-image</code></th><td data-label="Generates">Images</td><td data-label="API called"><code>generateContent</code> (synchronous)</td></tr>
+            <tr><th scope="row"><code>gemini-omni-1.2-flash</code></th><td data-label="Generates">Video</td><td data-label="API called">Interactions API</td></tr>
+            <tr><th scope="row"><code>gemini-3.8-flash-tts</code></th><td data-label="Generates">Speech (TTS)</td><td data-label="API called"><code>generateContent</code> (synchronous)</td></tr>
+            <tr><th scope="row"><code>gemini-3.8-flash-lite-tts</code></th><td data-label="Generates">Speech (TTS)</td><td data-label="API called"><code>generateContent</code> (synchronous)</td></tr>
+            <tr><th scope="row"><code>lyria-002</code></th><td data-label="Generates">Music (Lyria 2)</td><td data-label="API called"><code>predict</code> (synchronous)</td></tr>
+            <tr><th scope="row"><code>lyria-3-pro-preview</code></th><td data-label="Generates">Music</td><td data-label="API called">Interactions API (streaming; saved after completion)</td></tr>
+            <tr><th scope="row"><code>lyria-3-clip-preview</code></th><td data-label="Generates">Music (short clips)</td><td data-label="API called">Interactions API (streaming; saved after completion)</td></tr>
           </tbody>
         </table>
       </div>
-      <div class="callout caution">
+      <div class="note caution" role="note">
         <p>Image, speech, Lyria 2, and Lyria 3 results have no acceptance ID for fetching or cancelling, and the task's <code>request_id</code> is <code>null</code>. You <a href="recovery.html#sync">cannot recover these generations with retry</a>. If waiting is interrupted, get the results with <code>fetch</code> and <code>export</code> while the server is still running.</p>
       </div>
 
-      <h2 id="image">Images and speech<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
+      <h2 id="image"><span class="no">03</span>Images and speech<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
       <p>Image and speech jobs use the same fields as <a href="gemini.html#image">images</a> and <a href="gemini.html#speech">speech</a> in <code>gev gemini</code>. The differences are:</p>
       <ul>
         <li>The image models in <code>gev vertex-ai</code> do not support <code>seed</code>. If you write <code>seed</code>, validation rejects the job before the API is called.</li>
@@ -134,7 +138,7 @@ gevanni serve</code></pre>
   }
 }</code></pre>
 
-      <h2 id="lyria-2">Music (Lyria 2)<a class="anchor" href="#lyria-2" aria-label="Link to this section">#</a></h2>
+      <h2 id="lyria-2"><span class="no">04</span>Music (Lyria 2)<a class="anchor" href="#lyria-2" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="vertex-ai">{
   "app_id": "lyria-002",
   "parameters": {
@@ -152,7 +156,7 @@ gevanni serve</code></pre>
         <li>The field mapping follows Google's <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/lyria-music-generation">Lyria API reference</a>. The limit on the number of artifacts and the prompt language follow the <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/lyria/lyria-002">Lyria 2 model documentation</a>.</li>
       </ul>
 
-      <h2 id="lyria-3">Music (Lyria 3)<a class="anchor" href="#lyria-3" aria-label="Link to this section">#</a></h2>
+      <h2 id="lyria-3"><span class="no">05</span>Music (Lyria 3)<a class="anchor" href="#lyria-3" aria-label="Link to this section">#</a></h2>
       <p>Write Lyria 3 jobs in the same format as <a href="gemini.html#music">music in <code>gev gemini</code></a>. <code>gev vertex-ai</code> offers <code>lyria-3-pro-preview</code> and <code>lyria-3-clip-preview</code>.</p>
       <pre><code class="language-json" data-job="vertex-ai">{
   "app_id": "lyria-3-clip-preview",
@@ -166,18 +170,32 @@ gevanni serve</code></pre>
         <li>The artifacts are MP3 audio and text with lyrics and a description.</li>
       </ul>
 
-      <h2 id="video">Video<a class="anchor" href="#video" aria-label="Link to this section">#</a></h2>
+      <h2 id="video"><span class="no">06</span>Video<a class="anchor" href="#video" aria-label="Link to this section">#</a></h2>
       <p>Write <code>gemini-omni-1.2-flash</code> jobs with the same fields as <a href="gemini.html#video">video in <code>gev gemini</code></a>. Video has an acceptance ID, so if waiting is interrupted, you can recover the result with <code>retry</code>.</p>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="gemini.html"><span>Previous</span>Gemini API</a>
-        <a class="next" href="openai.html"><span>Next</span>OpenAI</a>
+        <a class="prev" href="gemini.html"><span><span aria-hidden="true">← </span>Previous · 08</span><b>Gemini API</b></a>
+        <a class="next" href="openai.html"><span>Next · 10<span aria-hidden="true"> →</span></span><b>OpenAI</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#setup">Setup</a></li>
+          <li><a href="#models">Models and the APIs they call</a></li>
+          <li><a href="#image">Images and speech</a></li>
+          <li><a href="#lyria-2">Music (Lyria 2)</a></li>
+          <li><a href="#lyria-3">Music (Lyria 3)</a></li>
+          <li><a href="#video">Video</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

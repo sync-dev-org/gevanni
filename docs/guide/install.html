@@ -6,81 +6,85 @@
   <title>Installation | gevanni guide</title>
   <meta name="description" content="How to install gevanni and gevanni-cli with pip and uv, from PyPI or from the wheels on GitHub Releases.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html" aria-current="page">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html" aria-current="page">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html" aria-current="page">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Getting started · 02</p>
       <h1>Installation</h1>
       <p class="lede">gevanni and gevanni-cli run on Python 3.12 or later. The simplest setup puts the server, which runs generations, and the CLI <code>gev</code>, which calls the server, in the same Python environment on the same machine.</p>
 
-      <h2 id="choose">What to install<a class="anchor" href="#choose" aria-label="Link to this section">#</a></h2>
+      <h2 id="choose"><span class="no">01</span>What to install<a class="anchor" href="#choose" aria-label="Link to this section">#</a></h2>
       <p>Choose the packages and extras that fit what you want to do. If you are unsure, install the two in the first row of the table.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">What you want to do</th><th scope="col">What to install</th></tr></thead>
           <tbody>
-            <tr><td>Run the server on your machine, generate with <code>gev</code>, and save the results locally</td><td><code>gevanni[server]</code> and <code>gevanni-cli</code></td></tr>
-            <tr><td>All of the above, and also embed generation records in generated images, process videos with Topaz, or use the image helpers</td><td><code>gevanni[server,media]</code> and <code>gevanni-cli</code></td></tr>
-            <tr><td>Use a standard server that runs on another machine</td><td><code>gevanni-cli</code> only</td></tr>
-            <tr><td>Call providers directly from a Python program</td><td><code>gevanni</code></td></tr>
-            <tr><td>Embed the job validation and execution components (<code>gevanni.server.JobService</code>) in a Python program</td><td><code>gevanni</code></td></tr>
-            <tr><td>Embed the REST and SSE routes in a Python program</td><td><code>gevanni[server]</code></td></tr>
+            <tr><td data-label="What you want to do">Run the server on your machine, generate with <code>gev</code>, and save the results locally</td><td data-label="What to install"><code>gevanni[server]</code> and <code>gevanni-cli</code></td></tr>
+            <tr><td data-label="What you want to do">All of the above, and also embed generation records in generated images, process videos with Topaz, or use the image helpers</td><td data-label="What to install"><code>gevanni[server,media]</code> and <code>gevanni-cli</code></td></tr>
+            <tr><td data-label="What you want to do">Use a standard server that runs on another machine</td><td data-label="What to install"><code>gevanni-cli</code> only</td></tr>
+            <tr><td data-label="What you want to do">Call providers directly from a Python program</td><td data-label="What to install"><code>gevanni</code></td></tr>
+            <tr><td data-label="What you want to do">Embed the job validation and execution components (<code>gevanni.server.JobService</code>) in a Python program</td><td data-label="What to install"><code>gevanni</code></td></tr>
+            <tr><td data-label="What you want to do">Embed the REST and SSE routes in a Python program</td><td data-label="What to install"><code>gevanni[server]</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -92,14 +96,14 @@
       </dl>
       <p>A server without the <code>media</code> extra still generates and stores files. In that case, the server does not embed generation records in generated images and puts the bytes it received from the provider in the cache unchanged. <code>gev</code> prints a warning such as <code>Task 1: Skipped image metadata: install gevanni[media]</code> to standard error for each task. The warning does not change the task's completed state or the exit code. To embed records in images, install the <code>media</code> extra in the server's environment, then restart the server.</p>
 
-      <h2 id="pip">Install with pip<a class="anchor" href="#pip" aria-label="Link to this section">#</a></h2>
+      <h2 id="pip"><span class="no">02</span>Install with pip<a class="anchor" href="#pip" aria-label="Link to this section">#</a></h2>
       <p>Create a virtual environment and install the two packages in it. A virtual environment keeps them apart from the dependencies of other programs.</p>
       <pre><code>python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install 'gevanni[server]' gevanni-cli</code></pre>
       <p>In Windows PowerShell, run <code>.venv\Scripts\Activate.ps1</code> instead of the second line. To install the <code>media</code> extra as well, replace <code>'gevanni[server]'</code> with <code>'gevanni[server,media]'</code>.</p>
 
-      <h2 id="uv">Install with uv<a class="anchor" href="#uv" aria-label="Link to this section">#</a></h2>
+      <h2 id="uv"><span class="no">03</span>Install with uv<a class="anchor" href="#uv" aria-label="Link to this section">#</a></h2>
       <p>With <a href="https://docs.astral.sh/uv/">uv</a>, you can install in two ways.</p>
       <h3 id="uv-tool">Install as commands</h3>
       <p>When you install with <code>uv tool install</code>, you can use the <code>gev</code> and <code>gevanni</code> commands from any directory. After you run <code>uv tool update-shell</code>, open a new terminal.</p>
@@ -113,7 +117,7 @@ uv tool update-shell</code></pre>
 uv run gevanni serve</code></pre>
       <p>From another terminal, call the commands with <code>uv run</code> in front, such as <code>uv run gev providers</code>, in the same project directory.</p>
 
-      <h2 id="wheel">Install from the wheels on GitHub Releases<a class="anchor" href="#wheel" aria-label="Link to this section">#</a></h2>
+      <h2 id="wheel"><span class="no">04</span>Install from the wheels on GitHub Releases<a class="anchor" href="#wheel" aria-label="Link to this section">#</a></h2>
       <p><a href="https://github.com/sync-dev-org/gevanni/releases">GitHub Releases</a> has two wheels for each version. Download <code>gevanni-X.Y.Z-py3-none-any.whl</code> and <code>gevanni_cli-X.Y.Z-py3-none-any.whl</code> for the version you want, then run one of the following in the directory that holds the two files. Replace <code>X.Y.Z</code> with the version you downloaded.</p>
       <pre><code>python -m pip install './gevanni-X.Y.Z-py3-none-any.whl[server]' './gevanni_cli-X.Y.Z-py3-none-any.whl'</code></pre>
       <pre><code>uv tool install './gevanni-X.Y.Z-py3-none-any.whl[server]'
@@ -121,30 +125,44 @@ uv tool install './gevanni_cli-X.Y.Z-py3-none-any.whl'
 uv tool update-shell</code></pre>
       <p>Installing from wheels still needs a network connection to download the dependency packages.</p>
 
-      <h2 id="check">Check the installation<a class="anchor" href="#check" aria-label="Link to this section">#</a></h2>
+      <h2 id="check"><span class="no">05</span>Check the installation<a class="anchor" href="#check" aria-label="Link to this section">#</a></h2>
       <pre><code>gev --version
 gevanni --version</code></pre>
       <p>The two commands print the installed versions. If <code>gevanni serve</code> stops and reports missing server dependencies, reinstall with the <code>server</code> extra.</p>
 
-      <h2 id="upgrade">Upgrade<a class="anchor" href="#upgrade" aria-label="Link to this section">#</a></h2>
+      <h2 id="upgrade"><span class="no">06</span>Upgrade<a class="anchor" href="#upgrade" aria-label="Link to this section">#</a></h2>
       <p>If you installed with pip, add <code>--upgrade</code> to the same command.</p>
       <pre><code>python -m pip install --upgrade 'gevanni[server]' gevanni-cli</code></pre>
       <p>If you installed with <code>uv tool install</code>, use <code>uv tool upgrade</code>.</p>
       <pre><code>uv tool upgrade gevanni
 uv tool upgrade gevanni-cli</code></pre>
-      <div class="callout">
+      <div class="note" role="note">
         <p>If you use the Claude Code skill, run <code>gev skill install</code> again after you upgrade <code>gevanni-cli</code>. The skill then matches the installed version of <code>gev</code>. See <a href="claude-code.html">Claude Code skill</a> for details.</p>
       </div>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="index.html"><span>Previous</span>What is gevanni</a>
-        <a class="next" href="first-generation.html"><span>Next</span>First generation</a>
+        <a class="prev" href="index.html"><span><span aria-hidden="true">← </span>Previous · 01</span><b>What is gevanni</b></a>
+        <a class="next" href="first-generation.html"><span>Next · 03<span aria-hidden="true"> →</span></span><b>First generation</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#choose">What to install</a></li>
+          <li><a href="#pip">Install with pip</a></li>
+          <li><a href="#uv">Install with uv</a></li>
+          <li><a href="#wheel">Install from the wheels on GitHub Releases</a></li>
+          <li><a href="#check">Check the installation</a></li>
+          <li><a href="#upgrade">Upgrade</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

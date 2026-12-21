@@ -6,76 +6,80 @@
   <title>Runway | gevanni guide</title>
   <meta name="description" content="Use the Runway API with gev runway: setup, finding models and recipes, job examples, local file inputs, validation, status and cancellation, retries, and recovery.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html" aria-current="page">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html" aria-current="page">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Providers · 14</p>
       <h1>Runway (<code>gev runway</code>)</h1>
       <p class="lede"><code>gev runway</code> uses the Runway API to request images, video, audio, and 3D meshes, and to run recipes. gevanni checks the state of the task that Runway creates and fetches the artifacts.</p>
 
-      <h2 id="setup">Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
+      <h2 id="setup"><span class="no">01</span>Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
       <pre><code>export RUNWAYML_API_SECRET='&lt;your-runway-api-key&gt;'
 gevanni serve</code></pre>
       <p>Put <code>RUNWAYML_API_SECRET</code> in the environment of the server process that starts <code>gevanni serve</code>. The default endpoint is <code>https://api.dev.runwayml.com</code>. To change the endpoint, set the <code>RUNWAYML_BASE_URL</code> environment variable in the same process. <a href="providers.html#credentials">Choosing a provider</a> explains how to handle these values.</p>
       <p>Listing models, checking fields, and validating jobs use the gevanni server you configured. They work without a Runway API key. To use a server at another URL, add <code>--server URL</code> to the command.</p>
 
-      <h2 id="models">Find a model<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
+      <h2 id="models"><span class="no">02</span>Find a model<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
       <pre><code>gev runway models
 gev runway schema text_to_video/gen4.5
 gev runway schema recipes/product_ad</code></pre>
@@ -85,7 +89,7 @@ gev runway schema recipes/product_ad</code></pre>
         <li>Write the chosen ID in the job's <code>app_id</code>. Check the names, types, required fields, defaults, and allowed values and ranges of the fields in <code>parameters</code> with <code>gev runway schema MODEL</code>. gevanni derives the <code>model</code> value that it sends to Runway from the model ID. It does not add <code>model</code> to recipe requests.</li>
       </ul>
 
-      <h2 id="examples">Job examples<a class="anchor" href="#examples" aria-label="Link to this section">#</a></h2>
+      <h2 id="examples"><span class="no">03</span>Job examples<a class="anchor" href="#examples" aria-label="Link to this section">#</a></h2>
       <p>Save one of the examples as <code>job.json</code>, validate it, then run it.</p>
       <pre><code>gev runway validate -c job.json
 gev runway run -c job.json</code></pre>
@@ -145,7 +149,7 @@ gev runway run -c job.json</code></pre>
   }
 }</code></pre>
 
-      <h2 id="inputs">Use local files as inputs<a class="anchor" href="#inputs" aria-label="Link to this section">#</a></h2>
+      <h2 id="inputs"><span class="no">04</span>Use local files as inputs<a class="anchor" href="#inputs" aria-label="Link to this section">#</a></h2>
       <p>This job makes a video from a local image. Put <code>reference.png</code> in the same directory as <code>job.json</code>.</p>
       <pre><code class="language-json" data-job="runway">{
   "app_id": "image_to_video/gen4_turbo",
@@ -168,14 +172,14 @@ gev runway run -c job.json</code></pre>
         <table>
           <thead><tr><th scope="col">Media type</th><th scope="col">MIME</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Image</th><td><code>image/jpeg</code>, <code>image/jpg</code>, <code>image/png</code>, <code>image/webp</code></td></tr>
-            <tr><th scope="row">Video</th><td><code>video/mp4</code>, <code>video/quicktime</code>, <code>video/x-matroska</code>, <code>video/webm</code>, <code>video/3gpp</code>, <code>video/ogg</code>, <code>video/x-msvideo</code>, <code>video/x-flv</code>, <code>video/mpeg</code></td></tr>
-            <tr><th scope="row">Audio</th><td><code>audio/mpeg</code>, <code>audio/mp3</code>, <code>audio/wav</code>, <code>audio/wave</code>, <code>audio/x-wav</code>, <code>audio/flac</code>, <code>audio/x-flac</code>, <code>audio/mp4</code>, <code>audio/x-m4a</code>, <code>audio/aac</code>, <code>audio/x-aac</code></td></tr>
+            <tr><th scope="row">Image</th><td data-label="MIME"><code>image/jpeg</code>, <code>image/jpg</code>, <code>image/png</code>, <code>image/webp</code></td></tr>
+            <tr><th scope="row">Video</th><td data-label="MIME"><code>video/mp4</code>, <code>video/quicktime</code>, <code>video/x-matroska</code>, <code>video/webm</code>, <code>video/3gpp</code>, <code>video/ogg</code>, <code>video/x-msvideo</code>, <code>video/x-flv</code>, <code>video/mpeg</code></td></tr>
+            <tr><th scope="row">Audio</th><td data-label="MIME"><code>audio/mpeg</code>, <code>audio/mp3</code>, <code>audio/wav</code>, <code>audio/wave</code>, <code>audio/x-wav</code>, <code>audio/flac</code>, <code>audio/x-flac</code>, <code>audio/mp4</code>, <code>audio/x-m4a</code>, <code>audio/aac</code>, <code>audio/x-aac</code></td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2 id="validation">Inputs that fail validation<a class="anchor" href="#validation" aria-label="Link to this section">#</a></h2>
+      <h2 id="validation"><span class="no">05</span>Inputs that fail validation<a class="anchor" href="#validation" aria-label="Link to this section">#</a></h2>
       <p>When validation finds an error, gevanni stops before it uploads anything or requests a generation from Runway, and names the field to fix.</p>
       <ul>
         <li>With <code>text_to_video/gen4.5</code>, setting both <code>outputFormat: "mp4"</code> and <code>proresProfile</code> is rejected. For MP4, leave out <code>proresProfile</code>. For ProRes, choose a matching format and profile.</li>
@@ -183,17 +187,17 @@ gev runway run -c job.json</code></pre>
         <li>A local GIF in <code>promptImage</code> for <code>image_to_video/gen4_turbo</code> fails MIME validation. Use a supported image file, such as a PNG.</li>
       </ul>
 
-      <h2 id="status">Status and cancellation<a class="anchor" href="#status" aria-label="Link to this section">#</a></h2>
+      <h2 id="status"><span class="no">06</span>Status and cancellation<a class="anchor" href="#status" aria-label="Link to this section">#</a></h2>
       <p>The task ID that Runway returns when it accepts a generation stays in the gevanni task's <code>reference</code> as <code>request_id</code>. gevanni gets the state with <code>GET /v1/tasks/{id}</code>. Automatic re-checks of the same task's state are at least 5 seconds apart.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">Runway status</th><th scope="col">gevanni task state</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>PENDING</code>, <code>THROTTLED</code>, <code>RUNNING</code></th><td><code>in_progress</code></td></tr>
-            <tr><th scope="row"><code>SUCCEEDED</code></th><td><code>completed</code></td></tr>
-            <tr><th scope="row"><code>FAILED</code>, when <code>failureCode</code> starts with <code>SAFETY.</code> or is <code>INPUT_PREPROCESSING.SAFETY.TEXT</code></th><td><code>rejected</code></td></tr>
-            <tr><th scope="row">Other <code>FAILED</code></th><td><code>failed</code></td></tr>
-            <tr><th scope="row"><code>CANCELLED</code></th><td><code>cancelled</code></td></tr>
+            <tr><th scope="row"><code>PENDING</code>, <code>THROTTLED</code>, <code>RUNNING</code></th><td data-label="gevanni task state"><code>in_progress</code></td></tr>
+            <tr><th scope="row"><code>SUCCEEDED</code></th><td data-label="gevanni task state"><code>completed</code></td></tr>
+            <tr><th scope="row"><code>FAILED</code>, when <code>failureCode</code> starts with <code>SAFETY.</code> or is <code>INPUT_PREPROCESSING.SAFETY.TEXT</code></th><td data-label="gevanni task state"><code>rejected</code></td></tr>
+            <tr><th scope="row">Other <code>FAILED</code></th><td data-label="gevanni task state"><code>failed</code></td></tr>
+            <tr><th scope="row"><code>CANCELLED</code></th><td data-label="gevanni task state"><code>cancelled</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -204,14 +208,14 @@ gev runway run -c job.json</code></pre>
       <p>gevanni first gets the task's state from Runway. If the state is <code>PENDING</code>, <code>THROTTLED</code>, or <code>RUNNING</code>, it sends <code>DELETE /v1/tasks/{id}</code> once. For a task that has already finished, it sends no <code>DELETE</code> and returns the state it got.</p>
       <p>When Runway accepts the cancellation request, gevanni gets the state again and returns <code>cancelled</code> only when it confirms <code>CANCELLED</code>. If getting the state fails, for example with HTTP 404, gevanni reports that it requested the cancellation and could not confirm the state. If the task finishes between the first <code>GET</code> and the <code>DELETE</code>, Runway may delete the artifacts.</p>
 
-      <h2 id="errors">Failures and retries<a class="anchor" href="#errors" aria-label="Link to this section">#</a></h2>
+      <h2 id="errors"><span class="no">07</span>Failures and retries<a class="anchor" href="#errors" aria-label="Link to this section">#</a></h2>
       <ul>
         <li>Getting the state and the artifacts can be retried after HTTP 429, 502, 503, or 504, or after a temporary network failure. When <code>Retry-After</code> is present, its value is the minimum wait.</li>
         <li>gevanni does not automatically retry generation requests, temporary upload requests, or the cancellation <code>DELETE</code>.</li>
         <li>For a Runway HTTP failure, gevanni returns the response's <code>error</code> as the message and its <code>reasonCode</code> as the code, when present. When the Runway task itself fails, check <code>failure</code> and <code>failureCode</code> in the result's metadata.</li>
       </ul>
 
-      <h2 id="recovery">Recovery<a class="anchor" href="#recovery" aria-label="Link to this section">#</a></h2>
+      <h2 id="recovery"><span class="no">08</span>Recovery<a class="anchor" href="#recovery" aria-label="Link to this section">#</a></h2>
       <p>If waiting is interrupted after Runway accepts a generation, or the files are missing locally, recover them with <code>retry</code>. <code>retry</code> checks the state of the accepted task and retrieves the results that are available. It does not submit a new generation.</p>
       <pre><code>gev runway retry --job-id JOB_ID
 gev runway retry --job-record ./generated/JOB_ID/job.json
@@ -219,14 +223,30 @@ gev runway retry --reference '{"request_id":"REQUEST_ID"}'</code></pre>
       <p>While the server still knows the job, you can use <code>--job-id</code>. After the standard server restarts, use the saved <code>job.json</code> or the recorded <code>reference</code>. A Runway <code>reference</code> needs only <code>request_id</code>. <a href="recovery.html#retry">Recovery</a> explains how to choose the output directory and the tasks.</p>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="higgs.html"><span>Previous</span>Higgsfield</a>
-        <a class="next" href="litellm.html"><span>Next</span>LiteLLM</a>
+        <a class="prev" href="higgs.html"><span><span aria-hidden="true">← </span>Previous · 13</span><b>Higgsfield</b></a>
+        <a class="next" href="litellm.html"><span>Next · 15<span aria-hidden="true"> →</span></span><b>LiteLLM</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#setup">Setup</a></li>
+          <li><a href="#models">Find a model</a></li>
+          <li><a href="#examples">Job examples</a></li>
+          <li><a href="#inputs">Use local files as inputs</a></li>
+          <li><a href="#validation">Inputs that fail validation</a></li>
+          <li><a href="#status">Status and cancellation</a></li>
+          <li><a href="#errors">Failures and retries</a></li>
+          <li><a href="#recovery">Recovery</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

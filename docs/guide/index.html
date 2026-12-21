@@ -6,85 +6,89 @@
   <title>What is gevanni | gevanni guide</title>
   <meta name="description" content="The three parts of gevanni, what jobs, tasks, and artifacts are, the standard server that gev connects to, and how to read this guide.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
       <a href="index.html" aria-current="page">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html" aria-current="page">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html" aria-current="page">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Getting started · 01</p>
       <h1>What is gevanni</h1>
       <p class="lede">gevanni is a Python package and CLI that calls image, video, speech, music, and other generation APIs with JSON jobs of one shape. This guide takes you from installation through writing jobs and getting results to using each provider.</p>
 
-      <h2 id="parts">Three parts<a class="anchor" href="#parts" aria-label="Link to this section">#</a></h2>
+      <h2 id="parts"><span class="no">01</span>Three parts<a class="anchor" href="#parts" aria-label="Link to this section">#</a></h2>
       <p>gevanni has three parts: a library that calls providers, a server that runs jobs, and a CLI that calls the server. Install only the packages that fit how you use it.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">Part</th><th scope="col">Package to install</th><th scope="col">Role</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>gevanni.core</code></th><td><code>gevanni</code></td><td>A Python library that calls provider APIs. For one generation, it handles validation, submission, getting the state, cancellation, artifact streams, retries, and credentials and endpoints.</td></tr>
-            <tr><th scope="row"><code>gevanni.server</code></th><td><code>gevanni</code>. <code>gevanni[server]</code> for the REST and SSE routes and <code>gevanni serve</code></td><td>Components that expand a job into tasks and run them, and the REST and SSE routes. The standard server's start command, <code>gevanni serve</code>, is also here.</td></tr>
-            <tr><th scope="row"><code>gevanni.helper</code></th><td><code>gevanni</code>. <code>gevanni[media]</code> for image operations</td><td>Creates contact sheets, thumbnails, comparison images, and generation record JSON files, and embeds generation records in images.</td></tr>
-            <tr><th scope="row"><code>gev</code></th><td><code>gevanni-cli</code></td><td>A CLI and Python client library for the REST API. It includes a Claude Code skill.</td></tr>
+            <tr><th scope="row"><code>gevanni.core</code></th><td data-label="Package to install"><code>gevanni</code></td><td data-label="Role">A Python library that calls provider APIs. For one generation, it handles validation, submission, getting the state, cancellation, artifact streams, retries, and credentials and endpoints.</td></tr>
+            <tr><th scope="row"><code>gevanni.server</code></th><td data-label="Package to install"><code>gevanni</code>. <code>gevanni[server]</code> for the REST and SSE routes and <code>gevanni serve</code></td><td data-label="Role">Components that expand a job into tasks and run them, and the REST and SSE routes. The standard server's start command, <code>gevanni serve</code>, is also here.</td></tr>
+            <tr><th scope="row"><code>gevanni.helper</code></th><td data-label="Package to install"><code>gevanni</code>. <code>gevanni[media]</code> for image operations</td><td data-label="Role">Creates contact sheets, thumbnails, comparison images, and generation record JSON files, and embeds generation records in images.</td></tr>
+            <tr><th scope="row"><code>gev</code></th><td data-label="Package to install"><code>gevanni-cli</code></td><td data-label="Role">A CLI and Python client library for the REST API. It includes a Claude Code skill.</td></tr>
           </tbody>
         </table>
       </div>
       <p><code>gevanni-cli</code> does not depend on the <code>gevanni</code> package. The only runtime dependency of <code>gev</code> is an HTTP client (httpx), and the server always makes the provider API calls. Put provider API keys in the environment variables of the server process, not on the side that runs <code>gev</code>.</p>
 
-      <h2 id="terms">Jobs, tasks, and artifacts<a class="anchor" href="#terms" aria-label="Link to this section">#</a></h2>
+      <h2 id="terms"><span class="no">02</span>Jobs, tasks, and artifacts<a class="anchor" href="#terms" aria-label="Link to this section">#</a></h2>
       <p>This guide uses the following terms with these meanings.</p>
       <dl>
         <dt>job</dt>
@@ -97,7 +101,7 @@
         <dd>The source of a generation API. <code>gev</code> has one subcommand for each provider API (<code>gev gemini</code>, <code>gev fal</code>, and so on).</dd>
       </dl>
 
-      <h2 id="servers">Where gev connects<a class="anchor" href="#servers" aria-label="Link to this section">#</a></h2>
+      <h2 id="servers"><span class="no">03</span>Where gev connects<a class="anchor" href="#servers" aria-label="Link to this section">#</a></h2>
       <p><code>gev</code> calls the REST API of the standard server. To start the standard server, run <code>gevanni serve</code> on a machine where <code>gevanni[server]</code> is installed. <code>gev</code> takes the server URL from the <code>--server</code> option or the <code>GEVANNI_SERVER_URL</code> environment variable.</p>
       <ul>
         <li>The standard server keeps job and task states only in its process. When you stop the process, its job IDs stop working.</li>
@@ -105,9 +109,9 @@
         <li>By default, the standard server listens on <code>127.0.0.1</code>, port <code>8716</code>, and lets users on the same host use it without authentication or tokens. To use it from another machine, see <a href="remote.html">Use from another machine</a>.</li>
       </ul>
 
-      <h2 id="map">How to read this guide<a class="anchor" href="#map" aria-label="Link to this section">#</a></h2>
+      <h2 id="map"><span class="no">04</span>How to read this guide<a class="anchor" href="#map" aria-label="Link to this section">#</a></h2>
       <p>If you are new to gevanni, read the pages in order.</p>
-      <ul class="cards">
+      <ul class="next-rows">
         <li><a href="install.html">Installation</a><span>Install gevanni and gevanni-cli from PyPI or from the wheels on GitHub Releases.</span></li>
         <li><a href="first-generation.html">First generation</a><span>Start the server, create one image, and save it locally.</span></li>
         <li><a href="jobs.html">Writing jobs</a><span>Write iterations, combinations of values, and local input files in a job.</span></li>
@@ -122,13 +126,25 @@
       </ul>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="next" href="install.html"><span>Next</span>Installation</a>
+        <a class="next" href="install.html"><span>Next · 02<span aria-hidden="true"> →</span></span><b>Installation</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#parts">Three parts</a></li>
+          <li><a href="#terms">Jobs, tasks, and artifacts</a></li>
+          <li><a href="#servers">Where gev connects</a></li>
+          <li><a href="#map">How to read this guide</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

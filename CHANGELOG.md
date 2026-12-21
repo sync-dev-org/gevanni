@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.64.3
+
+### Documentation
+
+- The landing page and the guide have a new design. The landing page opens
+  with one sentence on what gevanni does, numbered steps to start, and the six
+  images of one real job on a strip of film. The guide keeps its text and
+  examples and gains a navigation column, an "On this page" column and
+  numbered sections. The fonts (Sofia Sans, Sofia Sans Extra Condensed and
+  Martian Mono, SIL Open Font License 1.1) are served from the site. Package
+  behavior does not change.
+
 ## 0.64.2
 
 ### Documentation

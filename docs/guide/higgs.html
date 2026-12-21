@@ -6,70 +6,74 @@
   <title>Higgsfield | gevanni guide</title>
   <meta name="description" content="How to use Higgsfield image and video models with gev higgs: setup, finding models, image and video jobs, local file inputs, states and cancellation, failures and retries, and recovery.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html" aria-current="page">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html" aria-current="page">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Providers · 13</p>
       <h1>Higgsfield (<code>gev higgs</code>)</h1>
       <p class="lede"><code>gev higgs</code> calls the Higgsfield API with an API key. Each image and video generation endpoint in Higgsfield's Model API Reference is one model, and you can use them all with jobs of one shape.</p>
 
-      <h2 id="setup">Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
+      <h2 id="setup"><span class="no">01</span>Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
       <pre><code>export HF_KEY='&lt;key-id&gt;:&lt;key-secret&gt;'
 gevanni serve</code></pre>
       <ul>
@@ -79,7 +83,7 @@ gevanni serve</code></pre>
       </ul>
       <p>The default endpoint is <code>https://api.higgsfield.ai</code>. To change it, use the <code>HIGGSFIELD_BASE_URL</code> environment variable. How the value is handled is described in <a href="providers.html#credentials">Choosing a provider</a>.</p>
 
-      <h2 id="models">Find a model<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
+      <h2 id="models"><span class="no">02</span>Find a model<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
       <pre><code>gev higgs models
 gev higgs schema bytedance/seedance-2.5/text-to-video</code></pre>
       <p>A model ID is the path that a Higgsfield generation endpoint takes POST requests at. Write the part after <code>https://api.higgsfield.ai/</code> (<code>bytedance/seedance-2.5/text-to-video</code>, <code>xai/grok-imagine-image-2.0</code>, and so on) in the job's <code>app_id</code>.</p>
@@ -89,7 +93,7 @@ gev higgs schema bytedance/seedance-2.5/text-to-video</code></pre>
         <li>Higgsfield endpoints that do not produce artifacts, such as training a character reference, are not models. Validation before submission rejects a job with an ID that is not in the list as an unknown model.</li>
       </ul>
 
-      <h2 id="image">Image example<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
+      <h2 id="image"><span class="no">03</span>Image example<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="higgs">{
   "app_id": "xai/grok-imagine-image-2.0",
   "parameters": {
@@ -103,7 +107,7 @@ gev higgs schema bytedance/seedance-2.5/text-to-video</code></pre>
         <li>For a model that declares a seed field (a model with <code>"ui": {"seed": true}</code> on a field in its JSON Schema), when the job does not set a seed, the server gives each task a different seed. See <a href="jobs.html#seed">Automatic seeds</a> for details.</li>
       </ul>
 
-      <h2 id="video">Video example<a class="anchor" href="#video" aria-label="Link to this section">#</a></h2>
+      <h2 id="video"><span class="no">04</span>Video example<a class="anchor" href="#video" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="higgs">{
   "app_id": "bytedance/seedance-2.5/text-to-video",
   "parameters": {
@@ -115,7 +119,7 @@ gev higgs schema bytedance/seedance-2.5/text-to-video</code></pre>
 }</code></pre>
       <p>The names and allowed values of the fields that set the video's duration, resolution, aspect ratio, audio, and so on differ by model. Check them with <code>gev higgs schema MODEL</code>.</p>
 
-      <h2 id="inputs">Use local files as inputs<a class="anchor" href="#inputs" aria-label="Link to this section">#</a></h2>
+      <h2 id="inputs"><span class="no">05</span>Use local files as inputs<a class="anchor" href="#inputs" aria-label="Link to this section">#</a></h2>
       <p>URL fields such as <code>image_url</code>, <code>image_urls</code>, <code>video_url</code>, and <code>audio_urls</code> accept a public URL, a local file path, or an <code>input</code> object returned by <code>upload-input</code>. The following job creates a video from a local image.</p>
       <pre><code class="language-json" data-job="higgs">{
   "app_id": "bytedance/seedance-2.5/image-to-video",
@@ -141,17 +145,17 @@ gev higgs schema bytedance/seedance-2.5/text-to-video</code></pre>
       <pre class="no-copy"><code>Service request failed (HTTP 422): video_url: video_url has local MIME type video/quicktime, which Higgsfield cannot upload. Write a public URL in video_url.</code></pre>
       <p>In that case, convert the file to an accepted format (such as <code>.mp4</code>), or put the file in a public place and write its URL in the field.</p>
 
-      <h2 id="status">States and cancellation<a class="anchor" href="#status" aria-label="Link to this section">#</a></h2>
+      <h2 id="status"><span class="no">06</span>States and cancellation<a class="anchor" href="#status" aria-label="Link to this section">#</a></h2>
       <p>gevanni maps the generation states that Higgsfield returns to task states as follows. The meaning of each task state is in <a href="results.html#task-status">Getting results</a>.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">Higgsfield state</th><th scope="col">gevanni task state</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>queued</code>, <code>in_progress</code></th><td><code>in_progress</code></td></tr>
-            <tr><th scope="row"><code>completed</code></th><td><code>completed</code></td></tr>
-            <tr><th scope="row"><code>failed</code></th><td><code>failed</code></td></tr>
-            <tr><th scope="row"><code>nsfw</code></th><td><code>rejected</code></td></tr>
-            <tr><th scope="row"><code>canceled</code></th><td><code>cancelled</code></td></tr>
+            <tr><th scope="row"><code>queued</code>, <code>in_progress</code></th><td data-label="gevanni task state"><code>in_progress</code></td></tr>
+            <tr><th scope="row"><code>completed</code></th><td data-label="gevanni task state"><code>completed</code></td></tr>
+            <tr><th scope="row"><code>failed</code></th><td data-label="gevanni task state"><code>failed</code></td></tr>
+            <tr><th scope="row"><code>nsfw</code></th><td data-label="gevanni task state"><code>rejected</code></td></tr>
+            <tr><th scope="row"><code>canceled</code></th><td data-label="gevanni task state"><code>cancelled</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -166,7 +170,7 @@ gev higgs schema bytedance/seedance-2.5/text-to-video</code></pre>
       <p>Higgsfield accepts cancellation only while the generation state is <code>queued</code>. After processing starts (<code>in_progress</code>), Higgsfield rejects cancellation with HTTP 400, and the generation continues.</p>
       <p>When Higgsfield accepts a cancellation, it returns HTTP 202 with no body. gevanni does not return <code>cancelled</code> just because the cancellation request was accepted; it gets the state again and returns that state. Before the cancellation takes effect at Higgsfield, you may get <code>in_progress</code>. In that case, get the state again with <code>gev higgs fetch --job-id JOB_ID</code>.</p>
 
-      <h2 id="errors">Failures and retries<a class="anchor" href="#errors" aria-label="Link to this section">#</a></h2>
+      <h2 id="errors"><span class="no">07</span>Failures and retries<a class="anchor" href="#errors" aria-label="Link to this section">#</a></h2>
       <ul>
         <li>The server adds an <code>Idempotency-Key</code> header to generation requests and sends the same value and the same body on retries within one submission.</li>
         <li>HTTP 429 (including <code>account_queue_full</code>), HTTP 503 (including <code>admission_control_unavailable</code>), other temporary 5xx errors, and connection failures count as recoverable failures, and the server retries them.</li>
@@ -174,21 +178,37 @@ gev higgs schema bytedance/seedance-2.5/text-to-video</code></pre>
         <li>The <code>detail</code> of an error that Higgsfield returned goes into the error code and message, whether it is a string, an array, or an object.</li>
       </ul>
 
-      <h2 id="recovery">Recovery<a class="anchor" href="#recovery" aria-label="Link to this section">#</a></h2>
+      <h2 id="recovery"><span class="no">08</span>Recovery<a class="anchor" href="#recovery" aria-label="Link to this section">#</a></h2>
       <p>A Higgsfield generation has an acceptance ID, so after waiting is interrupted or the server restarts, you can recover it with <code>retry</code>. <code>retry</code> only asks Higgsfield for the result and does not submit a new generation.</p>
       <pre><code>gev higgs retry --job-record ./generated/JOB_ID/job.json
 gev higgs retry --reference '{"request_id":"REQUEST_ID"}'</code></pre>
       <p>To recover with <code>--reference</code>, <code>request_id</code> alone is enough. You can also pass the other fields left in <code>reference</code>, such as <code>status_url</code>, as they are. How the three inputs differ is described in <a href="recovery.html#retry">Recovery</a>.</p>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="topaz.html"><span>Previous</span>Topaz</a>
-        <a class="next" href="runway.html"><span>Next</span>Runway</a>
+        <a class="prev" href="topaz.html"><span><span aria-hidden="true">← </span>Previous · 12</span><b>Topaz</b></a>
+        <a class="next" href="runway.html"><span>Next · 14<span aria-hidden="true"> →</span></span><b>Runway</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#setup">Setup</a></li>
+          <li><a href="#models">Find a model</a></li>
+          <li><a href="#image">Image example</a></li>
+          <li><a href="#video">Video example</a></li>
+          <li><a href="#inputs">Use local files as inputs</a></li>
+          <li><a href="#status">States and cancellation</a></li>
+          <li><a href="#errors">Failures and retries</a></li>
+          <li><a href="#recovery">Recovery</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

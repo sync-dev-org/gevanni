@@ -6,90 +6,94 @@
   <title>Topaz | gevanni guide</title>
   <meta name="description" content="How to use Topaz Labs image and video models with gev topaz: setup, images, video, express, external storage, cost estimates and credits, and recovery.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html" aria-current="page">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html" aria-current="page">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Providers · 12</p>
       <h1>Topaz (<code>gev topaz</code>)</h1>
       <p class="lede"><code>gev topaz</code> calls the Topaz Labs image and video APIs with an API key. You can use image enhancement (Bloom) and video enhancement and processing (Proteus, Astra, Starlight). Besides generation jobs, you can also estimate costs and check your remaining credits.</p>
 
-      <h2 id="setup">Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
+      <h2 id="setup"><span class="no">01</span>Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
       <p>For video jobs, the server reads information about the input video (size, frame rate, duration, and so on), so install the <code>media</code> extra in the server's environment.</p>
       <pre><code>python -m pip install 'gevanni[server,media]'
 export TOPAZ_API_KEY='&lt;your-api-key&gt;'
 gevanni serve</code></pre>
       <p>If you installed with uv as commands, reinstall with <code>uv tool install --reinstall 'gevanni[server,media]'</code>. To change the endpoint, use the <code>TOPAZ_BASE_URL</code> environment variable. This value changes the image, video, and account endpoints together. The default is <code>https://api.topazlabs.com</code>.</p>
 
-      <h2 id="models">model<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
+      <h2 id="models"><span class="no">02</span>model<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">Input</th><th scope="col">Model</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Image</th><td><code>topaz/bloom-2</code>, <code>topaz/bloom-creative</code>, <code>topaz/bloom-realism</code></td></tr>
-            <tr><th scope="row">Video</th><td><code>topaz/proteus</code>, <code>topaz/astra-2</code></td></tr>
-            <tr><th scope="row">Video (Starlight)</th><td><code>topaz/starlight-precise-2.5</code>, <code>topaz/starlight-precise-2.6</code>, <code>topaz/starlight-fast-2</code>, <code>topaz/starlight-hq</code>, <code>topaz/starlight-mini</code>, <code>topaz/starlight-sharp</code></td></tr>
-            <tr><th scope="row">Video (express)</th><td>Each video model ID followed by <code>/express</code> (<code>topaz/proteus/express</code> and so on)</td></tr>
+            <tr><th scope="row">Image</th><td data-label="Model"><code>topaz/bloom-2</code>, <code>topaz/bloom-creative</code>, <code>topaz/bloom-realism</code></td></tr>
+            <tr><th scope="row">Video</th><td data-label="Model"><code>topaz/proteus</code>, <code>topaz/astra-2</code></td></tr>
+            <tr><th scope="row">Video (Starlight)</th><td data-label="Model"><code>topaz/starlight-precise-2.5</code>, <code>topaz/starlight-precise-2.6</code>, <code>topaz/starlight-fast-2</code>, <code>topaz/starlight-hq</code>, <code>topaz/starlight-mini</code>, <code>topaz/starlight-sharp</code></td></tr>
+            <tr><th scope="row">Video (express)</th><td data-label="Model">Each video model ID followed by <code>/express</code> (<code>topaz/proteus/express</code> and so on)</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2 id="image">Images<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
+      <h2 id="image"><span class="no">03</span>Images<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="topaz">{
   "app_id": "topaz/bloom-2",
   "parameters": {
@@ -104,7 +108,7 @@ gevanni serve</code></pre>
         <li>The credits used, as returned by the image API, are kept in the result metadata.</li>
       </ul>
 
-      <h2 id="video">Video<a class="anchor" href="#video" aria-label="Link to this section">#</a></h2>
+      <h2 id="video"><span class="no">04</span>Video<a class="anchor" href="#video" aria-label="Link to this section">#</a></h2>
       <p>For standard video models, write the input video and the output size together.</p>
       <pre><code class="language-json" data-job="topaz">{
   "app_id": "topaz/proteus",
@@ -142,7 +146,7 @@ gevanni serve</code></pre>
         <li><code>presigned_url</code> is left out of every record, including <code>job.json</code>. <code>role_arn</code> and <code>external_id</code> are left out of the records embedded in images. To rebuild a job from a record, add the omitted values before you submit it.</li>
       </ul>
 
-      <h2 id="estimate">Cost estimates and credits<a class="anchor" href="#estimate" aria-label="Link to this section">#</a></h2>
+      <h2 id="estimate"><span class="no">05</span>Cost estimates and credits<a class="anchor" href="#estimate" aria-label="Link to this section">#</a></h2>
       <pre><code>gev topaz upload-input input.mp4
 gev topaz estimate -c job-with-uploaded-input.json
 gev topaz credits</code></pre>
@@ -153,18 +157,32 @@ gev topaz credits</code></pre>
         <li>Neither command creates a generation job.</li>
       </ul>
 
-      <h2 id="recovery">Recovery<a class="anchor" href="#recovery" aria-label="Link to this section">#</a></h2>
+      <h2 id="recovery"><span class="no">06</span>Recovery<a class="anchor" href="#recovery" aria-label="Link to this section">#</a></h2>
       <p>A Topaz generation has an acceptance ID, so when waiting is interrupted, you can recover it with <code>retry</code>. To recover with <code>--reference</code>, you need <code>model</code> in addition to <code>request_id</code>. For a generation that wrote to external storage, you can get the receipt again with the saved <code>reference</code> value. You can save the receipt without the <code>media</code> extra, even after you delete the original input video. To get it again from Python, pass the <code>Result.reference</code> that holds the external storage to <code>Session.fetch</code>. The <code>reference</code> holds the request ID and the model, so gevanni can use the right endpoint for images or video.</p>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="fal.html"><span>Previous</span>fal.ai</a>
-        <a class="next" href="higgs.html"><span>Next</span>Higgsfield</a>
+        <a class="prev" href="fal.html"><span><span aria-hidden="true">← </span>Previous · 11</span><b>fal.ai</b></a>
+        <a class="next" href="higgs.html"><span>Next · 13<span aria-hidden="true"> →</span></span><b>Higgsfield</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#setup">Setup</a></li>
+          <li><a href="#models">model</a></li>
+          <li><a href="#image">Images</a></li>
+          <li><a href="#video">Video</a></li>
+          <li><a href="#estimate">Cost estimates and credits</a></li>
+          <li><a href="#recovery">Recovery</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

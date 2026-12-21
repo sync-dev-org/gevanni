@@ -3,57 +3,72 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>gevanni: Write one job. Get the whole sheet.</title>
+  <title>gevanni: generation APIs with one JSON job shape</title>
   <meta name="description" content="gevanni is a Python library, a REST server, and the gev CLI that call image, video, speech, music, and other generation APIs with JSON jobs of one shape.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/site.css">
 </head>
 <body class="intro">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="./" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
-    <nav aria-label="On this page">
-      <a href="#flow">How it works</a>
-      <a href="#history">Results</a>
-      <a href="#providers">Providers</a>
-      <a href="#recovery">Recovery</a>
+
+  <header class="top">
+    <h1 class="name"><a href="./">gevanni</a></h1>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
+    <nav aria-label="Site">
       <a href="guide/">Guide</a>
+      <a class="top-install" href="guide/install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
   <main id="main">
-    <section class="hero" aria-labelledby="hero-title">
-      <div class="hero-head">
-        <h1 id="hero-title"><span>Write one job.</span><span>Get the whole sheet.</span></h1>
-        <div class="hero-lede">
-          <p>gevanni is a Python package and CLI that call image, video, speech, and music generation APIs with JSON jobs of one shape. A job names a model and its parameters, and it can also set a number of iterations or combinations of values. The gevanni server splits a job into single generations (tasks), sends them to the provider, and keeps the artifacts in a 24-hour cache. The <code>gev</code> CLI receives the results and writes them to a local directory.</p>
-          <p class="actions">
-            <a class="primary" href="guide/install.html">Install and get started</a>
-            <a href="guide/">Read the guide</a>
-            <a href="https://github.com/sync-dev-org/gevanni">GitHub repository</a>
-          </p>
-        </div>
+    <section class="lead" aria-label="What gevanni does and where to start">
+      <div class="lead-text">
+        <p class="statement">gevanni calls image, video, speech, and music generation APIs with one JSON job shape, from Python or from the <code>gev</code> command.</p>
+        <p class="support">A job names a model in <code>app_id</code> and passes that model's own fields in <code>parameters</code>. You submit the job, follow its state, and get the generated files back in a directory on your machine. Eight provider APIs take the same shape.</p>
       </div>
-
-      <figure class="hero-screen">
-        <img class="screen" src="images/screen-job-matrix.webp" width="1600" height="933" alt="Results screen for the teapot matrix job. The submitted settings (prompt, seed, aspect ratio, and matrix axes) are on the left, the images of task 1 and task 2 are in the center, and the three prompt values and the label 3 × 2 = 6 tasks are on the right.">
-        <figcaption class="note">Results of the teapot matrix job below. Three prompt values and two seed values make 3 × 2 = 6 tasks, and the images appear in task-number order.</figcaption>
-      </figure>
+      <nav class="start" aria-labelledby="start-label">
+        <h2 class="start-label" id="start-label">Start</h2>
+        <ol>
+          <li><span class="lbl">Install the server and <code>gev</code></span><code class="cmd">python -m pip install 'gevanni[server]' gevanni-cli</code></li>
+          <li><a href="guide/first-generation.html">First generation</a><span>one image with the Gemini API, step by step</span></li>
+          <li><a href="guide/">Guide</a><span>from installation to the REST API</span></li>
+          <li><a href="https://github.com/sync-dev-org/gevanni">GitHub</a><span>source and releases</span></li>
+        </ol>
+      </nav>
     </section>
 
-    <section id="sheet" aria-labelledby="sheet-title">
-      <h2 id="sheet-title">Six tasks from one file.</h2>
-      <div class="copy">
-        <p>When you list values in a job's <code>matrix_axes</code>, gevanni makes a task for every combination. The job below has three prompt values and two seed values, so it makes six tasks, and <code>gemini-nano-banana-2.1</code> on the Gemini API returned six images.</p>
+    <section class="sheet" aria-label="Images from the six tasks of one job">
+      <p class="sleeve">job 1135d115b9194d82b87a845af614c5f5 · gemini-nano-banana-2.1 · 18 December 2026 · 3 prompts × 2 seeds</p>
+      <div class="strip">
+        <p class="pairs" aria-hidden="true"><span>prompt · morning light</span><span>prompt · overcast afternoon</span><span>prompt · lamplight at night</span></p>
+        <ol class="frames">
+          <li><img src="images/hero-task-1.webp" width="960" height="644" alt="Task 1, morning light, seed 7. A room in morning light. On an old wooden table are a white teapot, a cup of tea, a spoon, and a cloth."><p class="fedge"><span class="fno">1</span>seed 7 · 14.1 s</p></li>
+          <li><img src="images/hero-task-2.webp" width="960" height="644" alt="Task 2, morning light, seed 42. A window in morning light. On a wooden table are a white teapot, a cup, and a folded cloth, with lace curtains behind them."><p class="fedge"><span class="fno">2</span>seed 42 · 14.7 s</p></li>
+          <li><img src="images/hero-task-3.webp" width="960" height="644" alt="Task 3, overcast afternoon, seed 7. A window on an overcast afternoon. On a wooden table are a white teapot, a cup, a spoon, and a cloth, with trees outside the window."><p class="fedge"><span class="fno">3</span>seed 7 · 14.8 s</p></li>
+          <li><img src="images/hero-task-4.webp" width="960" height="644" alt="Task 4, overcast afternoon, seed 42. A wooden table by a large window on an overcast afternoon, with a white teapot, a cup, and a cloth. The sky outside is gray."><p class="fedge"><span class="fno">4</span>seed 42 · 14.6 s</p></li>
+          <li><img src="images/hero-task-5.webp" width="960" height="644" alt="Task 5, lamplight at night, seed 7. A room at night. On a wooden table under lamplight are a white teapot, a cup of tea, an open book, and glasses."><p class="fedge"><span class="fno">5</span>seed 7 · 14.0 s</p></li>
+          <li><img src="images/hero-task-6.webp" width="960" height="644" alt="Task 6, lamplight at night, seed 42. A dark room at night. A lamp in the back lights a wooden table with a white teapot, a cup, and a cloth."><p class="fedge"><span class="fno">6</span>seed 42 · 13.4 s</p></li>
+        </ol>
       </div>
-      <div class="sheet">
-        <figure class="slip">
-          <pre><code class="language-json" data-job="gemini">{
+      <p class="mark">
+        <svg class="bracket" viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true"><path d="M3 6 C 4 20, 10 24, 40 23 L 470 21 C 490 21, 496 27, 500 37 C 505 27, 511 21, 531 22 L 960 24 C 990 25, 996 18, 997 5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
+        <span>one job, sent once with <code>gev gemini run</code> → six tasks, six files</span>
+      </p>
+    </section>
+
+    <section id="job" class="block" aria-labelledby="job-title">
+      <header class="block-head"><span class="no">01</span><h2 id="job-title">The job</h2></header>
+      <div class="pair">
+        <div class="text">
+          <p>A job names a model and its parameters, and it can also set a number of iterations or combinations of values. The gevanni server splits a job into single generations (tasks), sends them to the provider, and keeps the artifacts in a 24-hour cache. The <code>gev</code> CLI receives the results and writes them to a local directory.</p>
+          <p>When you list values in a job's <code>matrix_axes</code>, gevanni makes a task for every combination. This job has three prompt values and two seed values, so it makes six tasks, and <code>gemini-nano-banana-2.1</code> on the Gemini API returned six images.</p>
+        </div>
+        <figure class="media">
+          <pre><code>{
   "app_id": "gemini-nano-banana-2.1",
   "parameters": {
     "prompt": "A white teapot on an oak table, morning light",
@@ -72,224 +87,220 @@
     ]
   }
 }</code></pre>
-          <figcaption class="note">job.json. The two axes in <code>matrix_axes</code> combine three prompt values with two seed values.</figcaption>
+          <figcaption>job.json. The two axes in <code>matrix_axes</code> combine three prompt values with two seed values.</figcaption>
         </figure>
-
-        <div>
-          <div class="proof" role="group" aria-label="Images from the six tasks that the job generated. Rows are prompts, and columns are seeds.">
-            <span class="corner" aria-hidden="true"></span>
-            <span class="axis">seed 7</span>
-            <span class="axis">seed 42</span>
-
-            <span class="axis row">morning light</span>
-            <figure class="frame">
-              <div class="exposure"><img src="images/hero-task-1.webp" width="960" height="644" alt="A room in morning light. On an old wooden table are a white teapot, a cup of tea, a spoon, and a cloth."></div>
-              <figcaption><b>task 1</b></figcaption>
-            </figure>
-            <figure class="frame">
-              <div class="exposure"><img src="images/hero-task-2.webp" width="960" height="644" alt="A window in morning light. On a wooden table are a white teapot, a cup, and a folded cloth, with lace curtains behind them."></div>
-              <figcaption><b>task 2</b></figcaption>
-            </figure>
-
-            <span class="axis row">overcast afternoon</span>
-            <figure class="frame">
-              <div class="exposure"><img src="images/hero-task-3.webp" width="960" height="644" alt="A window on an overcast afternoon. On a wooden table are a white teapot, a cup, a spoon, and a cloth, with trees outside the window."></div>
-              <figcaption><b>task 3</b></figcaption>
-            </figure>
-            <figure class="frame">
-              <div class="exposure"><img src="images/hero-task-4.webp" width="960" height="644" alt="A wooden table by a large window on an overcast afternoon, with a white teapot, a cup, and a cloth. The sky outside is gray."></div>
-              <figcaption><b>task 4</b></figcaption>
-            </figure>
-
-            <span class="axis row">lamplight at night</span>
-            <figure class="frame">
-              <div class="exposure"><img src="images/hero-task-5.webp" width="960" height="644" alt="A room at night. On a wooden table under lamplight are a white teapot, a cup of tea, an open book, and glasses."></div>
-              <figcaption><b>task 5</b></figcaption>
-            </figure>
-            <figure class="frame">
-              <div class="exposure"><img src="images/hero-task-6.webp" width="960" height="644" alt="A dark room at night. A lamp in the back lights a wooden table with a white teapot, a cup, and a cloth."></div>
-              <figcaption><b>task 6</b></figcaption>
-            </figure>
-          </div>
-          <p class="note sheet-caption">These six images came from one submission of the job on the left with <code>gev gemini run</code>. The job expands into six tasks. Task numbers use the first axis (prompt) as the outer loop and the second axis (seed) as the inner loop. gevanni validates the values of all six tasks before it sends the first task to the provider.</p>
+      </div>
+      <div class="pair flip">
+        <figure class="media">
+          <img src="images/screen-job-matrix.webp" width="1600" height="933" loading="lazy" alt="Results screen for the teapot matrix job. The submitted settings (prompt, seed, aspect ratio, and matrix axes) are on the left, the images of task 1 and task 2 are in the center, and the three prompt values and the label 3 × 2 = 6 tasks are on the right.">
+          <figcaption>Results of the teapot matrix job. Three prompt values and two seed values make 3 × 2 = 6 tasks, and the images appear in task-number order.</figcaption>
+        </figure>
+        <div class="text">
+          <p>The six images above came from one submission of this job with <code>gev gemini run</code>. The job expands into six tasks. Task numbers use the first axis (prompt) as the outer loop and the second axis (seed) as the inner loop. gevanni validates the values of all six tasks before it sends the first task to the provider.</p>
         </div>
       </div>
     </section>
 
-    <section id="flow" aria-labelledby="flow-title">
-      <h2 id="flow-title">From a JSON file to files on disk.</h2>
-      <div class="copy">
-        <p>You start the gevanni server on your own machine with <code>gevanni serve</code>. Only this server process holds the provider API keys. <code>gev</code> is a client that calls the server's REST API, and it holds no API keys.</p>
-      </div>
-      <ol class="steps">
-        <li>
-          <h3>Write a job</h3>
-          <p>Put the model in <code>app_id</code> and the model's fields in <code>parameters</code>. To see the fields that a model accepts, run <code>gev gemini schema MODEL</code>.</p>
-        </li>
-        <li>
-          <h3>Validate before you submit</h3>
-          <p><code>gev gemini validate</code> checks the values of every task without calling the provider or using an API key. Each error names the field to fix.</p>
-        </li>
-        <li>
-          <h3>Submit and wait</h3>
-          <p><code>gev gemini run</code> submits the job to the server and waits for its tasks to finish. By default, the server runs at most 8 tasks at a time when it calls the provider.</p>
-        </li>
-        <li>
-          <h3>Write the files locally</h3>
-          <p><code>run</code> writes the generated files and job.json to a directory named after the job ID. job.json records the resolved parameters and seeds, and the SHA-256 of each artifact.</p>
-        </li>
+    <section id="run" class="block" aria-labelledby="run-title">
+      <header class="block-head"><span class="no">02</span><h2 id="run-title">Running a job</h2></header>
+      <p class="intro-text">You start the gevanni server on your own machine with <code>gevanni serve</code>. Only this server process holds the provider API keys. <code>gev</code> is a client that calls the server's REST API, and it holds no API keys.</p>
+      <ol class="sequence">
+        <li><span class="no">A</span><h3>Write a job</h3><p>Put the model in <code>app_id</code> and the model's fields in <code>parameters</code>. To see the fields that a model accepts, run <code>gev gemini schema MODEL</code>.</p></li>
+        <li><span class="no">B</span><h3>Validate before you submit</h3><p><code>gev gemini validate</code> checks the values of every task without calling the provider or using an API key. Each error names the field to fix.</p></li>
+        <li><span class="no">C</span><h3>Submit and wait</h3><p><code>gev gemini run</code> submits the job to the server and waits for its tasks to finish. By default, the server runs at most 8 tasks at a time when it calls the provider.</p></li>
+        <li><span class="no">D</span><h3>Write the files locally</h3><p><code>run</code> writes the generated files and job.json to a directory named after the job ID. job.json records the resolved parameters and seeds, and the SHA-256 of each artifact.</p></li>
       </ol>
-      <div class="terminal" role="figure" aria-label="Example of validating and submitting a job in a terminal, then writing the generated files">
-        <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>second terminal</span></div>
-        <pre class="no-copy"><code><span class="prompt">$ </span>export GEVANNI_SERVER_URL=http://127.0.0.1:8716
-<span class="prompt">$ </span>gev gemini validate -c job.json
-<span class="out">valid: gemini-nano-banana-2.1</span>
-<span class="prompt">$ </span>gev gemini run -c job.json --out ./generated
-<span class="hold">Job accepted: 1135d115b9194d82b87a845af614c5f5</span>
-<span class="out">{
+      <div class="pair flip">
+        <figure class="media">
+          <pre class="transcript no-copy"><code><span class="p">$</span> export GEVANNI_SERVER_URL=http://127.0.0.1:8716
+<span class="p">$</span> gev gemini validate -c job.json
+<span class="o">valid: gemini-nano-banana-2.1</span>
+<span class="p">$</span> gev gemini run -c job.json --out ./generated
+<span class="o">Job accepted: 1135d115b9194d82b87a845af614c5f5</span>
+<span class="o">{
   "id": "1135d115b9194d82b87a845af614c5f5",
   "status": "completed",
   "tasks": [ … 6 tasks … ]
 }</span>
-<span class="prompt">$ </span>ls generated/1135d115b9194d82b87a845af614c5f5
-<span class="out">1-1.jpg  2-1.jpg  3-1.jpg  4-1.jpg  5-1.jpg  6-1.jpg  job.json</span></code></pre>
+<span class="p">$</span> ls generated/1135d115b9194d82b87a845af614c5f5
+<span class="o">1-1.jpg  2-1.jpg  3-1.jpg  4-1.jpg  5-1.jpg  6-1.jpg  job.json</span></code></pre>
+          <figcaption>Second terminal: validating and submitting the job, then the generated files</figcaption>
+        </figure>
+        <div class="text">
+          <p>Generated files are named <code>&lt;task number&gt;-&lt;index&gt;.&lt;extension&gt;</code>. The extension comes from the MIME type of the artifact that the provider returned. See <a href="guide/results.html">Getting results</a> for details.</p>
+          <p><a href="guide/first-generation.html">Walk through a first generation</a></p>
+        </div>
       </div>
-      <p class="note" style="margin-top: 12px; max-width: 46em;">Generated files are named <code>&lt;task number&gt;-&lt;index&gt;.&lt;extension&gt;</code>. The extension comes from the MIME type of the artifact that the provider returned. See <a href="guide/results.html">Getting results</a> for details.</p>
     </section>
 
-    <section id="history" aria-labelledby="history-title">
-      <div class="scene">
-        <div class="copy">
-          <h2 id="history-title">Every result keeps its place.</h2>
+    <section id="output" class="block" aria-labelledby="output-title">
+      <header class="block-head"><span class="no">03</span><h2 id="output-title">Output, in order</h2></header>
+      <div class="pair">
+        <div class="text">
           <p>gevanni numbers the tasks in each job, and it also numbers the artifacts that each task returns. Each task keeps its resolved parameters and seed and a label for its combination of values, and its artifacts stay attached to that task.</p>
           <p>The local files that <code>gev</code> writes follow the same numbers. It writes them as <code>&lt;task number&gt;-&lt;index&gt;.&lt;extension&gt;</code> in a directory named after the job ID, and records the submitted job, the resolved values, and the SHA-256 of each artifact in <code>job.json</code>.</p>
-          <p><a href="guide/results.html">Read about getting results</a></p>
-        </div>
-        <div>
-          <pre class="no-copy"><code>generated/8e52439ecba6496e872a8f8a9c11e975/
+          <pre class="small no-copy"><code>generated/8e52439ecba6496e872a8f8a9c11e975/
   1-1.jpg
   2-1.jpg
   3-1.jpg
   4-1.jpg
   job.json</code></pre>
-          <p class="note">The directory written for a paper boat job submitted with <code>iterations: 4</code>. Each of the four tasks returned one image.</p>
+          <p class="caption">The directory written for a paper boat job submitted with <code>iterations: 4</code>. Each of the four tasks returned one image.</p>
+          <p><a href="guide/results.html">Read about getting results</a></p>
         </div>
+        <figure class="media">
+          <img src="images/screen-model-history.webp" width="1220" height="840" loading="lazy" alt="Screen for the paper boat job. The submitted settings (prompt, aspect ratio, iterations 4) are on the left, and the images of task 1 and task 2 are in the center.">
+          <figcaption>The paper boat job. Next to the submitted settings (prompt, aspect ratio, <code>iterations: 4</code>), the images appear in task-number order: task 1, task 2, and so on.</figcaption>
+        </figure>
       </div>
-      <figure class="wide bleed">
-        <img class="screen" src="images/screen-history.webp" width="1600" height="433" alt="History screen with three jobs: a speech job, a four-image paper boat job, and a six-image teapot job. The image jobs show their task images as a stack." loading="lazy">
-        <figcaption class="note">History of three jobs: a speech job, a paper boat job with <code>iterations: 4</code>, and a teapot job that a matrix split into six tasks. The jobs appear in the order they were submitted.</figcaption>
-      </figure>
-      <figure class="wide narrow-screen">
-        <img class="screen" src="images/screen-model-history.webp" width="1220" height="840" alt="Screen for the paper boat job. The submitted settings (prompt, aspect ratio, iterations 4) are on the left, and the images of task 1 and task 2 are in the center." loading="lazy">
-        <figcaption class="note">The paper boat job. Next to the submitted settings (prompt, aspect ratio, <code>iterations: 4</code>), the images appear in task-number order: task 1, task 2, and so on.</figcaption>
+      <figure class="bleed">
+        <img src="images/screen-history.webp" width="1600" height="433" loading="lazy" alt="History screen with three jobs: a speech job, a four-image paper boat job, and a six-image teapot job. The image jobs show their task images as a stack.">
+        <figcaption>History of three jobs: a speech job, a paper boat job with <code>iterations: 4</code>, and a teapot job that a matrix split into six tasks. The jobs appear in the order they were submitted.</figcaption>
       </figure>
     </section>
 
-    <section id="providers" aria-labelledby="providers-title">
-      <div class="scene">
-        <div class="copy">
-          <h2 id="providers-title">Eight providers, one job shape.</h2>
-          <p><code>gev</code> has one subcommand for each provider API, and every subcommand uses the same job shape and operation names. List models with <code>models</code>, check fields with <code>schema</code>, and use <code>validate</code>, <code>run</code>, <code>fetch</code>, and <code>retry</code> the same way.</p>
-          <p>Put provider credentials in the environment of the process that starts <code>gevanni serve</code>. Listing models, checking fields, and validating jobs work without credentials.</p>
-          <p><a href="guide/providers.html">Read how to use each provider</a></p>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <caption>Subcommands and the APIs that the server calls</caption>
-            <thead><tr><th scope="col">Subcommand</th><th scope="col">Calls</th><th scope="col">Generates</th><th scope="col">Credentials</th></tr></thead>
-            <tbody>
-              <tr><th scope="row"><code>gev gemini</code></th><td>Google Gemini API</td><td>Images, video, speech (TTS), and music (Lyria)</td><td><code>GEMINI_API_KEY</code></td></tr>
-              <tr><th scope="row"><code>gev vertex-ai</code></th><td>Google Cloud Agent Platform (formerly Vertex AI)</td><td>Images, video, speech (TTS), and music (Lyria)</td><td>Google ADC</td></tr>
-              <tr><th scope="row"><code>gev openai</code></th><td>OpenAI API</td><td>Text responses, image generation and editing, transcription, and the Decisions API</td><td><code>OPENAI_API_KEY</code></td></tr>
-              <tr><th scope="row"><code>gev fal</code></th><td>fal.ai queue API</td><td>More than 300 models for images, video, audio, music, 3D, and more</td><td><code>FAL_KEY</code></td></tr>
-              <tr><th scope="row"><code>gev topaz</code></th><td>Topaz Labs API</td><td>Image and video enhancement and processing</td><td><code>TOPAZ_API_KEY</code></td></tr>
-              <tr><th scope="row"><code>gev higgs</code></th><td>Higgsfield API</td><td>Images and video</td><td><code>HF_KEY</code></td></tr>
-              <tr><th scope="row"><code>gev runway</code></th><td>Runway API</td><td>Images, video, audio, 3D meshes, and recipes</td><td><code>RUNWAYML_API_SECRET</code></td></tr>
-              <tr><th scope="row"><code>gev litellm</code></th><td>A LiteLLM proxy</td><td>Gemini and GPT Image images, and Omni video</td><td><code>LITELLM_API_KEY</code> and <code>LITELLM_BASE_URL</code></td></tr>
-            </tbody>
-          </table>
-        </div>
+    <section id="providers" class="block" aria-labelledby="providers-title">
+      <header class="block-head"><span class="no">04</span><h2 id="providers-title">Providers</h2></header>
+      <p class="intro-text"><code>gev</code> has one subcommand for each provider API, and every subcommand uses the same job shape and operation names. List models with <code>models</code>, check fields with <code>schema</code>, and use <code>validate</code>, <code>run</code>, <code>fetch</code>, and <code>retry</code> the same way.</p>
+      <p class="intro-text">Inside <code>parameters</code>, each model takes the fields that its provider defines. Four jobs from the guide, with each provider's own fields marked:</p>
+      <div class="multiples">
+        <figure class="media"><figcaption class="over">gev gemini · speech</figcaption><pre class="small"><code>{
+  "app_id": "gemini-3.8-flash-tts",
+  "parameters": {
+    <i>"prompt"</i>: "Hello. The weather is lovely today.",
+    <i>"voice"</i>: "Kore",
+    <i>"style"</i>: "cheerful and friendly"
+  }
+}</code></pre></figure>
+        <figure class="media"><figcaption class="over">gev runway · video</figcaption><pre class="small"><code>{
+  "app_id": "text_to_video/gen4.5",
+  "parameters": {
+    <i>"promptText"</i>: "A paper boat drifts down a rainy street, slow camera follow",
+    <i>"ratio"</i>: "1280:720",
+    <i>"duration"</i>: 2
+  }
+}</code></pre></figure>
+        <figure class="media"><figcaption class="over">gev openai · transcription</figcaption><pre class="small"><code>{
+  "app_id": "gpt-transcribe",
+  "parameters": {<i>"file"</i>: "meeting.wav"}
+}</code></pre></figure>
+        <figure class="media"><figcaption class="over">gev topaz · images</figcaption><pre class="small"><code>{
+  "app_id": "topaz/bloom-2",
+  "parameters": {
+    <i>"source_path"</i>: "input.png",
+    <i>"output_format"</i>: "png"
+  }
+}</code></pre></figure>
+      </div>
+      <p class="intro-text">Put provider credentials in the environment of the process that starts <code>gevanni serve</code>. Listing models, checking fields, and validating jobs work without credentials. <a href="guide/providers.html">Read how to use each provider</a></p>
+      <div class="table-wrap">
+        <table>
+          <caption>Subcommands and the APIs that the server calls</caption>
+          <thead><tr><th scope="col">Subcommand</th><th scope="col">Calls</th><th scope="col">Generates</th><th scope="col">Credentials</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>gev gemini</code></th><td data-label="Calls">Google Gemini API</td><td data-label="Generates">Images, video, speech (TTS), and music (Lyria)</td><td data-label="Credentials"><code>GEMINI_API_KEY</code></td></tr>
+            <tr><th scope="row"><code>gev vertex-ai</code></th><td data-label="Calls">Google Cloud Agent Platform (formerly Vertex AI)</td><td data-label="Generates">Images, video, speech (TTS), and music (Lyria)</td><td data-label="Credentials">Google ADC</td></tr>
+            <tr><th scope="row"><code>gev openai</code></th><td data-label="Calls">OpenAI API</td><td data-label="Generates">Text responses, image generation and editing, transcription, and the Decisions API</td><td data-label="Credentials"><code>OPENAI_API_KEY</code></td></tr>
+            <tr><th scope="row"><code>gev fal</code></th><td data-label="Calls">fal.ai queue API</td><td data-label="Generates">More than 300 models for images, video, audio, music, 3D, and more</td><td data-label="Credentials"><code>FAL_KEY</code></td></tr>
+            <tr><th scope="row"><code>gev topaz</code></th><td data-label="Calls">Topaz Labs API</td><td data-label="Generates">Image and video enhancement and processing</td><td data-label="Credentials"><code>TOPAZ_API_KEY</code></td></tr>
+            <tr><th scope="row"><code>gev higgs</code></th><td data-label="Calls">Higgsfield API</td><td data-label="Generates">Images and video</td><td data-label="Credentials"><code>HF_KEY</code></td></tr>
+            <tr><th scope="row"><code>gev runway</code></th><td data-label="Calls">Runway API</td><td data-label="Generates">Images, video, audio, 3D meshes, and recipes</td><td data-label="Credentials"><code>RUNWAYML_API_SECRET</code></td></tr>
+            <tr><th scope="row"><code>gev litellm</code></th><td data-label="Calls">A LiteLLM proxy</td><td data-label="Generates">Gemini and GPT Image images, and Omni video</td><td data-label="Credentials"><code>LITELLM_API_KEY</code> and <code>LITELLM_BASE_URL</code></td></tr>
+          </tbody>
+        </table>
       </div>
     </section>
 
-    <section id="recovery" aria-labelledby="recovery-title">
-      <div class="scene">
-        <div class="copy">
-          <h2 id="recovery-title">Walk away. The results wait.</h2>
+    <section id="recovery" class="block" aria-labelledby="recovery-title">
+      <header class="block-head"><span class="no">05</span><h2 id="recovery-title">Recovery</h2></header>
+      <div class="pair flip">
+        <figure class="media">
+          <pre><code>gev gemini fetch --job-id JOB_ID
+gev gemini export --job-id JOB_ID --out ./generated
+gev gemini retry --job-record ./generated/JOB_ID/job.json</code></pre>
+          <figcaption>Replace JOB_ID with the job ID that <code>run</code> printed. <code>retry</code> asks the provider for the results with the <code>reference</code> values saved in the tasks of job.json.</figcaption>
+        </figure>
+        <div class="text">
           <p>Video generation and enhancement can take a long time. If you stop <code>gev</code> from waiting with Ctrl-C, the job keeps running in the server. With the job ID, you can check the job's state with <code>fetch</code> and write its artifacts with <code>export</code>.</p>
           <p>Even after the server stops, <code>retry</code> recovers generations that the provider accepted. <code>retry</code> recovers results from a saved job.json, a job ID that the server still knows, or a <code>reference</code> value, and it submits no new generation.</p>
           <p>Artifact URLs remain valid for 24 hours after the server finishes writing the files. After a server restart, you can still download the files from the same URLs until they expire.</p>
           <p><a href="guide/recovery.html">Read about recovery</a></p>
         </div>
-        <div>
-          <pre><code>gev gemini fetch --job-id JOB_ID
-gev gemini export --job-id JOB_ID --out ./generated
-gev gemini retry --job-record ./generated/JOB_ID/job.json</code></pre>
-          <p class="note">Replace JOB_ID with the job ID that <code>run</code> printed. <code>retry</code> asks the provider for the results with the <code>reference</code> values saved in the tasks of job.json.</p>
-        </div>
       </div>
     </section>
 
-    <section id="parts" aria-labelledby="parts-title">
-      <h2 id="parts-title">Use the part you need.</h2>
-      <div class="copy">
-        <p>gevanni has three parts, and you can install only the parts you need. To call a provider directly from a Python program, you need neither the server nor the CLI.</p>
+    <section id="parts" class="block" aria-labelledby="parts-title">
+      <header class="block-head"><span class="no">06</span><h2 id="parts-title">Parts</h2></header>
+      <p class="intro-text">gevanni has three parts, and you can install only the parts you need. To call a provider directly from a Python program, you need neither the server nor the CLI.</p>
+      <dl class="index-rows">
+        <div><dt>gevanni.core</dt><dd class="pkg">gevanni</dd><dd>A Python library that calls provider APIs. It validates and submits one generation, gets its state, and cancels it, and it returns the artifacts as streams.</dd></div>
+        <div><dt>gevanni.server</dt><dd class="pkg">gevanni</dd><dd>Components that expand a job into tasks and run them, and the standard REST and SSE server <code>gevanni serve</code>. You can also mount its routes in your own program. Install <code>gevanni[server]</code> for REST and SSE.</dd></div>
+        <div><dt>gev</dt><dd class="pkg">gevanni-cli</dd><dd>A CLI and a Python client library for the REST API of the standard server. Its only dependency is an HTTP client.</dd></div>
+      </dl>
+      <div class="pair python">
+        <div class="text">
+          <p>The <code>gevanni-cli</code> client library lets you call the same operations as <code>gev</code> from Python. Its only dependency is an HTTP client, and you can use it without installing the <code>gevanni</code> package.</p>
+          <p><a href="guide/python.html">Read how to use gevanni from Python</a></p>
+        </div>
+        <figure class="media">
+          <pre><code>import json
+from pathlib import Path
+
+from gevanni_cli import Client
+
+
+async def submit_and_export(server_url):
+    job_file = Path("job.json")
+    job = json.loads(job_file.read_text(encoding="utf-8"))
+    async with Client(server_url) as client:
+        job = await client.upload_job_inputs("gemini", job, base_dir=job_file.parent)
+        await client.validate_job("gemini", job)
+        accepted = await client.submit_job("gemini", job)
+        async for snapshot in client.iter_events(accepted["id"]):
+            print(snapshot["status"])
+        return await client.export_job(accepted["id"], out=Path("generated"))</code></pre>
+          <figcaption>From Use from Python: submit a job, follow its state, and export the files</figcaption>
+        </figure>
       </div>
-      <div class="parts">
-        <div>
-          <p class="package">gevanni</p>
-          <h3>gevanni.core</h3>
-          <p>A Python library that calls provider APIs. It validates and submits one generation, gets its state, and cancels it, and it returns the artifacts as streams.</p>
-        </div>
-        <div>
-          <p class="package">gevanni</p>
-          <h3>gevanni.server</h3>
-          <p>Components that expand a job into tasks and run them, and the standard REST and SSE server <code>gevanni serve</code>. You can also mount its routes in your own program. Install <code>gevanni[server]</code> for REST and SSE.</p>
-        </div>
-        <div>
-          <p class="package">gevanni-cli</p>
-          <h3>gev</h3>
-          <p>A CLI and a Python client library for the REST API of the standard server. Its only dependency is an HTTP client.</p>
-        </div>
-      </div>
-      <p style="margin-top: 1.6em;"><a href="guide/python.html">Read how to use gevanni from Python</a></p>
     </section>
 
-    <section id="claude-code" aria-labelledby="claude-title">
-      <div class="scene">
-        <div class="copy">
-          <h2 id="claude-title">Let Claude Code run the jobs.</h2>
+    <section id="claude-code" class="block" aria-labelledby="claude-title">
+      <header class="block-head"><span class="no">07</span><h2 id="claude-title">Claude Code</h2></header>
+      <div class="pair">
+        <div class="text">
           <p><code>gevanni-cli</code> includes the <code>gevanni</code> skill for Claude Code. After you run <code>gev skill install</code> once, Claude Code learns from the skill how to choose a model, write a job in JSON, submit it, get the results, and handle failures. It then carries out the generations you ask for with <code>gev</code>.</p>
           <p>Run <code>gev skill install</code> again after each update of <code>gevanni-cli</code>. The skill then matches the version of the installed <code>gev</code>.</p>
           <p><a href="guide/claude-code.html">Read about the Claude Code skill</a></p>
         </div>
-        <div>
+        <figure class="media">
           <pre><code>gev skill install</code></pre>
-          <p class="note">The skill goes in <code>~/.claude/skills/gevanni/</code>. If the <code>CLAUDE_CONFIG_DIR</code> environment variable is set, it goes in <code>skills/gevanni/</code> under that directory.</p>
-        </div>
+          <figcaption>The skill goes in <code>~/.claude/skills/gevanni/</code>. If the <code>CLAUDE_CONFIG_DIR</code> environment variable is set, it goes in <code>skills/gevanni/</code> under that directory.</figcaption>
+        </figure>
       </div>
     </section>
 
-    <section id="start" class="closing" aria-labelledby="start-title">
-      <div class="scene">
-        <div class="copy">
-          <h2 id="start-title">Start with two terminals.</h2>
-          <p>Start the server in the first terminal, and use <code>gev</code> in the second. You need Python 3.12 or later. This example gives the server a Gemini API key.</p>
-          <p>Continue with <a href="guide/install.html">Installation</a> and <a href="guide/first-generation.html">First generation</a> in the guide. gevanni is distributed under the MIT License.</p>
-        </div>
-        <div>
+    <section id="start" class="block" aria-labelledby="start-title">
+      <header class="block-head"><span class="no">08</span><h2 id="start-title">Getting started</h2></header>
+      <p class="intro-text">Start the server in the first terminal, and use <code>gev</code> in the second. You need Python 3.12 or later. This example gives the server a Gemini API key.</p>
+      <div class="two">
+        <figure class="media">
+          <figcaption class="over">First terminal · server</figcaption>
           <pre><code>python -m pip install 'gevanni[server]' gevanni-cli
 export GEMINI_API_KEY='&lt;your-api-key&gt;'
 gevanni serve</code></pre>
+        </figure>
+        <figure class="media">
+          <figcaption class="over">Second terminal · gev</figcaption>
           <pre><code>export GEVANNI_SERVER_URL=http://127.0.0.1:8716
 gev providers
 gev gemini models</code></pre>
-        </div>
+        </figure>
       </div>
+      <p class="intro-text">Continue with <a href="guide/install.html">Installation</a> and <a href="guide/first-generation.html">First generation</a> in the guide. gevanni is distributed under the MIT License.</p>
     </section>
   </main>
 
-  <footer class="site-footer">
+  <footer class="foot">
     <p>gevanni: a Python package and CLI that call generation APIs from JSON jobs and keep the results on your machine.</p>
     <nav aria-label="Related links">
       <a href="guide/">Guide</a>

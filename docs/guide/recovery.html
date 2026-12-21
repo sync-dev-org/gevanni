@@ -6,84 +6,88 @@
   <title>Recovery | gevanni guide</title>
   <meta name="description" content="How to recover, with retry, the results of generations that the provider accepted, after gev stops waiting or the standard server restarts.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html" aria-current="page">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html" aria-current="page">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Jobs and results · 06</p>
       <h1>Recovery</h1>
       <p class="lede">Generation takes time, and in the meantime <code>gev</code> may stop waiting or the server may restart. If the provider accepted the generation, you can recover the results with <code>retry</code>. <code>retry</code> only asks the provider for the results; it never submits a new generation.</p>
 
-      <h2 id="which">Which method to use<a class="anchor" href="#which" aria-label="Link to this section">#</a></h2>
+      <h2 id="which"><span class="no">01</span>Which method to use<a class="anchor" href="#which" aria-label="Link to this section">#</a></h2>
       <p>The methods you can use depend on the information you still have locally and on whether the server still knows the job.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">What happened</th><th scope="col">Method</th></tr></thead>
           <tbody>
-            <tr><td>You stopped <code>gev</code> waiting with Ctrl-C, or the terminal or network dropped. The server is still running</td><td>Check the state with <code>fetch</code> and the job ID, and if the job has finished, write the files with <code>export</code>. Recover any tasks whose files were not written with <code>retry --job-id</code>.</td></tr>
-            <tr><td>The standard server restarted, and the job ID no longer works</td><td>Recover from the saved <code>job.json</code> with <code>retry --job-record</code>. Without a <code>job.json</code>, recover from the <code>reference</code> value with <code>retry --reference</code>.</td></tr>
-            <tr><td>You have the artifact URL, and less than 24 hours have passed since the server wrote the file</td><td>Get the file from that URL as it is. The same URL works after the server restarts.</td></tr>
-            <tr><td>You have neither the URL nor the <code>reference</code> value</td><td>You cannot recover the results through the server API.</td></tr>
+            <tr><td data-label="What happened">You stopped <code>gev</code> waiting with Ctrl-C, or the terminal or network dropped. The server is still running</td><td data-label="Method">Check the state with <code>fetch</code> and the job ID, and if the job has finished, write the files with <code>export</code>. Recover any tasks whose files were not written with <code>retry --job-id</code>.</td></tr>
+            <tr><td data-label="What happened">The standard server restarted, and the job ID no longer works</td><td data-label="Method">Recover from the saved <code>job.json</code> with <code>retry --job-record</code>. Without a <code>job.json</code>, recover from the <code>reference</code> value with <code>retry --reference</code>.</td></tr>
+            <tr><td data-label="What happened">You have the artifact URL, and less than 24 hours have passed since the server wrote the file</td><td data-label="Method">Get the file from that URL as it is. The same URL works after the server restarts.</td></tr>
+            <tr><td data-label="What happened">You have neither the URL nor the <code>reference</code> value</td><td data-label="Method">You cannot recover the results through the server API.</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2 id="retry">Three inputs to retry<a class="anchor" href="#retry" aria-label="Link to this section">#</a></h2>
+      <h2 id="retry"><span class="no">02</span>Three inputs to retry<a class="anchor" href="#retry" aria-label="Link to this section">#</a></h2>
       <p><code>retry</code> takes the generation to recover in one of the following three forms. With any input, it asks the provider for the state; if the generation has completed, it fetches and writes the artifacts, and if not, it prints the current state.</p>
 
       <h3 id="job-record">From a saved job.json</h3>
@@ -101,10 +105,10 @@
         <table>
           <thead><tr><th scope="col">Subcommand</th><th scope="col">Fields required besides <code>request_id</code></th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>gev fal</code></th><td><code>model</code></td></tr>
-            <tr><th scope="row"><code>gev topaz</code></th><td><code>model</code></td></tr>
-            <tr><th scope="row"><code>gev litellm</code></th><td><code>deployment_id</code> or <code>model</code></td></tr>
-            <tr><th scope="row">Other subcommands</th><td>None. You can also pass the other fields kept in <code>reference</code> as they are</td></tr>
+            <tr><th scope="row"><code>gev fal</code></th><td data-label="Fields required besides request_id"><code>model</code></td></tr>
+            <tr><th scope="row"><code>gev topaz</code></th><td data-label="Fields required besides request_id"><code>model</code></td></tr>
+            <tr><th scope="row"><code>gev litellm</code></th><td data-label="Fields required besides request_id"><code>deployment_id</code> or <code>model</code></td></tr>
+            <tr><th scope="row">Other subcommands</th><td data-label="Fields required besides request_id">None. You can also pass the other fields kept in <code>reference</code> as they are</td></tr>
           </tbody>
         </table>
       </div>
@@ -113,7 +117,7 @@
       <h3 id="task">Choose a task</h3>
       <p>With <code>--job-record</code> and <code>--job-id</code>, you can recover a single task, as in <code>--task 2</code>. Without <code>--task</code>, the command recovers every task that has a <code>reference</code> value and whose artifacts are not written yet. If all artifacts are already written, it says so and exits. You cannot add <code>--task</code> to <code>--reference</code>.</p>
 
-      <h2 id="output">Output of retry<a class="anchor" href="#output" aria-label="Link to this section">#</a></h2>
+      <h2 id="output"><span class="no">03</span>Output of retry<a class="anchor" href="#output" aria-label="Link to this section">#</a></h2>
       <ul>
         <li>For a completed generation, the command prints the paths of the written files to standard output. When the provider wrote the output to external storage, it prints the receipt.</li>
         <li>It prints the state of each task (such as <code>Task 2: completed</code>) to standard error.</li>
@@ -122,27 +126,40 @@
       </ul>
       <p>Artifacts recovered through the standard server are also stored again in the server cache, with new URLs. Those URLs also work for 24 hours after the server writes the files.</p>
 
-      <h2 id="missing">When recovery input is missing<a class="anchor" href="#missing" aria-label="Link to this section">#</a></h2>
+      <h2 id="missing"><span class="no">04</span>When recovery input is missing<a class="anchor" href="#missing" aria-label="Link to this section">#</a></h2>
       <p><code>retry</code> names the missing values (such as <code>request_id</code> or <code>model</code>) and stops recovering that task. <code>gev</code> never resubmits the job in this case.</p>
-      <div class="callout caution">
-        <strong>Check before you resubmit</strong>
+      <div class="note caution" role="note">
+        <p class="label">Check before you resubmit</p>
         <p>When it is unknown whether the provider accepted the generation, <code>retry</code> says that the provider may have accepted it and that sending the job again may create a separate generation. If you <code>run</code> the same job again, the server creates a new job and asks the provider for a new generation. You may pay the provider twice, so first check with <code>fetch</code> or your records whether the provider accepted it.</p>
         <p>Only when the records show that nothing was sent to the provider does <code>retry</code> suggest submitting the whole job with <code>gev PROVIDER run -c JOB.json</code>.</p>
       </div>
 
-      <h2 id="sync">Generations you cannot recover<a class="anchor" href="#sync" aria-label="Link to this section">#</a></h2>
+      <h2 id="sync"><span class="no">05</span>Generations you cannot recover<a class="anchor" href="#sync" aria-label="Link to this section">#</a></h2>
       <p>With synchronous APIs that return no acceptance ID (such as the Agent Platform image, speech, and music models, and OpenAI images and transcription), the task <code>request_id</code> is <code>null</code>. <code>retry</code> cannot ask the provider about these generations, so it does not cover them. If the server stops before it tells the client the artifact URLs of a synchronous generation, you cannot recover that result through the API, even if the files remain in the cache.</p>
       <p>The standard server keeps job state only in its process, and it has no operation that lists cache files or finds URLs again from a lost job. Keep the <code>job.json</code> that <code>run</code> and <code>export</code> write; you can use it as input to <code>retry --job-record</code>.</p>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="results.html"><span>Previous</span>Getting results</a>
-        <a class="next" href="providers.html"><span>Next</span>Choosing a provider</a>
+        <a class="prev" href="results.html"><span><span aria-hidden="true">← </span>Previous · 05</span><b>Getting results</b></a>
+        <a class="next" href="providers.html"><span>Next · 07<span aria-hidden="true"> →</span></span><b>Choosing a provider</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#which">Which method to use</a></li>
+          <li><a href="#retry">Three inputs to retry</a></li>
+          <li><a href="#output">Output of retry</a></li>
+          <li><a href="#missing">When recovery input is missing</a></li>
+          <li><a href="#sync">Generations you cannot recover</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

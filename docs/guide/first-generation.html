@@ -6,80 +6,84 @@
   <title>First generation | gevanni guide</title>
   <meta name="description" content="Start the standard server with gevanni serve, create one image with the Gemini API through gev, and save it locally.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html" aria-current="page">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html" aria-current="page">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Getting started · 03</p>
       <h1>First generation</h1>
       <p class="lede">On this page, you start the standard server on your machine, create one image with the Gemini API, and save it to a local directory. You use two terminals: the first runs the server, and the second runs <code>gev</code>.</p>
-      <div class="callout">
+      <div class="note" role="note">
         <p>Before you start, install <code>gevanni[server]</code> and <code>gevanni-cli</code> as described in <a href="install.html">Installation</a>, and get an API key for the Gemini API. Put the API key only in the environment variables of the server process. Do not write it in job files or command arguments.</p>
       </div>
 
-      <h2 id="serve">Start the server<a class="anchor" href="#serve" aria-label="Link to this section">#</a></h2>
+      <h2 id="serve"><span class="no">01</span>Start the server<a class="anchor" href="#serve" aria-label="Link to this section">#</a></h2>
       <p>In the first terminal, put the API key in the <code>GEMINI_API_KEY</code> environment variable, then start <code>gevanni serve</code>. Replace <code>&lt;your-api-key&gt;</code> with your API key.</p>
       <pre><code>export GEMINI_API_KEY='&lt;your-api-key&gt;'
 gevanni serve</code></pre>
       <p>In Windows PowerShell, make the first line <code>$env:GEMINI_API_KEY = '&lt;your-api-key&gt;'</code>.</p>
       <p>The server listens on <code>127.0.0.1</code>, port <code>8716</code>, and uses <code>.gevanni</code> under your home directory as its working directory. To use another directory, pass it, for example <code>gevanni serve --root ./workspace</code>. The server keeps running until you stop it with Ctrl-C. Other options are in <a href="reference.html#serve">Commands and environment variables</a>.</p>
 
-      <h2 id="connect">Point gev at the server<a class="anchor" href="#connect" aria-label="Link to this section">#</a></h2>
+      <h2 id="connect"><span class="no">02</span>Point gev at the server<a class="anchor" href="#connect" aria-label="Link to this section">#</a></h2>
       <p>Open a second terminal, activate the same Python environment, and tell <code>gev</code> the server URL.</p>
       <pre><code>export GEVANNI_SERVER_URL=http://127.0.0.1:8716
 gev providers</code></pre>
@@ -87,24 +91,24 @@ gev providers</code></pre>
       <p>To check that the API key reached the server, use the provider list of the REST API. If <code>configured</code> under <code>gemini</code> in <code>credentials</code> is <code>true</code>, the server can read the API key. The response contains only booleans, never the key itself.</p>
       <pre><code>curl http://127.0.0.1:8716/api/providers</code></pre>
 
-      <h2 id="models">Choose a model<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
+      <h2 id="models"><span class="no">03</span>Choose a model<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
       <p>List the model IDs with <code>models</code>, and check the fields that a model accepts with <code>schema</code>. Listing models and checking fields need no API key.</p>
       <pre><code>gev gemini models
 gev gemini schema gemini-nano-banana-2.1</code></pre>
       <p><code>schema</code> prints the JSON Schema of the fields. The fields under <code>required</code> are required. For <code>gemini-nano-banana-2.1</code>, only <code>prompt</code> is required, and you can omit <code>aspect_ratio</code>, <code>image_size</code>, and the others.</p>
 
-      <h2 id="job">Write the job<a class="anchor" href="#job" aria-label="Link to this section">#</a></h2>
+      <h2 id="job"><span class="no">04</span>Write the job<a class="anchor" href="#job" aria-label="Link to this section">#</a></h2>
       <p>Save the following as <code>job.json</code>. Put the model ID in <code>app_id</code> and the model's fields in <code>parameters</code>.</p>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
   "parameters": {"prompt": "A friendly robot in a sunlit workshop"}
 }</code></pre>
 
-      <h2 id="validate">Validate<a class="anchor" href="#validate" aria-label="Link to this section">#</a></h2>
+      <h2 id="validate"><span class="no">05</span>Validate<a class="anchor" href="#validate" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini validate -c job.json</code></pre>
       <p>If the job is valid, you see <code>valid: gemini-nano-banana-2.1</code>. Validation does not call the provider or use the API key. If the job has errors, it fails and shows which field to fix and how.</p>
 
-      <h2 id="run">Generate and save<a class="anchor" href="#run" aria-label="Link to this section">#</a></h2>
+      <h2 id="run"><span class="no">06</span>Generate and save<a class="anchor" href="#run" aria-label="Link to this section">#</a></h2>
       <pre><code>gev gemini run -c job.json --out ./generated</code></pre>
       <p><code>run</code> works in this order:</p>
       <ol>
@@ -118,12 +122,12 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
     job.json</code></pre>
       <p>Generated files are named <code>&lt;task number&gt;-&lt;index&gt;.&lt;extension&gt;</code>. The extension comes from the MIME type of the artifact that the provider returned. <code>job.json</code> records the submitted job, the resolved parameters and seed, and the names and SHA-256 hashes of the generated files.</p>
       <p>When the server's environment lacks the <code>media</code> extra, <code>gev</code> prints <code>Task 1: Skipped image metadata: install gevanni[media]</code> to standard error. This warning means that the server stored the image without embedding a generation record; the generation and the export succeeded. To embed records in images, install the <code>media</code> extra as shown in the table in <a href="install.html#choose">Installation</a>, then restart the server.</p>
-      <div class="callout">
+      <div class="note" role="note">
         <p>If you press Ctrl-C while waiting, <code>gev</code> stops waiting, but the job keeps running in the server. Later, you can use the printed job ID to check the state with <code>gev gemini fetch --job-id JOB_ID</code> and export the generated files with <code>gev gemini export --job-id JOB_ID</code>.</p>
       </div>
 
-      <h2 id="next">Read next<a class="anchor" href="#next" aria-label="Link to this section">#</a></h2>
-      <ul class="cards">
+      <h2 id="next"><span class="no">07</span>Read next<a class="anchor" href="#next" aria-label="Link to this section">#</a></h2>
+      <ul class="next-rows">
         <li><a href="jobs.html">Writing jobs</a><span>Repeat a job, combine values, and use a local image as input.</span></li>
         <li><a href="results.html">Getting results</a><span>Check states, cancel, export, and the output layout.</span></li>
         <li><a href="providers.html">Choosing a provider</a><span>Credentials and models for providers other than Gemini.</span></li>
@@ -131,14 +135,29 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
       </ul>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="install.html"><span>Previous</span>Installation</a>
-        <a class="next" href="jobs.html"><span>Next</span>Writing jobs</a>
+        <a class="prev" href="install.html"><span><span aria-hidden="true">← </span>Previous · 02</span><b>Installation</b></a>
+        <a class="next" href="jobs.html"><span>Next · 04<span aria-hidden="true"> →</span></span><b>Writing jobs</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#serve">Start the server</a></li>
+          <li><a href="#connect">Point gev at the server</a></li>
+          <li><a href="#models">Choose a model</a></li>
+          <li><a href="#job">Write the job</a></li>
+          <li><a href="#validate">Validate</a></li>
+          <li><a href="#run">Generate and save</a></li>
+          <li><a href="#next">Read next</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

@@ -6,90 +6,94 @@
   <title>OpenAI | gevanni guide</title>
   <meta name="description" content="Use OpenAI text responses, the Decisions API, GPT Image generation and editing, and transcription with gev openai.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html" aria-current="page">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html" aria-current="page">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Providers · 10</p>
       <h1>OpenAI (<code>gev openai</code>)</h1>
       <p class="lede"><code>gev openai</code> calls the OpenAI API directly with an API key. You can ask GPT-6 models single text questions, generate and edit images with GPT Image models, transcribe audio, and use the Decisions API.</p>
 
-      <h2 id="setup">Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
+      <h2 id="setup"><span class="no">01</span>Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
       <pre><code>export OPENAI_API_KEY='&lt;your-api-key&gt;'
 gevanni serve</code></pre>
       <p>To change the endpoint, use the <code>OPENAI_BASE_URL</code> environment variable. The default is <code>https://api.openai.com/v1</code>.</p>
 
-      <h2 id="models">Models<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
+      <h2 id="models"><span class="no">02</span>Models<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">Kind</th><th scope="col">Model</th><th scope="col">API called</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Text</th><td><code>gpt-6.2-astra</code>, <code>gpt-6.2-sol</code>, <code>gpt-6.1-terra</code>, <code>gpt-6.1-sol</code>, <code>gpt-6-luna</code>, <code>gpt-6-astra</code>, <code>gpt-6-sol</code>, <code>gpt-6-cyber</code></td><td>Responses API (background mode)</td></tr>
-            <tr><th scope="row">Decisions</th><td>A <code>gpt-6-luna</code> job with <code>questions</code></td><td>Decisions API (synchronous)</td></tr>
-            <tr><th scope="row">Image generation</th><td><code>gpt-image-2.6-sunburst</code>, <code>gpt-image-2.6-flare</code>, <code>gpt-image-2.5-sunburst</code>, <code>gpt-image-2.5-flare</code>, <code>gpt-image-2</code>, and dated snapshot models</td><td>Images API, generation (synchronous)</td></tr>
-            <tr><th scope="row">Image editing</th><td>Each image generation model ID followed by <code>/edit</code> (<code>gpt-image-2/edit</code> and so on)</td><td>Images API, editing (synchronous)</td></tr>
-            <tr><th scope="row">Transcription</th><td><code>gpt-transcribe</code></td><td>Transcriptions API (synchronous)</td></tr>
+            <tr><th scope="row">Text</th><td data-label="Model"><code>gpt-6.2-astra</code>, <code>gpt-6.2-sol</code>, <code>gpt-6.1-terra</code>, <code>gpt-6.1-sol</code>, <code>gpt-6-luna</code>, <code>gpt-6-astra</code>, <code>gpt-6-sol</code>, <code>gpt-6-cyber</code></td><td data-label="API called">Responses API (background mode)</td></tr>
+            <tr><th scope="row">Decisions</th><td data-label="Model">A <code>gpt-6-luna</code> job with <code>questions</code></td><td data-label="API called">Decisions API (synchronous)</td></tr>
+            <tr><th scope="row">Image generation</th><td data-label="Model"><code>gpt-image-2.6-sunburst</code>, <code>gpt-image-2.6-flare</code>, <code>gpt-image-2.5-sunburst</code>, <code>gpt-image-2.5-flare</code>, <code>gpt-image-2</code>, and dated snapshot models</td><td data-label="API called">Images API, generation (synchronous)</td></tr>
+            <tr><th scope="row">Image editing</th><td data-label="Model">Each image generation model ID followed by <code>/edit</code> (<code>gpt-image-2/edit</code> and so on)</td><td data-label="API called">Images API, editing (synchronous)</td></tr>
+            <tr><th scope="row">Transcription</th><td data-label="Model"><code>gpt-transcribe</code></td><td data-label="API called">Transcriptions API (synchronous)</td></tr>
           </tbody>
         </table>
       </div>
       <p>You can check every model ID with <code>gev openai models</code>. Results from synchronous APIs have no acceptance ID, so you <a href="recovery.html#sync">cannot recover them with retry</a>.</p>
 
-      <h2 id="text">Single text questions<a class="anchor" href="#text" aria-label="Link to this section">#</a></h2>
+      <h2 id="text"><span class="no">03</span>Single text questions<a class="anchor" href="#text" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="openai">{
   "app_id": "gpt-6.2-sol",
   "parameters": {
@@ -98,7 +102,7 @@ gevanni serve</code></pre>
 }</code></pre>
       <p>The server sends the question to the Responses API in background mode, treats the acceptance ID as <code>request_id</code>, and polls the state until it completes. The completed response becomes a JSON artifact (<code>application/json</code>) that holds the answer text and the accompanying information the provider returned. Because there is an acceptance ID, you can recover the result with <code>retry</code> if waiting is interrupted.</p>
 
-      <h2 id="decisions">Decisions API<a class="anchor" href="#decisions" aria-label="Link to this section">#</a></h2>
+      <h2 id="decisions"><span class="no">04</span>Decisions API<a class="anchor" href="#decisions" aria-label="Link to this section">#</a></h2>
       <p>When a <code>gpt-6-luna</code> job has <code>questions</code>, the server calls the Decisions API instead of the Responses API. There are three kinds of question: <code>predicate</code> (yes or no), <code>choice</code> (pick from options), and <code>score</code> (rate on a scale).</p>
       <pre><code class="language-json" data-job="openai">{
   "app_id": "gpt-6-luna",
@@ -117,7 +121,7 @@ gevanni serve</code></pre>
         <li>When the provider refuses to answer some questions (the answer's <code>type</code> is <code>refusal</code>), gevanni keeps those answers and returns the status <code>completed</code>, unlike an HTTP failure.</li>
       </ul>
 
-      <h2 id="image">Image generation and editing<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
+      <h2 id="image"><span class="no">05</span>Image generation and editing<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
       <p>Generation models have no input image field and always call generation. Editing models require input images and always call editing.</p>
       <pre><code class="language-json" data-job="openai">{
   "app_id": "gpt-image-2",
@@ -144,14 +148,14 @@ gevanni serve</code></pre>
         <li>The model name sent to the provider does not include <code>/edit</code>.</li>
       </ul>
 
-      <h2 id="transcription">Transcription<a class="anchor" href="#transcription" aria-label="Link to this section">#</a></h2>
+      <h2 id="transcription"><span class="no">06</span>Transcription<a class="anchor" href="#transcription" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="openai">{
   "app_id": "gpt-transcribe",
   "parameters": {"file": "meeting.wav"}
 }</code></pre>
       <p>When you write a local audio file in <code>file</code>, the server sends it to the Transcriptions API as multipart. The output format field <code>response_format</code> accepts only formats that the official documentation confirms for the model. For <code>gpt-transcribe</code>, that is <code>json</code> (the default). The result is a JSON artifact.</p>
 
-      <h2 id="errors">Failure handling<a class="anchor" href="#errors" aria-label="Link to this section">#</a></h2>
+      <h2 id="errors"><span class="no">07</span>Failure handling<a class="anchor" href="#errors" aria-label="Link to this section">#</a></h2>
       <ul>
         <li>gevanni keeps <code>error.code</code> and <code>error.message</code> from the body of an HTTP failure, and the <code>x-request-id</code> header, in the failure information.</li>
         <li>A 429 for a rate limit and a 503 for temporary overload are treated as recoverable failures. A 429 for an exhausted balance or usage limit, an authentication error, and an input error are treated as unrecoverable failures.</li>
@@ -159,14 +163,29 @@ gevanni serve</code></pre>
       </ul>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="vertex-ai.html"><span>Previous</span>Agent Platform</a>
-        <a class="next" href="fal.html"><span>Next</span>fal.ai</a>
+        <a class="prev" href="vertex-ai.html"><span><span aria-hidden="true">← </span>Previous · 09</span><b>Agent Platform</b></a>
+        <a class="next" href="fal.html"><span>Next · 11<span aria-hidden="true"> →</span></span><b>fal.ai</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#setup">Setup</a></li>
+          <li><a href="#models">Models</a></li>
+          <li><a href="#text">Single text questions</a></li>
+          <li><a href="#decisions">Decisions API</a></li>
+          <li><a href="#image">Image generation and editing</a></li>
+          <li><a href="#transcription">Transcription</a></li>
+          <li><a href="#errors">Failure handling</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

@@ -6,97 +6,101 @@
   <title>Gemini API | gevanni guide</title>
   <meta name="description" content="Use the Gemini API image, video, speech, and music models with gev gemini: API key, model list, fields, and job examples.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html" aria-current="page">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html" aria-current="page">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Providers · 08</p>
       <h1>Gemini API (<code>gev gemini</code>)</h1>
       <p class="lede"><code>gev gemini</code> calls Google's Gemini API with an API key. The server calls every model through the Gemini API's Interactions API and receives image, speech, and music responses without streaming.</p>
 
-      <h2 id="setup">Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
+      <h2 id="setup"><span class="no">01</span>Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
       <p>Put your Gemini API key in the <code>GEMINI_API_KEY</code> environment variable of the process that starts <code>gevanni serve</code>.</p>
       <pre><code>export GEMINI_API_KEY='&lt;your-api-key&gt;'
 gevanni serve</code></pre>
       <p>To change the endpoint, use the <code>GOOGLE_GEMINI_BASE_URL</code> environment variable. The default is <code>https://generativelanguage.googleapis.com</code>.</p>
 
-      <h2 id="models">Models<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
+      <h2 id="models"><span class="no">02</span>Models<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">Model</th><th scope="col">Generates</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>gemini-nano-banana-2.1</code></th><td>Images</td></tr>
-            <tr><th scope="row"><code>gemini-nano-banana-3</code></th><td>Images</td></tr>
-            <tr><th scope="row"><code>gemini-3-pro-image</code></th><td>Images</td></tr>
-            <tr><th scope="row"><code>gemini-3.1-flash-image</code></th><td>Images</td></tr>
-            <tr><th scope="row"><code>gemini-3.1-flash-lite-image</code></th><td>Images</td></tr>
-            <tr><th scope="row"><code>gemini-2.5-flash-image</code></th><td>Images</td></tr>
-            <tr><th scope="row"><code>gemini-omni-1.2-flash</code></th><td>Video</td></tr>
-            <tr><th scope="row"><code>gemini-3.8-flash-tts</code></th><td>Speech (TTS)</td></tr>
-            <tr><th scope="row"><code>gemini-3.8-flash-lite-tts</code></th><td>Speech (TTS)</td></tr>
-            <tr><th scope="row"><code>lyria-3-pro-preview</code></th><td>Music</td></tr>
-            <tr><th scope="row"><code>lyria-3-clip-preview</code></th><td>Music (short clips)</td></tr>
-            <tr><th scope="row"><code>lyria-3.5</code></th><td>Music</td></tr>
+            <tr><th scope="row"><code>gemini-nano-banana-2.1</code></th><td data-label="Generates">Images</td></tr>
+            <tr><th scope="row"><code>gemini-nano-banana-3</code></th><td data-label="Generates">Images</td></tr>
+            <tr><th scope="row"><code>gemini-3-pro-image</code></th><td data-label="Generates">Images</td></tr>
+            <tr><th scope="row"><code>gemini-3.1-flash-image</code></th><td data-label="Generates">Images</td></tr>
+            <tr><th scope="row"><code>gemini-3.1-flash-lite-image</code></th><td data-label="Generates">Images</td></tr>
+            <tr><th scope="row"><code>gemini-2.5-flash-image</code></th><td data-label="Generates">Images</td></tr>
+            <tr><th scope="row"><code>gemini-omni-1.2-flash</code></th><td data-label="Generates">Video</td></tr>
+            <tr><th scope="row"><code>gemini-3.8-flash-tts</code></th><td data-label="Generates">Speech (TTS)</td></tr>
+            <tr><th scope="row"><code>gemini-3.8-flash-lite-tts</code></th><td data-label="Generates">Speech (TTS)</td></tr>
+            <tr><th scope="row"><code>lyria-3-pro-preview</code></th><td data-label="Generates">Music</td></tr>
+            <tr><th scope="row"><code>lyria-3-clip-preview</code></th><td data-label="Generates">Music (short clips)</td></tr>
+            <tr><th scope="row"><code>lyria-3.5</code></th><td data-label="Generates">Music</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2 id="image">Images<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
+      <h2 id="image"><span class="no">03</span>Images<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
       <p>Image models require only <code>prompt</code>. Put reference images in <code>images</code>, as local file paths or as the <code>input</code> objects that <code>upload-input</code> returns.</p>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
@@ -111,12 +115,12 @@ gevanni serve</code></pre>
         <table>
           <thead><tr><th scope="col">Model</th><th scope="col"><code>aspect_ratio</code></th><th scope="col"><code>image_size</code></th><th scope="col">Reference videos (<code>videos</code>)</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>gemini-nano-banana-2.1</code></th><td>14 ratios</td><td><code>1K</code>, <code>2K</code>, <code>4K</code></td><td>Yes</td></tr>
-            <tr><th scope="row"><code>gemini-nano-banana-3</code></th><td>14 ratios</td><td><code>1K</code>, <code>2K</code>, <code>4K</code>, <code>8K</code></td><td>Yes</td></tr>
-            <tr><th scope="row"><code>gemini-3-pro-image</code></th><td>14 ratios</td><td><code>1K</code>, <code>2K</code>, <code>4K</code></td><td>No</td></tr>
-            <tr><th scope="row"><code>gemini-3.1-flash-image</code></th><td>14 ratios</td><td><code>"512"</code>, <code>1K</code>, <code>2K</code>, <code>4K</code></td><td>Yes</td></tr>
-            <tr><th scope="row"><code>gemini-3.1-flash-lite-image</code></th><td>14 ratios</td><td><code>1K</code></td><td>Yes</td></tr>
-            <tr><th scope="row"><code>gemini-2.5-flash-image</code></th><td>10 ratios</td><td>Not supported</td><td>No</td></tr>
+            <tr><th scope="row"><code>gemini-nano-banana-2.1</code></th><td data-label="aspect_ratio">14 ratios</td><td data-label="image_size"><code>1K</code>, <code>2K</code>, <code>4K</code></td><td data-label="Reference videos (videos)">Yes</td></tr>
+            <tr><th scope="row"><code>gemini-nano-banana-3</code></th><td data-label="aspect_ratio">14 ratios</td><td data-label="image_size"><code>1K</code>, <code>2K</code>, <code>4K</code>, <code>8K</code></td><td data-label="Reference videos (videos)">Yes</td></tr>
+            <tr><th scope="row"><code>gemini-3-pro-image</code></th><td data-label="aspect_ratio">14 ratios</td><td data-label="image_size"><code>1K</code>, <code>2K</code>, <code>4K</code></td><td data-label="Reference videos (videos)">No</td></tr>
+            <tr><th scope="row"><code>gemini-3.1-flash-image</code></th><td data-label="aspect_ratio">14 ratios</td><td data-label="image_size"><code>"512"</code>, <code>1K</code>, <code>2K</code>, <code>4K</code></td><td data-label="Reference videos (videos)">Yes</td></tr>
+            <tr><th scope="row"><code>gemini-3.1-flash-lite-image</code></th><td data-label="aspect_ratio">14 ratios</td><td data-label="image_size"><code>1K</code></td><td data-label="Reference videos (videos)">Yes</td></tr>
+            <tr><th scope="row"><code>gemini-2.5-flash-image</code></th><td data-label="aspect_ratio">10 ratios</td><td data-label="image_size">Not supported</td><td data-label="Reference videos (videos)">No</td></tr>
           </tbody>
         </table>
       </div>
@@ -159,7 +163,7 @@ gevanni serve</code></pre>
   }
 }</code></pre>
 
-      <h2 id="video">Video<a class="anchor" href="#video" aria-label="Link to this section">#</a></h2>
+      <h2 id="video"><span class="no">04</span>Video<a class="anchor" href="#video" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-omni-1.2-flash",
   "parameters": {
@@ -171,7 +175,7 @@ gevanni serve</code></pre>
 }</code></pre>
       <p><code>gemini-omni-1.2-flash</code> accepts reference images and videos in <code>images</code> and <code>videos</code>. Video generation takes time on the provider side, so after the provider accepts the generation, the server polls its state until it completes, then fetches the finished video and puts it in the cache. Video requests carry <code>background: true</code> and <code>store: true</code>. The provider returns an ID when it accepts the request, so if waiting is interrupted, you can recover the result with <a href="recovery.html">retry</a>.</p>
 
-      <h2 id="speech">Speech (TTS)<a class="anchor" href="#speech" aria-label="Link to this section">#</a></h2>
+      <h2 id="speech"><span class="no">05</span>Speech (TTS)<a class="anchor" href="#speech" aria-label="Link to this section">#</a></h2>
       <p>For one speaker, write the text to read aloud in <code>prompt</code>. <code>voice</code> and <code>style</code> are optional.</p>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-3.8-flash-tts",
@@ -206,7 +210,7 @@ gevanni serve</code></pre>
         <li>The field mapping and audio format follow Google's <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/text-to-speech/overview">TTS documentation</a>.</li>
       </ul>
 
-      <h2 id="music">Music (Lyria)<a class="anchor" href="#music" aria-label="Link to this section">#</a></h2>
+      <h2 id="music"><span class="no">06</span>Music (Lyria)<a class="anchor" href="#music" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "lyria-3-pro-preview",
   "parameters": {
@@ -222,14 +226,28 @@ gevanni serve</code></pre>
       </ul>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="providers.html"><span>Previous</span>Choosing a provider</a>
-        <a class="next" href="vertex-ai.html"><span>Next</span>Agent Platform</a>
+        <a class="prev" href="providers.html"><span><span aria-hidden="true">← </span>Previous · 07</span><b>Choosing a provider</b></a>
+        <a class="next" href="vertex-ai.html"><span>Next · 09<span aria-hidden="true"> →</span></span><b>Agent Platform</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#setup">Setup</a></li>
+          <li><a href="#models">Models</a></li>
+          <li><a href="#image">Images</a></li>
+          <li><a href="#video">Video</a></li>
+          <li><a href="#speech">Speech (TTS)</a></li>
+          <li><a href="#music">Music (Lyria)</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

@@ -6,95 +6,99 @@
   <title>LiteLLM | gevanni guide</title>
   <meta name="description" content="Use Gemini and GPT Image images and Omni video through a LiteLLM proxy with gev litellm.">
   <meta name="color-scheme" content="dark">
-  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/SofiaSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/SofiaSansExtraCondensed-VF.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body class="guide">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead">
-    <a class="brand" href="../index.html" aria-label="gevanni introduction">
-      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#9fd0dc" stroke-width="1.6"><rect x="3.5" y="4.5" width="8" height="6"/><rect x="14.5" y="4.5" width="8" height="6"/><rect x="3.5" y="15.5" width="8" height="6"/></g><rect x="14" y="15" width="9" height="7" fill="#e7c27d"/></svg>
-      gevanni
-    </a>
+
+  <header class="top">
+    <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
+    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
-      <a href="index.html">Guide</a>
-      <a href="../index.html">Introduction</a>
+      <a href="index.html" aria-current="true">Guide</a>
+      <a class="top-install" href="install.html">Install</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
+      <a href="https://pypi.org/project/gevanni/">PyPI</a>
     </nav>
   </header>
 
-  <div class="guide-layout">
-    <aside class="toc" aria-label="Guide contents">
+  <div class="guide-frame">
+    <nav class="roll" aria-label="Guide contents">
       <details open>
         <summary>Contents</summary>
-        <p class="toc-group">Getting started</p>
-        <ul>
-          <li><a href="index.html">What is gevanni</a></li>
-          <li><a href="install.html">Installation</a></li>
-          <li><a href="first-generation.html">First generation</a></li>
-        </ul>
-        <p class="toc-group">Jobs and results</p>
-        <ul>
-          <li><a href="jobs.html">Writing jobs</a></li>
-          <li><a href="results.html">Getting results</a></li>
-          <li><a href="recovery.html">Recovery</a></li>
-        </ul>
-        <p class="toc-group">Providers</p>
-        <ul>
-          <li><a href="providers.html">Choosing a provider</a></li>
-          <li><a href="gemini.html">Gemini API</a></li>
-          <li><a href="vertex-ai.html">Agent Platform</a></li>
-          <li><a href="openai.html">OpenAI</a></li>
-          <li><a href="fal.html">fal.ai</a></li>
-          <li><a href="topaz.html">Topaz</a></li>
-          <li><a href="higgs.html">Higgsfield</a></li>
-          <li><a href="runway.html">Runway</a></li>
-          <li><a href="litellm.html" aria-current="page">LiteLLM</a></li>
-        </ul>
-        <p class="toc-group">Integration and operations</p>
-        <ul>
-          <li><a href="python.html">Use from Python</a></li>
-          <li><a href="rest-api.html">REST API and SSE</a></li>
-          <li><a href="remote.html">Use from another machine</a></li>
-          <li><a href="claude-code.html">Claude Code skill</a></li>
-        </ul>
-        <p class="toc-group">Reference</p>
-        <ul>
-          <li><a href="reference.html">Commands and environment variables</a></li>
-        </ul>
+        <div class="roll-inner">
+          <p class="group">Getting started</p>
+          <ol>
+            <li><a href="index.html">What is gevanni</a></li>
+            <li><a href="install.html">Installation</a></li>
+            <li><a href="first-generation.html">First generation</a></li>
+          </ol>
+          <p class="group">Jobs and results</p>
+          <ol>
+            <li><a href="jobs.html">Writing jobs</a></li>
+            <li><a href="results.html">Getting results</a></li>
+            <li><a href="recovery.html">Recovery</a></li>
+          </ol>
+          <p class="group">Providers</p>
+          <ol>
+            <li><a href="providers.html">Choosing a provider</a></li>
+            <li><a href="gemini.html">Gemini API</a></li>
+            <li><a href="vertex-ai.html">Agent Platform</a></li>
+            <li><a href="openai.html">OpenAI</a></li>
+            <li><a href="fal.html">fal.ai</a></li>
+            <li><a href="topaz.html">Topaz</a></li>
+            <li><a href="higgs.html">Higgsfield</a></li>
+            <li><a href="runway.html">Runway</a></li>
+            <li><a href="litellm.html" aria-current="page">LiteLLM</a></li>
+          </ol>
+          <p class="group">Integration and operations</p>
+          <ol>
+            <li><a href="python.html">Use from Python</a></li>
+            <li><a href="rest-api.html">REST API and SSE</a></li>
+            <li><a href="remote.html">Use from another machine</a></li>
+            <li><a href="claude-code.html">Claude Code skill</a></li>
+          </ol>
+          <p class="group">Reference</p>
+          <ol>
+            <li><a href="reference.html">Commands and environment variables</a></li>
+          </ol>
+        </div>
       </details>
-    </aside>
+    </nav>
 
     <main id="main" class="doc">
+      <p class="kicker">Providers · 15</p>
       <h1>LiteLLM (<code>gev litellm</code>)</h1>
       <p class="lede"><code>gev litellm</code> calls models through a LiteLLM proxy. The LiteLLM proxy holds the provider credentials itself, issues its own API keys to users, and relays requests in the form of the Google and OpenAI APIs.</p>
 
-      <h2 id="setup">Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
+      <h2 id="setup"><span class="no">01</span>Setup<a class="anchor" href="#setup" aria-label="Link to this section">#</a></h2>
       <p><code>gev litellm</code> has no default endpoint. Put both the API key that the proxy issued and the proxy's endpoint in the environment of the server process.</p>
       <pre><code>export LITELLM_API_KEY='&lt;proxy-issued-api-key&gt;'
 export LITELLM_BASE_URL=https://litellm.example.com
 gevanni serve</code></pre>
       <p>The REST API's provider list reports the <code>litellm</code> credentials as configured only when both values are non-empty and the endpoint is a valid URL. When <code>LITELLM_BASE_URL</code> has no scheme, gevanni adds <code>https://</code>. If the proxy runs over http, start the value with <code>http://</code>.</p>
 
-      <h2 id="models">Models<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
+      <h2 id="models"><span class="no">02</span>Models<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">Model</th><th scope="col">API format sent</th><th scope="col">Subcommand with the same definition</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>gemini-nano-banana-2.1</code> (image)</th><td>OpenAI Images API, generation</td><td>None</td></tr>
-            <tr><th scope="row"><code>gemini-nano-banana-3</code> (image)</th><td>OpenAI Images API, generation</td><td>None</td></tr>
-            <tr><th scope="row"><code>gemini-3-pro-image</code> (image)</th><td>OpenAI Images API, generation</td><td>None</td></tr>
-            <tr><th scope="row"><code>gemini-3.1-flash-lite-image</code> (image)</th><td>OpenAI Images API, generation</td><td>None</td></tr>
-            <tr><th scope="row"><code>gemini-omni-1.2-flash</code> (video)</th><td>Google Interactions API</td><td><code>gev gemini</code></td></tr>
-            <tr><th scope="row"><code>gpt-image-2.5-sunburst</code> (image)</th><td>OpenAI Images API</td><td><code>gev openai</code></td></tr>
-            <tr><th scope="row"><code>gpt-image-2.5-flare</code> (image)</th><td>OpenAI Images API</td><td><code>gev openai</code></td></tr>
-            <tr><th scope="row"><code>gpt-image-2</code> (image)</th><td>OpenAI Images API</td><td><code>gev openai</code></td></tr>
+            <tr><th scope="row"><code>gemini-nano-banana-2.1</code> (image)</th><td data-label="API format sent">OpenAI Images API, generation</td><td data-label="Subcommand with the same definition">None</td></tr>
+            <tr><th scope="row"><code>gemini-nano-banana-3</code> (image)</th><td data-label="API format sent">OpenAI Images API, generation</td><td data-label="Subcommand with the same definition">None</td></tr>
+            <tr><th scope="row"><code>gemini-3-pro-image</code> (image)</th><td data-label="API format sent">OpenAI Images API, generation</td><td data-label="Subcommand with the same definition">None</td></tr>
+            <tr><th scope="row"><code>gemini-3.1-flash-lite-image</code> (image)</th><td data-label="API format sent">OpenAI Images API, generation</td><td data-label="Subcommand with the same definition">None</td></tr>
+            <tr><th scope="row"><code>gemini-omni-1.2-flash</code> (video)</th><td data-label="API format sent">Google Interactions API</td><td data-label="Subcommand with the same definition"><code>gev gemini</code></td></tr>
+            <tr><th scope="row"><code>gpt-image-2.5-sunburst</code> (image)</th><td data-label="API format sent">OpenAI Images API</td><td data-label="Subcommand with the same definition"><code>gev openai</code></td></tr>
+            <tr><th scope="row"><code>gpt-image-2.5-flare</code> (image)</th><td data-label="API format sent">OpenAI Images API</td><td data-label="Subcommand with the same definition"><code>gev openai</code></td></tr>
+            <tr><th scope="row"><code>gpt-image-2</code> (image)</th><td data-label="API format sent">OpenAI Images API</td><td data-label="Subcommand with the same definition"><code>gev openai</code></td></tr>
           </tbody>
         </table>
       </div>
       <p>Each image model also has an editing model, with <code>/edit</code> after its ID (<code>gemini-nano-banana-2.1/edit</code>, <code>gpt-image-2/edit</code>, and so on). Generation models have no input image field and always call <code>images/generations</code>. Editing models require input images and always call <code>images/edits</code>. The model name sent to the provider does not include <code>/edit</code>.</p>
 
-      <h2 id="nano-banana">Nano Banana and Pro Image<a class="anchor" href="#nano-banana" aria-label="Link to this section">#</a></h2>
+      <h2 id="nano-banana"><span class="no">03</span>Nano Banana and Pro Image<a class="anchor" href="#nano-banana" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="litellm">{
   "app_id": "gemini-nano-banana-2.1",
   "parameters": {
@@ -127,28 +131,42 @@ gevanni serve</code></pre>
   }
 }</code></pre>
 
-      <h2 id="omni-gpt-image">Omni and GPT Image<a class="anchor" href="#omni-gpt-image" aria-label="Link to this section">#</a></h2>
+      <h2 id="omni-gpt-image"><span class="no">04</span>Omni and GPT Image<a class="anchor" href="#omni-gpt-image" aria-label="Link to this section">#</a></h2>
       <p>The Omni model accepts the same fields, defaults, value ranges, and validation as the model with the same name in <a href="gemini.html#video"><code>gev gemini</code></a>, and the GPT Image models do the same as those in <a href="openai.html#image"><code>gev openai</code></a>. For GPT Image editing, write local paths or <code>input</code> objects in <code>image</code>, or URLs in <code>images</code>; write only one of the two.</p>
 
-      <h2 id="routing">How requests reach the proxy<a class="anchor" href="#routing" aria-label="Link to this section">#</a></h2>
+      <h2 id="routing"><span class="no">05</span>How requests reach the proxy<a class="anchor" href="#routing" aria-label="Link to this section">#</a></h2>
       <ul>
         <li>Models in the Interactions API format are sent to <code>&lt;LITELLM_BASE_URL&gt;/v1beta/interactions</code>, with the API key in the <code>x-goog-api-key</code> header.</li>
         <li>gevanni keeps the <code>x-litellm-model-id</code> header of the creation response (the ID of the deployment that accepted the request) in the <code>reference</code>. When getting the state and cancelling, it sends that ID in both the <code>model</code> query parameter and the <code>x-litellm-model</code> header. This also holds after the server restarts. When no ID was kept, gevanni sends the name of the model used for the generation.</li>
         <li>Models in the Images API format are sent to <code>&lt;LITELLM_BASE_URL&gt;/v1/images/generations</code> and <code>&lt;LITELLM_BASE_URL&gt;/v1/images/edits</code>, and authenticate with <code>Authorization: Bearer</code>.</li>
       </ul>
 
-      <h2 id="recovery">Recovery<a class="anchor" href="#recovery" aria-label="Link to this section">#</a></h2>
+      <h2 id="recovery"><span class="no">06</span>Recovery<a class="anchor" href="#recovery" aria-label="Link to this section">#</a></h2>
       <p>Omni video has an acceptance ID, so you can recover it with <code>retry</code>. To recover with <code>--reference</code>, you need <code>deployment_id</code> or <code>model</code> in addition to <code>request_id</code>. When you call <code>fetch</code> and <code>cancel</code> from Python, pass the generation result's <code>result.reference</code>. A request ID alone does not identify the model that generated the result, so fetching or cancelling with only an ID is rejected.</p>
 
       <nav class="pager" aria-label="Previous and next pages">
-        <a class="prev" href="runway.html"><span>Previous</span>Runway</a>
-        <a class="next" href="python.html"><span>Next</span>Use from Python</a>
+        <a class="prev" href="runway.html"><span><span aria-hidden="true">← </span>Previous · 14</span><b>Runway</b></a>
+        <a class="next" href="python.html"><span>Next · 16<span aria-hidden="true"> →</span></span><b>Use from Python</b></a>
       </nav>
     </main>
+
+    <nav class="onpage" aria-label="On this page">
+      <div class="onpage-inner">
+        <p class="group">On this page</p>
+        <ol>
+          <li><a href="#setup">Setup</a></li>
+          <li><a href="#models">Models</a></li>
+          <li><a href="#nano-banana">Nano Banana and Pro Image</a></li>
+          <li><a href="#omni-gpt-image">Omni and GPT Image</a></li>
+          <li><a href="#routing">How requests reach the proxy</a></li>
+          <li><a href="#recovery">Recovery</a></li>
+        </ol>
+      </div>
+    </nav>
   </div>
 
-  <footer class="site-footer">
-    <p>This guide describes gevanni and gevanni-cli v0.64.2.</p>
+  <footer class="foot">
+    <p>This guide describes gevanni and gevanni-cli v0.64.3.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
