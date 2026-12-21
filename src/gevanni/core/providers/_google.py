@@ -3,14 +3,15 @@
 import base64
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Annotated, Any, ClassVar, Literal
+from pathlib import Path
+from typing import Annotated, Any, ClassVar, Literal, Self
 from urllib.parse import quote
 
 import httpx
-from pydantic import Field
+from pydantic import Field, field_validator, model_validator
 
-from gevanni.core.errors import AcceptedInteractionError, HTTPErrorDetails
-from gevanni.core.inputs import LocalFile, input_mime
+from gevanni.core.errors import AcceptedInteractionError, FieldRuleError, HTTPErrorDetails
+from gevanni.core.inputs import LocalFile, input_mime, resolve_local
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media
 from gevanni.core.models import Model
@@ -19,6 +20,7 @@ from gevanni.core.parameters import (
     ImageParameters,
     MediaParameters,
     MusicParameters,
+    MusicPromptParameters,
     NanoBanana3Parameters,
     ProImageParameters,
     TTSParameters,
@@ -79,6 +81,49 @@ class OmniFlash(GeminiModel):
     duration: str | None = Field(
         default=None, pattern=r"^(?:[3-9]|1[0-5])s$", json_schema_extra={"ui": {"important": True}}
     )
+
+
+class Lyria4(MusicPromptParameters):
+    app_id = "lyria-4"
+    generation_api: ClassVar[str] = "interactions"
+
+    reference_audio: LocalFile | None = Field(
+        default=None,
+        description="One instrumental audio file without vocals. Use a .wav or .mp3 filename.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    previous_interaction_id: str | None = Field(
+        default=None,
+        min_length=1,
+        description="The Gemini interaction ID of the Lyria 4 song to edit.",
+    )
+    output_format: Literal["mp3", "wav"] = "mp3"
+
+    local_reference_audio = field_validator("reference_audio", mode="wrap")(resolve_local)
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_images(cls, values: Any) -> Any:
+        if isinstance(values, Mapping) and "images" in values:
+            raise FieldRuleError("Lyria 4 does not support {0}. Remove {0} from the job.", "images")
+        return values
+
+    @model_validator(mode="after")
+    def check_reference_audio(self) -> Self:
+        reference = self.reference_audio
+        if reference is None:
+            return self
+        suffix = Path(reference.name).suffix.lower()
+        allowed_mimes = {
+            ".wav": ("audio/wav", "audio/x-wav"),
+            ".mp3": ("audio/mpeg", "audio/mp3"),
+        }
+        if input_mime(reference) not in allowed_mimes.get(suffix, ()):
+            raise FieldRuleError(
+                "{0} is not a supported audio file. Use a WAV or MP3 file in {0}.",
+                "reference_audio",
+            )
+        return self
 
 
 class GoogleInteractionsProvider(Provider):
@@ -169,6 +214,14 @@ class GoogleInteractionsProvider(Provider):
             body["generation_config"] = config
         return body
 
+    @staticmethod
+    def _inline_content(kind: str, path: LocalFile) -> dict[str, Any]:
+        return {
+            "type": kind,
+            "mime_type": input_mime(path),
+            "data": base64.b64encode(path.read_bytes()).decode("ascii"),
+        }
+
     def _request_body(
         self, parameters: GeminiModel | TTSParameters | MusicParameters
     ) -> dict[str, Any]:
@@ -181,14 +234,7 @@ class GoogleInteractionsProvider(Provider):
         if isinstance(parameters, ImageParameters):
             inputs.append(("document", parameters.documents))
         for kind, paths in inputs:
-            content.extend(
-                {
-                    "type": kind,
-                    "mime_type": input_mime(path),
-                    "data": base64.b64encode(path.read_bytes()).decode("ascii"),
-                }
-                for path in paths
-            )
+            content.extend(self._inline_content(kind, path) for path in paths)
         body = {
             "model": parameters.app_id,
             "input": [{"type": "user_input", "content": content}],
@@ -234,18 +280,21 @@ class GoogleInteractionsProvider(Provider):
         return body
 
     @classmethod
+    def _response_status(cls, payload: dict[str, Any]) -> str:
+        return cls.normalize_status(payload.get("status"))
+
+    @classmethod
     def _interpret(
         cls, response: httpx.Response, *, model: str | None = None, creating: bool = False
     ) -> Interaction:
         payload = response.json()
         if not isinstance(payload, dict):
             raise ValueError("Gemini response must be an interaction object")
-        request_id, status = payload.get("id"), payload.get("status")
-        provider_status = status
+        request_id, provider_status = payload.get("id"), payload.get("status")
         if not isinstance(request_id, str) or not request_id:
             raise ValueError("Gemini response has no interaction ID")
         try:
-            status = cls.normalize_status(status)
+            status = cls._response_status(payload)
         except ValueError:
             raise ValueError("Gemini response has an unknown interaction status") from None
         reference = cls._response_reference(response, request_id, model, payload.get("model"))
@@ -292,7 +341,7 @@ class GoogleInteractionsProvider(Provider):
     @classmethod
     def _outputs(cls, payload):
         response_model = cls.models.get(payload.get("model"))
-        music = response_model is not None and issubclass(response_model, MusicParameters)
+        music = response_model is not None and issubclass(response_model, MusicPromptParameters)
         media = []
         has_audio = False
         output_steps = [

@@ -169,7 +169,7 @@ TOPAZ_VIDEO = (
 # The author's choice for the other providers (SP-GEVANNI-162): prompts, system instructions, text
 # to read aloud, style text, text input to a text model and a decision question's instructions.
 EXPECTED_TEXTAREA = {
-    "gemini": {**GOOGLE, "lyria-3.5": {"prompt"}},
+    "gemini": {**GOOGLE, "lyria-3.5": {"prompt"}, "lyria-4": {"prompt"}},
     "vertex-ai": {**GOOGLE, "lyria-002": {"prompt", "negative_prompt"}},
     "openai": {
         **dict.fromkeys(

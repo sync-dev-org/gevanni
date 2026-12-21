@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.65.0
+
+### Features
+
+- `gev gemini` accepts `lyria-4`, Google's Lyria 4 music model on the Gemini
+  API. A job needs `prompt` and may add `reference_audio` (one instrumental WAV
+  or MP3 file without vocals), `previous_interaction_id` (the interaction ID of
+  an earlier `lyria-4` song, found as `request_id` in that job's `job.json`;
+  the job then edits that song) and `output_format` (`mp3`, the default, or
+  `wav` for 48 kHz stereo 16-bit audio). The artifacts are the audio and the
+  text with the song structure and lyrics. `lyria-4` does not accept images; a
+  job with `images` is rejected before anything is sent, with the field
+  location. `gev vertex-ai`, `gev fal` and `gev litellm` do not offer
+  `lyria-4`, because Agent Platform, fal.ai and the released LiteLLM do not
+  offer it publicly yet.
+- `reference_audio` of `lyria-4` takes a file named `.wav` or `.mp3` whose
+  content is WAV or MP3. Other files, MP2 included, are rejected before
+  anything is sent. An empty `previous_interaction_id` is rejected.
+
+### Changes
+
+- A `gev gemini` job that the Gemini API blocks in content review is now
+  reported as `rejected` instead of `failed`. This applies when the
+  interaction fails with one of the error codes Google documents for content
+  blocks (`prohibited_content`, `recitation`, `safety`, `blocklist`,
+  `content_blocked`). The provider status `failed` is kept in the result.
+  Other failures stay `failed`.
+
+### Documentation
+
+- The guide page for `gev gemini` lists `lyria-4` and describes its fields.
+
 ## 0.64.3
 
 ### Documentation

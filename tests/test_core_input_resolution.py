@@ -160,7 +160,7 @@ def test_fal_schema_allows_nested_descriptors_and_keeps_prompt_as_text():
 
 
 @pytest.mark.req("SP-GEVANNI-106")
-@pytest.mark.req("SP-GEVANNI-32")
+@pytest.mark.req("SP-GEVANNI-165")
 def test_lyria_schema_advertises_up_to_ten_optional_images():
     """Lyria 3.5 advertises up to ten reference images and keeps them optional."""
     schema = GeminiProvider.model_for("lyria-3.5").model_json_schema()

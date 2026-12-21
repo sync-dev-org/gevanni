@@ -282,7 +282,6 @@ def gemini_server(monkeypatch, create_cli):
     return start
 
 
-@pytest.mark.req("SP-GEVANNI-32")
 @pytest.mark.req("SP-GEVANNI-33")
 @pytest.mark.req("SP-GEVANNI-176")
 @pytest.mark.parametrize("model", [*IMAGE_MODELS, *TTS_MODELS, *MUSIC_MODELS])
@@ -340,7 +339,7 @@ def test_completed_generation_without_media_uses_any_returned_value(
 
 
 @pytest.mark.req("SP-GEVANNI-5")
-@pytest.mark.req("SP-GEVANNI-32")
+@pytest.mark.req("SP-GEVANNI-74")
 @pytest.mark.parametrize("operation", ["run", "recover"])
 @pytest.mark.parametrize("data", [None, "invalid!", ""])
 def test_music_with_invalid_or_empty_audio_fails_without_saving_lyrics(

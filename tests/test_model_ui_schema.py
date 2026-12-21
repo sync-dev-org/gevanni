@@ -53,7 +53,7 @@ TOPAZ_VIDEO = {
     "topaz/starlight-sharp": {"output_frame_rate", "upscaling_factor"},
 }
 EXPECTED_IMPORTANT = {
-    "gemini": {**GOOGLE_IMAGES, "lyria-3.5": {"images"}},
+    "gemini": {**GOOGLE_IMAGES, "lyria-3.5": {"images"}, "lyria-4": {"reference_audio"}},
     "vertex-ai": {**GOOGLE_IMAGES, "lyria-002": set()},
     "openai": {
         **dict.fromkeys(

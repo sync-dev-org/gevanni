@@ -238,8 +238,11 @@ class TTSParameters(Model):
         return self
 
 
-class MusicParameters(Model):
+class MusicPromptParameters(Model):
     prompt: str = Field(min_length=1, json_schema_extra={"ui": {"field": "textarea"}})
+
+
+class MusicParameters(MusicPromptParameters):
     images: list[LocalFile] = Field(
         default_factory=list, json_schema_extra={"ui": {"important": True}}
     )

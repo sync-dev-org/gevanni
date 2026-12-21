@@ -96,6 +96,7 @@ gevanni serve</code></pre>
             <tr><th scope="row"><code>lyria-3-pro-preview</code></th><td data-label="Generates">Music</td></tr>
             <tr><th scope="row"><code>lyria-3-clip-preview</code></th><td data-label="Generates">Music (short clips)</td></tr>
             <tr><th scope="row"><code>lyria-3.5</code></th><td data-label="Generates">Music</td></tr>
+            <tr><th scope="row"><code>lyria-4</code></th><td data-label="Generates">Music, and edits of an earlier <code>lyria-4</code> song</td></tr>
           </tbody>
         </table>
       </div>
@@ -219,10 +220,11 @@ gevanni serve</code></pre>
 }</code></pre>
       <ul>
         <li><code>prompt</code> is required. Write the tempo (BPM) and length in the <code>prompt</code> text.</li>
-        <li>You can put reference images in <code>images</code>. <code>lyria-3.5</code> accepts up to 10. The other two Lyria models have no such limit.</li>
+        <li>You can put reference images in <code>images</code> for the Lyria 3 models. <code>lyria-3.5</code> accepts up to 10. <code>lyria-3-pro-preview</code> and <code>lyria-3-clip-preview</code> have no such limit. <code>lyria-4</code> does not accept images; a job with <code>images</code> stops before it is sent.</li>
         <li><code>gev gemini</code> does not use streaming for Lyria; it sends <code>prompt</code> and the reference images in <code>input</code>. The image input format follows Google's <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/music/generate-music">Lyria 3 generation example</a>.</li>
         <li><code>lyria-3-clip-preview</code> is a model that makes short clips.</li>
-        <li>The artifacts are MP3 audio and UTF-8 text with lyrics and a description (<code>text/plain</code>). Each chunk of text that the provider returns becomes one artifact, without being split or rewritten. A response without audio fails.</li>
+        <li><code>lyria-4</code> takes <code>prompt</code> and three optional fields. <code>reference_audio</code> is one instrumental WAV or MP3 file without vocals. <code>previous_interaction_id</code> is the interaction ID of an earlier <code>lyria-4</code> song; with it, the job edits that song. You find the ID as <code>request_id</code> in the earlier job's <code>job.json</code>. <code>output_format</code> is <code>mp3</code> (the default) or <code>wav</code> (48 kHz, stereo, 16-bit). The fields follow Google's <a href="https://aistudio.google.com/docs/music-generation">music generation guide</a>.</li>
+        <li>The artifacts are MP3 audio (WAV when <code>lyria-4</code> has <code>output_format: "wav"</code>) and UTF-8 text with lyrics and a description (<code>text/plain</code>). Each chunk of text that the provider returns becomes one artifact, without being split or rewritten. A response without audio fails.</li>
       </ul>
 
       <nav class="pager" aria-label="Previous and next pages">

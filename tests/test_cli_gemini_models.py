@@ -1,5 +1,6 @@
 """Synthetic Gemini API response shapes for the image, speech and music models."""
 
+import asyncio
 import base64
 import json
 import wave
@@ -10,6 +11,8 @@ import httpx
 import pytest
 from server_fixtures import upload_input
 from typer.testing import CliRunner
+
+from gevanni.core import Session
 
 IMAGE_SETTINGS = [
     ("gemini-3-pro-image", {"aspect_ratio": "1:4", "image_size": "2K"}, False),
@@ -96,7 +99,7 @@ def saved(result):
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-5")
 @pytest.mark.req("SP-GEVANNI-25")
-@pytest.mark.req("SP-GEVANNI-32")
+@pytest.mark.req("SP-GEVANNI-219")
 @pytest.mark.parametrize("model,settings,video", IMAGE_SETTINGS)
 @pytest.mark.parametrize("seed", [None, 0, 42])
 @pytest.mark.req("SP-GEVANNI-56")
@@ -146,7 +149,7 @@ def test_gemini_images_send_geometry_media_and_seed_and_save_only_images(
 
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-5")
-@pytest.mark.req("SP-GEVANNI-32")
+@pytest.mark.req("SP-GEVANNI-219")
 @pytest.mark.parametrize("model", TTS_MODELS)
 @pytest.mark.parametrize("voice", [None, "Kore"])
 @pytest.mark.parametrize("style", [None, "cheerful"])
@@ -180,7 +183,7 @@ def test_gemini_tts_maps_optional_voice_and_style_and_saves_the_returned_wav(
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-5")
 @pytest.mark.req("SP-GEVANNI-25")
-@pytest.mark.req("SP-GEVANNI-32")
+@pytest.mark.req("SP-GEVANNI-219")
 @pytest.mark.parametrize("model", TTS_MODELS)
 @pytest.mark.req("SP-GEVANNI-56")
 @pytest.mark.req("SP-GEVANNI-58")
@@ -224,7 +227,7 @@ def test_gemini_tts_maps_two_speakers_and_keeps_turns_and_styles_in_order(
 
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-5")
-@pytest.mark.req("SP-GEVANNI-32")
+@pytest.mark.req("SP-GEVANNI-219")
 @pytest.mark.req("SP-GEVANNI-33")
 @pytest.mark.parametrize("model", MUSIC_MODELS)
 @pytest.mark.parametrize("images", [False, True])
@@ -258,6 +261,203 @@ def test_gemini_music_sends_prompt_and_optional_images_and_saves_mp3_and_all_tex
         "model": model,
         "input": [{"type": "user_input", "content": content}],
     }
+
+
+@pytest.mark.req("SP-GEVANNI-219")
+@pytest.mark.req("SP-GEVANNI-221")
+def test_lyria4_rest_schema_exposes_its_music_inputs(gemini_cli, create_cli):
+    """Gemini lists Lyria 4 with its prompt, audio reference, edit and output fields."""
+    client = create_cli.service().client
+    assert (
+        "lyria-4" in client.get("/api/providers/gemini/models").raise_for_status().json()["models"]
+    )
+    assert (
+        "lyria-4"
+        not in client.get("/api/providers/vertex-ai/models").raise_for_status().json()["models"]
+    )
+    response = client.get("/api/providers/gemini/schema", params={"model": "lyria-4"})
+    schema = response.raise_for_status().json()
+    assert schema["required"] == ["prompt"]
+    assert schema["additionalProperties"] is False
+    fields = schema["properties"]
+    assert set(fields) == {"prompt", "reference_audio", "previous_interaction_id", "output_format"}
+    assert {"type": "string", "format": "path"} in fields["reference_audio"]["anyOf"]
+    assert {"type": "string", "minLength": 1} in fields["previous_interaction_id"]["anyOf"]
+    assert fields["output_format"]["enum"] == ["mp3", "wav"]
+    assert fields["output_format"]["default"] == "mp3"
+
+
+@pytest.mark.req("SP-GEVANNI-221")
+@pytest.mark.req("SP-GEVANNI-33")
+@pytest.mark.parametrize(
+    "reference_format,options,request_options,output_mime,output_extension",
+    [
+        (None, {}, {}, "audio/mpeg", ".mp3"),
+        (None, {"output_format": "mp3"}, {}, "audio/mpeg", ".mp3"),
+        ("wav", {}, {}, "audio/mpeg", ".mp3"),
+        ("mp3", {}, {}, "audio/mpeg", ".mp3"),
+        (
+            None,
+            {"output_format": "wav"},
+            {"response_format": {"type": "audio", "mime_type": "audio/wav"}},
+            "audio/wav",
+            ".wav",
+        ),
+        (
+            None,
+            {"previous_interaction_id": "previous-song"},
+            {"previous_interaction_id": "previous-song"},
+            "audio/mpeg",
+            ".mp3",
+        ),
+    ],
+    ids=["default-mp3", "explicit-mp3", "wav-input", "mp3-input", "wav-output", "edit"],
+)
+def test_lyria4_sends_only_requested_inputs_and_saves_audio_and_text(
+    tmp_path,
+    write_job,
+    gemini_cli,
+    wav,
+    reference_format,
+    options,
+    request_options,
+    output_mime,
+    output_extension,
+):
+    """A local audio reference and edit options map to Interactions and preserve the artifacts."""
+    parameters = {"prompt": "A song about sunrise", **options}
+    content = [{"type": "text", "text": parameters["prompt"]}]
+    if reference_format:
+        reference = tmp_path / f"instrumental.{reference_format}"
+        data = wav if reference_format == "wav" else b"ID3 instrumental"
+        reference.write_bytes(data)
+        parameters["reference_audio"] = reference.name
+        mime = "audio/wav" if reference_format == "wav" else "audio/mpeg"
+        content.append(inline("audio", mime, data))
+    audio = wav if output_extension == ".wav" else b"ID3 music"
+    response = interaction(
+        "lyria-4",
+        [{"type": "text", "text": "Verse and chorus"}],
+        [inline("audio", output_mime, audio), {"type": "text", "text": "Here comes the sun"}],
+    )
+
+    path = write_job("lyria-4", parameters)
+    result, requests = gemini_cli(path, response)
+    assert saved(result) == [
+        (".txt", b"Verse and chorus"),
+        (output_extension, audio),
+        (".txt", b"Here comes the sun"),
+    ]
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.method == "POST"
+    assert request.url.path == "/v1beta/interactions"
+    assert json.loads(request.content) == {
+        "model": "lyria-4",
+        "input": [{"type": "user_input", "content": content}],
+        **request_options,
+    }
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-221")
+@pytest.mark.parametrize("field", ["images", "reference_audio"])
+def test_lyria4_rejects_an_image_before_contacting_gemini(
+    tmp_path, write_job, gemini_cli, create_cli, field
+):
+    """An image produces a field location and a correction without any provider call."""
+    image = tmp_path / "reference.png"
+    image.write_bytes(b"image")
+    uploaded = gemini_cli.upload(image)
+    parameters = {
+        "prompt": "A song about sunrise",
+        field: [uploaded] if field == "images" else uploaded,
+    }
+    response = create_cli.service().client.post(
+        "/api/providers/gemini/jobs/validate",
+        json={"app_id": "lyria-4", "parameters": parameters},
+    )
+    assert response.status_code == 422
+    (issue,) = response.json()["error"]["issues"]
+    assert issue["location"] == [field]
+    correction = "Remove images" if field == "images" else "Use a WAV or MP3"
+    assert correction in issue["message"]
+
+    result, requests = gemini_cli(write_job("lyria-4", parameters), {})
+    assert result.exit_code == 1
+    assert correction in result.stderr
+    assert requests == []
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-221")
+@pytest.mark.parametrize("field", ["reference_audio", "previous_interaction_id"])
+def test_lyria4_rejects_mp2_and_empty_edit_ids_before_sending(
+    tmp_path, write_job, gemini_cli, create_cli, field
+):
+    """A local MP2 or an empty ID is rejected at the field and never sent to Gemini."""
+    client = create_cli.service().client
+    value = ""
+    if field == "reference_audio":
+        reference = tmp_path / "instrumental.mp2"
+        reference.write_bytes(b"MP2 reference")
+        value = upload_input(client, reference, mime_type="audio/mpeg")
+        assert value["mime_type"] == "audio/mpeg"
+    parameters = {"prompt": "A song about sunrise", field: value}
+    response = client.post(
+        "/api/providers/gemini/jobs/validate",
+        json={"app_id": "lyria-4", "parameters": parameters},
+    )
+    assert response.status_code == 422, response.text
+    (issue,) = response.json()["error"]["issues"]
+    assert issue["location"] == [field]
+    if field == "reference_audio":
+        assert "Use a WAV or MP3" in issue["message"]
+    result, requests = gemini_cli(write_job("lyria-4", parameters), {})
+    assert result.exit_code == 1, result.output
+    assert field in result.stderr
+    assert requests == []
+
+
+@pytest.mark.req("SP-GEVANNI-46")
+@pytest.mark.parametrize(
+    "code,expected",
+    [
+        ("prohibited_content", "rejected"),
+        ("recitation", "rejected"),
+        ("safety", "rejected"),
+        ("blocklist", "rejected"),
+        ("content_blocked", "rejected"),
+        ("internal_error", "failed"),
+    ],
+)
+def test_gemini_fetch_preserves_failed_status_and_classifies_documented_content_blocks(
+    monkeypatch, code, expected
+):
+    """Fetching a blocked interaction preserves Gemini's status and reports a rejection."""
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-gemini-key")
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "https://gemini.test/")
+
+    def respond(request):
+        assert request.method == "GET"
+        assert request.url.path == "/v1beta/interactions/song-001"
+        return httpx.Response(
+            200,
+            json={
+                "id": "song-001",
+                "model": "lyria-4",
+                "status": "failed",
+                "errors": [{"code": code, "message": "Generation stopped."}],
+            },
+        )
+
+    async def fetch():
+        async with Session("gemini", transport=httpx.MockTransport(respond)) as session:
+            return await session.fetch("song-001")
+
+    result = asyncio.run(fetch())
+    assert result.status == expected
+    assert result.provider_status == "failed"
 
 
 INVALID_IMAGES = [
@@ -309,8 +509,7 @@ INVALID_TTS = [
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-24")
 @pytest.mark.req("SP-GEVANNI-25")
-@pytest.mark.req("SP-GEVANNI-30")
-@pytest.mark.req("SP-GEVANNI-32")
+@pytest.mark.req("SP-GEVANNI-165")
 @pytest.mark.parametrize("provider", ["gemini", "vertex-ai"])
 @pytest.mark.parametrize("operation", ["validate", "run"])
 @pytest.mark.parametrize(
@@ -353,7 +552,7 @@ def test_shared_input_contract_rejects_invalid_jobs_before_api_access(
 
 
 @pytest.mark.req("SP-GEVANNI-4")
-@pytest.mark.req("SP-GEVANNI-32")
+@pytest.mark.req("SP-GEVANNI-165")
 @pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.parametrize(
     "model,count,valid",

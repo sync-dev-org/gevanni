@@ -2,7 +2,7 @@
 
 import os
 from dataclasses import dataclass, field
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from pydantic import Field
 
@@ -17,12 +17,22 @@ from gevanni.core.parameters import (
 from gevanni.core.providers._google import (
     FlashLiteImage,
     GeminiImage,
+    GeminiModel,
     GeminiReferenceImages,
     GoogleInteractionsProvider,
+    Lyria4,
     NanoBanana,
     NanoBanana3,
     OmniFlash,
     ProImage,
+)
+
+_CONTENT_BLOCK_CODES = (
+    "prohibited_content",
+    "recitation",
+    "safety",
+    "blocklist",
+    "content_blocked",
 )
 
 
@@ -98,8 +108,45 @@ class GeminiProvider(GoogleInteractionsProvider):
             Lyria3Pro,
             Lyria3Clip,
             Lyria35,
+            Lyria4,
         )
     }
+
+    def _request_body(
+        self, parameters: GeminiModel | TTSParameters | MusicParameters | Lyria4
+    ) -> dict[str, Any]:
+        if not isinstance(parameters, Lyria4):
+            return super()._request_body(parameters)
+        content = [{"type": "text", "text": parameters.prompt}]
+        if parameters.reference_audio is not None:
+            audio = self._inline_content("audio", parameters.reference_audio)
+            if audio["mime_type"] == "audio/x-wav":
+                audio["mime_type"] = "audio/wav"
+            content.append(audio)
+        body = {
+            "model": parameters.app_id,
+            "input": [{"type": "user_input", "content": content}],
+        }
+        if parameters.previous_interaction_id is not None:
+            body["previous_interaction_id"] = parameters.previous_interaction_id
+        if parameters.output_format == "wav":
+            body["response_format"] = {"type": "audio", "mime_type": "audio/wav"}
+        return body
+
+    @classmethod
+    def _response_status(cls, payload: dict[str, Any]) -> str:
+        status = super()._response_status(payload)
+        errors = payload.get("errors")
+        if (
+            status == "failed"
+            and isinstance(errors, list)
+            and any(
+                isinstance(error, dict) and error.get("code") in _CONTENT_BLOCK_CODES
+                for error in errors
+            )
+        ):
+            return "rejected"
+        return status
 
     async def headers(self, method: str, url: str) -> dict[str, str]:
         if self._config is None:

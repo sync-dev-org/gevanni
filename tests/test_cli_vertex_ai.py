@@ -196,7 +196,7 @@ WIDE_IMAGE_ASPECT_RATIOS = ("1:4", "4:1", "1:8", "8:1")
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-5")
 @pytest.mark.req("SP-GEVANNI-25")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-220")
 @pytest.mark.parametrize(
     "app_id,image_config,video_input",
     [
@@ -290,7 +290,7 @@ def test_added_vertex_image_models_submit_parameters_and_save_inline_images(
 
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-25")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-220")
 @pytest.mark.parametrize(
     "app_id,field,value",
     [
@@ -328,7 +328,7 @@ def test_added_vertex_image_models_accept_supported_geometry(
 
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-25")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-165")
 @pytest.mark.parametrize("operation", ["run", "validate"])
 @pytest.mark.parametrize(
     "app_id,field,value",
@@ -696,7 +696,7 @@ def speech_response():
 @pytest.mark.req("SP-GEVANNI-5")
 @pytest.mark.req("SP-GEVANNI-24")
 @pytest.mark.req("SP-GEVANNI-25")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-220")
 @pytest.mark.parametrize("model", TTS_MODELS)
 @pytest.mark.parametrize("voice", [None, "Kore"])
 @pytest.mark.parametrize("style", [None, "cheerful and friendly"])
@@ -754,7 +754,7 @@ def test_vertex_tts_speaks_verbatim_with_optional_voice_and_style_and_saves_wav(
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-5")
 @pytest.mark.req("SP-GEVANNI-25")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-220")
 @pytest.mark.parametrize("model", TTS_MODELS)
 def test_vertex_tts_preserves_dialogue_turns_styles_and_each_speakers_voice(
     tmp_path, write_job, adc, speech_response, model, create_cli
@@ -811,7 +811,7 @@ def test_vertex_tts_preserves_dialogue_turns_styles_and_each_speakers_voice(
 
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-25")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-165")
 @pytest.mark.parametrize("model", TTS_MODELS)
 @pytest.mark.parametrize("operation", ["validate", "run"])
 @pytest.mark.parametrize(
@@ -876,7 +876,7 @@ def test_vertex_tts_rejects_invalid_speech_jobs_before_authentication_or_submiss
 @pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-25")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-220")
 @pytest.mark.parametrize("model", TTS_MODELS)
 @pytest.mark.parametrize(
     "parameters", [{"prompt": "hello"}, {"speakers": TTS_SPEAKERS, "turns": TTS_TURNS}]
@@ -917,7 +917,7 @@ def lyria_response():
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.req("SP-GEVANNI-24")
 @pytest.mark.req("SP-GEVANNI-25")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-220")
 @pytest.mark.parametrize(
     "optional,instance_fields,api_parameters,returned_clips",
     [
@@ -1003,7 +1003,7 @@ def test_vertex_lyria_submits_predict_fields_and_saves_every_returned_wav(
 
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-25")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-165")
 @pytest.mark.parametrize("operation", ["validate", "run"])
 @pytest.mark.parametrize(
     "parameters,field",
@@ -1047,7 +1047,7 @@ def test_vertex_lyria_rejects_invalid_music_jobs_before_authentication_or_submis
 @pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-6")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-220")
 def test_vertex_lyria_validate_works_without_adc_or_project(
     write_job, adc, monkeypatch, create_cli
 ):
@@ -1067,7 +1067,7 @@ def test_vertex_lyria_validate_works_without_adc_or_project(
 
 
 @pytest.mark.req("SP-GEVANNI-5")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-36")
 @pytest.mark.parametrize(
     "audio_field,mime_type,extension",
     [
@@ -1107,7 +1107,7 @@ def test_vertex_lyria_saves_observed_audio_field_and_defaults_missing_mime_to_wa
 
 
 @pytest.mark.req("SP-GEVANNI-5")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-74")
 @pytest.mark.parametrize("include_valid_prediction", [False, True])
 def test_vertex_lyria_rejects_predictions_without_audio_with_a_clear_diagnostic(
     tmp_path, write_job, adc, lyria_response, include_valid_prediction, create_cli
@@ -1229,7 +1229,7 @@ def lyria3_transport(tmp_path):
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.req("SP-GEVANNI-24")
 @pytest.mark.req("SP-GEVANNI-25")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-220")
 @pytest.mark.req("SP-GEVANNI-31")
 @pytest.mark.parametrize("app_id", LYRIA3_MODELS)
 @pytest.mark.parametrize("with_images,mime_type", [(False, "audio/mpeg"), (True, "audio/mp3")])
@@ -1298,7 +1298,7 @@ def test_vertex_lyria3_streams_music_and_text_then_saves_without_recovery_id(
 
 
 @pytest.mark.req("SP-GEVANNI-5")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-36")
 @pytest.mark.req("SP-GEVANNI-31")
 @pytest.mark.parametrize("app_id", LYRIA3_MODELS)
 def test_vertex_lyria3_keeps_interleaved_content_separate_by_index(
@@ -1332,7 +1332,7 @@ def test_vertex_lyria3_keeps_interleaved_content_separate_by_index(
 
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-25")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-165")
 @pytest.mark.parametrize("app_id", LYRIA3_MODELS)
 @pytest.mark.parametrize("operation", ["validate", "run"])
 @pytest.mark.parametrize(
@@ -1376,7 +1376,7 @@ def test_vertex_lyria3_rejects_invalid_parameters_before_adc_or_submission(
 
 @pytest.mark.req("SP-GEVANNI-4")
 @pytest.mark.req("SP-GEVANNI-6")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-220")
 @pytest.mark.parametrize("app_id", LYRIA3_MODELS)
 def test_vertex_lyria3_validates_locally_without_project_or_adc(
     write_job, adc, monkeypatch, app_id, create_cli
@@ -1392,7 +1392,7 @@ def test_vertex_lyria3_validates_locally_without_project_or_adc(
 
 
 @pytest.mark.req("SP-GEVANNI-5")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-74")
 @pytest.mark.req("SP-GEVANNI-31")
 @pytest.mark.parametrize("app_id", LYRIA3_MODELS)
 @pytest.mark.parametrize(
@@ -1452,7 +1452,7 @@ def test_vertex_lyria3_never_saves_incomplete_or_uninterpretable_music(
 
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.req("SP-GEVANNI-24")
-@pytest.mark.req("SP-GEVANNI-30")
+@pytest.mark.req("SP-GEVANNI-53")
 @pytest.mark.parametrize("app_id", LYRIA3_MODELS)
 @pytest.mark.parametrize("status", [401, 429, 503])
 def test_vertex_lyria3_http_errors_close_the_stream_without_resubmitting(
@@ -1472,7 +1472,6 @@ def test_vertex_lyria3_http_errors_close_the_stream_without_resubmitting(
 
 
 @pytest.mark.req("SP-GEVANNI-4")
-@pytest.mark.req("SP-GEVANNI-30")
 @pytest.mark.parametrize("app_id", LYRIA3_MODELS)
 def test_vertex_lyria3_requires_global_before_authentication(
     write_job, adc, monkeypatch, lyria3_transport, app_id, create_cli
