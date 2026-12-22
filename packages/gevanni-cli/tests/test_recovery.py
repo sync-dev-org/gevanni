@@ -212,8 +212,12 @@ def test_an_alternate_command_uses_public_client_for_recovery_and_typed_cancel()
 @pytest.mark.req("SP-GEVANNI-192")
 @pytest.mark.req("SP-GEVANNI-197")
 @pytest.mark.req("SP-GEVANNI-199")
-def test_retry_uses_same_typed_recovery_and_preserves_both_outputs(tmp_path, monkeypatch, capsys):
-    """Saved and direct inputs recover the same generation and keep the existing output files."""
+@pytest.mark.req("SP-GEVANNI-224")
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_retry_uses_same_typed_recovery_and_preserves_both_outputs(
+    tmp_path, monkeypatch, capsys, encoding
+):
+    """Saved inputs with or without a BOM recover the same generation as direct inputs."""
     backend = RecoveryBackend()
     invoke = invoke_backend(monkeypatch, backend)
     monkeypatch.setenv("GEVANNI_SERVER_URL", "https://backend.example")
@@ -223,7 +227,7 @@ def test_retry_uses_same_typed_recovery_and_preserves_both_outputs(tmp_path, mon
     saved.mkdir(parents=True)
     record_file = saved / "job.json"
     original_record = job_record()
-    record_file.write_text(json.dumps(original_record), encoding="utf-8")
+    record_file.write_text(json.dumps(original_record), encoding=encoding)
     original = saved / "1-1.png"
     original.write_bytes(b"original bytes")
 
@@ -240,7 +244,7 @@ def test_retry_uses_same_typed_recovery_and_preserves_both_outputs(tmp_path, mon
     original_record["tasks"][1]["artifacts"] = [
         {"number": 1, "filename": "2-1.glb", "sha256": checksum}
     ]
-    assert json.loads(record_file.read_bytes()) == original_record
+    assert json.loads(record_file.read_text(encoding="utf-8")) == original_record
 
     request_hash = hashlib.sha256(REFERENCE["request_id"].encode("utf-8")).hexdigest()
     direct_directory = tmp_path / "exports" / f"request-{request_hash}"
@@ -502,8 +506,12 @@ def test_retry_without_attempt_id_recovers_the_same_artifact_as_a_direct_referen
 
 @pytest.mark.req("SP-GEVANNI-188")
 @pytest.mark.req("SP-GEVANNI-199")
-def test_retry_recovers_unsaved_artifact_in_a_partially_saved_live_task(tmp_path, monkeypatch):
-    """Batch recovery compares the backend's artifact list to the files recorded locally."""
+@pytest.mark.req("SP-GEVANNI-224")
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_retry_recovers_unsaved_artifact_in_a_partially_saved_live_task(
+    tmp_path, monkeypatch, encoding
+):
+    """Batch recovery checks local artifact records with or without a BOM."""
     job_dir = tmp_path / JOB_ID
     job_dir.mkdir()
     (job_dir / "2-1.glb").write_bytes(ARTIFACT)
@@ -516,7 +524,7 @@ def test_retry_recovers_unsaved_artifact_in_a_partially_saved_live_task(tmp_path
     record["tasks"] = [record["tasks"][1]]
     record["tasks"][0]["artifacts"] = [initial_file]
     record_path = job_dir / "job.json"
-    record_path.write_text(json.dumps(record), encoding="utf-8")
+    record_path.write_text(json.dumps(record), encoding=encoding)
     snapshot = job_record()
     snapshot["tasks"] = [snapshot["tasks"][1]]
     remote_artifacts = [RECOVERY["artifacts"][0], {**RECOVERY["artifacts"][0], "number": 2}]
@@ -540,25 +548,26 @@ def test_retry_recovers_unsaved_artifact_in_a_partially_saved_live_task(tmp_path
 
 @pytest.mark.req("SP-GEVANNI-188")
 @pytest.mark.req("SP-GEVANNI-197")
-@pytest.mark.parametrize("existing_job_json", [False, True])
+@pytest.mark.req("SP-GEVANNI-224")
+@pytest.mark.parametrize("existing_encoding", [None, "utf-8", "utf-8-sig"])
 def test_retry_passes_metadata_to_origin_without_copying_it_to_new_job_entries(
-    tmp_path, monkeypatch, existing_job_json
+    tmp_path, monkeypatch, existing_encoding
 ):
-    """Recovery preserves routing metadata in the request and keeps it out of new local entries."""
+    """Recovery keeps routing metadata out of local entries when appending to either encoding."""
     snapshot = job_record()
     metadata = {"destination": {"channel": "provided-with-attempt"}}
     task = snapshot["tasks"][1]
     task["client_metadata"] = {"destination": {"channel": "provided-with-task"}}
     task["attempts"][0]["client_metadata"] = metadata
     record_path = tmp_path / JOB_ID / "job.json"
-    if existing_job_json:
+    if existing_encoding is not None:
         record_path.parent.mkdir()
         existing = {
             "id": JOB_ID,
             "client_metadata": {"manually": "recorded"},
             "tasks": [{"number": 1, "client_metadata": {"manually": "kept"}}],
         }
-        record_path.write_text(json.dumps(existing), encoding="utf-8")
+        record_path.write_text(json.dumps(existing), encoding=existing_encoding)
     backend = RecoveryBackend(snapshot)
     invoke = invoke_backend(monkeypatch, backend)
     monkeypatch.setenv("GEVANNI_SERVER_URL", "https://backend.example")
@@ -567,8 +576,8 @@ def test_retry_passes_metadata_to_origin_without_copying_it_to_new_job_entries(
         invoke(["sample", "retry", "--job-id", JOB_ID, "--task", "2", "--out", str(tmp_path)]) == 0
     )
     assert backend.calls[1][3]["origin"]["client_metadata"] == metadata
-    record = json.loads(record_path.read_bytes())
-    if existing_job_json:
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    if existing_encoding is not None:
         assert record["client_metadata"] == existing["client_metadata"]
         assert record["tasks"][0] == existing["tasks"][0]
         assert "client_metadata" not in json.dumps(record["tasks"][1])

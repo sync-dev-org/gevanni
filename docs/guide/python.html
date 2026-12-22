@@ -193,7 +193,7 @@ from gevanni_cli import Client
 
 async def submit_and_export(server_url):
     job_file = Path("job.json")
-    job = json.loads(job_file.read_text(encoding="utf-8"))
+    job = json.loads(job_file.read_text(encoding="utf-8-sig"))
     async with Client(server_url) as client:
         job = await client.upload_job_inputs("gemini", job, base_dir=job_file.parent)
         await client.validate_job("gemini", job)
@@ -302,7 +302,7 @@ report = write_thumbnail(Path("artifact.png"), path=Path("preview.jpg"))</code><
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.0.0.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.1.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

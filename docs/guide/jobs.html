@@ -71,7 +71,7 @@
     <main id="main" class="doc">
       <p class="kicker">Jobs and results · 04</p>
       <h1>Writing jobs</h1>
-      <p class="lede">A job is a UTF-8 JSON object. At the top level, it has <code>app_id</code>, the model ID, and <code>parameters</code>, which holds the model's fields. This page covers what all providers have in common. To check each model's fields, see the <a href="providers.html">provider pages</a> and run <code>gev PROVIDER schema MODEL</code>.</p>
+      <p class="lede">A job is a UTF-8 JSON object. gevanni accepts a single byte order mark (BOM) at the start of a job file. At the top level, it has <code>app_id</code>, the model ID, and <code>parameters</code>, which holds the model's fields. This page covers what all providers have in common. To check each model's fields, see the <a href="providers.html">provider pages</a> and run <code>gev PROVIDER schema MODEL</code>.</p>
 
       <h2 id="shape"><span class="no">01</span>Job shape<a class="anchor" href="#shape" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="gemini">{
@@ -257,7 +257,7 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.0.0.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.1.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

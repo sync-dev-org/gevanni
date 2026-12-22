@@ -53,7 +53,7 @@ class JobFields(BaseModel):
         path = path.absolute()
         try:
             payload = json.loads(
-                path.read_text(encoding="utf-8"), parse_constant=_reject_json_constant
+                path.read_text(encoding="utf-8-sig"), parse_constant=_reject_json_constant
             )
         except (OSError, ValueError) as error:
             raise validation_error(error) from None

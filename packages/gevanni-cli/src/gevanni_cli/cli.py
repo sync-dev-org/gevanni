@@ -253,7 +253,7 @@ def _read_job(path: Path) -> dict:
     path = path.expanduser()
     if path.suffix.lower() in {".yaml", ".yml"}:
         raise ValueError("Use a JSON job file (.json); YAML jobs are not supported")
-    with path.open(encoding="utf-8") as source:
+    with path.open(encoding="utf-8-sig") as source:
         job = json.load(source)
     if not isinstance(job, dict):
         raise ValueError("The job must be a JSON object")

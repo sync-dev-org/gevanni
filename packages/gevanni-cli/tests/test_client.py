@@ -110,6 +110,41 @@ def invoke_backend(monkeypatch, backend):
     return cli.main
 
 
+@pytest.mark.req("SP-GEVANNI-224")
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_cli_validates_utf8_jobs_with_an_optional_bom(tmp_path, monkeypatch, capsys, encoding):
+    """Validation sends the same job and reports success with or without a leading BOM."""
+    backend = Backend()
+    invoke = invoke_backend(monkeypatch, backend)
+    job = {**JOB, "parameters": {"prompt": "Café\ufeffimage"}}
+    job_file = tmp_path / "job.json"
+    job_file.write_text(json.dumps(job, ensure_ascii=False), encoding=encoding)
+
+    args = ["sample", "validate", "-c", str(job_file), "--server", "https://backend.example"]
+    assert invoke(args) == 0
+    assert ("POST", "/api/providers/sample/jobs/validate", None, job) in backend.requests
+    assert f"valid: {job['app_id']}" in capsys.readouterr().out
+
+
+@pytest.mark.req("SP-GEVANNI-224")
+@pytest.mark.parametrize(
+    "prefix",
+    ["\ufeff\ufeff{", "{\ufeff"],
+    ids=["two-leading-boms", "bom-between-json-tokens"],
+)
+def test_cli_rejects_bom_outside_the_start_of_job_file(tmp_path, monkeypatch, capsys, prefix):
+    """An extra BOM outside a JSON string is rejected before any backend request."""
+    backend = Backend()
+    invoke = invoke_backend(monkeypatch, backend)
+    job_file = tmp_path / "job.json"
+    job_file.write_text(prefix + json.dumps(JOB)[1:], encoding="utf-8")
+
+    args = ["sample", "validate", "-c", str(job_file), "--server", "https://backend.example"]
+    assert invoke(args) == 1
+    assert "line 1 column" in capsys.readouterr().err
+    assert backend.requests == []
+
+
 @pytest.mark.req("SP-GEVANNI-198")
 @pytest.mark.req("SP-GEVANNI-187")
 def test_cli_and_public_client_upload_and_submit_the_same_job(tmp_path, monkeypatch):
@@ -618,8 +653,10 @@ def test_cli_and_alternate_client_share_requests_and_export(tmp_path, monkeypatc
 
 @pytest.mark.req("SP-GEVANNI-182")
 @pytest.mark.req("SP-GEVANNI-188")
-def test_cli_exports_the_backend_job_record_after_terminal_event(tmp_path, monkeypatch):
-    """A terminal event leads to the REST record and preserves the backend's redaction."""
+@pytest.mark.req("SP-GEVANNI-224")
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_cli_exports_the_backend_job_record_after_terminal_event(tmp_path, monkeypatch, encoding):
+    """Both UTF-8 job encodings get the same redacted record after a terminal event."""
     backend = Backend()
     submitted = {**JOB, "parameters": {"prompt": "Example", "credential": "raw-test-value"}}
     backend.snapshot["job"] = {
@@ -639,8 +676,9 @@ def test_cli_exports_the_backend_job_record_after_terminal_event(tmp_path, monke
     invoke = invoke_backend(monkeypatch, respond)
     monkeypatch.setenv("GEVANNI_SERVER_URL", "https://backend.example")
     job_file = tmp_path / "submitted.json"
-    job_file.write_text(json.dumps(submitted), encoding="utf-8")
+    job_file.write_text(json.dumps(submitted), encoding=encoding)
     assert invoke(["sample", "run", "-c", str(job_file), "--out", str(tmp_path)]) == 0
+    assert ("POST", "/api/providers/sample/jobs", None, submitted) in backend.requests
     record = json.loads((tmp_path / "accepted-id" / "job.json").read_text(encoding="utf-8"))
     assert record["job"] == backend.snapshot["job"]
     assert (tmp_path / "accepted-id" / "1-1.glb").read_bytes() == ARTIFACT

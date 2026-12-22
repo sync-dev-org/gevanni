@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+### Changes
+
+- Job files with a single leading UTF-8 byte order mark (BOM), such as those
+  saved by Windows PowerShell 5.1, now work with `gev` and `gevanni.core`,
+  and `gev <provider> retry` also accepts saved job records with a leading BOM.
+
 ## 1.0.0
 
 ### Features

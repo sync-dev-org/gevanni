@@ -191,7 +191,7 @@ def _update_recovered_task(path: Path, snapshot: dict, task_number: int, artifac
         raise FileExistsError(f"Cannot update a symbolic link at {path.absolute()}")
     existing = path.exists()
     if existing:
-        record = json.loads(path.read_text(encoding="utf-8"))
+        record = json.loads(path.read_text(encoding="utf-8-sig"))
         if not isinstance(record, dict) or record.get("id") != snapshot["id"]:
             raise ValueError("The local job.json belongs to a different job or is invalid")
     else:

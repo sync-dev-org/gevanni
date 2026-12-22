@@ -173,7 +173,7 @@ async def retry(
 
     if job_record is not None:
         job_record = job_record.expanduser()
-        snapshot = _json_object(job_record.read_text(encoding="utf-8"), "--job-record")
+        snapshot = _json_object(job_record.read_text(encoding="utf-8-sig"), "--job-record")
         destination = job_record.parent
     else:
         try:
@@ -207,7 +207,7 @@ async def retry(
         if local_record == job_record:
             stored_tasks = tasks
         elif local_record.is_file():
-            local = _json_object(local_record.read_text(encoding="utf-8"), str(local_record))
+            local = _json_object(local_record.read_text(encoding="utf-8-sig"), str(local_record))
             stored_tasks = local["tasks"] if local.get("id") == snapshot["id"] else []
         else:
             stored_tasks = []
