@@ -71,6 +71,7 @@ def validate_compression_format(model: FalModel) -> None:
 class GptImage2Common(FalModel):
     """Shared parameters for GPT-Image-2 text and edit endpoints."""
 
+    output_modalities = ("image",)
     # The text-to-image descriptions state the pixel total; edits keep only the aspect ratio.
     min_image_area: ClassVar[int | None] = 655360
     max_image_area: ClassVar[int | None] = 8294400
@@ -156,6 +157,7 @@ class GptImage2Config(GptImage2Common):
 class GptImage25Common(FalModel):
     """Shared parameters for GPT Image 2.5 text-to-image and edit endpoints."""
 
+    output_modalities = ("image",)
     # The text-to-image descriptions state the pixel total; edits keep only the aspect ratio.
     min_image_area: ClassVar[int | None] = 655360
     max_image_area: ClassVar[int | None] = 8294400
@@ -280,6 +282,7 @@ class GptImage25SunburstEditConfig(GptImage25EditCommon):
 class GptImage26Common(FalModel):
     """Shared parameters for GPT Image 2.6 generation and edit endpoints."""
 
+    output_modalities = ("image", "video")
     seed_field: ClassVar[str | None] = None
     # The text-to-image descriptions state the pixel total; edits keep only the aspect ratio.
     min_image_area: ClassVar[int | None] = 655360

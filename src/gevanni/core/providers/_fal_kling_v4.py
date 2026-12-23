@@ -130,6 +130,7 @@ def validate_reference_limits(model: BaseModel) -> None:
 
 
 class KlingV4FlashImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "kling/v4/flash/image-to-video"
@@ -163,6 +164,7 @@ class KlingV4FlashImageToVideoConfig(FalModel):
 
 
 class KlingV4FlashTextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "kling/v4/flash/text-to-video"
@@ -192,6 +194,7 @@ class KlingV4FlashTextToVideoConfig(FalModel):
 
 
 class KlingV4FlashVideoToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "kling/v4/flash/video-to-video"
@@ -263,6 +266,7 @@ class KlingV4FlashVideoToVideoConfig(FalModel):
 
 
 class KlingV4ImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "kling/v4/image-to-video"
@@ -333,6 +337,7 @@ class KlingV4ImageToVideoConfig(FalModel):
 
 
 class KlingV4ReferenceToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "kling/v4/reference-to-video"
@@ -455,6 +460,7 @@ class KlingV4ReferenceToVideoConfig(FalModel):
 
 
 class KlingV4TextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "kling/v4/text-to-video"
@@ -508,6 +514,7 @@ class KlingV4TextToVideoConfig(FalModel):
 
 
 class KlingV4VideoToVideoEditConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "kling/v4/video-to-video/edit"

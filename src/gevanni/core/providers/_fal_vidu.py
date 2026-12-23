@@ -32,6 +32,7 @@ VIDU_Q3_RESOLUTION_DESCRIPTION = (
 
 
 class ViduQ3ImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "fal-ai/vidu/q3/image-to-video"
@@ -103,6 +104,7 @@ class ViduQ3ImageToVideoTurboConfig(ViduQ3ImageToVideoConfig):
 
 
 class ViduQ3ReferenceToVideoBase(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     prompt: str = Field(
@@ -156,6 +158,7 @@ class ViduQ3ReferenceToVideoMixConfig(ViduQ3ReferenceToVideoBase):
 
 
 class ViduQ3TextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "fal-ai/vidu/q3/text-to-video"
@@ -204,6 +207,7 @@ class ViduQ3TextToVideoTurboConfig(ViduQ3TextToVideoConfig):
 
 
 class ViduQ4BaseConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     duration: int = Field(

@@ -256,6 +256,7 @@ class ImageSize(BaseModel):
 
 
 class QwenImage3Common(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     prompt: str = Field(
@@ -308,6 +309,7 @@ class KlingFlashElement(FileURLFields):
 
 
 class KlingV4FlashReferenceToVideo(FalModel):
+    output_modalities = ("video",)
     app_id = "kling/v4/flash/reference-to-video"
 
     prompt: str = Field(

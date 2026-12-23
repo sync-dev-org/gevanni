@@ -12,6 +12,7 @@ from gevanni.core.providers._fal_models import FalModel, FalParameterFields, Omi
 
 
 class PixverseV6BaseConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     prompt: str = Field(
@@ -174,6 +175,7 @@ PixverseV7AspectRatio = Literal["16:9", "4:3", "3:2", "21:9", "1:1", "9:16", "3:
 
 
 class PixverseV7BaseConfig(FalModel):
+    output_modalities = ("video",)
     seed_field = "seed"
 
     prompt: str = Field(

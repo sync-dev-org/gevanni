@@ -28,6 +28,7 @@ def _validate_prompt_length(prompt: str) -> None:
 
 
 class KlingV45PreviewVideoConfig(FalModel):
+    output_modalities = ("video",)
     duration: KlingV45PreviewDuration | None = Field(
         default=10,
         description="Video duration in seconds (3-45). Null recognizes duration from the prompt "
@@ -108,6 +109,7 @@ class KlingV45PreviewImageToVideoConfig(KlingV45PreviewVideoConfig):
 
 
 class KlingV45PreviewDraftToVideoConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "kling/v4.5-preview/draft-to-video"
     draft_id: str = Field(
         description="Draft ID returned by a 480p request of the same account. Convert before "

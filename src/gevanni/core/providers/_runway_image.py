@@ -914,6 +914,7 @@ class IdeogramVectorImage(RunwayModel):
 
 
 class GptImage26Sunburst(RunwayModel):
+    output_modalities = ("image", "video")
     endpoint = "text_to_image"
     model_name = "gpt_image_2_6_sunburst"
     outputFormat: Literal["png", "jpeg", "webp", "gif", "svg"] = "png"
@@ -974,6 +975,7 @@ class GptImage26Sunburst(RunwayModel):
 
 
 class GptImage26Flare(GptImage26Sunburst):
+    output_modalities = ("image", "video")
     endpoint = "text_to_image"
     model_name = "gpt_image_2_6_flare"
 

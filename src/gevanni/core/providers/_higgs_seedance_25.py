@@ -9,6 +9,7 @@ from gevanni.core.providers._higgs_models import HiggsfieldModel, HiggsfieldURL
 
 
 class _Seedance25Parameters(HiggsfieldModel):
+    output_modalities = ("video",)
     bitrate_mode: Literal["standard", "high"] = "high"
     generate_audio: bool = True
     resolution: Literal["480p", "720p", "1080p", "4k"] = "720p"

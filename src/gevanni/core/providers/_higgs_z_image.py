@@ -10,6 +10,7 @@ from gevanni.core.providers._higgs_models import HiggsfieldModel
 class ZImageTurbo(HiggsfieldModel):
     """Generate a Z-Image Turbo image from a text prompt."""
 
+    output_modalities = ("image",)
     app_id = "z-image/turbo"
     seed_field = "seed"
 

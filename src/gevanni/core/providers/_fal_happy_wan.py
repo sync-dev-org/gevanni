@@ -13,6 +13,7 @@ HappyWanDuration = Annotated[int, Field(ge=2, le=45)]
 
 
 class HappyWanVideoConfig(FalModel):
+    output_modalities = ("video",)
     prompt: str = Field(
         min_length=1,
         max_length=25_000,

@@ -10,6 +10,7 @@ from gevanni.core.providers._higgs_models import HiggsfieldModel, HiggsfieldURL
 class GrokImage2(HiggsfieldModel):
     """Generate an image from text or edit using up to ten reference images."""
 
+    output_modalities = ("image",)
     app_id = "xai/grok-imagine-image-2.0"
 
     prompt: str = Field(

@@ -23,6 +23,7 @@ Flux3FixedDuration = Literal[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 
 
 
 class _FluxVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     prompt: str = Field(
@@ -95,6 +96,7 @@ def validate_flux_3_keyframe_positions(keyframes: list[Flux3Keyframe], duration:
 
 
 class Flux3DraftBaseConfig(FalModel):
+    output_modalities = ("video",)
     prompt: str = Field(
         ...,
         description="The text prompt describing the draft video.",
@@ -125,6 +127,7 @@ class Flux3DraftBaseConfig(FalModel):
 
 
 class Flux3DraftEnhanceConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "blackforestlabs/flux-3/draft-enhance"
     draft_cache_url: str = Field(
         ...,
@@ -143,6 +146,7 @@ class Flux3DraftEnhanceConfig(FalModel):
 
 
 class Flux3EditVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "blackforestlabs/flux-3/edit-video"
@@ -266,6 +270,7 @@ Flux3ImageAspectRatio = Literal[
 
 
 class Flux3ImageBaseConfig(FalModel):
+    output_modalities = ("image",)
     prompt: str = Field(
         ...,
         description="The prompt to generate an image from.",
@@ -552,6 +557,7 @@ class Flux3KleinLoRAInput(FalModel):
 
 
 class Flux3KleinCommon(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     prompt: str = Field(
@@ -711,6 +717,7 @@ class Flux3KleinBaseTextToImageLoraConfig(Flux3KleinTextToImageConfig, Flux3Klei
 
 
 class Flux3MaxBaseConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     prompt: str = Field(
@@ -836,6 +843,7 @@ class Flux3TextToVideoDraftConfig(Flux3DraftBaseConfig):
 
 
 class FluxVideoUpscaleConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "blackforestlabs/flux-video-upscale"

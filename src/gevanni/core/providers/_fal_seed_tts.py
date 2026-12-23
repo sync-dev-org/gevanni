@@ -656,6 +656,7 @@ SeedTtsV3Language = Literal[
 
 
 class SeedTtsV3Config(FalModel):
+    output_modalities = ("audio",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seed-tts/v3"

@@ -57,6 +57,7 @@ class ImageURL(RequestFields):
 class GPTImageModel(Model):
     """Generate static PNG, JPEG or WebP images without source images."""
 
+    output_modalities = ("image",)
     prompt: str = Field(
         min_length=1, max_length=32000, json_schema_extra={"ui": {"field": "textarea"}}
     )

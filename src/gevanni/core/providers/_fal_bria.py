@@ -234,6 +234,7 @@ class BriaFibo2VglEdit(BriaFibo2Vgl):
 
 
 class BriaFibo2BaseConfig(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     seed: Omittable[int] = Field(
@@ -401,6 +402,7 @@ class BriaFiboEdit15ExpandConfig(FalModel):
     and optionally what to put there.
     """
 
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "bria/fibo-edit-1.5/expand"
@@ -537,6 +539,7 @@ class BriaFiboEdit15ExpandConfig(FalModel):
 
 
 class BriaGuidedRemoveBackgroundConfig(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bria/guided-remove-background"
@@ -575,6 +578,7 @@ class BriaGuidedRemoveBackgroundConfig(FalModel):
 
 
 class BriaIncreaseResolutionConfig(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bria/increase-resolution"
@@ -607,6 +611,7 @@ class BriaIncreaseResolutionConfig(FalModel):
 
 
 class BriaRmbg3Config(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bria/rmbg-3"
@@ -661,6 +666,7 @@ BriaVideoEraseOutputContainerAndCodec = Literal[
 
 
 class BriaVideoEraseConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     video_url: str = Field(
@@ -715,6 +721,7 @@ class BriaVideoErasePromptConfig(BriaVideoEraseConfig):
 
 
 class BriaVideoIncreaseResolutionConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bria/video/increase-resolution"
@@ -746,6 +753,7 @@ class BriaVideoIncreaseResolutionConfig(FalModel):
 
 
 class BriaVideoBackgroundRemovalConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bria/video/background-removal"
@@ -808,6 +816,7 @@ class BriaVideoBackgroundRemovalV3Config(BriaVideoBackgroundRemovalConfig):
 
 
 class BriaVideoBackgroundRemovalGreenScreenDespillConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bria/video/background-removal/green-screen-despill"

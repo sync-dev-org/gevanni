@@ -11,6 +11,7 @@ from gevanni.core.providers._fal_models import FalModel
 
 
 class _MurekaBaseConfig(FalModel):
+    output_modalities = ("audio",)
     seed_field: ClassVar[str | None] = None
 
     enable_safety_checker: bool = Field(
@@ -406,6 +407,7 @@ class MurekaSongRemixConfig(_MurekaSongSourceConfig):
 
 
 class MurekaFilesUploadConfig(FalModel):
+    output_modalities = ("data",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "mureka/api/files/upload"

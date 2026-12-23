@@ -19,6 +19,7 @@ _MP3_BITRATES = (32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
 
 
 class FlashvsrPlusConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "openimaginglab/flashvsr-plus"
@@ -111,6 +112,7 @@ class MarigoldV2ImageSize(FalModel):
 
 
 class MarigoldV2Config(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "fal-ai/marigold-v2"
@@ -172,6 +174,7 @@ class _MireloSfx20Config(FalModel):
 
 
 class _MireloSfx20AudioConfig(_MireloSfx20Config):
+    output_modalities = ("audio",)
     upload_audio_format: Literal["wav", "mp3", "aac", "flac"] = Field(
         default="wav",
         description="Audio format of each file",
@@ -252,6 +255,7 @@ class MireloSfx20TextToAudioConfig(_MireloSfx20AudioConfig):
 
 
 class MireloSfx20VideoToVideoConfig(_MireloSfx20Config):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "mirelo-ai/sfx2.0/video-to-video"
     video_url: str = Field(
         ...,
@@ -304,6 +308,7 @@ class MireloSfx20VideoToVideoConfig(_MireloSfx20Config):
 
 
 class MireloSfx20VideoToAudioConfig(MireloSfx20VideoToVideoConfig, _MireloSfx20AudioConfig):
+    output_modalities = ("audio",)
     app_id: ClassVar[str] = "mirelo-ai/sfx2.0/video-to-audio"
     return_speech: bool = Field(
         default=False,
@@ -320,6 +325,7 @@ class MireloSfx20VideoToAudioConfig(MireloSfx20VideoToVideoConfig, _MireloSfx20A
 
 
 class Mischief1ImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "tbc/mischief-1/image-to-video"
@@ -385,6 +391,7 @@ class Mischief1ImageToVideoConfig(FalModel):
 
 
 class _MogeBaseConfig(FalModel):
+    output_modalities = ("3d", "image")
     image_url: str = Field(
         default="https://storage.googleapis.com/falserverless/example_inputs/dog.png",
         description="Input RGB image to estimate geometry (point map, depth, normals) for.",
@@ -496,6 +503,7 @@ class MossImageSize(FalModel):
 
 
 class MossImageConfig(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "fal-ai/moss-image"
@@ -576,6 +584,7 @@ class MossImageConfig(FalModel):
 
 
 class MotionToCodeConfig(FalModel):
+    output_modalities = ("text",)
     seed_field: ClassVar[str | None] = None
 
     prompt: str = Field(
@@ -647,6 +656,7 @@ MuseImageAspectRatio = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,4}:[1-9][0-9
 
 
 class MuseImageBaseConfig(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = None
     _aspect_limit: ClassVar[int] = 16
 
@@ -1059,6 +1069,7 @@ VeedDubbingKeyterm = Annotated[str, Field(max_length=50, pattern=r"^[^<>{}\[\]\\
 
 
 class VeedDubbingConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "veed/dubbing"
@@ -1142,6 +1153,7 @@ class VeedDubbingProConfig(VeedDubbingConfig):
 
 
 class Vggt1bConfig(FalModel):
+    output_modalities = ("3d", "image", "data")
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "fal-ai/vggt-1b"
@@ -1250,6 +1262,7 @@ class Vggt1bConfig(FalModel):
 
 
 class VirtualTryOnConfig(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "google/virtual-try-on"

@@ -11,6 +11,7 @@ from gevanni.core.providers._fal_models import FalModel, FalParameterFields
 
 
 class Ltx25AlphaGenConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "lightricks/ltx-2.5/alpha-gen"
@@ -26,6 +27,7 @@ class Ltx25AlphaGenConfig(FalModel):
 
 
 class Ltx25HdrConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "lightricks/ltx-2.5/hdr"
@@ -71,6 +73,7 @@ class Ltx25ReframeRectangle(FalParameterFields):
 
 
 class Ltx25ReframeConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "lightricks/ltx-2.5/reframe"
@@ -146,6 +149,7 @@ class Ltx25ReframeConfig(FalModel):
 
 
 class Ltx25UpscaleConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "lightricks/ltx-2.5/upscale"

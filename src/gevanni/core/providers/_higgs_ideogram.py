@@ -11,6 +11,7 @@ from gevanni.core.providers._higgs_models import HiggsfieldModel, HiggsfieldURL
 class Ideogram4(HiggsfieldModel):
     """Generate an image from a prompt or remix a reference image."""
 
+    output_modalities = ("image",)
     app_id = "ideogram/v4.0"
 
     prompt: str = Field(

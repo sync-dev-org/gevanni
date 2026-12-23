@@ -59,6 +59,7 @@ class OpenAIConfig:
 
 
 class ResponsesModel(Model):
+    output_modalities = ("text",)
     input: str = Field(json_schema_extra={"ui": {"field": "textarea"}})
 
     def _request(self) -> tuple[str, dict[str, Any]]:
@@ -118,6 +119,7 @@ DecisionQuestion = Annotated[
 
 
 class GPT6Luna(ResponsesModel):
+    output_modalities = ("text", "data")
     app_id = "gpt-6-luna"
 
     questions: (
@@ -202,6 +204,7 @@ _TRANSCRIPTION_EXTENSIONS = {
 
 
 class GPTTranscribe(Model):
+    output_modalities = ("text",)
     app_id = "gpt-transcribe"
 
     file: LocalFile

@@ -9,6 +9,7 @@ from gevanni.core.providers._higgs_models import HiggsfieldModel, HiggsfieldURL
 
 
 class _MiniMaxH3(HiggsfieldModel):
+    output_modalities = ("video",)
     prompt: str = Field(
         min_length=1,
         pattern=r"\S",

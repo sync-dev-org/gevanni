@@ -12,6 +12,7 @@ MuseVideoAspectRatio = Literal["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
 
 
 class MuseVideo2Config(FalModel):
+    output_modalities = ("video",)
     resolution: Literal["720p"] = Field(default="720p", description="Output video resolution.")
     duration: int = Field(default=5, ge=4, le=30, description="Video duration in seconds.")
     prompt: str = Field(

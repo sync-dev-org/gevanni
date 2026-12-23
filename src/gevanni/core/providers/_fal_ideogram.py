@@ -72,6 +72,7 @@ class IdeogramV4FastImageSize(FalModel):
 
 
 class IdeogramV4Config(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "ideogram/v4"
@@ -157,6 +158,7 @@ class IdeogramV46ContextWindowBox(FalModel):
 
 
 class _IdeogramV46BaseConfig(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     prompt: str = Field(
@@ -376,6 +378,7 @@ class IdeogramV46EditConfig(_IdeogramV46BaseConfig):
 
 
 class IdeogramV4InstantConfig(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "ideogram/v4/instant"
@@ -572,6 +575,7 @@ class IdeogramV4TilingLoraConfig(IdeogramV4TilingConfig):
 
 
 class IdeogramVectorImageToVectorConfig(FalModel):
+    output_modalities = ("image",)
     app_id: ClassVar[str] = "ideogram/vector/image-to-vector"
     image_url: str = Field(
         ..., description="The image to convert to SVG. JPEG, PNG or WebP, max 50MB."
@@ -583,6 +587,7 @@ class IdeogramVectorImageToVectorConfig(FalModel):
 
 
 class IdeogramVectorTextToVectorConfig(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "ideogram/vector/text-to-vector"

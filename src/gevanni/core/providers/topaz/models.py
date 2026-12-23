@@ -25,7 +25,7 @@ from gevanni.core.models import Model, _ExcludeFromWriteback
 
 
 class TopazModel(Model):
-    api_family: ClassVar[str]
+    api_family: ClassVar[Literal["image", "video"]]
 
     @field_validator("source_path", mode="before", check_fields=False)
     @classmethod
@@ -60,7 +60,8 @@ class TopazModel(Model):
 class ImageJobConfig(TopazModel):
     """Common wrapper and API fields for Topaz Image API jobs."""
 
-    api_family: ClassVar[str] = "image"
+    api_family = "image"
+    output_modalities = (api_family,)
     poll_interval: ClassVar[float] = 2.0
     poll_timeout: ClassVar[float] = 1800.0
     create_endpoint: ClassVar[str] = "image/v1/enhance-gen/async"
@@ -418,7 +419,8 @@ class ExternalStorage(BaseModel):
 class VideoJobConfig(TopazModel):
     """Common wrapper and API fields for Topaz Video API jobs."""
 
-    api_family: ClassVar[str] = "video"
+    api_family = "video"
+    output_modalities = (api_family,)
     poll_interval: ClassVar[float] = 15.0
     poll_timeout: ClassVar[float] = 64800.0
 

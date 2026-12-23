@@ -39,7 +39,30 @@ from gevanni.core.inputs import (
     resolve_local_path,
     resolved_inputs,
 )
-from gevanni.core.models import Model
+from gevanni.core.models import Model, _OutputModality
+
+_ENDPOINT_OUTPUT_MODALITIES: dict[str, tuple[_OutputModality, ...]] = {
+    "audio_to_audio": ("audio",),
+    "avatar_videos": ("video",),
+    "character_performance": ("video",),
+    "image_to_mesh": ("3d",),
+    "image_to_vector": ("image",),
+    "image_to_video": ("video",),
+    "image_upscale": ("image",),
+    "sound_effect": ("audio",),
+    "speech_to_speech": ("audio",),
+    "text_to_image": ("image",),
+    "text_to_mesh": ("3d",),
+    "text_to_music": ("audio",),
+    "text_to_speech": ("audio",),
+    "text_to_video": ("video",),
+    "video_to_audio": ("audio",),
+    "video_to_hdr": ("video",),
+    "video_to_video": ("video",),
+    "video_upscale": ("video",),
+    "voice_dubbing": ("audio",),
+    "voice_isolation": ("audio",),
+}
 
 # https://docs.dev.runwayml.com/assets/inputs/#type-specific-requirements
 _MIME_TYPES = {
@@ -209,6 +232,8 @@ class RunwayModel(Model):
             cls.app_id = (
                 cls.endpoint if cls.model_name is None else f"{cls.endpoint}/{cls.model_name}"
             )
+        if "endpoint" in cls.__dict__ and "output_modalities" not in cls.__dict__:
+            cls.output_modalities = _ENDPOINT_OUTPUT_MODALITIES.get(cls.endpoint)
 
     @classmethod
     def _check_references(cls, parameters, failures):

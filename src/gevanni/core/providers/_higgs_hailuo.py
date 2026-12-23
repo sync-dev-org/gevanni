@@ -12,6 +12,7 @@ from gevanni.core.providers._higgs_models import (
 
 
 class _Hailuo23Standard(HiggsfieldModel):
+    output_modalities = ("video",)
     prompt: str = Field(json_schema_extra={"ui": {"important": True, "field": "textarea"}})
     duration: HiggsfieldIntegerEnum[Literal[6, 10]] = Field(
         default=6, description="Requested output duration in seconds."

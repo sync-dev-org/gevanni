@@ -10,6 +10,7 @@ from gevanni.core.providers._fal_models import FalModel
 
 
 class QwenAudio3TtsConfig(FalModel):
+    output_modalities = ("audio",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "alibaba/qwen-audio-3-tts"

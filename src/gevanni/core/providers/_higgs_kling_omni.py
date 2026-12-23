@@ -13,6 +13,7 @@ from gevanni.core.providers._higgs_models import (
 
 
 class _KlingOmniParameters(HiggsfieldModel):
+    output_modalities = ("video",)
     mode: Literal["std", "pro"] = "pro"
     prompt: str = Field(
         max_length=2500, json_schema_extra={"ui": {"important": True, "field": "textarea"}}

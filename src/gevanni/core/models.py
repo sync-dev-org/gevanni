@@ -14,6 +14,7 @@ from gevanni.core.inputs import INPUT_KIND, InputFile, ReferenceKind
 _Location = tuple[str | int, ...]
 _ReferenceProblem = Literal["path", "invalid_url"]
 _WritebackTarget = Literal["record", "image"]
+_OutputModality = Literal["image", "video", "audio", "3d", "text", "data"]
 _WRITEBACK_TARGETS = "gevanni.writeback_exclusions"
 # Keep non-finite numbers intact so strict JSON writers reject them instead of writing null.
 _PARAMETER_JSON = TypeAdapter(Any, config=ConfigDict(ser_json_inf_nan="constants"))
@@ -256,6 +257,8 @@ class Model(BaseModel, frozen=True):
     model_config = _PARAMETER_CONFIG
 
     app_id: ClassVar[str]
+    # Intended products of the model. None means the output kinds are unknown.
+    output_modalities: ClassVar[tuple[_OutputModality, ...] | None] = None
     seed_field: ClassVar[str | None] = None
     poll_interval: ClassVar[float | None] = None
     poll_timeout: ClassVar[float | None] = None

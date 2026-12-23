@@ -34,6 +34,7 @@ def require_target_audio_duration(model: FalModel) -> None:
 
 
 class MinimaxH3BaseConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     prompt: str = Field(
@@ -229,6 +230,7 @@ _H3_IMAGE_SMALL_PRESETS = {
 class MinimaxH3ImageCommon(FalModel):
     """Shared image parameters for MiniMax H3-Image endpoints."""
 
+    output_modalities = ("image",)
     prompt: str = Field(
         ...,
         min_length=1,
@@ -453,6 +455,7 @@ class MinimaxH3ReferenceToVideoLoraConfig(MinimaxH3ReferenceToVideoConfig):
 
 
 class MinimaxH3Max3dToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "minimax/h3-max/3d-to-video"
@@ -561,6 +564,7 @@ class H3MaxCameraPoses(FalParameterFields):
 
 
 class MinimaxH3MaxCameraControlsConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "minimax/h3-max/camera-controls"
@@ -692,6 +696,7 @@ class MinimaxH3MaxCameraControlsConfig(FalModel):
 
 
 class MinimaxH3MaxExtendVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "minimax/h3-max/extend-video"
@@ -772,6 +777,7 @@ class MinimaxH3MaxExtendVideoConfig(FalModel):
 
 
 class MinimaxH3MaxTurboImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "minimax/h3-max-turbo/image-to-video"
@@ -863,6 +869,7 @@ class MinimaxH3MaxImageToVideoConfig(MinimaxH3MaxTurboImageToVideoConfig):
 
 
 class MinimaxH3MaxInsertVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "minimax/h3-max/insert-video"
@@ -893,6 +900,7 @@ class MinimaxH3MaxInsertVideoConfig(FalModel):
 
 
 class MinimaxH3MaxLipSyncImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "minimax/h3-max/lip-sync/image-to-video"
@@ -936,6 +944,7 @@ class MinimaxH3MaxLipSyncImageToVideoConfig(FalModel):
 
 
 class MinimaxH3MaxRecastConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "minimax/h3-max/recast"
@@ -1158,6 +1167,7 @@ class MinimaxH3MaxReferenceToVideoConfig(MinimaxH3MaxTurboReferenceToVideoConfig
 
 
 class MinimaxH3MaxReframeVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "minimax/h3-max/reframe-video"
@@ -1197,6 +1207,7 @@ class MinimaxH3MaxReframeVideoConfig(FalModel):
 
 
 class MinimaxH3MaxRelightConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "minimax/h3-max/relight"
@@ -1243,6 +1254,7 @@ class MinimaxH3MaxRelightConfig(FalModel):
 
 
 class MinimaxH3MaxTurboTextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "minimax/h3-max-turbo/text-to-video"
@@ -1342,6 +1354,7 @@ _LEADING_TAG = re.compile(
 
 
 class MinimaxMusic3Config(FalModel):
+    output_modalities = ("audio",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "minimax/music-3"

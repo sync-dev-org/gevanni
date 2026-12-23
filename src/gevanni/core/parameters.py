@@ -172,6 +172,7 @@ class TTSTurn(BaseModel):
 
 
 class TTSParameters(Model):
+    output_modalities = ("audio",)
     prompt: str | None = Field(
         default=None,
         min_length=1,
@@ -239,6 +240,7 @@ class TTSParameters(Model):
 
 
 class MusicPromptParameters(Model):
+    output_modalities = ("audio",)
     prompt: str = Field(min_length=1, json_schema_extra={"ui": {"field": "textarea"}})
 
 

@@ -41,6 +41,7 @@ _ReferenceURL = Annotated[
 
 
 class _Soul(HiggsfieldModel):
+    output_modalities = ("image",)
     seed_field = "seed"
 
     prompt: str = Field(json_schema_extra={"ui": {"important": True, "field": "textarea"}})

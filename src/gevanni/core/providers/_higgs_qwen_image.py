@@ -9,6 +9,7 @@ from gevanni.core.providers._higgs_models import HiggsfieldModel, HiggsfieldURL
 
 
 class _QwenImage3(HiggsfieldModel):
+    output_modalities = ("image",)
     seed_field = "seed"
 
     seed: int = Field(default_factory=lambda: None, ge=0, le=2147483647)

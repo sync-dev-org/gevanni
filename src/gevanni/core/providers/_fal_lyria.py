@@ -11,6 +11,7 @@ from gevanni.core.providers._fal_models import FalModel
 
 
 class Lyria2Config(FalModel):
+    output_modalities = ("audio",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "fal-ai/lyria2"
@@ -40,6 +41,7 @@ class Lyria2Config(FalModel):
 
 
 class Lyria3Config(FalModel):
+    output_modalities = ("audio",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "fal-ai/lyria3"

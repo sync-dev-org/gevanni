@@ -11,6 +11,7 @@ from gevanni.core.providers._fal_models import FalModel
 
 
 class _IdolCommon(FalModel):
+    output_modalities = ("3d",)
     seed_field: ClassVar[str | None] = "seed"
 
     image_url: str = Field(

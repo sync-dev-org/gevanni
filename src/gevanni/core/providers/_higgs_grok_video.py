@@ -11,6 +11,7 @@ from gevanni.core.providers._higgs_models import HiggsfieldModel, HiggsfieldURL
 class GrokVideo15(HiggsfieldModel):
     """Generate a video from text, a first frame, or reference media."""
 
+    output_modalities = ("video",)
     app_id = "xai/grok-imagine-video/v1.5/reference-to-video"
 
     prompt: str = Field(json_schema_extra={"ui": {"important": True, "field": "textarea"}})

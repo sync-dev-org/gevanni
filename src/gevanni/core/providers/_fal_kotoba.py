@@ -10,6 +10,7 @@ from gevanni.core.providers._fal_models import FalModel
 
 
 class KotobaSttV1SpeechToTextConfig(FalModel):
+    output_modalities = ("text",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "kotoba-technologies/kotoba-stt/v1/speech-to-text"

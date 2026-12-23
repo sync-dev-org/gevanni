@@ -36,6 +36,7 @@ class SoniloV11SfxSegment(FalParameterFields):
 
 
 class SoniloV11VideoToSoundEffectsConfig(FalModel):
+    output_modalities = ("audio",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "sonilo/v1.1/video-to-sound-effects"
@@ -105,6 +106,7 @@ class SoniloV11VideoToSoundEffectsConfig(FalModel):
 
 
 class SoniloV11TextToMusicConfig(FalModel):
+    output_modalities = ("audio",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "sonilo/v1.1/text-to-music"
@@ -134,6 +136,7 @@ class SoniloV11TextToMusicConfig(FalModel):
 
 
 class SoniloV11TextToSoundEffectsConfig(FalModel):
+    output_modalities = ("audio",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "sonilo/v1.1/text-to-sound-effects"
@@ -155,6 +158,7 @@ class SoniloV11TextToSoundEffectsConfig(FalModel):
 
 
 class SoniloV11VideoToMusicConfig(FalModel):
+    output_modalities = ("audio",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "sonilo/v1.1/video-to-music"
@@ -207,6 +211,7 @@ class SoniloV11VideoToMusicConfig(FalModel):
 
 
 class SoniloV11VideoToVideoMusicConfig(SoniloV11VideoToMusicConfig):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "sonilo/v1.1/video-to-video-music"
     keep_speech_vocal: bool = Field(
         default=False,
@@ -239,6 +244,7 @@ class SoniloV11VideoToVideoMusicConfig(SoniloV11VideoToMusicConfig):
 
 
 class SoniloV11VideoToVideoSoundEffectsConfig(SoniloV11VideoToSoundEffectsConfig):
+    output_modalities = ("video", "audio")
     app_id: ClassVar[str] = "sonilo/v1.1/video-to-video-sound-effects"
     keep_speech_vocal: bool = Field(
         default=False,

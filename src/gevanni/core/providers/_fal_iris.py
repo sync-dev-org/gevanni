@@ -36,6 +36,7 @@ class IrisZImageSize(FalModel):
 
 
 class _IrisZDepthBaseConfig(FalModel):
+    output_modalities = ("image", "data")
     seed_field: ClassVar[str | None] = "seed"
 
     image_url: str = Field(..., description="URL of the image to estimate depth for.")
@@ -72,6 +73,7 @@ class _IrisZDepthBaseConfig(FalModel):
 
 
 class _IrisZGenerationBaseConfig(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     num_inference_steps: int = Field(
@@ -190,8 +192,10 @@ class IrisZSmallTextToImageConfig(_IrisZTextBaseConfig):
 
 
 class IrisZTextToRgbdConfig(_IrisZTextBaseConfig):
+    output_modalities = ("image", "data")
     app_id: ClassVar[str] = "speridlabs/iris-z/text-to-rgbd"
 
 
 class IrisZSmallTextToRgbdConfig(_IrisZTextBaseConfig):
+    output_modalities = ("image", "data")
     app_id: ClassVar[str] = "speridlabs/iris-z/small/text-to-rgbd"

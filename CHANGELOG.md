@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+### Features
+
+- Python programs can read a registered model's `output_modalities` from its
+  `gevanni.core.Model` class to find models that produce images, videos, audio,
+  3D assets, text, or data before submitting a job.
+
 ## 1.2.0
 
 ### Features

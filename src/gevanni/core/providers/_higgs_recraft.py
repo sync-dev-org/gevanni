@@ -14,6 +14,7 @@ class _RGBColor(BaseModel):
 
 
 class _RecraftV41(HiggsfieldModel):
+    output_modalities = ("image",)
     prompt: str = Field(
         min_length=1,
         max_length=10000,

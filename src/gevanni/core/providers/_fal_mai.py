@@ -39,6 +39,7 @@ class MaiImage27ImageSize(FalModel):
 class MaiImage27Common(FalModel):
     """Shared parameters for MAI Image 2.7 and Flash endpoints."""
 
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = None
 
     prompt: str = Field(

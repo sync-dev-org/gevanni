@@ -13,6 +13,7 @@ from gevanni.core.providers._fal_models import FalModel
 class TopazProcessImageCommon(FalModel):
     """Shared inputs for Topaz image adjustment, denoising, restoration, and sharpening."""
 
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = None
 
     image_url: str = Field(
@@ -43,6 +44,7 @@ class TopazAdjustImageConfig(TopazProcessImageCommon):
 
 
 class TopazDeblurVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "topaz/deblur/video"
@@ -71,6 +73,7 @@ class TopazDenoiseImageConfig(TopazProcessImageCommon):
 
 
 class TopazDenoiseVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "topaz/denoise/video"
@@ -123,6 +126,7 @@ class TopazDenoiseVideoConfig(FalModel):
 
 
 class TopazInterpolateVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "topaz/interpolate/video"
@@ -178,6 +182,7 @@ class TopazRestoreImageConfig(TopazProcessImageCommon):
 class TopazSdrToHdrVideoConfig(FalModel):
     """SDR-to-HDR conversion. Queue OpenAPI retrieved 2026-12-21."""
 
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "topaz/sdr-to-hdr/video"
@@ -227,6 +232,7 @@ class TopazSharpenImageConfig(TopazProcessImageCommon):
 
 
 class TopazUpscaleImageCreativeConfig(FalModel):
+    output_modalities = ("image",)
     app_id: ClassVar[str] = "topaz/upscale/image/creative"
     image_url: str = Field(
         ...,
@@ -281,6 +287,7 @@ class TopazUpscaleImageCreativeConfig(FalModel):
 
 
 class TopazUpscaleImageGenerativeConfig(FalModel):
+    output_modalities = ("image",)
     app_id: ClassVar[str] = "topaz/upscale/image/generative"
     image_url: str = Field(
         ...,
@@ -423,6 +430,7 @@ class TopazUpscaleImageGenerativeConfig(FalModel):
 
 
 class TopazUpscaleImagePrecisionConfig(FalModel):
+    output_modalities = ("image",)
     app_id: ClassVar[str] = "topaz/upscale/image/precision"
     image_url: str = Field(
         ...,
@@ -516,6 +524,7 @@ class TopazUpscaleImagePrecisionConfig(FalModel):
 
 
 class TopazUpscaleImageTransparentConfig(FalModel):
+    output_modalities = ("image",)
     app_id: ClassVar[str] = "topaz/upscale/image/transparent"
     image_url: str = Field(
         ...,
@@ -536,6 +545,7 @@ class TopazUpscaleImageTransparentConfig(FalModel):
 
 
 class TopazUpscaleVideoCreativeConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "topaz/upscale/video/creative"
@@ -607,6 +617,7 @@ class TopazUpscaleVideoCreativeConfig(FalModel):
 class TopazUpscaleVideoGenerativeConfig(FalModel):
     """Generative video upscaling. Queue OpenAPI retrieved 2026-12-21."""
 
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "topaz/upscale/video/generative"
@@ -703,6 +714,7 @@ class TopazUpscaleVideoGenerativeConfig(FalModel):
 
 
 class TopazUpscaleVideoPrecisionConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "topaz/upscale/video/precision"

@@ -34,6 +34,7 @@ ElevenLabsSpeechFormat = Literal[
 
 
 class ElevenLabsSoundEffectsV3Config(FalModel):
+    output_modalities = ("audio",)
     app_id: ClassVar[str] = "elevenlabs/sound-effects/v3"
     text: str = Field(
         ...,
@@ -73,6 +74,7 @@ class ElevenLabsSoundEffectsV3Config(FalModel):
 
 
 class ElevenLabsTtsV4Config(FalModel):
+    output_modalities = ("audio",)
     app_id: ClassVar[str] = "elevenlabs/tts/eleven-v4"
     seed_field = "seed"
 
@@ -187,6 +189,7 @@ class ElevenLabsMusicCompositionPlan(FalParameterFields):
 
 
 class ElevenLabsMusicV25Config(FalModel):
+    output_modalities = ("audio",)
     app_id: ClassVar[str] = "elevenlabs/music/v2.5"
     seed_field = "seed"
 

@@ -245,6 +245,7 @@ class GeminiTtsCommon(FalModel):
 
 
 class Gemini38FlashTtsConfig(FalModel):
+    output_modalities = ("audio",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "google/gemini-3.8-flash-tts"
@@ -333,6 +334,7 @@ class Gemini38FlashLiteTtsConfig(Gemini38FlashTtsConfig):
 
 
 class GeminiTtsConfig(GeminiTtsCommon):
+    output_modalities = ("audio",)
     app_id: ClassVar[str] = "fal-ai/gemini-tts"
     prompt: str = Field(
         ...,

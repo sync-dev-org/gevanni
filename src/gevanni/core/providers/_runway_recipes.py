@@ -43,6 +43,7 @@ class Shot(Model):
 
 
 class AdLocalization(RunwayModel):
+    output_modalities = ("image",)
     endpoint = "recipes/ad_localization"
     model_name = None
     version: Literal["2026-06", "unsafe-latest"]
@@ -74,6 +75,7 @@ class AdLocalization(RunwayModel):
 
 
 class MarketingStockImage(RunwayModel):
+    output_modalities = ("image",)
     endpoint = "recipes/marketing_stock_image"
     model_name = None
     version: Literal["2026-06", "unsafe-latest"]
@@ -88,6 +90,7 @@ class MarketingStockImage(RunwayModel):
 
 
 class ProductAd(RunwayModel):
+    output_modalities = ("video",)
     endpoint = "recipes/product_ad"
     model_name = None
     version: Literal["2026-06", "2026-07", "unsafe-latest"]
@@ -112,6 +115,7 @@ class ProductAd(RunwayModel):
 
 
 class ProductCampaignImage(RunwayModel):
+    output_modalities = ("image",)
     endpoint = "recipes/product_campaign_image"
     model_name = None
     version: Literal["2026-06", "unsafe-latest"]
@@ -124,6 +128,7 @@ class ProductCampaignImage(RunwayModel):
 
 
 class ProductSwap(RunwayModel):
+    output_modalities = ("video",)
     endpoint = "recipes/product_swap"
     model_name = None
     version: Literal["2026-06", "unsafe-latest"]
@@ -138,6 +143,7 @@ class ProductSwap(RunwayModel):
 
 
 class ProductUgc(RunwayModel):
+    output_modalities = ("video",)
     endpoint = "recipes/product_ugc"
     model_name = None
     version: Literal["2026-06", "unsafe-latest"]
@@ -185,6 +191,7 @@ def _multi_shot_schema(schema: JsonSchemaValue) -> None:
 
 
 class MultiShotVideo(RunwayModel):
+    output_modalities = ("video",)
     model_config = ConfigDict(json_schema_extra=_multi_shot_schema)
     endpoint = "recipes/multi_shot_video"
     model_name = None

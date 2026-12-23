@@ -75,6 +75,7 @@ class VertexNanoBanana3SafetySetting(SafetySetting):
 
 
 class VertexImage(Model):
+    output_modalities = ("image",)
     generation_api: ClassVar[str] = "generateContent"
 
     seed: int | None = Field(default=None, strict=True)
@@ -131,6 +132,7 @@ class VertexFlashLiteTTS(VertexFlashTTS):
 
 
 class VertexLyria(Model):
+    output_modalities = ("audio",)
     app_id = "lyria-002"
     seed_field = "seed"
     generation_api: ClassVar[str] = "predict"

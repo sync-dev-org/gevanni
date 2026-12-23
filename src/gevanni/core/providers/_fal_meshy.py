@@ -77,6 +77,7 @@ def reject_n1_texture_options(model: FalModel) -> None:
 
 
 class MeshyReliefConfig(FalModel):
+    output_modalities = ("3d", "image")
     app_id: ClassVar[str] = "meshy/relief"
     image_url: str = Field(
         default=...,
@@ -184,6 +185,7 @@ class MeshyReliefConfig(FalModel):
 
 
 class MeshyV7RetextureConfig(FalModel):
+    output_modalities = ("3d",)
     app_id: ClassVar[str] = "meshy/v7/retexture"
     model_url: str = Field(
         ...,
@@ -256,6 +258,7 @@ class MeshyV6LiteRetextureConfig(MeshyV7RetextureConfig):
 
 
 class MeshyN1RetextureConfig(FalModel):
+    output_modalities = ("3d",)
     app_id: ClassVar[str] = "meshy/n1/retexture"
     model_url: str = Field(
         default=...,
@@ -304,6 +307,7 @@ class MeshyN1RetextureConfig(FalModel):
 
 
 class _MeshyRiggingConfig(FalModel):
+    output_modalities = ("3d",)
     height_meters: float = Field(
         default=1.7,
         gt=0,
@@ -411,6 +415,7 @@ class MeshyRiggingMultiAnimationConfig(_MeshyRiggingConfig):
 
 
 class _MeshySmartTopologyConfig(FalModel):
+    output_modalities = ("3d",)
     target_polycount: int = Field(
         default=15000,
         ge=100,
@@ -639,6 +644,7 @@ MeshyV75TextureModel = Literal["meshy-7", "meshy-n1", "meshy-6-lite"]
 
 
 class _MeshyV75Config(FalModel):
+    output_modalities = ("3d",)
     topology: Literal["quad", "triangle"] = Field(
         default="triangle", description="Mesh topology when should_remesh is enabled."
     )

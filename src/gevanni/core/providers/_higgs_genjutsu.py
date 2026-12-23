@@ -43,6 +43,7 @@ ShortMediaURL = Annotated[
 
 
 class _GenjutsuParameters(HiggsfieldModel):
+    output_modalities = ("video",)
     prompt: str = Field(
         default="",
         max_length=10000,

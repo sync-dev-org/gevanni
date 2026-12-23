@@ -33,6 +33,7 @@ _AdsReference = Annotated[
 class AdsStudio(HiggsfieldModel):
     """Generate ad concepts and render each concept as an image."""
 
+    output_modalities = ("image",)
     app_id = "higgsfield/ads-studio/v1.0"
 
     prompt: str = Field(

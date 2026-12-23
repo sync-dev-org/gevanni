@@ -227,6 +227,7 @@ def validate_keyframes(
 
 
 class LumaRay32ImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "luma/agent/ray/v3.2/image-to-video"
@@ -370,6 +371,7 @@ class LumaRay32ImageToVideoConfig(FalModel):
 
 
 class LumaRay32ReframeConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "luma/agent/ray/v3.2/reframe"
@@ -417,6 +419,7 @@ class LumaRay32ReframeConfig(FalModel):
 
 
 class LumaRay32TextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "luma/agent/ray/v3.2/text-to-video"
@@ -488,6 +491,7 @@ class LumaRay32TextToVideoConfig(FalModel):
 
 
 class LumaRay32VideoToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "luma/agent/ray/v3.2/video-to-video"

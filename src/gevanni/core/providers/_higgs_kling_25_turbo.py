@@ -13,6 +13,7 @@ from gevanni.core.providers._higgs_models import (
 
 
 class _Kling25TurboParameters(HiggsfieldModel):
+    output_modalities = ("video",)
     prompt: str = Field(json_schema_extra={"ui": {"important": True, "field": "textarea"}})
     duration: HiggsfieldIntegerEnum[Literal[5, 10]] = Field(
         default=5, json_schema_extra={"ui": {"important": True}}

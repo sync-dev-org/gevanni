@@ -28,6 +28,7 @@ _VideoReferences = Annotated[
 
 
 class _HappyWan(HiggsfieldModel):
+    output_modalities = ("video",)
     prompt: str = Field(
         min_length=1,
         max_length=25000,

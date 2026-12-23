@@ -12,6 +12,7 @@ from gevanni.core.providers._higgs_models import (
 
 
 class _PixVerseV6(HiggsfieldModel):
+    output_modalities = ("video",)
     seed_field = "seed"
 
     seed: int = Field(default_factory=lambda: None, ge=0, le=2147483647)

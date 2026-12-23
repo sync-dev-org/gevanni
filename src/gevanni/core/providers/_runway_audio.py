@@ -201,6 +201,8 @@ class _SpeechVideo(Model):
 
 
 class ElevenSpeechToSpeech(RunwayModel):
+    # The result has the type of the media sent: a video comes back as a re-voiced video.
+    output_modalities = ("audio", "video")
     endpoint = "speech_to_speech"
     model_name = "eleven_multilingual_sts_v2"
     model_config = ConfigDict(extra="allow")

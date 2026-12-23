@@ -8,6 +8,7 @@ from gevanni.core.providers._higgs_models import HiggsfieldModel, HiggsfieldURL
 
 
 class _Kling26MotionControlParameters(HiggsfieldModel):
+    output_modalities = ("video",)
     prompt: str = Field(
         default="", json_schema_extra={"ui": {"important": True, "field": "textarea"}}
     )

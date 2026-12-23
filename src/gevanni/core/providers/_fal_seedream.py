@@ -45,6 +45,7 @@ class SeedreamV45ImageSize(BaseModel):
 class SeedreamV45Common(FalModel):
     """Shared parameters for Seedream 4.5 text and edit endpoints."""
 
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     prompt: str = Field(
@@ -174,6 +175,7 @@ class SeedreamV5ProImageSize(BaseModel):
 class SeedreamV5ProCommon(FalModel):
     """Shared parameters for Seedream 5.0 Pro text and edit endpoints."""
 
+    output_modalities = ("image",)
     # The stated total pixels; Seedream 5.5 allows more.
     max_image_area: ClassVar[int] = 4624220
 
@@ -326,6 +328,7 @@ class SeedreamV55EditConfig(SeedreamV55Common):
 
 
 class SeedreamV5FlashLayerizeConfig(FalModel):
+    output_modalities = ("image",)
     app_id: ClassVar[str] = "bytedance/seedream/v5/flash/layerize"
     prompt: str = Field(
         default="",
@@ -507,6 +510,7 @@ class SeedreamV5LiteImageSize(BaseModel):
 class SeedreamV5LiteCommon(FalModel):
     """Shared parameters for Seedream 5.0 Lite text and edit endpoints."""
 
+    output_modalities = ("image",)
     prompt: str = Field(
         ...,
         description="Text prompt used to generate or edit the image.",
@@ -645,6 +649,7 @@ class SeedreamV5ProEditConfig(SeedreamV5ProGenerationCommon):
 
 
 class SeedreamV5ProLayerizeConfig(FalModel):
+    output_modalities = ("image",)
     app_id: ClassVar[str] = "bytedance/seedream/v5/pro/layerize"
     prompt: str = Field(
         default="",

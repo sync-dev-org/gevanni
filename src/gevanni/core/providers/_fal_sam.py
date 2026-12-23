@@ -86,6 +86,7 @@ class Sam31BoxPrompt(Sam31BoxPromptBase):
 
 
 class Sam31ImageConfig(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "fal-ai/sam-3-1/image"
@@ -143,6 +144,7 @@ class Sam31ImageConfig(FalModel):
 
 
 class Sam31VideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "fal-ai/sam-3-1/video"
@@ -191,6 +193,7 @@ class Sam31VideoConfig(FalModel):
 
 
 class Sam31VideoRleConfig(FalModel):
+    output_modalities = ("data",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "fal-ai/sam-3-1/video-rle"
@@ -257,6 +260,7 @@ class Sam31VideoRleConfig(FalModel):
 
 
 class Sam31ImageRleConfig(Sam31ImageConfig):
+    output_modalities = ("data",)
     app_id: ClassVar[str] = "fal-ai/sam-3-1/image-rle"
     point_prompts: list[Sam31PointPrompt] = Field(
         default_factory=list,

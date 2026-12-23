@@ -40,6 +40,7 @@ class RecraftV41FlashV2RGBColor(FalModel):
 
 
 class RecraftV41FlashV2TextToImageConfig(FalModel):
+    output_modalities = ("image",)
     app_id: ClassVar[str] = "recraft/v4.1/flash/v2/text-to-image"
     prompt: str = Field(
         ..., min_length=1, max_length=10000, json_schema_extra={"ui": {"field": "textarea"}}
@@ -65,6 +66,7 @@ class RecraftV41FlashV2TextToImageConfig(FalModel):
 
 
 class RecraftVectorizeProConfig(FalModel):
+    output_modalities = ("image",)
     app_id: ClassVar[str] = "recraft/vectorize/pro"
     image_url: str = Field(
         ...,

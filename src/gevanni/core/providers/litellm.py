@@ -51,6 +51,7 @@ from gevanni.core.results import InteractionReference
 class GeminiImage(Model):
     """A Gemini image model that litellm lists as image_generation behind the Images API."""
 
+    output_modalities = ("image",)
     prompt: str = Field(
         min_length=1, max_length=32000, json_schema_extra={"ui": {"field": "textarea"}}
     )

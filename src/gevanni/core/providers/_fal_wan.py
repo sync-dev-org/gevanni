@@ -11,6 +11,7 @@ from gevanni.core.providers._fal_models import FalModel
 
 
 class Wan30PrimeImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "alibaba/wan-3.0-prime/image-to-video"
@@ -92,6 +93,7 @@ class Wan30ImageToVideoConfig(Wan30PrimeImageToVideoConfig):
 
 
 class Wan30PrimeReferenceToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "alibaba/wan-3.0-prime/reference-to-video"
@@ -201,6 +203,7 @@ class Wan30PrimeReferenceToVideoConfig(FalModel):
 
 
 class Wan30PrimeTextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "alibaba/wan-3.0-prime/text-to-video"

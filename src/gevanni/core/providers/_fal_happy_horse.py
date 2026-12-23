@@ -12,6 +12,7 @@ from gevanni.core.providers._fal_models import FalModel
 
 
 class HappyHorseImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "alibaba/happy-horse/image-to-video"
@@ -57,6 +58,7 @@ _CHARACTER_REFERENCE_PATTERN = re.compile(r"\bcharacter(\d+)\b")
 
 
 class HappyHorseReferenceToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "alibaba/happy-horse/reference-to-video"
@@ -128,6 +130,7 @@ class HappyHorseReferenceToVideoConfig(FalModel):
 
 
 class HappyHorseTextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "alibaba/happy-horse/text-to-video"
@@ -172,6 +175,7 @@ _IMAGE_REFERENCE_PATTERN = re.compile(r"@Image(\d+)\b")
 
 
 class HappyHorseVideoEditConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "alibaba/happy-horse/video-edit"

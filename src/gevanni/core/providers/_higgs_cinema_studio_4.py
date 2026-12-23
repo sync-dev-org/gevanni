@@ -12,6 +12,7 @@ from gevanni.core.providers._higgs_models import HiggsfieldModel, HiggsfieldURL
 class CinemaStudio4(HiggsfieldModel):
     """Cinema Studio 4.0 — Generate."""
 
+    output_modalities = ("video",)
     app_id = "higgsfield/cinema-studio/4.0"
 
     era: Literal["1960s", "1980s", "1990s", "2000s", "2020s"] = Field(default_factory=lambda: None)

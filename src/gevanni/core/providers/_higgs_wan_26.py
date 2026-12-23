@@ -12,6 +12,7 @@ from gevanni.core.providers._higgs_models import (
 
 
 class _Wan26(HiggsfieldModel):
+    output_modalities = ("video",)
     prompt: str = Field(json_schema_extra={"ui": {"important": True, "field": "textarea"}})
     resolution: Literal["720p", "1080p"] = "720p"
 

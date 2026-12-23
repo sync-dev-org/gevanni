@@ -11,6 +11,7 @@ _PROMPT_UI = {"ui": {"important": True, "field": "textarea"}}
 
 
 class _Wan27(HiggsfieldModel):
+    output_modalities = ("video",)
     seed_field = "seed"
 
     seed: int = Field(default_factory=lambda: None, ge=1, le=2147483646)

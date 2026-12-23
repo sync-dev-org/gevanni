@@ -42,6 +42,7 @@ VEO31_SAFETY_TOLERANCE_DESCRIPTION = (
 
 
 class Veo31TextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "fal-ai/veo3.1"
@@ -127,6 +128,7 @@ class Veo31ExtendVideoConfig(Veo31TextToVideoConfig):
 
 
 class Veo31FirstLastFrameToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "fal-ai/veo3.1/first-last-frame-to-video"
@@ -186,6 +188,7 @@ class Veo31FirstLastFrameToVideoConfig(FalModel):
 
 
 class Veo31ImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "fal-ai/veo3.1/image-to-video"
@@ -285,6 +288,7 @@ class Veo31LiteTextToVideoConfig(Veo31TextToVideoConfig):
 
 
 class Veo31ReferenceToVideoConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "fal-ai/veo3.1/reference-to-video"
     prompt: str = Field(
         ...,
@@ -328,6 +332,7 @@ class Veo31ReferenceToVideoConfig(FalModel):
 class Veo3Common(FalModel):
     """Shared parameters for Veo 3 regular and fast video generation."""
 
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     prompt: str = Field(

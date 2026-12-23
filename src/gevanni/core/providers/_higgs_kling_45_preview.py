@@ -10,6 +10,7 @@ from gevanni.core.providers._higgs_models import HiggsfieldModel, HiggsfieldURL
 class Kling45PreviewTextToVideo(HiggsfieldModel):
     """Kling 4.5 Preview — Text to video."""
 
+    output_modalities = ("video",)
     app_id = "kling-video/v4.5-preview/text-to-video"
 
     draft: bool = Field(default=False, description="Produce a 480p draft for later finalization.")
@@ -26,6 +27,7 @@ class Kling45PreviewTextToVideo(HiggsfieldModel):
 class Kling45PreviewImageToVideo(HiggsfieldModel):
     """Kling 4.5 Preview — Image to video."""
 
+    output_modalities = ("video",)
     app_id = "kling-video/v4.5-preview/image-to-video"
 
     draft: bool = Field(default=False, description="Produce a 480p draft for later finalization.")
@@ -48,6 +50,7 @@ class Kling45PreviewImageToVideo(HiggsfieldModel):
 class Kling45PreviewFinalizeDraft(HiggsfieldModel):
     """Kling 4.5 Preview — Finalize draft."""
 
+    output_modalities = ("video",)
     app_id = "kling-video/v4.5-preview/finalize-draft"
 
     draft_id: str = Field(

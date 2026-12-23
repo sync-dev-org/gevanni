@@ -11,6 +11,7 @@ from gevanni.core.providers._fal_models import FalModel, FalParameterFields, Omi
 
 
 class _LowpolyConfig(FalModel):
+    output_modalities = ("3d",)
     face_count: int = Field(
         default=4000,
         le=10000,
@@ -185,6 +186,7 @@ class Hyper3dRigHierarchyNode(FalParameterFields):
 
 
 class Hyper3dRiggingConfig(FalModel):
+    output_modalities = ("3d",)
     app_id: ClassVar[str] = "hyper3d/rigging"
     model_url: str = Field(
         ...,
@@ -316,6 +318,7 @@ class Hyper3dRiggingConfig(FalModel):
 
 
 class Hyper3dRiggingAnimationsConfig(FalModel):
+    output_modalities = ("data",)
     app_id: ClassVar[str] = "hyper3d/rigging/animations"
     # SP-GEVANNI-161: category is the author-selected primary control for this lookup.
     category: (

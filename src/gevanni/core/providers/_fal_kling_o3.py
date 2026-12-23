@@ -131,6 +131,7 @@ class KlingO3ImageElementInput(FileURLFields):
 
 
 class KlingVideoO3ProImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "fal-ai/kling-video/o3/pro/image-to-video"
@@ -199,6 +200,7 @@ class KlingVideoO34kImageToVideoConfig(KlingVideoO3ProImageToVideoConfig):
 
 
 class KlingVideoO3ProReferenceToVideoConfig(FalModel):
+    output_modalities = ("video",)
     max_total_references_when_using_video: ClassVar[int] = 4
     seed_field: ClassVar[str | None] = None
 
@@ -320,6 +322,7 @@ class KlingVideoO34kReferenceToVideoConfig(KlingVideoO3ProReferenceToVideoConfig
 
 
 class KlingVideoO3ProTextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "fal-ai/kling-video/o3/pro/text-to-video"
@@ -380,6 +383,7 @@ class KlingVideoO34kTextToVideoConfig(KlingVideoO3ProTextToVideoConfig):
 
 
 class KlingVideoO3ProVideoToVideoEditConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "fal-ai/kling-video/o3/pro/video-to-video/edit"

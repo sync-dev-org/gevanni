@@ -34,6 +34,7 @@ class KlingV4ImageElement(FileURLFields):
 
 
 class KlingV4ImageCommon(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = None
 
     prompt: str = Field(
@@ -142,6 +143,7 @@ class KlingV4ImageToImageConfig(KlingV4ImageCommon):
 
 
 class KlingV4LongImageConfig(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "kling/v4/long-image"

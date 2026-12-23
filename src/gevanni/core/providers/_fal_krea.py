@@ -89,6 +89,7 @@ class Krea3LoraConfig(FalModel):
 
 
 class Krea3Common(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     negative_prompt: str = Field(

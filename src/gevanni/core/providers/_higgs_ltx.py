@@ -18,6 +18,7 @@ def _advertise_duration_as_required(schema: JsonDict) -> None:
 
 
 class _Ltx25(HiggsfieldModel):
+    output_modalities = ("video",)
     model_config = ConfigDict(json_schema_extra=_advertise_duration_as_required)
 
     fps: HiggsfieldIntegerEnum[Literal[24, 25, 50]] = 25

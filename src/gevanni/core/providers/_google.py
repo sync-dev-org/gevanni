@@ -30,7 +30,7 @@ from gevanni.core.results import InteractionReference
 
 
 class GeminiModel(MediaParameters):
-    output_type: ClassVar[str]
+    output_type: ClassVar[Literal["image", "video"]]
     generation_api: ClassVar[str] = "interactions"
 
     seed: int | None = Field(default=None, strict=True)
@@ -43,6 +43,7 @@ GeminiReferenceImages = Annotated[
 
 class GeminiImage(ImageParameters, GeminiModel):
     output_type = "image"
+    output_modalities = (output_type,)
 
 
 class NanoBanana(GeminiImage):
@@ -75,6 +76,7 @@ class OmniFlash(GeminiModel):
     app_id = "gemini-omni-1.2-flash"
     seed_field = "seed"
     output_type = "video"
+    output_modalities = (output_type,)
     background: ClassVar[bool] = True
 
     aspect_ratio: Literal["16:9", "9:16"] | None = Field(

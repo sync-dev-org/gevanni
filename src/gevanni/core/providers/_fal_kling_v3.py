@@ -108,6 +108,7 @@ class KlingV3ComboElementInput(FileURLFields):
 
 
 class KlingVideoV3ProImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "fal-ai/kling-video/v3/pro/image-to-video"
@@ -204,6 +205,7 @@ class KlingVideoV34kImageToVideoConfig(KlingVideoV3ProImageToVideoConfig):
 
 
 class KlingVideoV3ProTextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "fal-ai/kling-video/v3/pro/text-to-video"
@@ -308,6 +310,7 @@ class KlingV3ImageElementInput(FileURLFields):
 
 
 class KlingVideoV3ProMotionControlConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "fal-ai/kling-video/v3/pro/motion-control"
@@ -415,6 +418,7 @@ class KlingVideoV3StandardTextToVideoConfig(KlingVideoV3ProTextToVideoConfig):
 
 
 class KlingV3TurboConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     prompt: str | None = Field(

@@ -13,6 +13,7 @@ GeminiOmniFlashAspectRatio = Literal["16:9", "9:16"]
 
 
 class GeminiOmniFlashEditConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "google/gemini-omni-flash/edit"
     prompt: str = Field(
         ...,
@@ -35,6 +36,7 @@ class GeminiOmniFlashEditConfig(FalModel):
 
 
 class GeminiOmniFlashImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "google/gemini-omni-flash/image-to-video"
     prompt: str = Field(
         ...,
@@ -62,6 +64,7 @@ class GeminiOmniFlashImageToVideoConfig(FalModel):
 
 
 class GeminiOmniFlashReferenceToVideoConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "google/gemini-omni-flash/reference-to-video"
     prompt: str = Field(
         ...,
@@ -94,6 +97,7 @@ class GeminiOmniFlashReferenceToVideoConfig(FalModel):
 
 
 class GeminiOmniFlashTextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "google/gemini-omni-flash"
     prompt: str = Field(
         ...,
@@ -126,6 +130,7 @@ GeminiOmniFlashV11AspectRatio = Literal["16:9", "9:16"]
 
 
 class GeminiOmniFlashV11EditConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "google/gemini-omni-flash/v1.1/edit"
     prompt: str = Field(
         ...,
@@ -146,6 +151,7 @@ class GeminiOmniFlashV11EditConfig(FalModel):
 
 
 class GeminiOmniFlashV11ImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "google/gemini-omni-flash/v1.1/image-to-video"
     prompt: str = Field(
         ...,
@@ -189,6 +195,7 @@ class GeminiOmniFlashV11ImageToVideoConfig(FalModel):
 
 
 class GeminiOmniFlashV11ReferenceToVideoConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "google/gemini-omni-flash/v1.1/reference-to-video"
     prompt: str = Field(
         ...,
@@ -231,6 +238,7 @@ class GeminiOmniFlashV11ReferenceToVideoConfig(FalModel):
 
 
 class GeminiOmniFlashV11TextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "google/gemini-omni-flash/v1.1/text-to-video"
     prompt: str = Field(
         ...,
@@ -264,6 +272,7 @@ GeminiOmniFlashV12AspectRatio = Literal["16:9", "9:16"]
 
 
 class GeminiOmniFlashV12EditConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "google/gemini-omni-flash/v1.2/edit"
     prompt: str = Field(
         ...,
@@ -284,6 +293,7 @@ class GeminiOmniFlashV12EditConfig(FalModel):
 
 
 class GeminiOmniFlashV12ExtendConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "google/gemini-omni-flash/v1.2/extend"
     prompt: str = Field(
         ...,
@@ -314,6 +324,7 @@ class GeminiOmniFlashV12ExtendConfig(FalModel):
 
 
 class GeminiOmniFlashV12ImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "google/gemini-omni-flash/v1.2/image-to-video"
     prompt: str = Field(
         ...,
@@ -372,6 +383,7 @@ class GeminiOmniFlashV12ImageToVideoConfig(FalModel):
 
 
 class GeminiOmniFlashV12ReferenceToVideoConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "google/gemini-omni-flash/v1.2/reference-to-video"
     prompt: str = Field(
         ...,
@@ -414,6 +426,7 @@ class GeminiOmniFlashV12ReferenceToVideoConfig(FalModel):
 
 
 class GeminiOmniFlashV12TextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "google/gemini-omni-flash/v1.2/text-to-video"
     prompt: str = Field(
         ...,
@@ -441,6 +454,7 @@ class GeminiOmniFlashV12TextToVideoConfig(FalModel):
 
 
 class GeminiOmniFlashV12UpscaleConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "google/gemini-omni-flash/v1.2/upscale"
     video_url: str = Field(
         ...,

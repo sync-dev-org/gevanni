@@ -31,6 +31,7 @@ GrokImagineImageV20AspectRatio = Literal[
 
 
 class GrokImagineImageV20BaseConfig(FalModel):
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = None
 
     prompt: str = Field(
@@ -120,6 +121,7 @@ GrokImagineVideoV15Resolution = Literal["480p", "720p", "1080p"]
 
 
 class GrokImagineVideoV15TextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "xai/grok-imagine-video/v1.5/text-to-video"
@@ -159,6 +161,7 @@ class GrokImagineVideoV15TextToVideoConfig(FalModel):
 
 
 class GrokImagineVideoV15LiteBaseConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     prompt: str = Field(

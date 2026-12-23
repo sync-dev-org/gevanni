@@ -15,6 +15,7 @@ _ExtendedQuality = Literal["low", "medium", "high", "xhigh", "max"]
 
 
 class _MarketingStudioImage(HiggsfieldModel):
+    output_modalities = ("image",)
     prompt: str = Field(
         min_length=1,
         max_length=5000,

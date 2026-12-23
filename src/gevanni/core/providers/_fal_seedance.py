@@ -23,6 +23,7 @@ def validate_reference_files(model: FalModel) -> None:
 
 
 class Seedance25FlashCommon(FalModel):
+    output_modalities = ("video",)
     resolution: Literal["480p", "720p"] = Field(
         default="720p",
         description="Video resolution - 480p for faster generation, 720p for quality.",
@@ -216,6 +217,7 @@ class Seedance25FlashTextToVideoConfig(Seedance25FlashCommon):
 
 
 class Seedance25ImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "bytedance/seedance-2.5/image-to-video"
     prompt: str | None = Field(
         default=None,
@@ -338,6 +340,7 @@ class Seedance25ImageToVideoConfig(FalModel):
 
 
 class Seedance25ReferenceToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     app_id: ClassVar[str] = "bytedance/seedance-2.5/reference-to-video"
@@ -502,6 +505,7 @@ class Seedance25ReferenceToVideoConfig(FalModel):
 
 
 class Seedance25TextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "bytedance/seedance-2.5/text-to-video"
     prompt: str = Field(
         ...,
@@ -612,6 +616,7 @@ class Seedance25TextToVideoConfig(FalModel):
 
 
 class Seedance25UsDraftCompleteConfig(FalModel):
+    output_modalities = ("video",)
     app_id: ClassVar[str] = "bytedance/seedance-2.5/us/draft/complete"
     draft_id: str = Field(
         ...,
@@ -644,6 +649,7 @@ class Seedance25UsDraftCompleteConfig(FalModel):
 
 
 class SeedanceUsVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     resolution: Literal["480p", "720p", "1080p", "4k"] = Field(
@@ -864,6 +870,7 @@ class Seedance25UsTextToVideoConfig(Seedance25UsVideoConfig):
 
 
 class Seedance2FastImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/fast/image-to-video"
@@ -946,6 +953,7 @@ class Seedance2FastImageToVideoConfig(FalModel):
 
 
 class Seedance2FastReferenceToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/fast/reference-to-video"
@@ -1047,6 +1055,7 @@ class Seedance2FastReferenceToVideoConfig(FalModel):
 
 
 class Seedance2FastTextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/fast/text-to-video"
@@ -1115,6 +1124,7 @@ class Seedance2FastTextToVideoConfig(FalModel):
 
 
 class Seedance2ImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/image-to-video"
@@ -1197,6 +1207,7 @@ class Seedance2ImageToVideoConfig(FalModel):
 
 
 class Seedance2MiniImageToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/mini/image-to-video"
@@ -1272,6 +1283,7 @@ class Seedance2MiniImageToVideoConfig(FalModel):
 
 
 class Seedance2MiniReferenceToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/mini/reference-to-video"
@@ -1366,6 +1378,7 @@ class Seedance2MiniReferenceToVideoConfig(FalModel):
 
 
 class Seedance2MiniTextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/mini/text-to-video"
@@ -1427,6 +1440,7 @@ class Seedance2MiniTextToVideoConfig(FalModel):
 
 
 class Seedance2ReferenceToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/reference-to-video"
@@ -1528,6 +1542,7 @@ class Seedance2ReferenceToVideoConfig(FalModel):
 
 
 class Seedance2TextToVideoConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "bytedance/seedance-2.0/text-to-video"
@@ -1685,6 +1700,7 @@ class Seedance2UsTextToVideoConfig(SeedanceUsVideoConfig):
 
 
 class Seedance26VideoConfig(FalModel):
+    output_modalities = ("video",)
     output_format: Literal["mp4", "mov"] = Field(
         default="mp4", description="Video container. MP4 suits playback and MOV suits editing."
     )

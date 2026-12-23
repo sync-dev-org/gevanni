@@ -10,6 +10,7 @@ from gevanni.core.providers._higgs_models import HiggsfieldModel, HiggsfieldURL
 
 
 class _KlingO3Shots(HiggsfieldModel):
+    output_modalities = ("video",)
     sound: Literal["on", "off"] = "off"
     prompt: str = Field(
         default_factory=lambda: None,
@@ -87,6 +88,7 @@ class KlingO3ImageReference(_KlingO3Shots):
 class KlingO3VideoEdit(HiggsfieldModel):
     """Kling O3 — Video edit."""
 
+    output_modalities = ("video",)
     app_id = "kling-video/o3/video-edit"
 
     mode: Literal["std", "pro", "4k"] = "pro"
@@ -113,6 +115,7 @@ class KlingO3VideoEdit(HiggsfieldModel):
 class KlingO3VideoReference(HiggsfieldModel):
     """Kling O3 — Video reference."""
 
+    output_modalities = ("video",)
     app_id = "kling-video/o3/video-reference"
 
     mode: Literal["std", "pro"] = "pro"

@@ -10,6 +10,7 @@ from gevanni.core.providers._fal_models import FalModel
 
 
 class HeygenVideoBaseConfig(FalModel):
+    output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"
 
     prompt: str = Field(
@@ -48,6 +49,7 @@ class HeygenVideoTextToVideoConfig(HeygenVideoBaseConfig):
 
 
 class HeygenVoiceConfig(FalModel):
+    output_modalities = ("audio",)
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "heygen/heygen-voice"

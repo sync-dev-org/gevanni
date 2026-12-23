@@ -166,6 +166,18 @@ session = Session("topaz", config=TopazConfig(api_key="...", base_url="https://a
         <li>An unreadable path (a missing file, a file without read permission, a symlink that points to itself, a file name that is too long, <code>~user</code> for a user who does not exist, and so on) and a malformed HTTP or HTTPS URL (a port with letters, a host with spaces, and so on) raise <code>JobValidationError</code> before anything is sent to the provider, in both <code>Session.validate</code> and <code>Session.run</code>. Each issue has the field location (including list indexes) and how to fix it.</li>
       </ul>
 
+      <h3 id="output-modalities">Find models by output type</h3>
+      <p>Use <code>default_registry()</code> to browse the available model classes before starting a generation. Each model's <code>output_modalities</code> gives the kinds of output it is intended to produce as a tuple of <code>image</code>, <code>video</code>, <code>audio</code>, <code>3d</code>, <code>text</code>, or <code>data</code>. A model can have more than one kind. <code>None</code> means the output kinds are unknown.</p>
+      <pre><code class="language-python">from gevanni.core import default_registry
+
+video_models = [
+    (provider.name, model_id)
+    for provider in default_registry().all()
+    for model_id, model in provider.models.items()
+    if model.output_modalities and "video" in model.output_modalities
+]</code></pre>
+      <p>You can read this information without a job, credentials, or a provider connection. A video with a soundtrack still has the <code>video</code> kind, and an attached preview image does not count as a separate output kind.</p>
+
       <h3 id="writeback">Write your own records</h3>
       <p>To write job records in your own program, use <code>parameters_for_writeback</code> of the selected model. This method makes an independent JSON copy of the parameters, before or after validation, and removes the fields that the model declares for the target.</p>
       <pre><code class="language-python">from gevanni.core import default_registry
@@ -302,7 +314,7 @@ report = write_thumbnail(Path("artifact.png"), path=Path("preview.jpg"))</code><
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.2.0.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.3.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

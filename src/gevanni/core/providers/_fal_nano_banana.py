@@ -22,6 +22,7 @@ NanoBananaExtendedAspectRatio = Literal["auto", NanoBananaAspectRatio, "4:1", "1
 class NanoBananaCommon(FalModel):
     """Shared image generation parameters for Nano Banana endpoints."""
 
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     prompt: str = Field(
@@ -607,6 +608,7 @@ NanoBanana21AspectRatio = Literal[
 class NanoBanana21Common(FalModel):
     """Shared parameters for Nano Banana 2.1 text and edit endpoints."""
 
+    output_modalities = ("image",)
     seed_field: ClassVar[str | None] = "seed"
 
     prompt: str = Field(

@@ -8,6 +8,7 @@ from gevanni.core.providers._higgs_models import HiggsfieldModel, HiggsfieldURL
 
 
 class _Wan30(HiggsfieldModel):
+    output_modalities = ("video",)
     seed_field = "seed"
 
     seed: int = Field(

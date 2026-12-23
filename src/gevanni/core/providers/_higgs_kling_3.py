@@ -29,6 +29,7 @@ _CustomShots = Annotated[
 
 
 class _Kling3Parameters(HiggsfieldModel):
+    output_modalities = ("video",)
     duration: int = Field(default=5, ge=3, le=15, json_schema_extra={"ui": {"important": True}})
 
 
