@@ -89,6 +89,7 @@ gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
         <dt>ElevenLabs</dt><dd>Use <code>elevenlabs/tts/eleven-v4</code> or <code>elevenlabs/tts/eleven-v4-turbo</code> for speech. Use <code>elevenlabs/music/v2.5</code> to generate music from a prompt or a composition plan.</dd>
       </dl>
       <p>Seedance 2.6 (<code>bytedance/seedance-2.6/</code>), HappyWan (<code>alibaba/happy-wan/</code>), Muse Video 2 (<code>meta/muse-video-2/</code>), and PixVerse V7 (<code>pixverse/v7/</code>) each have <code>text-to-video</code>, <code>image-to-video</code>, and <code>reference-to-video</code> models. HappyWan also has <code>edit-video</code> and <code>extend-video</code>. For example, run <code>gev fal schema pixverse/v7/reference-to-video</code> to see how to supply named image, video, and audio references.</p>
+      <p>Use <code>kling/v4.5-preview/text-to-video</code> or <code>kling/v4.5-preview/image-to-video</code> for Kling 4.5 Preview. Image-to-video requires <code>start_image_url</code> and a prompt if you supply <code>end_image_url</code>. Set <code>resolution</code> to <code>480p</code> for Draft Mode, then pass the <code>draft_id</code> from the result metadata to <code>kling/v4.5-preview/draft-to-video</code> before <code>draft_expires_at</code> to obtain the 1080p video.</p>
       <p>On <code>topaz/upscale/video/generative</code>, set <code>model</code> to <code>Starlight 2.7</code> or <code>Starlight Fast 3</code>. The default is <code>Starlight Precise 2.6</code>. Use <code>sharpness</code> with Starlight 2.7, or <code>softness</code> with Starlight Precise 2.6. To use <code>ten_bit_output</code>, leave <code>H264_output</code> false.</p>
       <p>On <code>topaz/sdr-to-hdr/video</code>, set <code>model</code> to <code>Hyperion 3 HDR</code> to use the new converter. The default is <code>Hyperion 2.5</code>.</p>
 
@@ -185,7 +186,7 @@ gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.1.2.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.2.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

@@ -1,6 +1,7 @@
 {
   "source": "https://fal.ai/models/<model ID>",
   "fetched_at": "2026-12-09T19:52:30.745349+00:00",
+  "model_fetched_dates": {"kling/v4.5-preview/draft-to-video": "2026-12-23", "kling/v4.5-preview/image-to-video": "2026-12-23", "kling/v4.5-preview/text-to-video": "2026-12-23"},
   "collected_by": "scripts/collect_fal_ui_metadata.py (the textarea output)",
   "failures": {"blackforestlabs/flux-3/draft-enhance": "Complete inputTypeMetadata.properties was not found"},
   "author_selected": {
@@ -289,6 +290,9 @@
     "kling/v4/text-to-image": [],
     "kling/v4/text-to-video": [],
     "kling/v4/video-to-video/edit": [],
+    "kling/v4.5-preview/draft-to-video": [],
+    "kling/v4.5-preview/image-to-video": [],
+    "kling/v4.5-preview/text-to-video": [],
     "kotoba-technologies/kotoba-stt/v1/speech-to-text": [],
     "krea/v3/edit": [],
     "krea/v3/edit/lora": [],

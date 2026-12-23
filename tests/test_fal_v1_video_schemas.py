@@ -1,4 +1,4 @@
-"""Public schemas for the fal video models added in v1.0.0."""
+"""Public schemas for fal video models added in v1.0.0 and v1.2.0."""
 
 import json
 from copy import deepcopy
@@ -13,6 +13,9 @@ from gevanni.core import InputFile
 
 SNAPSHOT = Path(__file__).with_name("fixtures") / "fal" / "video-v1-openapi.json"
 OPENAPI = json.loads(SNAPSHOT.read_text(encoding="utf-8"))["models"]
+KLING_PREVIEW = json.loads(
+    SNAPSHOT.with_name("kling-v45-preview-openapi.json").read_text(encoding="utf-8")
+)["models"]
 ANNOTATIONS = {"additionalProperties", "description", "title", "ui", "examples"}
 UPLOAD_FIELDS = set(TypeAdapter(InputFile).json_schema()["required"])
 
@@ -102,3 +105,14 @@ def test_fal_video_schema_matches_openapi(schema_service, model):
         name for name, field in schema["properties"].items() if field.get("ui", {}).get("seed")
     }
     assert seeded == expected["properties"].keys() & {"seed"}
+
+
+@pytest.mark.req("SP-GEVANNI-225")
+@pytest.mark.parametrize("model", KLING_PREVIEW)
+def test_kling_preview_schema_matches_openapi(schema_service, model):
+    """All three public REST schemas agree with the 2026-12-23 OpenAPI."""
+    response = schema_service.get("/api/providers/fal/schema", params={"model": model})
+    assert response.status_code == 200, response.text
+    schema = response.json()
+    definitions = schema.pop("$defs", {})
+    assert schema_contract(schema, definitions) == schema_contract(KLING_PREVIEW[model], {})

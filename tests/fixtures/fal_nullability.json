@@ -1,6 +1,7 @@
 {
   "source": "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=",
   "retrieved": "2026-12-15",
+  "model_fetched_dates": {"kling/v4.5-preview/draft-to-video": "2026-12-23", "kling/v4.5-preview/image-to-video": "2026-12-23", "kling/v4.5-preview/text-to-video": "2026-12-23"},
   "optional_parameters": {
     "alibaba/happy-horse/image-to-video": {"rejects_null": ["resolution", "duration", "enable_safety_checker"], "accepts_null": ["prompt", "seed"]},
     "alibaba/happy-horse/reference-to-video": {"rejects_null": ["aspect_ratio", "resolution", "duration", "enable_safety_checker"], "accepts_null": ["seed"]},
@@ -247,6 +248,9 @@
     "kling/v4/text-to-image": {"rejects_null": ["result_type", "num_images", "series_amount", "resolution", "aspect_ratio", "sync_mode"], "accepts_null": []},
     "kling/v4/text-to-video": {"rejects_null": ["duration", "resolution", "hdr", "aspect_ratio", "multi_prompt[].duration"], "accepts_null": ["prompt", "multi_prompt"]},
     "kling/v4/video-to-video/edit": {"rejects_null": ["keep_audio", "resolution", "hdr"], "accepts_null": ["image_urls", "video_urls", "elements", "voice_ids", "start_image_url", "middle_image_urls", "end_image_url", "duration", "aspect_ratio", "elements[].frontal_image_url", "elements[].reference_image_urls", "elements[].video_url", "elements[].voice_id"]},
+    "kling/v4.5-preview/draft-to-video": {"rejects_null": [], "accepts_null": []},
+    "kling/v4.5-preview/image-to-video": {"rejects_null": ["enable_safety_checker", "resolution"], "accepts_null": ["duration", "end_image_url", "prompt", "start_image_url"]},
+    "kling/v4.5-preview/text-to-video": {"rejects_null": ["aspect_ratio", "enable_safety_checker", "resolution"], "accepts_null": ["duration"]},
     "kotoba-technologies/kotoba-stt/v1/speech-to-text": {"rejects_null": ["with_timestamps", "diarization", "kana"], "accepts_null": ["keywords"]},
     "krea/v3/edit": {"rejects_null": ["negative_prompt", "output_format", "enable_safety_checker", "sync_mode", "image_size", "prompt", "reasoning_level", "regions", "image_size.width", "image_size.height", "regions[].note"], "accepts_null": ["seed", "regional_edit", "regions[].label"]},
     "krea/v3/edit/lora": {"rejects_null": ["loras", "negative_prompt", "output_format", "enable_safety_checker", "sync_mode", "image_size", "prompt", "reasoning_level", "regions", "loras[].scale", "image_size.width", "image_size.height", "regions[].note"], "accepts_null": ["seed", "regional_edit", "regions[].label"]},

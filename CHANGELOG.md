@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0
+
+### Features
+
+- `gev fal` accepts Kling 4.5 Preview (`kling/v4.5-preview/text-to-video`,
+  `kling/v4.5-preview/image-to-video`, and `kling/v4.5-preview/draft-to-video`).
+  Choose `480p` for Draft Mode, then pass the returned `draft_id` to
+  `draft-to-video` before `draft_expires_at` to obtain the 1080p video.
+  Image-to-video requires a starting frame and also requires a prompt when a
+  last frame is supplied. Invalid prompts and missing inputs are rejected
+  before submission, with the fix.
+
 ## 1.1.2
 
 ### Fixes

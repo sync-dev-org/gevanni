@@ -1,0 +1,128 @@
+{
+  "models": {
+    "kling/v4.5-preview/draft-to-video": {
+      "properties": {
+        "draft_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "draft_id"
+      ],
+      "type": "object"
+    },
+    "kling/v4.5-preview/image-to-video": {
+      "properties": {
+        "duration": {
+          "anyOf": [
+            {
+              "maximum": 45,
+              "minimum": 3,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 10
+        },
+        "enable_safety_checker": {
+          "default": true,
+          "type": "boolean"
+        },
+        "end_image_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prompt": {
+          "anyOf": [
+            {
+              "maxLength": 52000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resolution": {
+          "default": "1080p",
+          "enum": [
+            "480p",
+            "1080p"
+          ],
+          "type": "string"
+        },
+        "start_image_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "kling/v4.5-preview/text-to-video": {
+      "properties": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "auto",
+            "16:9",
+            "9:16",
+            "1:1",
+            "4:3",
+            "3:4",
+            "21:9"
+          ],
+          "type": "string"
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "maximum": 45,
+              "minimum": 3,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 10
+        },
+        "enable_safety_checker": {
+          "default": true,
+          "type": "boolean"
+        },
+        "prompt": {
+          "maxLength": 52000,
+          "type": "string"
+        },
+        "resolution": {
+          "default": "1080p",
+          "enum": [
+            "480p",
+            "1080p"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "type": "object"
+    }
+  },
+  "retrieved": "2026-12-23",
+  "source": "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id="
+}

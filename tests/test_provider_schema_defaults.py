@@ -143,6 +143,7 @@ def input_examples(provider, app_id, schema, definitions, audio_file):
     if provider.name == "fal":
         alternatives += {
             "alibaba/happy-wan/image-to-video": ("start_image_url", "end_image_url"),
+            "kling/v4.5-preview/image-to-video": ("start_image_url",),
             "elevenlabs/music/v2.5": ("composition_plan",),
             "pixverse/v7/reference-to-video": ("image_references", "video_references"),
         }.get(app_id, ())

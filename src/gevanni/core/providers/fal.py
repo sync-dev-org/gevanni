@@ -217,6 +217,11 @@ from gevanni.core.providers._fal_kling_v4_image import (
     KlingV4LongImageConfig,
     KlingV4TextToImageConfig,
 )
+from gevanni.core.providers._fal_kling_v45_preview import (
+    KlingV45PreviewDraftToVideoConfig,
+    KlingV45PreviewImageToVideoConfig,
+    KlingV45PreviewTextToVideoConfig,
+)
 from gevanni.core.providers._fal_kotoba import KotobaSttV1SpeechToTextConfig
 from gevanni.core.providers._fal_krea import (
     Krea3EditConfig,
@@ -647,6 +652,9 @@ class FalProvider(Provider):
                 KlingV4TextToImageConfig,
                 KlingV4TextToVideoConfig,
                 KlingV4VideoToVideoEditConfig,
+                KlingV45PreviewDraftToVideoConfig,
+                KlingV45PreviewImageToVideoConfig,
+                KlingV45PreviewTextToVideoConfig,
                 KlingVideoO34kImageToVideoConfig,
                 KlingVideoO34kReferenceToVideoConfig,
                 KlingVideoO34kTextToVideoConfig,

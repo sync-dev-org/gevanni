@@ -1,7 +1,7 @@
 {
   "source": "https://fal.ai/models/<model ID>",
   "fetched_at": "2026-12-09T14:10:39.640974+00:00",
-  "model_fetched_dates": {"topaz/sdr-to-hdr/video": "2026-12-21", "topaz/upscale/video/generative": "2026-12-21"},
+  "model_fetched_dates": {"kling/v4.5-preview/draft-to-video": "2026-12-23", "kling/v4.5-preview/image-to-video": "2026-12-23", "kling/v4.5-preview/text-to-video": "2026-12-23", "topaz/sdr-to-hdr/video": "2026-12-21", "topaz/upscale/video/generative": "2026-12-21"},
   "author_selected": {"google/gemini-3.8-flash-lite-tts": ["prompt", "voice", "speakers", "turns"], "google/gemini-3.8-flash-tts": ["prompt", "voice", "speakers", "turns"], "hyper3d/rigging/animations": ["category"]},
   "models": {
     "alibaba/happy-horse/image-to-video": ["duration", "image_url", "prompt", "resolution"],
@@ -249,6 +249,9 @@
     "kling/v4/text-to-image": ["aspect_ratio", "num_images", "prompt", "resolution", "result_type", "series_amount"],
     "kling/v4/text-to-video": ["aspect_ratio", "duration", "hdr", "multi_prompt", "prompt", "resolution"],
     "kling/v4/video-to-video/edit": ["aspect_ratio", "duration", "elements", "end_image_url", "hdr", "image_urls", "keep_audio", "middle_image_urls", "prompt", "resolution", "start_image_url", "video_url", "video_urls", "voice_ids"],
+    "kling/v4.5-preview/draft-to-video": ["draft_id"],
+    "kling/v4.5-preview/image-to-video": ["duration", "end_image_url", "prompt", "resolution", "start_image_url"],
+    "kling/v4.5-preview/text-to-video": ["aspect_ratio", "duration", "prompt", "resolution"],
     "kotoba-technologies/kotoba-stt/v1/speech-to-text": [],
     "krea/v3/edit": ["image_size", "prompt", "reasoning_level"],
     "krea/v3/edit/lora": ["image_size", "loras", "prompt", "reasoning_level"],

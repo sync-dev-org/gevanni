@@ -158,6 +158,10 @@ path = "gevanni.core.providers._fal_kling_v4_image"
 depends_on = ["gevanni.core.errors", "gevanni.core.inputs", "gevanni.core.providers._fal_models"]
 
 [[modules]]
+path = "gevanni.core.providers._fal_kling_v45_preview"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
+
+[[modules]]
 path = "gevanni.core.providers._fal_kotoba"
 depends_on = ["gevanni.core.providers._fal_models"]
 
@@ -489,6 +493,7 @@ depends_on = [
     "gevanni.core.providers._fal_kling_v3",
     "gevanni.core.providers._fal_kling_v4",
     "gevanni.core.providers._fal_kling_v4_image",
+    "gevanni.core.providers._fal_kling_v45_preview",
     "gevanni.core.providers._fal_kotoba",
     "gevanni.core.providers._fal_krea",
     "gevanni.core.providers._fal_ltx",
