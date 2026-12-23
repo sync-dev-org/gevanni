@@ -154,6 +154,129 @@ def test_representative_models_submit_poll_retrieve_and_save(
     assert [r.method for r in requests] == ["POST", "GET", "GET", "GET", "GET"]
 
 
+@pytest.mark.req("SP-GEVANNI-49")
+@pytest.mark.parametrize(
+    ("app_id", "parameters", "payload", "expected"),
+    [
+        pytest.param(
+            "sonilo/v1.1/text-to-music",
+            {"prompt": "Music", "num_samples": 3},
+            {
+                "audio": {"url": "https://cdn.test/a.mp3", "content_type": "audio/mpeg"},
+                "audios": [
+                    {"url": "https://cdn.test/a.mp3", "content_type": "audio/mp3"},
+                    {"url": "https://cdn.test/b.mp3", "content_type": "audio/mpeg"},
+                    {"url": "https://cdn.test/c.mp3", "content_type": "audio/mpeg"},
+                ],
+            },
+            [
+                ("audio/mpeg", b"https://cdn.test/a.mp3"),
+                ("audio/mpeg", b"https://cdn.test/b.mp3"),
+                ("audio/mpeg", b"https://cdn.test/c.mp3"),
+            ],
+            marks=pytest.mark.req("SP-GEVANNI-36"),
+            id="sonilo",
+        ),
+        pytest.param(
+            "mureka/v9/generate/instrumental",
+            {"prompt": "Music"},
+            {
+                "audio": {"url": "http://cdn.test/track.mp3", "content_type": "audio/mpeg"},
+                "wav_audio": {"url": "https://cdn.test/track.wav", "content_type": "audio/wav"},
+                "flac_audio": {"url": "https://cdn.test/track.flac", "content_type": "audio/flac"},
+                "songs": [
+                    {
+                        "audio": {"url": "http://cdn.test/track.mp3", "content_type": "audio/mpeg"},
+                        "wav_audio": {
+                            "url": "https://cdn.test/track.wav",
+                            "content_type": "audio/wav",
+                        },
+                        "flac_audio": {
+                            "url": "https://cdn.test/track.flac",
+                            "content_type": "audio/flac",
+                        },
+                    }
+                ],
+            },
+            [
+                ("audio/mpeg", b"http://cdn.test/track.mp3"),
+                ("audio/wav", b"https://cdn.test/track.wav"),
+                ("audio/flac", b"https://cdn.test/track.flac"),
+            ],
+            marks=pytest.mark.req("SP-GEVANNI-36"),
+            id="mureka",
+        ),
+        pytest.param(
+            TEXT,
+            {"prompt": "Draw", "num_images": 3},
+            {
+                "images": [
+                    {
+                        "url": "https://cdn.test/image.png?token=first",
+                        "content_type": "image/png",
+                    },
+                    {
+                        "url": "https://cdn.test/image.png?token=second",
+                        "content_type": "image/png",
+                    },
+                    {"url": "http://cdn.test/image.png?token=first", "content_type": "image/png"},
+                ]
+            },
+            [
+                ("image/png", b"https://cdn.test/image.png?token=first"),
+                ("image/png", b"https://cdn.test/image.png?token=second"),
+                ("image/png", b"http://cdn.test/image.png?token=first"),
+            ],
+            marks=pytest.mark.req("SP-GEVANNI-192"),
+            id="distinct-urls",
+        ),
+        pytest.param(
+            TEXT,
+            {"prompt": "Draw", "num_images": 3, "sync_mode": True},
+            {
+                "images": [
+                    {"url": "data:image/png;base64,UE5H"},
+                    {"url": "data:image/png;base64,UE5H"},
+                    {"url": "data:image/png;base64,b3RoZXI="},
+                ]
+            },
+            [("image/png", b"PNG"), ("image/png", b"PNG"), ("image/png", b"other")],
+            marks=pytest.mark.req("SP-GEVANNI-192"),
+            id="repeated-inline-data",
+        ),
+    ],
+)
+def test_artifacts_preserve_output_order_and_collapse_repeated_remote_urls(
+    app_id, parameters, payload, expected
+):
+    """Repeated remote URLs yield the first file once; distinct and inline outputs retain order."""
+
+    def respond(request):
+        if request.url.host == "cdn.test":
+            return httpx.Response(200, content=str(request.url).encode())
+        assert request.url.host == "queue.test"
+        if request.method == "POST":
+            return httpx.Response(200, json={"request_id": "generated", "status": "COMPLETED"})
+        return httpx.Response(200, json=payload)
+
+    async def exercise():
+        async with Session(
+            "fal",
+            config=FalConfig(api_key="test-key", base_url="https://queue.test"),
+            transport=httpx.MockTransport(respond),
+        ) as session:
+            result = await run_task(session, Job(app_id=app_id, parameters=parameters))
+            assert result.status == "completed"
+            assert {key: result.metadata[key] for key in payload} == payload
+            actual = [
+                (artifact.mime_type, await artifact_bytes(artifact))
+                for artifact in result.artifacts
+            ]
+            assert actual == expected
+
+    asyncio.run(exercise())
+
+
 @pytest.mark.req("SP-GEVANNI-47")
 @pytest.mark.parametrize("app_id", [TEXT, VIDEO])
 def test_fetch_routes_a_model_reference_without_the_endpoint_subpath(app_id):

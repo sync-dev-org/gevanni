@@ -96,7 +96,11 @@ def test_representative_outputs_use_job_endpoint_and_shared_storage(
             )
         if request.url.host == "cdn.test":
             return httpx.Response(200, content=b"result")
-        return httpx.Response(200, json={"outputs": [file, file]})
+        second = {
+            **file,
+            "url": file["url"].replace("https://cdn.test/", "https://cdn.test/second/"),
+        }
+        return httpx.Response(200, json={"outputs": [file, second]})
 
     async def exercise():
         async with Session(

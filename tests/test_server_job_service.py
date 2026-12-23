@@ -85,7 +85,7 @@ def fal_response(request, *, body=None):
                     "content_type": "application/pdf",
                 },
                 {
-                    "url": "https://files.test/output",
+                    "url": "https://files.test/second-output",
                     "file_name": "generated.pdf",
                     "content_type": "application/pdf",
                 },

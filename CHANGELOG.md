@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+### Fixes
+
+- `gev fal` now returns an artifact only once when fal.ai lists the same HTTP
+  or HTTPS URL in multiple output fields, preserving the order of its first occurrence.
+
 ## 1.1.0
 
 ### Changes

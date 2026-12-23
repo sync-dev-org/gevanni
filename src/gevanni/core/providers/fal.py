@@ -1218,9 +1218,18 @@ class FalProvider(Provider):
                 )
             response = await self.client.request("GET", result_url, retry=True)
             result = response.json()
+            media = []
+            seen_urls: set[str] = set()
+            for file in _file_objects(result):
+                url = file["url"]
+                if re.match(r"https?://", url, re.IGNORECASE):
+                    if url in seen_urls:
+                        continue
+                    seen_urls.add(url)
+                media.append(_media(file))
             return replace(
                 interaction,
-                media=tuple(_media(file) for file in _file_objects(result)),
+                media=tuple(media),
                 metadata={**interaction.metadata, **result}
                 if isinstance(result, dict)
                 else interaction.metadata,
