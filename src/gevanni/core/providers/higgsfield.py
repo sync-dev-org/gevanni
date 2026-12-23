@@ -359,12 +359,17 @@ class HiggsfieldProvider(Provider):
 
     @staticmethod
     def _media(payload: dict[str, Any]) -> Iterator[Media]:
+        seen_urls: set[str] = set()
         for name, default_mime in _OUTPUT_MIME_TYPES.items():
             outputs = payload.get(name)
             for item in outputs if isinstance(outputs, list) else (outputs,):
                 if not isinstance(item, dict) or not isinstance(item.get("url"), str):
                     continue
                 url = item["url"]
+                if url.lower().startswith(("http://", "https://")):
+                    if url in seen_urls:
+                        continue
+                    seen_urls.add(url)
                 path = urlsplit(url).path
                 mime = item.get("content_type") or mime_for_filename(path) or default_mime
                 yield Media(mime, url=url)

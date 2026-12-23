@@ -449,10 +449,74 @@ def test_higgsfield_fetch_preserves_status_metadata_and_stream_order(
                     "video/mp4",
                 ]
                 output = [await artifact_bytes(item) for item in result.artifacts]
-                assert output[:2] == [b"/second.jpg", b"/first.png"]
-                assert set(output[2:]) == {b"/clip.mp4", b"/sound.mp3", b"/other.wav"}
+                assert output == [
+                    b"/second.jpg",
+                    b"/first.png",
+                    b"/clip.mp4",
+                    b"/sound.mp3",
+                    b"/other.wav",
+                ]
             else:
                 assert result.artifacts == ()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-208")
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        pytest.param(
+            {
+                "audio": {"url": "https://output.test/audio.mp3"},
+                "audios": [{"url": "https://output.test/audio.mp3"}],
+            },
+            [("audio/mpeg", b"https://output.test/audio.mp3")],
+            id="repeated-audio",
+        ),
+        pytest.param(
+            {
+                "audio": {"url": "http://output.test/track.mp3?token=first"},
+                "audios": [
+                    {
+                        "url": "http://output.test/track.mp3?token=first",
+                        "content_type": "audio/mp3",
+                    },
+                    {"url": "http://output.test/track.mp3?token=second"},
+                ],
+            },
+            [
+                ("audio/mpeg", b"http://output.test/track.mp3?token=first"),
+                ("audio/mpeg", b"http://output.test/track.mp3?token=second"),
+            ],
+            id="two-tracks",
+        ),
+    ],
+)
+def test_higgsfield_returns_repeated_remote_urls_once(higgs_environment, payload, expected):
+    """A repeated audio URL yields one artifact at its first position with its first MIME."""
+    receipt = accepted()
+    ref = InteractionReference(
+        REQUEST_ID, model=IMAGE, status_url=receipt["status_url"], cancel_url=receipt["cancel_url"]
+    )
+
+    def respond(request):
+        if request.url.host == "output.test":
+            return httpx.Response(200, content=str(request.url).encode())
+        assert str(request.url) == receipt["status_url"]
+        return httpx.Response(
+            200, json={"request_id": REQUEST_ID, "status": "completed", **payload}
+        )
+
+    async def exercise():
+        async with Session("higgs", transport=httpx.MockTransport(respond)) as session:
+            result = await session.fetch(ref)
+            assert result.status == "completed"
+            actual = [
+                (artifact.mime_type, await artifact_bytes(artifact))
+                for artifact in result.artifacts
+            ]
+            assert actual == expected
 
     asyncio.run(exercise())
 

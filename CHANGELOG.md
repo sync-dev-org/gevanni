@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.2
+
+### Fixes
+
+- `gev higgs` now returns an artifact only once when Higgsfield repeats the same HTTP
+  or HTTPS URL in a response, preserving the order of its first occurrence.
+
 ## 1.1.1
 
 ### Fixes
