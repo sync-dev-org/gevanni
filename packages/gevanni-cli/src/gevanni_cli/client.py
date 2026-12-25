@@ -88,7 +88,12 @@ def _raise_request_failure(
 
 def _error_message(error: JSONObject) -> str:
     if error.get("type") == "accepted_interaction" and isinstance(error.get("cause"), dict):
-        return _error_message(error["cause"])
+        cause = _error_message(error["cause"])
+        # The outer message says what the provider had accepted before the cause.
+        accepted = error.get("message")
+        if not isinstance(accepted, str) or not accepted:
+            return cause
+        return f"{accepted.removesuffix('.')}: {cause}"
     if isinstance(error.get("issues"), list):
         lines = []
         for issue in error["issues"]:

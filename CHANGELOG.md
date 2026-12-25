@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.5.0
+
+### Features
+
+- Failures tell when the provider is known not to have accepted the generation:
+  `generation_not_accepted` is `True` on `gevanni.core` exceptions and `true` in a task's
+  `error` over REST and SSE. When it is false or absent, the provider may have accepted
+  the generation. `gev PROVIDER retry` uses it to suggest submitting the job again.
+
+### Fixes
+
+- When a cancellation or generation fails after the provider accepted it, `gev` and
+  `ServiceError` say what was accepted as well as why it failed, instead of only the
+  later failure.
+- `gevanni-background` keeps running and keeps its old logs when another program has
+  `serve.log` open as the log reaches its size limit. It rotates the log once the file
+  is released.
+- `gev PROVIDER retry` warns that submitting the whole job again also reruns its other
+  tasks, including completed ones.
+
 ## 1.4.0
 
 ### Changes

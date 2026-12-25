@@ -316,12 +316,17 @@ class OpenAIProvider(Provider):
         limited = any(
             isinstance(value, str) and value in limits for value in (code, detail.get("type"))
         )
+        # Moderation also blocks finished images. Only the input stage precedes generation.
+        moderation = detail.get("moderation_details")
+        stage = moderation.get("moderation_stage") if isinstance(moderation, dict) else None
+        may_follow_generation = code == "moderation_blocked" and stage != "input"
         headers = {key.lower(): value for key, value in headers.items()}
         return HTTPErrorDetails(
             code=code,
             message=message,
             request_id=headers.get("x-request-id"),
             retryable=status_code in {429, 500, 502, 503, 504} and not limited,
+            refused_before_acceptance=False if may_follow_generation else None,
         )
 
     @classmethod

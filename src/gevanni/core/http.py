@@ -35,13 +35,13 @@ class _GenerationStopped(BaseException):
 
 @dataclass
 class _Submission:
-    stop: asyncio.Event
+    stop: asyncio.Event | None
     # The provider may have accepted a generation request, so a stop no longer applies.
     started: bool = False
 
     def before_request(self, *, generation: bool, failure: Exception | None) -> None:
         if not self.started:
-            if self.stop.is_set():
+            if self.stop is not None and self.stop.is_set():
                 # Report why the generation itself failed, but not a preparatory request.
                 raise failure if generation and failure is not None else _GenerationStopped
             self.started = generation
@@ -50,7 +50,12 @@ class _Submission:
 def _not_accepted(failure: Exception) -> bool:
     """Whether the request never reached the provider or was turned away there."""
     if isinstance(failure, _HTTPStatusError):
-        return failure.response.status_code in {429, 503}
+        if failure.details.refused_before_acceptance is not None:
+            return failure.details.refused_before_acceptance
+        # After accepting a generation, a gateway may still report its timeout (408),
+        # a conflict with the running request (409) or its cancellation (499).
+        status = failure.response.status_code
+        return 400 <= status < 500 and status not in {408, 409, 499}
     return isinstance(
         failure, httpx.ConnectError | httpx.ConnectTimeout | httpx.PoolTimeout | httpx.ProxyError
     )
@@ -62,9 +67,10 @@ _submission: ContextVar[_Submission | None] = ContextVar("generation_submission"
 @contextmanager
 def generation_submission(stop: asyncio.Event | None):
     # Core sessions may execute more than one generation concurrently.
-    token = _submission.set(_Submission(stop) if stop is not None else None)
+    submission = _Submission(stop)
+    token = _submission.set(submission)
     try:
-        yield
+        yield submission
     finally:
         _submission.reset(token)
 
@@ -381,6 +387,7 @@ class RestClient:
                 started = submission.started
                 submission.before_request(generation=generation, failure=failure)
             response = None
+            last = attempt + 1 == attempts
             try:
                 response = await self._client.send(
                     request, stream=streaming, follow_redirects=False
@@ -402,8 +409,7 @@ class RestClient:
                     body = None
                 details = self._error_parser(response.status_code, body, response.headers)
                 failure = _HTTPStatusError(response, details)
-                if not details.retryable:
-                    raise failure
+                last = last or not details.retryable
             except httpx.TransportError as error:
                 failure = error
             finally:
@@ -413,7 +419,7 @@ class RestClient:
                 # Sending this again would start a new generation. An earlier attempt
                 # which may have been accepted still needs its ID recovered.
                 submission.started = started
-            if attempt + 1 == attempts:
+            if last:
                 raise failure
             await self._wait_for_retry(
                 failure, deadline, budget=budget, attempt=attempt, minimum_delay=retry_min_delay

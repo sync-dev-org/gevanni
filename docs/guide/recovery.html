@@ -15,7 +15,7 @@
 
   <header class="top">
     <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
-    <p class="top-meta">version 1.4.0 · MIT License · Python 3.12+</p>
+    <p class="top-meta">version 1.5.0 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
       <a href="index.html" aria-current="true">Guide</a>
       <a class="top-install" href="install.html">Install</a>
@@ -131,7 +131,7 @@
       <div class="note caution" role="note">
         <p class="label">Check before you resubmit</p>
         <p>When it is unknown whether the provider accepted the generation, <code>retry</code> says that the provider may have accepted it and that sending the job again may create a separate generation. If you <code>run</code> the same job again, the server creates a new job and asks the provider for a new generation. You may pay the provider twice, so first check with <code>fetch</code> or your records whether the provider accepted it.</p>
-        <p>Only when the records show that nothing was sent to the provider does <code>retry</code> suggest submitting the whole job with <code>gev PROVIDER run -c JOB.json</code>.</p>
+        <p>Only when the records show that the provider did not accept the generation does <code>retry</code> suggest submitting the whole job with <code>gev PROVIDER run -c JOB.json</code>.</p>
       </div>
 
       <h2 id="sync"><span class="no">05</span>Generations you cannot recover<a class="anchor" href="#sync" aria-label="Link to this section">#</a></h2>
@@ -159,7 +159,7 @@
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.4.0.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.5.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

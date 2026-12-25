@@ -140,7 +140,7 @@ class Runner:
             )
 
         try:
-            with generation_submission(stop):
+            with generation_submission(stop) as submission:
                 created = (
                     await self.provider.create(job, parameters)
                     if on_event is None
@@ -211,6 +211,8 @@ class Runner:
                     )
             elif interaction is not None:
                 error = _accepted_error(interaction, error)
+            else:
+                error.generation_not_accepted = not submission.started
             await _notify(
                 on_event,
                 GenerationEvent(

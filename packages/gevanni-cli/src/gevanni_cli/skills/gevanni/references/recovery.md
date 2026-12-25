@@ -40,4 +40,5 @@ states and saved paths when reporting partial results.
 
 When a reference is incomplete, report the missing fields. The provider may
 already have accepted the job. Only suggest sending the complete job again if
-the record confirms the provider never received it.
+the record confirms the provider did not accept it: the task is `not_submitted`,
+or its `error` has `generation_not_accepted` set to `true`.

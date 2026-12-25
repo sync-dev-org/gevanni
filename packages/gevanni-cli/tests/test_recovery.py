@@ -314,11 +314,19 @@ def test_retry_reads_live_job_and_creates_missing_local_record(tmp_path, monkeyp
 
 
 @pytest.mark.req("SP-GEVANNI-199")
+@pytest.mark.req("SP-GEVANNI-230")
 @pytest.mark.parametrize(
     ("status", "error", "events", "unsubmitted"),
     [
         ("failed", None, [{"phase": "started"}], False),
         ("failed", {"type": "configuration"}, [{"phase": "started"}], True),
+        ("failed", {"type": "api_error"}, [{"phase": "started"}], False),
+        (
+            "failed",
+            {"type": "api_error", "generation_not_accepted": True},
+            [{"phase": "started"}],
+            True,
+        ),
         ("not_submitted", None, [], True),
         ("not_submitted", None, [{"phase": "accepted"}], False),
         ("not_submitted", None, [{"phase": "submitted"}], False),
@@ -359,6 +367,37 @@ def test_retry_only_suggests_resubmission_for_proven_non_acceptance(
     assert ("run -c" in message) == unsubmitted
     warns_about_duplicate = "may have accepted" in message and "separate generation" in message
     assert warns_about_duplicate == (not unsubmitted)
+    assert backend.calls == []
+
+
+@pytest.mark.req("SP-GEVANNI-199")
+@pytest.mark.parametrize("scenario", ["completed", "all-unaccepted", "single", "unknown"])
+def test_retry_warns_when_resubmission_can_repeat_other_tasks(
+    tmp_path, monkeypatch, capsys, scenario
+):
+    """Whole-job guidance warns about repeating completed tasks without submitting the job."""
+    record = job_record()
+    completed, failed = record["tasks"]
+    completed["status"] = "completed"
+    failed.update(reference=None, attempts=[], error={"generation_not_accepted": True})
+    if scenario == "all-unaccepted":
+        record["tasks"][0] = {"number": 1, "status": "not_submitted"}
+    elif scenario == "single":
+        record["tasks"] = [failed]
+    elif scenario == "unknown":
+        failed["error"] = {"type": "api_error"}
+    path = tmp_path / "job.json"
+    path.write_text(json.dumps(record), encoding="utf-8")
+    backend = RecoveryBackend()
+    invoke = invoke_backend(monkeypatch, backend)
+    args = ["sample", "retry", "--job-record", str(path), "--task", "2"]
+    assert invoke([*args, "--server", "https://backend.example"]) == 1
+    message = capsys.readouterr().err.lower()
+    assert ("use gev sample run -c job.json" in message) == (scenario != "unknown")
+    assert ("may have accepted" in message) == (scenario == "unknown")
+    assert ("reruns other tasks" in message) == (scenario == "completed")
+    if scenario == "completed":
+        assert "already completed" in message
     assert backend.calls == []
 
 

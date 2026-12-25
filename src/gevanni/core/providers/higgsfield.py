@@ -341,6 +341,7 @@ class HiggsfieldProvider(Provider):
             request_id=headers.get("x-request-id") or headers.get("x-correlation-id"),
             retryable=status_code == 429 or 500 <= status_code < 600,
             retry_after=retry_after if type(retry_after) in {int, float} else None,
+            refused_before_acceptance=True if status_code == 503 else None,
         )
 
     async def upload_file(self, path: LocalFile) -> str:

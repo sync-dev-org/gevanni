@@ -196,6 +196,11 @@ class Provider(ABC):
 
         After obtaining an accepted ID, raise AcceptedInteractionError with its
         reference and last known state if any subsequent submission step fails.
+
+        Pass generation=True with every request that creates a generation. Without it,
+        a failure that may follow acceptance is reported as known not to be accepted.
+        Send those requests one at a time. When they overlap, a refusal of one can hide
+        that another may have been accepted.
         """
 
     async def create_with_notifications(

@@ -208,6 +208,14 @@ class LiteLLMProvider(GoogleInteractionsProvider):
         )
     }
 
+    @staticmethod
+    def parse_error(status_code, body, headers):
+        details = GoogleInteractionsProvider.parse_error(status_code, body, headers)
+        if status_code != 400:
+            return details
+        # litellm rewrites provider failures, so a blocked finished image looks like any 400.
+        return replace(details, refused_before_acceptance=False)
+
     async def headers(self, method: str, url: str) -> dict[str, str]:
         config = self._config if self._config is not None else LiteLLMConfig().resolved()
         images = httpx.URL(config.base_url).path + self.images_path

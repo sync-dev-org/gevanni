@@ -180,6 +180,11 @@ class Session:
             except ValueError as error:
                 raise validation_error(error) from None
             runner = await self._get_runner()
+        except Exception as error:
+            failure = _operation_error(error)
+            failure.generation_not_accepted = True  # Nothing has been sent yet.
+            raise failure from None
+        try:
             return await runner.run(job, parameters, on_event=on_event, stop=stop)
         except Exception as error:
             raise _operation_error(error) from None

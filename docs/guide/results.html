@@ -15,7 +15,7 @@
 
   <header class="top">
     <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
-    <p class="top-meta">version 1.4.0 · MIT License · Python 3.12+</p>
+    <p class="top-meta">version 1.5.0 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
       <a href="index.html" aria-current="true">Guide</a>
       <a class="top-install" href="install.html">Install</a>
@@ -154,7 +154,7 @@
         <dt><code>tasks[].seed</code></dt><dd>The value of the model's declared seed field, whether written in the job or <a href="jobs.html#seed">assigned by the server</a>. The value is <code>null</code> when the model declares no seed field or the task leaves it empty. A written seed for an undeclared field appears in <code>parameters</code>.</dd>
         <dt><code>tasks[].reference</code></dt><dd>The value used to ask later about a generation that the provider accepted. It holds <code>request_id</code> and the fields the provider needs for later operations. <a href="recovery.html">retry</a> uses this value. It is <code>null</code> for synchronous APIs that return no acceptance ID.</dd>
         <dt><code>tasks[].artifacts</code></dt><dd>The list of artifacts. Each has its index within the task, its MIME type, the extension the provider suggested, and its URL on the server. When the provider wrote the output to external storage, it holds the receipt (<code>receipt</code>).</dd>
-        <dt><code>tasks[].error</code></dt><dd>The reason the task failed. It distinguishes provider failures from saving failures.</dd>
+        <dt><code>tasks[].error</code></dt><dd>The reason the task failed. It distinguishes provider failures from saving failures. It holds <code>generation_not_accepted</code> with the value <code>true</code> only when the provider is known not to have accepted the generation; without this field, the provider may have accepted it.</dd>
         <dt><code>tasks[].helper_warnings</code></dt><dd>The list of warnings from operations that do not change the generation result, such as embedding the record in an image. Each item has a <code>message</code>. <code>gev</code> also prints the warnings to standard error, with the task number.</dd>
       </dl>
       <p>Even if generation or saving fails after the job is accepted, the state JSON holds the job ID, any known <code>request_id</code>, the task states, and the artifacts that were saved.</p>
@@ -261,7 +261,7 @@
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.4.0.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.5.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

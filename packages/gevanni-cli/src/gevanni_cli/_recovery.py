@@ -39,12 +39,12 @@ def _missing_reference(provider: str, reference: dict) -> list[str]:
 
 
 def _missing_input(
-    provider: str, missing: list[str], *, definitely_unsubmitted: bool = False
+    provider: str, missing: list[str], *, definitely_not_accepted: bool = False
 ) -> str:
     guidance = (
-        f"The provider did not receive this generation. To submit the complete job, "
+        f"The provider did not accept this generation. To submit the complete job, "
         f"use gev {provider} run -c JOB.json."
-        if definitely_unsubmitted
+        if definitely_not_accepted
         else _DUPLICATE_GENERATION
     )
     return f"Missing recovery input: {', '.join(missing)}. {guidance}"
@@ -92,7 +92,7 @@ def _task_origin(snapshot: dict, task: dict, attempt: dict) -> dict | None:
     return origin
 
 
-def _definitely_unsubmitted(task: dict, reference: dict) -> bool:
+def _definitely_not_accepted(task: dict, reference: dict) -> bool:
     if task.get("request_id") or reference.get("request_id"):
         return False
     if any(
@@ -102,7 +102,11 @@ def _definitely_unsubmitted(task: dict, reference: dict) -> bool:
     ):
         return False
     failure = task.get("error") or {}
-    return task.get("status") == "not_submitted" or failure.get("type") == "configuration"
+    return (
+        task.get("status") == "not_submitted"
+        or failure.get("type") == "configuration"
+        or failure.get("generation_not_accepted") is True
+    )
 
 
 def _already_written(destination: Path, task: dict, stored_task: dict) -> bool:
@@ -218,6 +222,7 @@ async def retry(
             print("The job's artifacts are already saved.", file=sys.stderr)
 
     status = 0
+    may_repeat_tasks = None
     for task in tasks:
         number = task["number"]
         if type(number) is not int or number < 1:
@@ -225,9 +230,15 @@ async def retry(
         reference, attempt = _task_reference(task)
         missing = _missing_reference(provider, reference)
         if missing:
-            message = _missing_input(
-                provider, missing, definitely_unsubmitted=_definitely_unsubmitted(task, reference)
-            )
+            not_accepted = _definitely_not_accepted(task, reference)
+            message = _missing_input(provider, missing, definitely_not_accepted=not_accepted)
+            if not_accepted and may_repeat_tasks is None:
+                may_repeat_tasks = any(
+                    not _definitely_not_accepted(other, _task_reference(other)[0])
+                    for other in snapshot["tasks"]
+                )
+            if not_accepted and may_repeat_tasks:
+                message += " Resubmitting reruns other tasks, including any that already completed."
             print(f"Task {number}: {message}", file=sys.stderr)
             status = 1
             continue

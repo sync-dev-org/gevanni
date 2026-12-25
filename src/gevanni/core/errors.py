@@ -14,9 +14,13 @@ from gevanni.core.results import ExternalReceipt, InteractionReference, Result
 
 
 class GevanniError(Exception):
-    """A provider operation, validation or authentication failure."""
+    """A provider operation, validation or authentication failure.
 
-    pass
+    `generation_not_accepted` is true only when a run failed and the provider is known
+    not to have accepted its generation. False leaves the acceptance unknown.
+    """
+
+    generation_not_accepted: bool = False
 
 
 @dataclass(frozen=True)
@@ -139,6 +143,9 @@ class HTTPErrorDetails:
     request_id: str | None = None
     retryable: bool = False
     retry_after: float | None = None
+    # Whether the provider's documents place this response before it accepts a generation.
+    # False also covers a response that may follow one. None leaves it to the status.
+    refused_before_acceptance: bool | None = None
 
 
 def default_error_parser(
@@ -281,13 +288,20 @@ def _connection_detail(error: httpx.ConnectError | httpx.ConnectTimeout) -> str:
 
 
 def _operation_error(error: Exception) -> GevanniError:
+    """Present a typed failure, keeping whether its generation is known not to be accepted."""
+    failure = _typed_error(error)
+    failure.generation_not_accepted = getattr(error, "generation_not_accepted", False)
+    return failure
+
+
+def _typed_error(error: Exception) -> GevanniError:
     """Present typed operation failures without carrying raw HTTP requests or responses."""
     if isinstance(error, AcceptedInteractionError):
         result = error.result
         return AcceptedInteractionError(
             result.request_id,
             error.status,
-            _operation_error(error.cause),
+            _typed_error(error.cause),
             reference=result.reference,
             provider_status=result.provider_status,
             metadata=deepcopy(result.metadata),

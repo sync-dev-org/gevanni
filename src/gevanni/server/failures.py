@@ -49,6 +49,13 @@ class ResultDeliveryError(Exception):
 
 def error_payload(error: Exception) -> dict[str, Any]:
     """Retain library failure distinctions without serializing requests or raw exceptions."""
+    payload = _typed_payload(error)
+    if getattr(error, "generation_not_accepted", False):
+        payload["generation_not_accepted"] = True
+    return payload
+
+
+def _typed_payload(error: Exception) -> dict[str, Any]:
     if isinstance(error, AcceptedInteractionError):
         return {
             "type": "accepted_interaction",

@@ -15,7 +15,7 @@
 
   <header class="top">
     <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
-    <p class="top-meta">version 1.4.0 · MIT License · Python 3.12+</p>
+    <p class="top-meta">version 1.5.0 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
       <a href="index.html" aria-current="true">Guide</a>
       <a class="top-install" href="install.html">Install</a>
@@ -148,7 +148,7 @@ session = Session("topaz", config=TopazConfig(api_key="...", base_url="https://a
 
       <h3 id="errors">Exceptions</h3>
       <dl>
-        <dt><code>GevanniError</code></dt><dd>The parent of all exceptions in the library.</dd>
+        <dt><code>GevanniError</code></dt><dd>The parent of all exceptions in the library. <code>generation_not_accepted</code> is <code>True</code> only when the provider is known not to have accepted the generation; when it is <code>False</code>, the provider may have accepted it.</dd>
         <dt><code>JobValidationError</code></dt><dd>A validation failure. <code>issues</code> holds a list of field locations (<code>location</code>) and <code>message</code> values.</dd>
         <dt><code>APIError</code></dt><dd>An HTTP failure from the provider API. It has <code>status_code</code>, the provider's <code>code</code> and <code>message</code>, <code>request_id</code>, and <code>retryable</code>, which tells whether the failure may be recoverable.</dd>
         <dt><code>TransportError</code></dt><dd>A communication failure. <code>kind</code> tells the kind of failure.</dd>
@@ -315,7 +315,7 @@ report = write_thumbnail(Path("artifact.png"), path=Path("preview.jpg"))</code><
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.4.0.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.5.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

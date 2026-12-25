@@ -134,7 +134,10 @@ class _Job:
 
 def _failure(error: Exception) -> JobFailure:
     if isinstance(error, ProviderConfigurationError):
-        return JobFailure("configuration", {"reason": error.reason, "message": str(error)})
+        return JobFailure(
+            "configuration",
+            {"reason": error.reason, "message": str(error), "generation_not_accepted": True},
+        )
     if isinstance(error, ResultDeliveryError):
         details = {"message": str(error)}
         if error.reason is not None:

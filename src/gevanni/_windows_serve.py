@@ -2,7 +2,8 @@
 
 import io
 import logging
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+import os
+from contextlib import contextmanager, redirect_stderr, redirect_stdout, suppress
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -30,11 +31,40 @@ class _LogStream(io.TextIOBase):
             self.pending = ""
 
 
+class _LogHandler(RotatingFileHandler):
+    """Keep the service's calls to the log working when a rotation or a write fails."""
+
+    _reporting = False
+
+    def doRollover(self):
+        # Our own handle also blocks a rename on Windows. The next write reopens serve.log.
+        stream, self.stream = self.stream, None
+        backups = (f"{self.baseFilename}.{number}" for number in range(1, self.backupCount + 1))
+        with suppress(OSError):
+            stream.close()
+            # Windows cannot rename a file that another program has open. Renaming each file to
+            # itself finds that out before an old log is removed or moved. The next line retries.
+            for name in (self.baseFilename, *backups):
+                if os.path.exists(name):
+                    os.rename(name, name)
+            super().doRollover()
+
+    def handleError(self, record):
+        # The report goes to sys.stderr, which writes to this log. Do not report its own failure.
+        if self._reporting:
+            return
+        self._reporting = True
+        try:
+            super().handleError(record)
+        finally:
+            self._reporting = False
+
+
 @contextmanager
 def _file_logging(root: Path, *, max_bytes=10 * 1024 * 1024, backup_count=3):
     directory = root / "logs"
     directory.mkdir(parents=True, exist_ok=True)
-    handler = RotatingFileHandler(
+    handler = _LogHandler(
         directory / "serve.log", maxBytes=max_bytes, backupCount=backup_count, encoding="utf-8"
     )
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))

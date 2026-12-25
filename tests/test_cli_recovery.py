@@ -13,9 +13,13 @@ from typer.testing import CliRunner
 @pytest.mark.req("SP-GEVANNI-5")
 @pytest.mark.req("SP-GEVANNI-24")
 @pytest.mark.req("SP-GEVANNI-6")
+@pytest.mark.req("SP-GEVANNI-39")
 @pytest.mark.parametrize("failure", ["unauthorized", "server", "connection", "api_error"])
 def test_run_returns_accepted_id_when_polling_fails(write_job, monkeypatch, failure, create_cli):
-    """A failed poll returns the accepted ID in stdout so the caller can fetch or cancel it."""
+    """A failed poll returns the accepted ID in stdout so the caller can fetch or cancel it.
+
+    Stderr says that the failure followed acceptance and gives the provider's reason once.
+    """
     key = "synthetic-key-must-remain-hidden"
     monkeypatch.setenv("GEMINI_API_KEY", key)
     requests = []
@@ -48,10 +52,12 @@ def test_run_returns_accepted_id_when_polling_fails(write_job, monkeypatch, fail
     gets = [request for request in requests if request.method == "GET"]
     assert len(gets) == (1 if failure in {"unauthorized", "api_error"} else 3)
     assert all(request.url.path == "/v1beta/interactions/known-background-id" for request in gets)
-    assert result.stderr
+    (line,) = [line for line in result.stderr.splitlines() if line.startswith("Task 1: ")]
+    assert line.count("accepted interaction could not be processed") == 1, line
+    assert line.count("API request failed") == 1, line
     if failure == "api_error":
-        assert f"Bad key {key}" in result.stderr
-        assert "invalid_key" in result.stderr
+        assert line.count(f"Bad key {key}") == 1, line
+        assert line.count("invalid_key") == 1, line
     else:
         assert key not in result.stdout + result.stderr
 

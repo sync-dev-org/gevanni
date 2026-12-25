@@ -452,6 +452,80 @@ def test_cancel_waiting_job_reports_pending_until_service_confirms_cancellation(
         release.set()
 
 
+@pytest.mark.req("SP-GEVANNI-48")
+@pytest.mark.req("SP-GEVANNI-218")
+@pytest.mark.parametrize(
+    "provider,job,cancel_method,failure",
+    [
+        (
+            "fal",
+            {"app_id": "openai/gpt-image-2", "parameters": {"prompt": "Bird"}},
+            "PUT",
+            {"detail": "Generation is gone"},
+        ),
+        (
+            "runway",
+            {
+                "app_id": "text_to_image/gen4_image",
+                "parameters": {"promptText": "Bird", "ratio": "1280:720"},
+            },
+            "DELETE",
+            {"error": "Generation is gone"},
+        ),
+    ],
+)
+def test_cancel_shows_the_accepted_request_and_why_its_state_is_unknown(
+    cli_service, monkeypatch, provider, job, cancel_method, failure
+):
+    """A failed status read after an accepted cancellation shows both facts once on stderr."""
+    monkeypatch.setenv("FAL_KEY", "test-key")
+    monkeypatch.setenv("FAL_QUEUE_RUN_HOST", "https://fal.test")
+    monkeypatch.setenv("RUNWAYML_API_SECRET", "test-key")
+    monkeypatch.setenv("RUNWAYML_BASE_URL", "https://runway.test")
+    cancellations = []
+
+    def respond(request):
+        if request.method == "POST":
+            return httpx.Response(
+                200, json={"id": "accepted-1", "request_id": "accepted-1", "status": "IN_QUEUE"}
+            )
+        if request.method == cancel_method:
+            cancellations.append(request)
+            return httpx.Response(202)
+        if cancellations:
+            return httpx.Response(404, json=failure)
+        running = "IN_PROGRESS" if provider == "fal" else "RUNNING"
+        return httpx.Response(200, json={"status": running})
+
+    service = cli_service(transport=httpx.MockTransport(respond))
+    accepted = service.client.post(f"/api/providers/{provider}/jobs", json=job)
+    assert accepted.status_code == 202, accepted.text
+    identifier = accepted.json()["id"]
+
+    def provider_accepted():
+        (task,) = service.client.get(f"/api/jobs/{identifier}").json()["tasks"]
+        return (task["provider_result"] or {}).get("request_id")
+
+    assert wait_for(provider_accepted) == "accepted-1"
+    result = CliRunner().invoke(
+        cli_app(), [provider, "cancel", "--job-id", identifier, "--server", service.url]
+    )
+    assert result.exit_code == 1, result.output
+    (task,) = json.loads(result.stdout)["tasks"]
+    assert task["cancellation"]["error"]["type"] == "accepted_interaction"
+    (line,) = result.stderr.splitlines()
+    assert line.startswith("Task 1: ")
+    for fact in (
+        "accepted the cancellation request",
+        "could not be confirmed",
+        "HTTP 404",
+        "Generation is gone",
+    ):
+        assert line.count(fact) == 1, line
+    assert ".:" not in line
+    assert len(cancellations) == 1
+
+
 @pytest.mark.req("SP-GEVANNI-183")
 def test_missing_backend_url_sends_no_request(tmp_path, monkeypatch):
     """A missing URL asks for configuration without creating an HTTP client."""

@@ -1,7 +1,10 @@
 """The CLI's windowless launcher keeps service diagnostics in bounded files."""
 
+import contextlib
+import errno
 import logging
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -183,3 +186,78 @@ raise SystemExit(main())
     assert " WARNING uvicorn.error: Server warning" in content
     assert " WARNING gevanni.server: Application warning" in content
     assert " INFO uvicorn.error: Application shutdown complete." in content
+
+
+@contextlib.contextmanager
+def _open_in_another_program(path, monkeypatch):
+    """Keep a file from being renamed or removed, as an open handle does on Windows."""
+    if os.name == "nt":
+        with path.open(encoding="utf-8"):
+            yield
+        return
+
+    def refuse(operation):
+        def run(source, *args, **options):
+            if Path(source) == path:
+                raise PermissionError(errno.EACCES, "The file is in use", str(source))
+            return operation(source, *args, **options)
+
+        return run
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rename", refuse(os.rename))
+        patch.setattr(os, "remove", refuse(os.remove))
+        yield
+
+
+@pytest.mark.req("SP-GEVANNI-184")
+@pytest.mark.parametrize("held", ["serve.log", "serve.log.2"])
+def test_background_logging_postpones_rotation_while_a_log_is_in_use(tmp_path, monkeypatch, held):
+    """No line or old log is lost while a log is open elsewhere; rotation follows its release."""
+    from gevanni._windows_serve import _file_logging
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    old = {f"serve.log.{number}": f"old {number}\n" for number in (1, 2, 3)}
+    for name, text in old.items():
+        (logs / name).write_text(text, encoding="utf-8")
+
+    def contents():
+        return {path.name: path.read_text(encoding="utf-8") for path in logs.iterdir()}
+
+    logger = logging.getLogger("service")
+    with _file_logging(tmp_path, max_bytes=2000, backup_count=3):
+        with _open_in_another_program(logs / held, monkeypatch):
+            for number in range(40):
+                logger.info("line %d %s", number, "x" * 80)
+            files = contents()
+        current = files.pop("serve.log")
+        assert re.findall(r"service: line (\d+) ", current) == [str(n) for n in range(40)]
+        assert files == old
+
+        logger.info("after the release")
+        files = contents()
+    assert "after the release" in files.pop("serve.log")
+    assert files == {
+        "serve.log.1": current,
+        "serve.log.2": old["serve.log.1"],
+        "serve.log.3": old["serve.log.2"],
+    }
+
+
+@pytest.mark.req("SP-GEVANNI-184")
+def test_background_logging_continues_after_the_log_could_not_be_opened(tmp_path):
+    """A log call returns while the log cannot be opened, and later lines are written again."""
+    from gevanni._windows_serve import _file_logging
+
+    log = tmp_path / "logs" / "serve.log"
+    logger = logging.getLogger("service")
+    with _file_logging(tmp_path):
+        # A rotation closes the log and opens it again. A directory in its place refuses that.
+        logging.getLogger().handlers[0].close()
+        log.unlink()
+        log.mkdir()
+        logger.info("while the log cannot be opened")
+        log.rmdir()
+        logger.info("after the log can be opened")
+    assert "after the log can be opened" in log.read_text(encoding="utf-8")
