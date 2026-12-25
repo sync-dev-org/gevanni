@@ -11,7 +11,7 @@ import httpx
 
 from gevanni.core.errors import AcceptedInteractionError, HTTPErrorDetails
 from gevanni.core.http import BaseURL
-from gevanni.core.inputs import LocalFile, input_mime, resolved_inputs
+from gevanni.core.inputs import LocalFile, resolved_inputs
 from gevanni.core.jobs import Job
 from gevanni.core.media import Media, mime_for_filename
 from gevanni.core.models import Model
@@ -20,7 +20,7 @@ from gevanni.core.providers._runway_eleven import ElevenV3
 from gevanni.core.providers._runway_gen4 import Gen4Image, Gen4TurboImageToVideo, Gen45TextToVideo
 from gevanni.core.providers._runway_image import MODELS as IMAGE_MODELS
 from gevanni.core.providers._runway_mesh import MODELS as MESH_MODELS
-from gevanni.core.providers._runway_models import UPLOAD_MIME_TYPES, RunwayModel
+from gevanni.core.providers._runway_models import UPLOAD_MIME_TYPES, RunwayModel, upload_mime
 from gevanni.core.providers._runway_recipes import MODELS as RECIPE_MODELS
 from gevanni.core.providers._runway_video import VIDEO_MODELS
 from gevanni.core.providers.base import Interaction, Provider
@@ -93,7 +93,7 @@ class RunwayProvider(Provider):
         )
 
     async def upload_file(self, path: LocalFile) -> str:
-        mime = input_mime(path)
+        mime = upload_mime(path)
         if mime not in UPLOAD_MIME_TYPES:
             raise ValueError("Supply a local file with a MIME type supported by Runway.")
         with path.open("rb") as source:

@@ -27,14 +27,6 @@ from gevanni.core.providers._google import (
     ProImage,
 )
 
-_CONTENT_BLOCK_CODES = (
-    "prohibited_content",
-    "recitation",
-    "safety",
-    "blocklist",
-    "content_blocked",
-)
-
 
 @dataclass(frozen=True)
 class GeminiConfig:
@@ -133,21 +125,6 @@ class GeminiProvider(GoogleInteractionsProvider):
         if parameters.output_format == "wav":
             body["response_format"] = {"type": "audio", "mime_type": "audio/wav"}
         return body
-
-    @classmethod
-    def _response_status(cls, payload: dict[str, Any]) -> str:
-        status = super()._response_status(payload)
-        errors = payload.get("errors")
-        if (
-            status == "failed"
-            and isinstance(errors, list)
-            and any(
-                isinstance(error, dict) and error.get("code") in _CONTENT_BLOCK_CODES
-                for error in errors
-            )
-        ):
-            return "rejected"
-        return status
 
     async def headers(self, method: str, url: str) -> dict[str, str]:
         if self._config is None:

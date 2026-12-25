@@ -1,6 +1,6 @@
 # Runway 音声モデルの入力条件の突合
 
-SP-GEVANNI-165 と SP-GEVANNI-215 の対象は、Runway の音声系 8 エンドポイントの 23 組。公開 OpenAPI の SHA-256 は `e9e4e81ad4fb297b6d5ac85d16d710eebcc905d675aea3fa9b5dd314371fc9e5`。登録した ID、欄、型、列挙値、範囲、既定値、必須の欄は [fixture](runway-openapi-models.json) と [schema の比較テスト](../test_runway.py) で照合する。[公開 OpenAPI](https://docs.dev.runwayml.com/openapi.json)
+SP-GEVANNI-165 と SP-GEVANNI-215 の対象は、Runway の音声系 8 エンドポイントの 23 組。2026-12-25 JST に取得した公開 OpenAPI の SHA-256 は `b41b01829f87dee5b13e321728f40a9fcc4b39558779ec28409a409bf6cfd2d8`。登録した ID、欄、型、列挙値、範囲、既定値、必須の欄は [fixture](runway-openapi-models.json) と [schema の比較テスト](../test_runway.py) で照合する。[公開 OpenAPI](https://docs.dev.runwayml.com/openapi.json)
 
 | model ID | 説明文と入力ガイドにある入力条件 | 宣言、規則、検証 |
 | --- | --- | --- |

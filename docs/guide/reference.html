@@ -15,7 +15,7 @@
 
   <header class="top">
     <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
-    <p class="top-meta">version 1.3.1 · MIT License · Python 3.12+</p>
+    <p class="top-meta">version 1.4.0 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
       <a href="index.html" aria-current="true">Guide</a>
       <a class="top-install" href="install.html">Install</a>
@@ -150,7 +150,7 @@
             <tr><th scope="row"><code>--host</code></th><td data-label="Default"><code>127.0.0.1</code></td><td data-label="Meaning">The address to listen on.</td></tr>
             <tr><th scope="row"><code>--port</code></th><td data-label="Default"><code>8716</code></td><td data-label="Meaning">The TCP port to listen on. Match it with <code>--server</code> or <code>GEVANNI_SERVER_URL</code> for <code>gev</code>.</td></tr>
             <tr><th scope="row"><code>--max-concurrency</code></th><td data-label="Default"><code>8</code></td><td data-label="Meaning">The maximum number of tasks that run at the same time across all jobs. Each job's <code>max_concurrency</code> also applies. Result recovery uses the same limit.</td></tr>
-            <tr><th scope="row"><code>--cache-dir</code></th><td data-label="Default"><code>&lt;root&gt;/cache</code></td><td data-label="Meaning">The cache directory for inputs and artifacts.</td></tr>
+            <tr><th scope="row"><code>--cache-dir</code></th><td data-label="Default"><code>&lt;root&gt;/cache</code></td><td data-label="Meaning">The cache directory for inputs and artifacts. Only one server can use a cache directory at a time.</td></tr>
             <tr><th scope="row"><code>--cache-max-bytes</code></th><td data-label="Default">10 GiB</td><td data-label="Meaning">The maximum size of the cache, in bytes.</td></tr>
           </tbody>
         </table>
@@ -222,7 +222,7 @@
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.3.1.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.4.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

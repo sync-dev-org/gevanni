@@ -7,6 +7,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from runway_openapi_support import documented_models
 from server_fixtures import upload_input
 
 
@@ -167,10 +168,9 @@ def test_runway_rest_exposes_all_audio_models_and_parameter_ui(cli_service):
         "voice_isolation",
         "audio_to_audio",
     }
-    fixture = Path(__file__).with_name("fixtures") / "runway-openapi-models.json"
     expected = {
         app_id: schema
-        for app_id, schema in json.loads(fixture.read_text())["models"].items()
+        for app_id, schema in documented_models().items()
         if app_id.partition("/")[0] in paths
     }
     service = cli_service()
@@ -200,13 +200,27 @@ def test_runway_rest_exposes_all_audio_models_and_parameter_ui(cli_service):
 
 
 @pytest.mark.req("SP-GEVANNI-217")
-def test_runway_cli_sends_nested_kling_reference_video(tmp_path, monkeypatch, cli_service):
-    """Resolve a local URI even when the public OpenAPI leaves the array items unspecified."""
+@pytest.mark.parametrize(
+    ("filename", "mime"),
+    [
+        ("reference.mp4", "video/mp4"),
+        ("reference.mkv", "video/x-matroska"),
+        ("reference.flv", "video/x-flv"),
+    ],
+)
+def test_runway_cli_sends_nested_kling_reference_video(
+    tmp_path, monkeypatch, cli_service, filename, mime
+):
+    """Resolve a local URI even when the public OpenAPI leaves the array items unspecified.
+
+    The upload names the content type that https://docs.dev.runwayml.com/assets/inputs/
+    lists for the file's format (section "Videos", read on 2026-12-25).
+    """
     monkeypatch.setenv("RUNWAYML_API_SECRET", "test-runway-api-key")
     monkeypatch.setenv("RUNWAYML_BASE_URL", "https://runway.test")
     uploads = []
     creations = []
-    reference = tmp_path / "reference.mp4"
+    reference = tmp_path / filename
     reference.write_bytes(b"example video")
     upload_uri = "runway://temporary-reference-video"
 
@@ -214,7 +228,7 @@ def test_runway_cli_sends_nested_kling_reference_video(tmp_path, monkeypatch, cl
         match request.url.path:
             case "/v1/uploads":
                 assert json.loads(request.content) == {
-                    "filename": "reference.mp4",
+                    "filename": filename,
                     "type": "ephemeral",
                 }
                 return httpx.Response(
@@ -277,6 +291,7 @@ def test_runway_cli_sends_nested_kling_reference_video(tmp_path, monkeypatch, cl
     assert result.returncode == 0, result.stderr + result.stdout
     (upload,) = uploads
     assert b"example video" in upload
+    assert f"Content-Type: {mime}\r\n".encode() in upload
     assert creations == [
         parameters | {"model": "kling_4", "referenceVideos": [{"uri": upload_uri}]}
     ]

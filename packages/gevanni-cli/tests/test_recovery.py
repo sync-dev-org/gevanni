@@ -3,9 +3,11 @@
 import asyncio
 import errno
 import hashlib
+import io
 import json
 import os
 import shutil
+import sys
 
 import httpx
 import pytest
@@ -386,10 +388,17 @@ def test_retry_reports_missing_provider_field_in_a_direct_reference(monkeypatch,
 
 
 @pytest.mark.req("SP-GEVANNI-188")
-def test_recovery_keeps_a_conflicting_file_and_the_existing_record(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("recorded", [False, True])
+def test_recovery_keeps_a_conflicting_file_and_the_existing_record(
+    tmp_path, monkeypatch, capsys, recorded
+):
     """A recovery cannot replace different bytes or change the job record for that file."""
     path = tmp_path / "job.json"
-    path.write_text(json.dumps(job_record()), encoding="utf-8")
+    record = job_record()
+    if recorded:
+        saved = {"number": 1, "filename": "2-1.glb", "sha256": hashlib.sha256(b"saved").hexdigest()}
+        record["tasks"][1]["artifacts"] = [saved]
+    path.write_text(json.dumps(record), encoding="utf-8")
     previous_record = path.read_bytes()
     occupied = tmp_path / "2-1.glb"
     occupied.write_bytes(b"local changes")
@@ -412,6 +421,92 @@ def test_recovery_keeps_a_conflicting_file_and_the_existing_record(tmp_path, mon
     assert "2-1.glb" in capsys.readouterr().err
     assert occupied.read_bytes() == b"local changes"
     assert path.read_bytes() == previous_record
+
+
+@pytest.mark.req("SP-GEVANNI-188")
+def test_retry_restores_a_missing_file_and_keeps_the_saved_ones(tmp_path, monkeypatch):
+    """A recovered file takes its recorded name and updates only its own checksum."""
+
+    def saved(number, contents):
+        # The recovery response alone would name this format .bin.
+        return {
+            "number": number,
+            "filename": f"2-{number}.wav",
+            "mime_type": "audio/wav",
+            "sha256": hashlib.sha256(contents).hexdigest(),
+        }
+
+    record = job_record()
+    kept = b"bytes with an embedded record"
+    record["tasks"][1]["artifacts"] = [saved(1, b"lost bytes"), saved(2, kept)]
+    path = tmp_path / "job.json"
+    path.write_text(json.dumps(record), encoding="utf-8")
+    (tmp_path / "1-1.png").write_bytes(b"original bytes")
+    (tmp_path / "2-2.wav").write_bytes(kept)
+    artifacts = [
+        {"number": number, "url": "/api/artifacts/result-1", "mime_type": "audio/wav"}
+        for number in (1, 2)
+    ]
+    invoke = invoke_backend(
+        monkeypatch, RecoveryBackend(recovery={**RECOVERY, "artifacts": artifacts})
+    )
+    args = ["sample", "retry", "--job-record", str(path), "--server", "https://backend.example"]
+    assert invoke(args) == 0
+
+    files = {file.name: file.read_bytes() for file in tmp_path.iterdir() if file != path}
+    assert files == {"1-1.png": b"original bytes", "2-1.wav": ARTIFACT, "2-2.wav": kept}
+    record["tasks"][1]["artifacts"][0]["sha256"] = hashlib.sha256(ARTIFACT).hexdigest()
+    assert json.loads(path.read_bytes()) == record
+
+
+@pytest.mark.req("SP-GEVANNI-188")
+@pytest.mark.parametrize("local_record", [None, {"id": JOB_ID, "tasks": []}])
+def test_retrying_tasks_one_at_a_time_records_only_the_written_files(
+    tmp_path, monkeypatch, local_record
+):
+    """The backend's download names do not appear in job.json as files that were never saved."""
+    snapshot = job_record()
+    for task in snapshot["tasks"]:
+        filename = f"{JOB_ID}-{task['number']}-1.glb"
+        task["artifacts"] = [{**RECOVERY["artifacts"][0], "filename": filename}]
+    directory = tmp_path / JOB_ID
+    path = directory / "job.json"
+    if local_record is not None:
+        directory.mkdir()
+        path.write_text(json.dumps(local_record), encoding="utf-8")
+    invoke = invoke_backend(monkeypatch, RecoveryBackend(snapshot))
+    monkeypatch.setenv("GEVANNI_SERVER_URL", "https://backend.example")
+    checksum = hashlib.sha256(ARTIFACT).hexdigest()
+    for number in (1, 2):
+        args = ["sample", "retry", "--job-id", JOB_ID, "--task", str(number)]
+        assert invoke([*args, "--out", str(tmp_path)]) == 0
+        entries = [
+            entry for task in json.loads(path.read_bytes())["tasks"] for entry in task["artifacts"]
+        ]
+        assert [
+            (entry["filename"], entry["sha256"]) for entry in entries if "filename" in entry
+        ] == [(f"{task}-1.glb", checksum) for task in range(1, number + 1)]
+    assert len(entries) == 2
+    assert {file.name for file in directory.iterdir()} == {"1-1.glb", "2-1.glb", "job.json"}
+
+
+@pytest.mark.req("SP-GEVANNI-174")
+def test_retry_succeeds_when_stdout_cannot_encode_the_path_or_receipt(tmp_path, monkeypatch):
+    """Reporting saved files in a limited encoding does not turn the recovery into a failure."""
+    receipt = {"destination": "\u9ce5 \U0001f426"}
+    recovery = {**RECOVERY, "result": {**RESULT, "receipt": receipt}}
+    invoke = invoke_backend(monkeypatch, RecoveryBackend(recovery=recovery))
+    stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", stdout)
+    out = tmp_path / "\u9ce5"
+    args = ["sample", "retry", "--reference", json.dumps(REFERENCE), "--out", str(out)]
+    assert invoke([*args, "--server", "https://backend.example"]) == 0
+    stdout.flush()
+    printed = stdout.buffer.getvalue().decode("cp1252").splitlines()
+    assert len(printed) == 3
+    assert json.loads(printed[-1]) == receipt
+    (saved,) = out.glob("*/1.glb")
+    assert saved.read_bytes() == ARTIFACT
 
 
 @pytest.mark.req("SP-GEVANNI-176")

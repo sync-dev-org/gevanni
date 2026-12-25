@@ -196,6 +196,7 @@ _EXTENSIONS_BY_MIME = {
     "video/quicktime": (".mov", ".qt"),
     "video/vnd.avi": (".avi",),
     "video/webm": (".webm",),
+    "video/x-flv": (".flv",),
     "video/x-m4v": (".m4v",),
     "video/x-ms-wmv": (".wmv",),
     "video/x-sgi-movie": (".movie",),

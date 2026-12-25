@@ -6,6 +6,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from runway_openapi_support import documented_models
 
 from gevanni.core import APIError, Job, JobValidationError, Session, credentials_configured
 from gevanni.core.providers._runway_models import RunwayModel
@@ -356,6 +357,30 @@ def test_runway_rejects_mime_at_nested_location(tmp_path):
 
 
 @pytest.mark.req("SP-GEVANNI-217")
+def test_runway_local_videos_use_the_formats_in_the_input_guide(tmp_path):
+    """Accept Matroska and Flash Video files, and still reject a format the guide omits.
+
+    https://docs.dev.runwayml.com/assets/inputs/ section "Videos", read on 2026-12-25.
+    """
+    session = Session("runway")
+
+    def job(filename):
+        source = tmp_path / filename
+        source.touch()
+        parameters = {"videoUri": source, "targetFramerate": "24"}
+        return Job(app_id="video_upscale/enhance_frame_rate", parameters=parameters)
+
+    for filename in ("input.mkv", "input.flv"):
+        assert session.validate(job(filename)).status == "valid"
+    with pytest.raises(JobValidationError) as caught:
+        session.validate(job("input.wmv"))
+    (issue,) = caught.value.issues
+    assert issue.location == ("videoUri",)
+    assert "videoUri" in issue.message and "video/x-ms-wmv" in issue.message
+    assert "Supply a supported video file" in issue.message
+
+
+@pytest.mark.req("SP-GEVANNI-217")
 def test_runway_audio_and_video_inputs_validate_their_own_media(tmp_path):
     """Distinguish the supported audio and video containers for each declared URI."""
     from gevanni.core.providers._runway_models import AudioURI, VideoURI
@@ -496,8 +521,7 @@ def project_unspecified_video_items(actual, expected):
 @pytest.mark.req("SP-GEVANNI-215")
 def test_runway_representative_schemas_match_public_openapi():
     """Compare fields, types, ranges, enums, defaults, and required fields with Runway."""
-    source = Path(__file__).with_name("fixtures") / "runway-openapi-models.json"
-    for name, expected in json.loads(source.read_text())["models"].items():
+    for name, expected in documented_models().items():
         actual = provider_type("runway").model_for(name).parameter_schema()
         contract = schema_contract(actual, actual.get("$defs", {}))
         if name.startswith(("image_to_video/", "text_to_video/", "video_to_video/")):

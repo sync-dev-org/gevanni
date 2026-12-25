@@ -1,7 +1,9 @@
 """Async Python client for gevanni REST and job events."""
 
 import asyncio
+import ipaddress
 import json
+import re
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from functools import partial
@@ -18,6 +20,7 @@ from gevanni_cli._output import export_snapshot
 _INPUT_UPLOAD_PATH = "api/uploads"
 _EVENT_STREAM = "text/event-stream"
 _UPLOAD_SCHEMA = "gevanni.upload_schema"
+_SSE_LINE_END = re.compile(r"\r\n|\r|\n")
 
 
 class InvalidAPIKeyError(ValueError):
@@ -138,6 +141,29 @@ def _job_payload(job: JSONObject, client_metadata: JSONObject | None) -> JSONObj
     return payload
 
 
+def _is_loopback(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost"
+
+
+async def _sse_lines(chunks: AsyncIterator[str]) -> AsyncGenerator[str, None]:
+    """Yield complete SSE lines. HTTPX's aiter_lines() also splits at U+0085, U+2028 and U+2029."""
+    line: list[str] = []
+    after_cr = False
+    async for text in chunks:
+        if after_cr:
+            # The previous chunk's CR already ended the line.
+            text = text.removeprefix("\n")
+        after_cr = text.endswith("\r")
+        first, *rest = _SSE_LINE_END.split(text)
+        line.append(first)
+        for following in rest:
+            yield "".join(line)
+            line = [following]
+
+
 async def _rejection_message(response: httpx.Response, message: str) -> str:
     try:
         content = await response.aread()
@@ -202,12 +228,18 @@ class Client:
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         self._uses_default_transport = transport is None
+        network = {}
+        if transport is None and _is_loopback(address.host):
+            # HTTPX reads the OS proxy without its exceptions. trust_env also covers
+            # SSL_CERT_FILE and SSL_CERT_DIR, so read those here.
+            network = {"trust_env": False, "verify": httpx.create_ssl_context()}
         self._http = httpx.AsyncClient(
             base_url=address,
             headers=headers,
             timeout=httpx.Timeout(None, connect=5),
             transport=transport,
             event_hooks={"response": [self._check]},
+            **network,
         )
 
     async def __aenter__(self) -> "Client":
@@ -361,7 +393,7 @@ class Client:
                     "The backend did not return an event stream", response.status_code
                 )
             data = []
-            async for line in response.aiter_lines():
+            async for line in _sse_lines(response.aiter_text()):
                 if not line:
                     if data:
                         yield _response_object("\n".join(data), "SSE data", response.status_code)

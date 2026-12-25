@@ -5,6 +5,7 @@ import base64
 import binascii
 import os
 import threading
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Self
@@ -13,11 +14,11 @@ from urllib.parse import quote
 import google.auth
 import httpx
 from google.auth import _cloud_sdk
-from google.auth.credentials import Credentials
+from google.auth.credentials import Credentials, with_scopes_if_required
 from google.auth.transport.requests import Request
 from pydantic import Field, model_validator
 
-from gevanni.core.errors import FieldRuleError, GevanniError
+from gevanni.core.errors import APIError, FieldRuleError, GevanniError
 from gevanni.core.http import BaseURL, RestClient
 from gevanni.core.inputs import LocalFile, input_mime
 from gevanni.core.jobs import Job
@@ -38,6 +39,23 @@ from gevanni.core.parameters import (
 from gevanni.core.providers._google import GeminiModel, GoogleInteractionsProvider, OmniFlash
 from gevanni.core.providers.base import NO_VALUE, Interaction
 from gevanni.core.sse import json_events
+
+# Candidate.FinishReason values that refuse or truncate the output. The others describe a
+# natural stop, a malformed output or an unspecified reason.
+# https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1/GenerateContentResponse
+_FINISH_REASON_STATUSES = {
+    "SAFETY": "rejected",
+    "RECITATION": "rejected",
+    "BLOCKLIST": "rejected",
+    "PROHIBITED_CONTENT": "rejected",
+    "SPII": "rejected",
+    "MODEL_ARMOR": "rejected",
+    "IMAGE_SAFETY": "rejected",
+    "IMAGE_PROHIBITED_CONTENT": "rejected",
+    "IMAGE_RECITATION": "rejected",
+    "MAX_TOKENS": "incomplete",
+    "CONTINUATION": "incomplete",
+}
 
 
 @dataclass(frozen=True)
@@ -67,6 +85,24 @@ class VertexAIConfig:
             base_url=base_url,
             credentials=self.credentials,
         )
+
+
+def _default_credentials() -> Credentials:
+    """Find ADC as google.auth.default() does, without running gcloud for an unused project."""
+    scopes = ["https://www.googleapis.com/auth/cloud-platform"]
+    path = _cloud_sdk.get_application_default_credentials_path()
+    explicit = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "")
+    # default() runs gcloud only for the file at this path, matched as an unnormalized string.
+    # Like default(), use os.path.isfile: Path.is_file raises if the directory is unreadable.
+    if explicit in ("", path) and os.path.isfile(path):
+        with warnings.catch_warnings():
+            # The deprecation is about untrusted files; default() also silences it for this one.
+            warnings.simplefilter("ignore", DeprecationWarning)
+            # Passing scopes here would add them to the token requests of user credentials.
+            credentials, _ = google.auth.load_credentials_from_file(path)
+        return with_scopes_if_required(credentials, scopes)
+    credentials, _ = google.auth.default(scopes=scopes)
+    return credentials
 
 
 class VertexNanoBanana3SafetySetting(SafetySetting):
@@ -294,8 +330,12 @@ class VertexAIProvider(GoogleInteractionsProvider):
             raise ValueError("Agent Platform response must be a generateContent object")
         media = []
         has_value = False
-        for candidate in payload.get("candidates", []):
-            for part in candidate.get("content", {}).get("parts", []):
+        reason = None
+        for candidate in payload.get("candidates") or []:
+            finish_reason = candidate.get("finishReason")
+            if reason is None and finish_reason != "STOP":
+                reason = finish_reason
+            for part in (candidate.get("content") or {}).get("parts") or []:
                 if "inlineData" not in part:
                     has_value = has_value or bool(part)
                     continue
@@ -306,12 +346,26 @@ class VertexAIProvider(GoogleInteractionsProvider):
                         data=base64.b64decode(inline["data"], validate=True),
                     )
                 )
+        status = "completed"
+        if not media:
+            # Media that was returned is delivered even when the generation stopped early.
+            status = _FINISH_REASON_STATUSES.get(reason, status)
+            if block_reason := (payload.get("promptFeedback") or {}).get("blockReason"):
+                status, reason = "rejected", block_reason
+        has_value = has_value and not media and status == "completed"
+        # Without an output, the candidates hold only the provider's account of why.
+        has_output = bool(media) or has_value
         return Interaction(
             request_id=None,
-            status="completed",
+            status=status,
             media=tuple(media),
-            value=payload if has_value and not media else NO_VALUE,
-            metadata={key: value for key, value in payload.items() if key != "candidates"},
+            provider_status=reason,
+            value=payload if has_value else NO_VALUE,
+            metadata={
+                key: value
+                for key, value in payload.items()
+                if key != "candidates" or not has_output
+            },
         )
 
     @staticmethod
@@ -351,11 +405,10 @@ class VertexAIProvider(GoogleInteractionsProvider):
     def _music_body(self, parameters: VertexLyria3Pro) -> dict[str, Any]:
         return {**self._request_body(parameters), "stream": True, "store": False}
 
-    @staticmethod
-    async def _interpret_music_stream(response: httpx.Response) -> Interaction:
+    @classmethod
+    async def _interpret_music_stream(cls, response: httpx.Response) -> Interaction:
         contents: dict[int, dict[str, Any]] = {}
-        completed = False
-        metadata: dict[str, Any] = {}
+        interaction: dict[str, Any] | None = None
         async for event in json_events(response, source="Lyria 3"):
             event_type = event["event_type"]
             if event_type in {"content.start", "content.delta"}:
@@ -396,21 +449,37 @@ class VertexAIProvider(GoogleInteractionsProvider):
                         content["chunks"].append(base64.b64decode(audio, validate=True))
                     except (ValueError, binascii.Error):
                         raise ValueError("Lyria 3 audio delta has invalid base64 data") from None
+            elif event_type == "error":
+                # The event carries the error object of an HTTP failure's body.
+                details = cls.parse_error(response.status_code, event, response.headers)
+                raise APIError(
+                    response.status_code,
+                    details.code,
+                    details.message,
+                    request_id=details.request_id,
+                    retryable=details.retryable,
+                )
             elif event_type == "interaction.complete":
                 interaction = event.get("interaction")
-                if not isinstance(interaction, dict) or interaction.get("status") != "completed":
-                    raise ValueError("Lyria 3 interaction did not reach completed status")
-                completed = True
-                metadata.update(
-                    {
-                        key: value
-                        for key, value in interaction.items()
-                        if key not in {"status", "steps", "outputs"}
-                        and not (key == "id" and value == "")
-                    }
-                )
-        if not completed:
+                if not isinstance(interaction, dict):
+                    raise ValueError("Lyria 3 interaction.complete has no interaction object")
+        if interaction is None:
             raise ValueError("Lyria 3 stream ended before interaction.complete")
+        status = cls._response_status(interaction)
+        if status == "in_progress":
+            raise ValueError("Lyria 3 interaction did not reach completed status")
+        metadata = {
+            key: value
+            for key, value in interaction.items()
+            if key not in {"status", "steps", "outputs"} and not (key == "id" and value == "")
+        }
+        if status != "completed":
+            return Interaction(
+                request_id=None,
+                status=status,
+                provider_status=interaction["status"],
+                metadata=metadata,
+            )
         media = []
         has_audio = False
         for _, content in sorted(contents.items()):
@@ -491,9 +560,7 @@ class VertexAIProvider(GoogleInteractionsProvider):
         headers: dict[str, str] = {}
         try:
             if self._credentials is None:
-                self._credentials, _ = google.auth.default(
-                    scopes=["https://www.googleapis.com/auth/cloud-platform"]
-                )
+                self._credentials = _default_credentials()
             self._credentials.before_request(Request(), method, url, headers)
         except Exception:
             # Authentication errors can include the credential service's response or tokens.

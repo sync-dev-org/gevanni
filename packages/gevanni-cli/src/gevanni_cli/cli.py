@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import io
 import json
 import os
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 import httpx
 
 from gevanni_cli._cleanup import ClosingIterator
-from gevanni_cli._output import write_artifact
+from gevanni_cli._output import stdout_json, write_artifact
 from gevanni_cli._recovery import retry
 from gevanni_cli._skill_cli import install_skill, uninstall_skill
 from gevanni_cli.client import (
@@ -285,7 +286,7 @@ async def _wait_for_job(client: Client, job_id: str) -> dict:
 
 
 def _print_json(value: object) -> None:
-    print(json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2))
+    print(stdout_json(value, indent=2))
 
 
 def _report(snapshot: dict, *, cancel: bool = False) -> int:
@@ -462,6 +463,9 @@ def _remote(options: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if isinstance(sys.stdout, io.TextIOWrapper) and sys.stdout.errors == "strict":
+        # A path that stdout cannot encode must not turn a saved result into a failure.
+        sys.stdout.reconfigure(errors="backslashreplace")
     arguments = sys.argv[1:] if argv is None else argv
     connection = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     _server_option(connection)

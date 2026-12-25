@@ -68,6 +68,9 @@ def test_optional_parameters_advertise_fal_nullability(app_id):
 
     The collection dates are 2026-12-15 for the original models, 2026-12-18 for Nano Banana 3,
     and 2026-12-21 for FLUX 3.1, Muse Image 2, Meshy 7.5, and ElevenLabs speech and music.
+    Nano Banana 3 edit and prompt_expansion_mode on MiniMax H3 Max follow the 2026-12-25 OpenAPI.
+    That OpenAPI types the Hyper3D bone length as nullable, but its description says "explicit
+    null is not accepted".
     The 2026-12-15 API responses in #53 take precedence. Response 040 accepted
     null for SAM image point_prompts. Responses 044–046 required Grok edit
     image_urls, which is therefore no longer an optional parameter.
@@ -80,6 +83,8 @@ def test_optional_parameters_advertise_fal_nullability(app_id):
     }
     if app_id == "fal-ai/sam-3-1/image":
         expected["point_prompts"] = True
+    if app_id == "hyper3d/rigging":
+        expected["hierarchy[].length"] = False
     if app_id == "xai/grok-imagine-image/v2.0/edit":
         del expected["image_urls"]
     assert optional_field_nullability(schema) == set(expected.items())

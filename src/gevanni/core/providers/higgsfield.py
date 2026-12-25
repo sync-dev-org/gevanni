@@ -108,6 +108,13 @@ from gevanni.core.providers._higgs_minimax_h3 import (
     MiniMaxH3TextToVideo,
 )
 from gevanni.core.providers._higgs_models import UPLOAD_MIME_TYPES
+from gevanni.core.providers._higgs_muse_image import MuseImage2Edit, MuseImage2TextToImage
+from gevanni.core.providers._higgs_muse_video import (
+    MuseVideo2Edit,
+    MuseVideo2Extend,
+    MuseVideo2ReferenceToVideo,
+    MuseVideo2TextToVideo,
+)
 from gevanni.core.providers._higgs_pixverse import (
     PixVerseV6ImageToVideo,
     PixVerseV6TextToVideo,
@@ -264,6 +271,10 @@ class HiggsfieldProvider(Provider):
             Kling45PreviewTextToVideo,
             Kling45PreviewImageToVideo,
             Kling45PreviewFinalizeDraft,
+            MuseVideo2TextToVideo,
+            MuseVideo2ReferenceToVideo,
+            MuseVideo2Edit,
+            MuseVideo2Extend,
             AdsStudio,
             Ideogram4,
             MarketingStudioImage,
@@ -279,6 +290,8 @@ class HiggsfieldProvider(Provider):
             SoulV2Standard,
             SoulCinema,
             ZImageTurbo,
+            MuseImage2TextToImage,
+            MuseImage2Edit,
         )
     }
     accepts_request_id = True

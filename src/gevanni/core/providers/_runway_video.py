@@ -1861,14 +1861,19 @@ class PixVerseV7VideoToVideo(RunwayVideoModel):
 # Muse
 
 
-class MuseVideo2TextToVideo(RunwayModel):
+class MuseVideo2TextToVideo(RunwayVideoModel):
     endpoint = "text_to_video"
     model_name = "muse_video_2"
+    video_rules = (rules.muse_audio_formats,)
 
     promptText: Annotated[Annotated[str, Field(min_length=1, max_length=32000)], MainText]
     ratio: Literal["1680:720", "1280:720", "960:720", "720:720", "720:960", "720:1280"] = Unset
     duration: Annotated[int, Field(ge=4, le=30)] = Unset
     references: Annotated[list[ReferenceImage], Field(min_length=0, max_length=20)] = Unset
+    referenceVideos: Annotated[
+        list[StrictTypedVideoReference], Field(min_length=0, max_length=5)
+    ] = Unset
+    referenceAudio: Annotated[list[StrictAudioReference], Field(min_length=0, max_length=5)] = Unset
 
 
 # Editing and avatars

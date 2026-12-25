@@ -112,6 +112,10 @@ VIDEO_MODELS = {
     "kling-video/v4.5-preview/text-to-video",
     "kling-video/v4.5-preview/image-to-video",
     "kling-video/v4.5-preview/finalize-draft",
+    "meta/muse-video-2.0/text-to-video",
+    "meta/muse-video-2.0/reference-to-video",
+    "meta/muse-video-2.0/edit",
+    "meta/muse-video-2.0/extend",
 }
 BASE = "http://higgs.test/gateway"
 KEY = "test-key:synthetic-secret"
@@ -1168,6 +1172,8 @@ IMAGE_MODELS = {
     f"{SOUL}/v2/standard",
     f"{SOUL}/cinema",
     Z_IMAGE,
+    "meta/muse-image-2.0/text-to-image",
+    "meta/muse-image-2.0/edit",
 }
 
 _MARKETING_DEFAULTS = {

@@ -11,9 +11,21 @@ from cli_fixtures import create_cli as create_cli
 from server_fixtures import cli_service as cli_service
 
 
+@pytest.fixture(scope="session")
+def empty_gcloud_config(tmp_path_factory):
+    return tmp_path_factory.mktemp("gcloud")
+
+
+@pytest.fixture(autouse=True)
+def isolated_google_adc(empty_gcloud_config, monkeypatch):
+    """Keep every test away from the Google credentials of whoever runs it."""
+    monkeypatch.setenv("CLOUDSDK_CONFIG", str(empty_gcloud_config))
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+
+
 @pytest.fixture
 def remove_read_permission(request):
-    """Remove a file's permissions for the test and restore its original mode afterward."""
+    """Remove a path's permissions for the test and restore its original mode afterward."""
 
     def remove(path):
         if os.name != "posix":
@@ -26,6 +38,8 @@ def remove_read_permission(request):
                 pass
         except PermissionError:
             return
+        except IsADirectoryError:
+            pass
         pytest.skip("This process can open files with mode 000")
 
     return remove

@@ -2,6 +2,7 @@
 
 SP-GEVANNI-215 と SP-GEVANNI-165 の確認を、公開 OpenAPI の取得日 2026-12-21 JST の版で行った。
 SHA-256 は `e9e4e81ad4fb297b6d5ac85d16d710eebcc905d675aea3fa9b5dd314371fc9e5`。
+2026-12-25 JST の版 (SHA-256 `b41b01829f87dee5b13e321728f40a9fcc4b39558779ec28409a409bf6cfd2d8`) との差は「2026-12-25 の版との差」に記し、fixture と `muse_video_2` の行はこの版に合わせた。
 [公開 OpenAPI](https://docs.dev.runwayml.com/openapi.json) · [Runway 入力ガイド](https://docs.dev.runwayml.com/assets/inputs/#video-inputs)
 
 各組の欄、型、既定値、列挙値、範囲、必須の欄を [schema fixture](runway-openapi-models.json) と [schema 比較](../test_runway.py) で照合した。
@@ -30,7 +31,7 @@ Kling O3 の `image_to_video` と `video_to_video` では、`references` に指�
 
 | 資料 | 文ごとの行数 | 対応範囲 |
 | --- | ---: | --- |
-| OpenAPI | 693 | 7経路の POST と要求の各欄。入れ子と配列の分岐を含む |
+| OpenAPI | 693 | 7経路の POST と要求の各欄。入れ子と配列の分岐を含む。2026-12-25 の版で増えた文を除く |
 | 入力ガイド | 161 | 動画節。動画から音声を作る3文は対象外として記載 |
 | モデルガイド | 136 | モデル一覧、PixVerse、Kling、HappyWan、Seedance の各節 |
 | 合計 | 990 | 別掲の共通 URI 7文と非推奨の属性1件を除く |
@@ -44,10 +45,26 @@ OpenAPI の同一経路・同一欄の同じ文は対象モデルをまとめた
 - 「規則」は [動画の規則](../../src/gevanni/core/providers/_runway_video_rules.py)、[共通の宣言](../../src/gevanni/core/providers/_runway_models.py)、Gen-4 の定義に置く。検証名は [動画のテスト](../test_runway_video.py) と [共通テスト](../test_runway.py) に対応する。各規則に付けたテスト名は、同じ規則や宣言を共有するモデルの代表例を含む。実測は末尾の「実 API の応答」と「資料間の差に対する追加の実 API 試験」を参照する。
 - 「送信前は判定外」はその理由に該当する部分だけを指す。たとえば参照動画の本数は検証し、映像の尺や容量は調べない。ファイルと data URI の MIME を検証できる一方、リモートの中身は取得しない。説明だけにある既定値は Runway が省略時に適用する。job に補う値は公開 schema の default に従う。
 
+### 2026-12-25 の版との差
+
+2026-12-21 と 2026-12-25 の公開 OpenAPI をプログラムで比べた。この文書の96組のうち、schema と説明文が変わった組は `text_to_video/muse_video_2` だけだった。
+増えた `referenceVideos` と `referenceAudio` の条件は、入力ガイド (SHA-256 `515e2629dbbb7a664f044f3d7b1202a014442e680cf35188bc894402b2eb8175`) の「Muse Video 2 reference inputs」と「Muse Video 2 reference audio」、
+モデルガイド (SHA-256 `286b679bd6ef45d20228e7d60b228f12df8f6867455f894333e22a6392b2c9c2`) の「Muse Video 2 references」の2026-12-25 の版で確かめた。
+
+| 位置 | 制約の要旨 | モデル ID の末尾 | 扱い |
+| --- | --- | --- | --- |
+| `promptText` 文2 | 画像は @tag、動画と音声は @Video1 や @Audio1 で指す | `muse_video_2` | 送信前は判定外（自由記述の指示で構文の指定がない） |
+| `referenceVideos` 文1 | 参照動画は5本まで。文中では @Video1 などで指す | `muse_video_2` | 宣言 `referenceVideos`（`test_runway_muse_video_limits_reference_videos_and_audio`） |
+| `referenceVideos` 文2 | 各4秒以上、合計30秒以内 | `muse_video_2` | 送信前は判定外（実際の尺が必要） |
+| `referenceVideos` 文3 | 出力の比率に合わせて拡大縮小と切り抜きを行う | `muse_video_2` | 送信前は判定外（生成後の結果で決まる） |
+| `referenceVideos.items.type`、`referenceAudio.items.type` | 要素ごとに `video` と `audio` が必須 | `muse_video_2` | 宣言 `StrictTypedVideoReference`、`StrictAudioReference`（`test_runway_muse_video_limits_reference_videos_and_audio`） |
+| `referenceVideos.items.uri`、`referenceAudio.items.uri` と各 `anyOf` | HTTPS、アップロード URI または5 MBまでの base64 data URI | `muse_video_2` | 宣言 `VideoURI`、`AudioURI` と `_validate_uri` |
+| `referenceAudio` 文1 | MP3 または WAV を5本まで。文中では @Audio1 などで指す | `muse_video_2` | 宣言 `referenceAudio` と規則 `muse_audio_formats`（`test_runway_muse_video_reference_audio_formats`） |
+
 ### 送信前に確認できる範囲
 
 - Kling 4 系では英字 A–Z、a–z が ASCII に収まるため、非 ASCII の各 Unicode コードポイントを非英語の1文字と数える。ASCII の空白・記号・数字はどちらの言語にも現れるため、非英語の合計には加えない。資料は文字の分類や混在時の換算係数を定義していないため、これは実装上の近似である。非 ASCII 部分だけで上限を超える場合は空白・改行・英字が混ざっても拒む。その部分が上限以内なら、混在文には公開 schema の総文字数上限だけを適用する。
-- PixVerse の一意性は指定したタグ同士をそのまま比較する。省略は数えない。同じ型を使う Muse ではタグの書式だけが指定されている。
+- PixVerse の一意性は指定したタグ同士をそのまま比較する。省略は数えない。同じ型を使う Muse Video 2 ではタグの書式だけが指定されている。
 - Aleph では全画像が同じ入力動画を使う。入力長を `D` 秒として `2 ≤ D ≤ 30`、`seconds ≤ D`、`start_seconds ≤ at × D < end_seconds` を同時に満たせるか調べる。`at = 0` は常に先頭。成立する長さが残る場合は媒体を開かずに受け付ける。
 - 空の参照配列はその宣言が許す場合に参照0件として扱う。文中で画像などを呼ぶ記法は生成の指示で、提供元は自然文の全体に適用する構文を定めていない。
 
@@ -772,7 +789,7 @@ OpenAPI の同一経路・同一欄の同じ文は対象モデルをまとめた
 | `referenceAudio` 文2 | 画像か動画の参照が1点以上必要 | `pixverse_v7` | 規則 `pixverse_visual_references`（`test_runway_video_rejects_documented_invalid_inputs`） |
 | `referenceAudio.items` 文1 | 音声を追加の参照に使う | `pixverse_v7` | 宣言 `referenceAudio.items` |
 | `promptText` 文1 | 空でない文で動画を説明する | `muse_video_2` | 宣言 `promptText` |
-| `promptText` 文2 | 文中から画像を @tag で指定する | `muse_video_2` | 送信前は判定外（自由記述の指示で構文の指定がない） |
+| `promptText` 文2 | 文中から画像を @tag で指定する。2026-12-25 の版は動画と音声の指し方を加えた | `muse_video_2` | 送信前は判定外（自由記述の指示で構文の指定がない） |
 | `promptText` 文3 | 必ず音声を生成する | `muse_video_2` | 送信前は判定外（生成後の結果で決まる） |
 | `ratio` 文1 | 幅と高さで解像度を指定する | `muse_video_2` | 宣言 `ratio` |
 | `duration` 文1 | 出力は4〜30秒 | `muse_video_2` | 宣言 `duration` |
@@ -1185,7 +1202,7 @@ OpenAPI の同一経路・同一欄の同じ文は対象モデルをまとめた
 | `text_to_video/kling_4` | 一致 | 非英語の文字数、HDR の解像度と実 API で確認した 4K HDR の受理 |
 | `text_to_video/kling_4_5` | 一致 | 非英語の文字数、ドラフト再生成の入力 |
 | `text_to_video/kling_4_flash` | 一致 | 非英語の文字数 |
-| `text_to_video/muse_video_2` | 一致 | 公開 schema の宣言で検証 |
+| `text_to_video/muse_video_2` | 一致 | 参照音声の MIME |
 | `text_to_video/pixverse_v7` | 一致 | 参照画像タグの一意性、自動画角と参照音声の視覚入力、UTF-8 の prompt 上限、参照動画・音声の MIME |
 | `text_to_video/seedance2` | 一致 | 公開 schema の宣言で検証 |
 | `text_to_video/seedance2_5` | 一致 | ドラフト再生成の入力とプレビューの出力形式。通常生成の `4398:1886` とドラフトの 4K MOV 再生成を実 API で確認 |

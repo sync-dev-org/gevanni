@@ -69,10 +69,10 @@ def test_minimax_h3_max_image_to_video_accepts_all_fields() -> None:
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-def test_minimax_h3_max_image_to_video_preserves_required_default_in_json_schema() -> None:
-    """Minimax h3 max image to video preserves required default in json schema."""
+def test_minimax_h3_max_image_to_video_declares_optional_expansion_mode() -> None:
+    """Minimax h3 max image to video declares an optional expansion mode."""
     schema = MinimaxH3MaxImageToVideoConfig.model_json_schema()
-    assert set(schema.get("required", [])) == {"prompt", "prompt_expansion_mode"}
+    assert set(schema.get("required", [])) == {"prompt"}
     assert schema["properties"]["prompt_expansion_mode"]["default"] == "balanced"
 
 
@@ -114,7 +114,14 @@ def test_minimax_h3_max_image_to_video_accepts_backend_mode_perl() -> None:
     ("payload", "needle"),
     [
         ({"app_id": APP_ID, "prompt_expansion_mode": "balanced"}, "prompt"),
-        ({"app_id": APP_ID, "prompt": "Clouds drift over a valley."}, "prompt_expansion_mode"),
+        (
+            {
+                "app_id": APP_ID,
+                "prompt": "Clouds drift over a valley.",
+                "prompt_expansion_mode": None,
+            },
+            "prompt_expansion_mode",
+        ),
         ({"app_id": APP_ID, "prompt": "", "prompt_expansion_mode": "balanced"}, "prompt"),
         ({"app_id": APP_ID, "prompt": "x" * 50001, "prompt_expansion_mode": "balanced"}, "prompt"),
         (

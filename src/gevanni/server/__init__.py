@@ -1,6 +1,7 @@
 """Public job library and optional HTTP service."""
 
 import asyncio
+import sys
 from asyncio.proactor_events import _ProactorBasePipeTransport
 from contextlib import asynccontextmanager
 from importlib import import_module
@@ -34,7 +35,11 @@ from gevanni.server.contracts import (
     TaskSnapshot,
     TaskSpec,
 )
-from gevanni.server.failures import ProviderConfigurationError, ResultDeliveryError
+from gevanni.server.failures import (
+    CacheInUseError,
+    ProviderConfigurationError,
+    ResultDeliveryError,
+)
 from gevanni.server.jobs import JobService
 from gevanni.server.rest import (
     ArtifactFile,
@@ -48,6 +53,7 @@ from gevanni.server.rest import (
     standard_authorize,
 )
 from gevanni.server.schema import Job
+from gevanni.server.validation import input_reference_issues
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -108,6 +114,7 @@ __all__ = [
     "serve",
     "Job",
     "JobService",
+    "input_reference_issues",
     "TaskSpec",
     "TaskSnapshot",
     "JobSnapshot",
@@ -170,12 +177,18 @@ def serve(
     import uvicorn
 
     import_module("python_multipart")
-    app = create_standard_app(
-        root,
-        max_concurrency=max_concurrency,
-        cache_dir=cache_dir,
-        cache_max_bytes=_DEFAULT_CACHE_MAX_BYTES if cache_max_bytes is None else cache_max_bytes,
-    )
+    if cache_max_bytes is None:
+        cache_max_bytes = _DEFAULT_CACHE_MAX_BYTES
+    try:
+        app = create_standard_app(
+            root,
+            max_concurrency=max_concurrency,
+            cache_dir=cache_dir,
+            cache_max_bytes=cache_max_bytes,
+        )
+    except CacheInUseError as error:
+        print(error, file=sys.stderr)
+        raise SystemExit(1) from None
     lifespan = app.router.lifespan_context
 
     @asynccontextmanager

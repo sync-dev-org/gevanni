@@ -5,6 +5,7 @@ import json
 import mimetypes
 import os
 import re
+import sys
 from collections.abc import AsyncGenerator, Callable, Iterable
 from contextlib import contextmanager
 from pathlib import Path, PureWindowsPath
@@ -86,6 +87,19 @@ def _file_sha256(path: Path) -> str:
 
 def _json_text(record: dict) -> str:
     return json.dumps(record, ensure_ascii=False, allow_nan=False, indent=2) + "\n"
+
+
+def stdout_json(value: Any, *, indent: int | None = None) -> str:
+    """Escape non-ASCII characters if stdout's encoding would reject or change any of them."""
+    text = json.dumps(value, ensure_ascii=False, allow_nan=False, indent=indent)
+    # stdout is None if it was closed at startup. A replacement may lack an encoding.
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    try:
+        if text.encode(encoding).decode(encoding) == text:
+            return text
+    except UnicodeError:
+        pass
+    return json.dumps(value, allow_nan=False, indent=indent)
 
 
 def _replace_record(path: Path, record: dict) -> None:
@@ -186,44 +200,58 @@ def _lock_record(path: Path):
             os.close(descriptor)
 
 
-def _update_recovered_task(path: Path, snapshot: dict, task_number: int, artifacts: list[dict]):
+def saved_filename(entry: dict) -> str | None:
+    """Return the local filename from an entry that describes a file written by the CLI."""
+    name = entry.get("filename")
+    if entry.get("sha256") and isinstance(name, str) and Path(name).name == name:
+        return name
+    return None
+
+
+def _new_record(snapshot: dict) -> dict:
+    record = _snapshot_record(snapshot)
+    for task in record["tasks"]:
+        for entry in task.get("artifacts") or ():
+            if not entry.get("sha256"):
+                # The backend's download name does not refer to a local file.
+                entry.pop("filename", None)
+    return record
+
+
+def _load_record(path: Path, snapshot: dict) -> dict:
     if path.is_symlink():
         raise FileExistsError(f"Cannot update a symbolic link at {path.absolute()}")
-    existing = path.exists()
-    if existing:
-        record = json.loads(path.read_text(encoding="utf-8-sig"))
-        if not isinstance(record, dict) or record.get("id") != snapshot["id"]:
-            raise ValueError("The local job.json belongs to a different job or is invalid")
-    else:
-        record = _snapshot_record(snapshot)
+    if not path.exists():
+        return _new_record(snapshot)
+    record = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(record, dict) or record.get("id") != snapshot["id"]:
+        raise ValueError("The local job.json belongs to a different job or is invalid")
+    return record
+
+
+def _task_entries(record: dict, snapshot: dict, task_number: int) -> list[dict]:
     task = next((item for item in record["tasks"] if item["number"] == task_number), None)
     if task is None:
         task = next(
-            item for item in _snapshot_record(snapshot)["tasks"] if item["number"] == task_number
+            item for item in _new_record(snapshot)["tasks"] if item["number"] == task_number
         )
         record["tasks"].append(task)
-    previous = task.setdefault("artifacts", [])
-    for saved in artifacts:
-        entry = next(
-            (
-                item
-                for item in previous
-                if item.get("filename") == saved["filename"]
-                or (
-                    item.get("number") == saved["number"]
-                    and not item.get("sha256")
-                    and (not existing or "filename" not in item)
-                )
-            ),
-            None,
-        )
-        if entry is None:
-            previous.append(saved)
-        elif not entry.get("sha256"):
-            entry.update(filename=saved["filename"], sha256=saved["sha256"])
-        elif entry["sha256"] != saved["sha256"]:
-            raise ValueError(f"Existing record for {saved['filename']} has a different SHA-256")
-    _replace_record(path, record)
+    return task.setdefault("artifacts", [])
+
+
+def _find_entry(entries: list[dict], number: int, filename: str) -> dict | None:
+    """Prefer the entry for a saved file to one for an artifact that was never saved."""
+    for entry in entries:
+        name = saved_filename(entry)
+        if name and (entry.get("number") == number or name == filename):
+            return entry
+    for entry in entries:
+        name = entry.get("filename")
+        if not entry.get("sha256") and (
+            name == filename or (name is None and entry.get("number") == number)
+        ):
+            return entry
+    return None
 
 
 def _publish_artifact(source: Path, target: Path) -> None:
@@ -270,25 +298,42 @@ async def write_recovery(
         created = []
         with _lock_record(record_path):
             try:
+                if snapshot is None:
+                    record, entries = response["result"], []
+                else:
+                    record = _load_record(record_path, snapshot)
+                    entries = _task_entries(record, snapshot, task_number)
                 for artifact in artifacts:
                     source = staged / artifact["filename"]
-                    target = destination / source.name
+                    entry = _find_entry(entries, artifact["number"], source.name)
+                    recorded = saved_filename(entry) if entry is not None else None
+                    if recorded:
+                        artifact["filename"] = recorded
+                    target = destination / artifact["filename"]
                     try:
                         _publish_artifact(source, target)
                         created.append(target)
                     except FileExistsError:
-                        if (
-                            target.is_symlink()
-                            or not target.is_file()
-                            or _file_sha256(target) != artifact["sha256"]
-                        ):
+                        checksum = (
+                            _file_sha256(target)
+                            if target.is_file() and not target.is_symlink()
+                            else None
+                        )
+                        if recorded and checksum == entry["sha256"]:
+                            continue
+                        if checksum != artifact["sha256"]:
                             raise FileExistsError(
                                 f"Existing artifact at {target.absolute()} differs"
                             ) from None
-                if snapshot is None:
-                    _replace_record(record_path, response["result"])
-                else:
-                    _update_recovered_task(record_path, snapshot, task_number, artifacts)
+                        if recorded:
+                            raise ValueError(
+                                f"Existing record for {recorded} has a different SHA-256"
+                            ) from None
+                    if entry is None:
+                        entries.append(artifact)
+                    else:
+                        entry.update(filename=artifact["filename"], sha256=artifact["sha256"])
+                _replace_record(record_path, record)
             except BaseException as failure:
                 _remove_files(created, failure)
                 raise

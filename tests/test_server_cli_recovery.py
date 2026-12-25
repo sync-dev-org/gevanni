@@ -361,5 +361,5 @@ def test_music_with_invalid_or_empty_audio_fails_without_saving_lyrics(
         response = restored(service, "gemini", "recover", "generated-001", model="lyria-3.5")
         assert response.status_code == 502, response.text
         assert response.json()["error"]["type"] == "generation_error"
-        assert not list((service.root / "cache").iterdir())
+        assert [path.name for path in (service.root / "cache").iterdir()] == [".lock"]
     assert len(sent) == 1

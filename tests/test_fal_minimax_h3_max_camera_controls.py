@@ -91,10 +91,10 @@ def test_minimax_h3_max_camera_controls_accepts_all_fields() -> None:
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-def test_minimax_h3_max_camera_controls_preserves_required_default_in_json_schema() -> None:
-    """Minimax h3 max camera controls preserves required default in json schema."""
+def test_minimax_h3_max_camera_controls_declares_optional_expansion_mode() -> None:
+    """Minimax h3 max camera controls declares an optional expansion mode."""
     schema = MinimaxH3MaxCameraControlsConfig.model_json_schema()
-    assert set(schema.get("required", [])) == {"image_url", "prompt_expansion_mode"}
+    assert set(schema.get("required", [])) == {"image_url"}
     assert schema["properties"]["prompt_expansion_mode"]["default"] == "balanced"
     assert schema["properties"]["prompt"]["default"] == DEFAULT_PROMPT
 
@@ -151,7 +151,10 @@ def test_minimax_h3_max_camera_controls_accepts_backend_mode_perl() -> None:
     [
         ({"prompt_expansion_mode": "balanced"}, "image_url"),
         ({"image_url": ""}, "image_url"),
-        ({"image_url": "https://example.com/first.png"}, "prompt_expansion_mode"),
+        (
+            {"image_url": "https://example.com/first.png", "prompt_expansion_mode": None},
+            "prompt_expansion_mode",
+        ),
         (
             {
                 "image_url": "https://example.com/first.png",

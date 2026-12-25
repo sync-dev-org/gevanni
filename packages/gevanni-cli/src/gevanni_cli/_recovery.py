@@ -7,7 +7,7 @@ from pathlib import Path
 
 import httpx
 
-from gevanni_cli._output import job_destination, write_recovery
+from gevanni_cli._output import job_destination, saved_filename, stdout_json, write_recovery
 from gevanni_cli.client import _CLI_CONNECTION_ERRORS, Client, ServiceError, _ErrorBodyReadFailure
 
 _DUPLICATE_GENERATION = (
@@ -114,10 +114,7 @@ def _already_written(destination: Path, task: dict, stored_task: dict) -> bool:
     saved = {
         artifact["number"]
         for artifact in stored_task.get("artifacts") or []
-        if isinstance((name := artifact.get("filename")), str)
-        and Path(name).name == name
-        and artifact.get("sha256")
-        and (destination / name).is_file()
+        if (name := saved_filename(artifact)) and (destination / name).is_file()
     }
     return bool(expected) and expected <= saved
 
@@ -143,7 +140,7 @@ async def _recover(
             for path in paths:
                 print(path)
             if receipt := outcome["result"].get("receipt"):
-                print(json.dumps(receipt, ensure_ascii=False))
+                print(stdout_json(receipt))
     except _CLI_CONNECTION_ERRORS:
         print(f"{label}: Could not retrieve the result from the backend.", file=sys.stderr)
         return 1

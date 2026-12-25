@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import re
 import shutil
 from collections import Counter
@@ -17,7 +18,16 @@ from typing import Literal
 from uuid import uuid4
 
 from gevanni.server.contracts import ResultAcknowledgement, ResultDelivery
-from gevanni.server.failures import CAPACITY_EXCEEDED_MESSAGE, ResultDeliveryError
+from gevanni.server.failures import (
+    CAPACITY_EXCEEDED_MESSAGE,
+    CacheInUseError,
+    ResultDeliveryError,
+)
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 _TTL = 24 * 60 * 60
 _KEY = re.compile(r"[0-9a-f]{32}")
@@ -50,8 +60,26 @@ class _IncomingFile:
     extension_hint: str | None = None
 
 
+def _lock_directory(root: Path):
+    """Return a file whose lock lasts until it is closed or this process ends."""
+    lock = (root / ".lock").open("a+b")
+    try:
+        if os.name == "nt":
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (BlockingIOError, PermissionError):
+        lock.close()
+        raise CacheInUseError(root) from None
+    return lock
+
+
 class DiskCache:
-    """Publish complete streams, retaining files held by playing or queued jobs."""
+    """Publish complete streams, retaining files held by playing or queued jobs.
+
+    Readers and used bytes are counted in memory, so one instance holds the directory
+    until close() or the end of its process.
+    """
 
     def __init__(
         self,
@@ -72,19 +100,30 @@ class DiskCache:
         self._readers: Counter[str] = Counter()
         self._used = 0
         root.mkdir(parents=True, exist_ok=True)
+        self._directory_lock = _lock_directory(root)
         for directory in root.iterdir():
             if not directory.is_dir() or directory.is_symlink():
                 continue
             if directory.name.startswith(".pending-"):
-                shutil.rmtree(directory)
+                shutil.rmtree(directory, ignore_errors=True)
                 continue
             if _KEY.fullmatch(directory.name):
                 key = directory.name
-                with (directory / "metadata.json").open(encoding="utf-8") as source:
-                    entry = CacheEntry(key, directory / key, **json.load(source))
+                try:
+                    with (directory / "metadata.json").open(encoding="utf-8") as source:
+                        entry = CacheEntry(key, directory / key, **json.load(source))
+                except (FileNotFoundError, ValueError):
+                    # The previous server stopped while deleting this item.
+                    _LOG.warning("Removing an incomplete item from the server cache")
+                    shutil.rmtree(directory, ignore_errors=True)
+                    continue
                 self._entries[key] = entry
                 self._used += entry.size
         self.sweep()
+
+    def close(self) -> None:
+        """Let another server use the directory."""
+        self._directory_lock.close()
 
     async def __call__(self, delivery: ResultDelivery) -> ResultAcknowledgement:
         files = (

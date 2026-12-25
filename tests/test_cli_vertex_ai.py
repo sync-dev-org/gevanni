@@ -1457,7 +1457,7 @@ def test_vertex_lyria3_validates_locally_without_project_or_adc(
         ("invalid_object", "SSE"),
         ("bad_base64", "audio"),
         ("disconnect", "ReadError"),
-        ("failed_status", "completed"),
+        ("error_event", "(HTTP 200 gateway_timeout): Deadline expired"),
     ],
 )
 def test_vertex_lyria3_never_saves_incomplete_or_uninterpretable_music(
@@ -1485,8 +1485,9 @@ def test_vertex_lyria3_never_saves_incomplete_or_uninterpretable_music(
         events = events[:9] + ["event: content.delta\ndata: []\n\n"] + events[9:]
     elif failure == "bad_base64":
         events[7]["delta"]["data"] = "not base64!"
-    elif failure == "failed_status":
-        events[-1]["interaction"]["status"] = "failed"
+    elif failure == "error_event":
+        error = {"code": "gateway_timeout", "message": "Deadline expired"}
+        events = events[:9] + [{"event_type": "error", "error": error}]
     transport, requests, streams = lyria3_transport(
         events, failure=httpx.ReadError("lost stream") if failure == "disconnect" else None
     )
@@ -1497,6 +1498,29 @@ def test_vertex_lyria3_never_saves_incomplete_or_uninterpretable_music(
     assert "Unknown model" not in result.stderr
     assert diagnostic in result.stderr
     assert json.loads(result.stdout)["id"]
+    assert len(requests) == 1
+    assert streams[0].closed
+    assert not any(path.is_file() for path in (tmp_path / "output").rglob("*"))
+
+
+@pytest.mark.req("SP-GEVANNI-39")
+@pytest.mark.req("SP-GEVANNI-200")
+@pytest.mark.parametrize("app_id", LYRIA3_MODELS)
+def test_vertex_lyria3_failed_completion_reports_its_state_without_saving_music(
+    tmp_path, write_job, adc, lyria3_events, lyria3_transport, app_id, create_cli
+):
+    """Music streamed before a failed completion is not saved, and its errors are reported."""
+    errors = [{"code": "api_error", "message": "The song was not generated."}]
+    lyria3_events[-1]["interaction"].update(status="failed", errors=errors)
+    transport, requests, streams = lyria3_transport(lyria3_events)
+    result = CliRunner().invoke(
+        create_cli(transport=transport), ["vertex-ai", "run", "-c", str(write_job(app_id))]
+    )
+    assert result.exit_code == 2, result.output
+    [task] = json.loads(result.stdout)["tasks"]
+    assert task["status"] == "failed"
+    assert task["provider_result"]["provider_status"] == "failed"
+    assert task["provider_result"]["metadata"]["errors"] == errors
     assert len(requests) == 1
     assert streams[0].closed
     assert not any(path.is_file() for path in (tmp_path / "output").rglob("*"))

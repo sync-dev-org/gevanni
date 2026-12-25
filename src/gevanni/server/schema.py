@@ -1,6 +1,6 @@
 """Whole-job input and Cartesian expansion settings."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from json import dumps
 from math import isfinite
 from pathlib import Path
@@ -16,8 +16,19 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from gevanni.core import ModelJobFields
+
+
+def _items(value: Any) -> Iterable[tuple[str | int, Any]]:
+    if isinstance(value, Mapping):
+        return value.items()
+    if isinstance(value, BaseModel):
+        return value
+    if isinstance(value, list | tuple):
+        return enumerate(value)
+    return ()
 
 
 def _finite_numbers(value: Any, path: tuple[str | int, ...] = ()) -> Any:
@@ -26,17 +37,40 @@ def _finite_numbers(value: Any, path: tuple[str | int, ...] = ()) -> Any:
         raise ValidationError.from_exception_data(
             "Job", [{"type": "finite_number", "loc": path, "input": value}]
         )
-    if isinstance(value, Mapping):
-        items = value.items()
-    elif isinstance(value, BaseModel):
-        items = value
-    elif isinstance(value, list | tuple):
-        items = enumerate(value)
-    else:
-        return value
-    for key, item in items:
+    for key, item in _items(value):
         _finite_numbers(item, (*path, key))
     return value
+
+
+def _is_utf8_text(value: str) -> bool:
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _text_errors(value: Any, path: tuple[str | int, ...] = ()) -> Iterator[InitErrorDetails]:
+    """Locate text that no UTF-8 response or record could hold, such as half of an emoji."""
+    if isinstance(value, str) and not _is_utf8_text(value):
+        error = PydanticCustomError(
+            "unpaired_surrogate",
+            "The text contains an unpaired surrogate, which UTF-8 cannot represent. "
+            "Write the complete character or remove it.",
+        )
+        yield {"type": error, "loc": path, "input": value}
+    for key, item in _items(value):
+        if isinstance(key, str) and not _is_utf8_text(key):
+            # The response can hold neither this name nor a location containing it.
+            error = PydanticCustomError(
+                "unpaired_surrogate",
+                "The field name {name} contains an unpaired surrogate, which UTF-8 cannot "
+                "represent. Write the complete character or remove it.",
+                {"name": ascii(key)},
+            )
+            yield {"type": error, "loc": path, "input": item}
+        else:
+            yield from _text_errors(item, (*path, key))
 
 
 _ParameterValue = Annotated[Any, AfterValidator(_finite_numbers)]
@@ -94,6 +128,13 @@ class Job(ModelJobFields):
     max_concurrency: int = Field(default=8, ge=1, strict=True)
     matrix_axes: MatrixAxes | None = None
     client_metadata: dict[str, JsonValue] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def text_is_utf8(cls, value):
+        if errors := list(_text_errors(value)):
+            raise ValidationError.from_exception_data("Job", errors)
+        return value
 
     @field_validator("client_metadata", mode="before")
     @classmethod

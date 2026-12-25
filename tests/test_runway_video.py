@@ -1,9 +1,7 @@
 """Runway video schemas and validation through the core job entry point."""
 
-import json
-from pathlib import Path
-
 import pytest
+from runway_openapi_support import documented_models
 
 from gevanni.core import Job, JobValidationError, Session
 from gevanni.core.providers.runway import RunwayProvider
@@ -27,8 +25,7 @@ KLING_O3_MODELS = ("klingO3_standard", "klingO3_pro", "klingO3_4k")
 @pytest.mark.req("SP-GEVANNI-215")
 def test_runway_registers_every_video_model():
     """Expose exactly the documented video model IDs under each supported path."""
-    snapshot = Path(__file__).with_name("fixtures") / "runway-openapi-models.json"
-    expected = json.loads(snapshot.read_text())["models"]
+    expected = documented_models()
 
     for path, count in VIDEO_ENDPOINTS.items():
         prefix = f"{path}/"
@@ -783,6 +780,51 @@ def test_runway_kling_non_english_prompt_limit(app_id, inputs, limit):
         (issue,) = caught.value.issues
         assert issue.location == ("promptText",)
         assert "promptText" in issue.message and f"{limit} non-English" in issue.message
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-215")
+def test_runway_muse_video_limits_reference_videos_and_audio():
+    """Muse Video 2 combines image, video and audio references, with five clips of each kind.
+
+    https://docs.dev.runwayml.com/guides/models/ section "Muse Video 2 references",
+    read on 2026-12-25.
+    """
+    session = Session("runway")
+    app_id = "text_to_video/muse_video_2"
+    base = {"promptText": "@Image1 follows @Video1 to @Audio1.", "references": [STILL]}
+    clips = {"referenceVideos": [CLIP] * 5, "referenceAudio": [SOUND] * 5}
+    assert session.validate(Job(app_id=app_id, parameters=base | clips)).status == "valid"
+
+    for field, clip in (("referenceVideos", CLIP), ("referenceAudio", SOUND)):
+        for value, location in (
+            ([clip] * 6, (field,)),
+            ([{"uri": clip["uri"]}], (field, 0, "type")),
+        ):
+            with pytest.raises(JobValidationError) as caught:
+                session.validate(Job(app_id=app_id, parameters=base | clips | {field: value}))
+            assert [issue.location for issue in caught.value.issues] == [location]
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("supported", "unsupported"), [("audio/mpeg", "audio/flac"), ("audio/wav", "audio/mp4")]
+)
+def test_runway_muse_video_reference_audio_formats(supported, unsupported):
+    """Muse Video 2 takes MP3 or WAV references, not every audio format Runway accepts."""
+
+    def inputs(mime):
+        sounds = [SOUND, {"type": "audio", "uri": f"data:{mime};base64,YWJj"}]
+        return {"promptText": PROMPT, "referenceAudio": sounds}
+
+    _check_video_correction(
+        "text_to_video/muse_video_2",
+        inputs(supported),
+        inputs(unsupported),
+        [("referenceAudio", 1, "uri")],
+        "Supply",
+        "MP3 or WAV",
+    )
 
 
 @pytest.mark.req("SP-GEVANNI-165")

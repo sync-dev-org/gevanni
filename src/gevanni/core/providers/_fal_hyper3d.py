@@ -156,8 +156,7 @@ class Hyper3dRigHierarchyNode(FalParameterFields):
         pattern="\\S",
         description="Bone name.",
     )
-    length: float | None = Field(
-        default=None,
+    length: Omittable[float] = Field(
         gt=0,
         description=(
             "Bone length along local +Y in input model units. Omit for automatic calculation; "
@@ -173,16 +172,6 @@ class Hyper3dRigHierarchyNode(FalParameterFields):
         default=None,
         description="Optional flat bone transform in input model coordinates.",
     )
-
-    @model_validator(mode="after")
-    def reject_explicit_null_length(self) -> Self:
-        if "length" in self.model_fields_set and self.length is None:
-            raise FieldRuleError(
-                "{0} is null, but it must be a number when it is given. Leave {0} out of "
-                "the bone for automatic calculation, or write a length greater than 0.",
-                "length",
-            )
-        return self
 
 
 class Hyper3dRiggingConfig(FalModel):

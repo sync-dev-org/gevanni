@@ -1,6 +1,7 @@
 """Secret-safe, typed provider failures for REST clients."""
 
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any, Literal
 
 from gevanni.core import (
@@ -24,6 +25,16 @@ class ProviderConfigurationError(Exception):
     def __init__(self, reason: str, message: str) -> None:
         super().__init__(message)
         self.reason = reason
+
+
+class CacheInUseError(RuntimeError):
+    """Another server holds the cache directory."""
+
+    def __init__(self, directory: Path) -> None:
+        super().__init__(
+            f"Another gevanni server is using the cache directory {directory}. Use that server, "
+            "stop it first, or choose a different --root or --cache-dir."
+        )
 
 
 class ResultDeliveryError(Exception):

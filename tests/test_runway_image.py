@@ -201,6 +201,12 @@ def test_runway_image_rules_report_the_fields_and_a_correction(
             "left",
         ),
         (
+            "image_to_mesh/tripo3d_h3_5",
+            {"referenceImages": [{"uri": URI, "type": side} for side in ("front", "back")]},
+            {("referenceImages", 0, "type"), ("referenceImages", 1, "type")},
+            "left",
+        ),
+        (
             "image_to_mesh/seed3d_3_0",
             {"referenceImages": REFERENCES * 2},
             {("referenceImages", 0, "type"), ("referenceImages", 1, "type")},
@@ -231,6 +237,68 @@ def test_runway_mesh_rules_report_view_positions_and_option_conflicts(
     (message,) = {issue.message for issue in caught.value.issues}
     assert not message.startswith("Value error, ")
     assert correction in message
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-215")
+@pytest.mark.parametrize(
+    ("model", "inputs", "standard", "detailed"),
+    [
+        ("text_to_mesh/tripo3d_h3_1", PROMPT, 1500000, 2000000),
+        ("image_to_mesh/tripo3d_h3_1", {"referenceImages": REFERENCES}, 1500000, 2000000),
+        ("text_to_mesh/tripo3d_h3_5", PROMPT, 2000000, 5000000),
+        ("image_to_mesh/tripo3d_h3_5", {"referenceImages": REFERENCES}, 2000000, 5000000),
+    ],
+)
+def test_runway_tripo_face_limit_depends_on_the_geometry_quality(model, inputs, standard, detailed):
+    """Standard geometry, also the default, allows fewer faces than detailed geometry.
+
+    https://docs.dev.runwayml.com/openapi.json, description of faceLimit, read on 2026-12-25.
+    """
+    session = Session("runway")
+
+    def job(faces, **quality):
+        return Job(app_id=model, parameters=inputs | {"faceLimit": faces} | quality)
+
+    for valid in (
+        job(standard),
+        job(standard, geometryQuality="standard"),
+        job(detailed, geometryQuality="detailed"),
+    ):
+        assert session.validate(valid).status == "valid"
+    for invalid in (job(standard + 1), job(standard + 1, geometryQuality="standard")):
+        with pytest.raises(JobValidationError) as caught:
+            session.validate(invalid)
+        locations = [issue.location for issue in caught.value.issues]
+        assert locations == [("faceLimit",), ("geometryQuality",)]
+        (message,) = {issue.message for issue in caught.value.issues}
+        assert f"Lower faceLimit to {standard} or less" in message
+        assert "set geometryQuality to detailed" in message
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.req("SP-GEVANNI-215")
+def test_runway_muse_image_reference_tags_are_unique():
+    """Muse Image 2 allows omitted and distinct tags, but one tag cannot name two images.
+
+    https://docs.dev.runwayml.com/assets/inputs/ section "Muse Image 2 inputs",
+    read on 2026-12-25.
+    """
+    session = Session("runway")
+
+    def job(*tags):
+        images = [{"uri": URI} | ({"tag": tag} if tag else {}) for tag in tags]
+        parameters = PROMPT | {"ratio": "auto", "referenceImages": images}
+        return Job(app_id="text_to_image/muse_image_2", parameters=parameters)
+
+    assert session.validate(job("hero", None, "boat", None)).status == "valid"
+    with pytest.raises(JobValidationError) as caught:
+        session.validate(job("hero", None, "boat", "hero"))
+    locations = [issue.location for issue in caught.value.issues]
+    assert locations == [("referenceImages", 0, "tag"), ("referenceImages", 3, "tag")]
+    (message,) = {issue.message for issue in caught.value.issues}
+    assert '"hero"' in message and "only once" in message
+    assert "Change referenceImages[3].tag" in message
 
 
 @pytest.mark.req("SP-GEVANNI-165")
@@ -311,9 +379,10 @@ def test_runway_number_enum_rejects_a_boolean():
 
 
 @pytest.mark.req("SP-GEVANNI-165")
-def test_runway_mesh_prompt_must_contain_text():
+@pytest.mark.parametrize("model", ["tripo3d_h3_1", "tripo3d_h3_5"])
+def test_runway_mesh_prompt_must_contain_text(model):
     """Reject whitespace-only mesh descriptions as described by the Runway input guide."""
-    job = Job(app_id="text_to_mesh/tripo3d_h3_1", parameters={"promptText": " \t "})
+    job = Job(app_id=f"text_to_mesh/{model}", parameters={"promptText": " \t "})
     with pytest.raises(JobValidationError) as caught:
         Session("runway").validate(job)
     (issue,) = caught.value.issues

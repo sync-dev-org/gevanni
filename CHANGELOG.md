@@ -1,5 +1,69 @@
 # Changelog
 
+## 1.4.0
+
+### Changes
+
+- `gevanni serve` refuses to start when another server is using its cache directory, and
+  exits with code 1. To run two servers, give each its own `--root` or `--cache-dir`.
+- When Agent Platform returns no image or speech, `gev vertex-ai` reports a refusal by
+  content moderation as `rejected` and a generation cut off at a limit as `incomplete`,
+  instead of failing with "completed without model media output". The provider's reason
+  is kept in `provider_status`, and `gev` exits with 2 instead of 1.
+- `gev vertex-ai` and `gev litellm` report Omni videos blocked by content moderation as
+  `rejected`, as `gev gemini` does. All three also recognize `language`, `spii`,
+  `image_safety`, `image_prohibited_content`, `image_recitation`, and `image_other`.
+- `gev fal` rejects more jobs before submission, following fal.ai's current schemas:
+  Kling O3 and V3 `multi_prompt` shots over 512 characters or 15 seconds in total,
+  `multi_prompt` combined with `shot_type: intelligent` or `end_image_url`, and Nano
+  Banana Pro edits without `image_urls`, `history`, or `context`.
+- `gev runway` rejects Tripo H3.1 jobs that set `faceLimit` above 1,500,000 with standard
+  geometry, and Muse Image 2 reference images that share a `tag`.
+
+### Features
+
+- `gev higgs` accepts Muse Image 2.0 (`meta/muse-image-2.0/text-to-image` and
+  `meta/muse-image-2.0/edit`) and Muse Video 2.0 (`text-to-video`, `reference-to-video`,
+  `edit`, and `extend` under `meta/muse-video-2.0/`).
+- `gev runway` accepts Tripo H3.5 (`text_to_mesh/tripo3d_h3_5` and
+  `image_to_mesh/tripo3d_h3_5`), with `extreme` texture quality, `upscale`, and up to
+  5,000,000 faces with detailed geometry.
+- `text_to_video/muse_video_2` accepts `referenceVideos` and `referenceAudio`, up to five
+  of each. `topaz/standard-2` accepts `subject_detection`, `face_enhancement`,
+  `face_enhancement_strength`, and `face_enhancement_creativity`; set `face_enhancement`
+  to `false` to turn off face enhancement, which Topaz applies by default.
+- `google/nano-banana-3/edit` accepts `image_size`. Nano Banana 2 edits accept `history`
+  or `context` without `image_urls`. `flux-video-upscale` scales up to 5x, or 3x when
+  `creativity` is 0. `prompt_expansion_mode` is optional for H3 Max.
+- Programs that embed `gevanni.server` can call `input_reference_issues(provider, job)`
+  to get the same locations and messages that the standard server returns for broken URLs
+  and local file paths in a job, including values in `matrix_axes`.
+- `write_contact_sheet` accepts images of different sizes and keeps their proportions.
+
+### Fixes
+
+- Starting a second server with the same cache no longer removes results that the first
+  server is still saving. The server also starts when its cache contains an item with
+  missing or unreadable metadata, and removes that item.
+- `gev vertex-ai` no longer runs `gcloud` for each task when it reads the credentials that
+  `gcloud auth application-default login` saved, so tasks start sooner.
+- Failed Lyria 3 generations on `gev vertex-ai` keep the provider's error code and message.
+- `gev run` and the client library's `iter_events` no longer fail when a job contains
+  U+2028, U+2029, or U+0085.
+- `gev PROVIDER retry` restores a missing artifact listed in `job.json` and updates its
+  SHA-256. It no longer lists files that were never saved.
+- `gev` connects to `localhost`, `127.0.0.0/8`, and `::1` without a proxy.
+- `gev` no longer reports a saved result as a failure when the output encoding cannot
+  represent a character. It prints the JSON with Unicode escapes instead.
+- Generation records identify the input files of every Runway model and of `lyria-4` by
+  SHA-256, filename, and MIME type, and a recovered Runway image embeds its original record.
+- The server rejects a job containing an unpaired surrogate, such as half of an emoji,
+  with the location of the text, instead of accepting a job whose status it cannot return.
+- After `stop_submissions`, a Higgsfield generation that never reached the provider, or
+  was refused with HTTP 429 or 503, is no longer sent again. The task ends with that error.
+- `gev runway` accepts local `.mkv` and `.flv` videos. Topaz video models accept an
+  uploaded `.flv` file.
+
 ## 1.3.1
 
 ### Fixes

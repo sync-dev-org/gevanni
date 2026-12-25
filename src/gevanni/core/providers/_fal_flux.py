@@ -850,14 +850,18 @@ class FluxVideoUpscaleConfig(FalModel):
     video_url: str = Field(
         ...,
         description=(
-            "URL of the MP4 video to upscale. The video must be at most 20 seconds and 50 MB."
+            "URL of the MP4 video to upscale. The video must be at most 60 seconds and 50 MB."
         ),
     )
     upscale_factor: float = Field(
         default=2,
         ge=1.5,
-        le=3,
-        description="Output scaling factor. The source aspect ratio is preserved.",
+        le=5,
+        description=(
+            "Output scaling factor. Creative (creativity 1) allows up to 5x, Precise "
+            "(creativity 0) up to 3x. Output frames are capped at 13.75 megapixels. The source "
+            "aspect ratio is preserved."
+        ),
     )
     creativity: Literal[0, 1] = Field(
         default=1,
@@ -865,7 +869,10 @@ class FluxVideoUpscaleConfig(FalModel):
     )
     prompt: str | None = Field(
         default=None,
-        description="Optional description used to guide creative detail enhancement.",
+        description=(
+            "Optional description used to guide the upscale. Only Precise (creativity 0) uses "
+            "it; Creative ignores it."
+        ),
         json_schema_extra={"ui": {"field": "textarea"}},
     )
     safety_tolerance: int = Field(
@@ -874,6 +881,18 @@ class FluxVideoUpscaleConfig(FalModel):
         le=4,
         description="Moderation strictness. Lower values are stricter.",
     )
+
+    @model_validator(mode="after")
+    def limit_precise_upscale(self) -> Self:
+        if self.creativity == 0 and self.upscale_factor > 3:
+            raise FieldRuleError(
+                "{0} is {factor:g}, but it may be at most 3 when {1} is 0. "
+                "Set {0} to 3 or less, or set {1} to 1.",
+                "upscale_factor",
+                "creativity",
+                factor=self.upscale_factor,
+            )
+        return self
 
 
 class Flux3EditImageConfig(Flux3ImageBaseConfig):

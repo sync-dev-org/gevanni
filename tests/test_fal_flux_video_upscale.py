@@ -46,10 +46,10 @@ def test_flux_video_upscale_schema_preserves_source_constraints() -> None:
     """Flux video upscale schema preserves source constraints."""
     schema = FluxVideoUpscaleConfig.model_json_schema()
     assert schema["properties"]["upscale_factor"]["minimum"] == 1.5
-    assert schema["properties"]["upscale_factor"]["maximum"] == 3
+    assert schema["properties"]["upscale_factor"]["maximum"] == 5
     description = schema["properties"]["video_url"]["description"]
     assert "MP4" in description
-    assert "20 seconds" in description
+    assert "60 seconds" in description
     assert "50 MB" in description
 
 
@@ -59,7 +59,7 @@ def test_flux_video_upscale_schema_preserves_source_constraints() -> None:
     [
         ({}, "video_url"),
         ({"video_url": "https://example.com/source.mp4", "upscale_factor": 1.49}, "upscale_factor"),
-        ({"video_url": "https://example.com/source.mp4", "upscale_factor": 3.01}, "upscale_factor"),
+        ({"video_url": "https://example.com/source.mp4", "upscale_factor": 5.01}, "upscale_factor"),
         ({"video_url": "https://example.com/source.mp4", "creativity": 2}, "creativity"),
         (
             {"video_url": "https://example.com/source.mp4", "safety_tolerance": -1},

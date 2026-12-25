@@ -14,7 +14,7 @@ from math import ceil, sqrt
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import TypeAdapter
+from pydantic import BaseModel, TypeAdapter
 
 from gevanni.core import (
     InputFile,
@@ -160,19 +160,21 @@ def _contact(paths: tuple[LocalFile, ...]) -> bytes:
     import cv2
     import numpy as np
 
-    images = [_read_image(path) for path in paths]
-    sizes = [(round(image.shape[1] * 0.5), round(image.shape[0] * 0.5)) for image in images]
-    if len(set(sizes)) != 1:
-        raise ValueError("Contact sheet images must have the same cell size")
-    width, height = sizes[0]
+    images = []
+    for path in paths:
+        image = _read_image(path)
+        size = tuple(max(1, round(length * 0.5)) for length in (image.shape[1], image.shape[0]))
+        images.append(cv2.resize(image, size, interpolation=cv2.INTER_AREA))
+    height = max(image.shape[0] for image in images)
+    width = max(image.shape[1] for image in images)
     columns = ceil(sqrt(len(images)))
     rows = ceil(len(images) / columns)
     canvas = np.zeros((height * rows, width * columns, 3), dtype=np.uint8)
     for index, image in enumerate(images):
         row, column = divmod(index, columns)
-        canvas[row * height : (row + 1) * height, column * width : (column + 1) * width] = (
-            cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
-        )
+        top = row * height + (height - image.shape[0]) // 2
+        left = column * width + (width - image.shape[1]) // 2
+        canvas[top : top + image.shape[0], left : left + image.shape[1]] = image
     return _jpeg(canvas)
 
 
@@ -214,6 +216,7 @@ def write_contact_sheet(
 ) -> HelperReport:
     """Read multiple still images in order and write a half-size grid to ``path``.
 
+    Images of different sizes keep their proportions, centered in equal cells.
     MIME hints can identify images borrowed under names without extensions.
     Audio, video or fewer than two images produce no contact sheet.
     """
@@ -287,14 +290,26 @@ def _remote_reference(value: str) -> bool:
     return value.startswith("data:") or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", value) is not None
 
 
-def _persistent_parameters(job: Job, input_resolver: InputResolver | None):
-    validated = job.resolved_inputs
-    paths = {entry.file.resolve() for entry in validated or () if isinstance(entry.file, Path)}
-    borrowed = {}
-    for entry in validated or ():
-        if isinstance(entry.file, InputFile) and (descriptor := entry.file.descriptor):
-            borrowed[_input_identity(descriptor)] = entry.file
+def _described_parameters(value, descriptors, location=()):
+    """Copy parameters with the descriptor of each validated input at its position."""
+    if location in descriptors:
+        return descriptors[location]
+    if isinstance(value, BaseModel):
+        value = value.model_dump(exclude_unset=True, by_alias=False)
+    if isinstance(value, Mapping):
+        return {
+            key: _described_parameters(item, descriptors, (*location, key))
+            for key, item in value.items()
+        }
+    if isinstance(value, list | tuple):
+        return [
+            _described_parameters(item, descriptors, (*location, index))
+            for index, item in enumerate(value)
+        ]
+    return value
 
+
+def _persistent_parameters(job: Job, input_resolver: InputResolver | None):
     saved = {}
 
     def describe(file: LocalFile):
@@ -308,22 +323,26 @@ def _persistent_parameters(job: Job, input_resolver: InputResolver | None):
                 "mime_type": input_mime(file) or "application/octet-stream",
             }
         saved.setdefault(
-            _input_identity(descriptor),
+            tuple(descriptor[field] for field in ("digest", "filename", "mime_type")),
             {"input": descriptor, "sha256": descriptor["digest"].removeprefix("sha256:")},
         )
         return descriptor
 
+    if job.resolved_inputs is not None:
+        descriptors = {entry.location: describe(entry.file) for entry in job.resolved_inputs}
+        return _described_parameters(job.parameters, descriptors), list(saved.values())
+
+    # Without validation, only the field names can tell a path from other text.
     def visit(value, location=(), *, file_input=False):
         if isinstance(value, InputFile):
             return describe(value)
         if isinstance(value, dict):
             if file_input and "digest" in value:
-                file = borrowed.get(_input_identity(value)) if validated is not None else None
-                if file is None:
-                    file = TypeAdapter(InputFile).validate_python(
+                return describe(
+                    TypeAdapter(InputFile).validate_python(
                         value, context={"input_resolver": input_resolver}
                     )
-                return describe(file)
+                )
             return {
                 key: visit(item, (*location, key), file_input=_file_field(key))
                 for key, item in value.items()
@@ -359,16 +378,10 @@ def _persistent_parameters(job: Job, input_resolver: InputResolver | None):
                         return value
                 except (OSError, RuntimeError, ValueError):
                     return value
-            if validated is None or path.resolve() in paths:
-                return describe(path)
+            return describe(path)
         return value
 
-    parameters = visit(job.parameters)
-    return parameters, list(saved.values())
-
-
-def _input_identity(descriptor):
-    return (descriptor.get("digest"), descriptor.get("filename"), descriptor.get("mime_type"))
+    return visit(job.parameters), list(saved.values())
 
 
 def _default_record_model(record: Mapping[str, Any]) -> type[Model]:

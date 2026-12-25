@@ -68,6 +68,8 @@ def test_output_modalities_are_available_without_credentials(monkeypatch, tmp_pa
         ("runway", "recipes/ad_localization", {"image"}),
         ("runway", "recipes/product_ad", {"video"}),
         ("runway", "image_to_mesh/trellis_2", {"3d"}),
+        ("runway", "text_to_mesh/tripo3d_h3_5", {"3d"}),
+        ("runway", "image_to_mesh/tripo3d_h3_5", {"3d"}),
         ("runway", "speech_to_speech/eleven_multilingual_sts_v2", {"audio", "video"}),
         ("runway", "voice_dubbing/eleven_voice_dubbing", {"audio"}),
         ("runway", "text_to_image/gpt_image_2_6_sunburst", {"image", "video"}),

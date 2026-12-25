@@ -12,7 +12,6 @@ from gevanni.core import (
     InteractionReference,
     JobValidationError,
     Provider,
-    ValidationIssue,
     default_registry,
     input_mime,
     validation_error,
@@ -37,7 +36,7 @@ from gevanni.server.rest import (
     standard_authenticate,
     standard_authorize,
 )
-from gevanni.server.schema import Job
+from gevanni.server.validation import provider_reference_issues
 
 _DESCRIPTOR_FIELDS = ("digest", "filename", "mime_type")
 _CACHE_DESCRIPTOR = {*_DESCRIPTOR_FIELDS, "cache_id"}
@@ -51,46 +50,9 @@ class _UploadedInput(dict[str, str]):
         self.cache_id = value["cache_id"]
 
 
-def _input_issue(location: tuple[str | int, ...], problem: str) -> ValidationIssue:
-    name = "".join(
-        f"[{part}]" if isinstance(part, int) else f".{part}" for part in location
-    ).lstrip(".")
-    if problem == "invalid_url":
-        return ValidationIssue(
-            location,
-            f"{name} is not a valid public HTTP or HTTPS URL. Write a valid URL in {name}.",
-        )
-    return ValidationIssue(
-        location,
-        f"{name} is not an uploaded input or a URL accepted by this field. "
-        "Use POST /api/uploads and put the returned input object here.",
-    )
-
-
 def _check_inputs(provider: type[Provider], payload: dict) -> None:
-    """Check the original fields and each replacement, even if no task uses the original."""
-    job = Job.from_mapping(payload, base_dir=Path.cwd())
-    try:
-        model = provider.model_for(job.app_id)
-    except ValueError as error:
-        raise validation_error(error) from None
-    issues = [
-        _input_issue(location, problem)
-        for location, problem in model.input_reference_problems(job.parameters).items()
-    ]
-    if job.matrix_axes:
-        for index, axis in enumerate(job.matrix_axes.axes):
-            for row, values in enumerate(axis.replacement_groups):
-                for column, name in enumerate(axis.parameter_fields):
-                    value = values[column]
-                    if value is None:
-                        continue
-                    path = ("values", row) if axis.field is not None else ("value_set", row, column)
-                    for location, problem in model.input_reference_problems({name: value}).items():
-                        written = ("matrix_axes", "axes", index, *path, *location[1:])
-                        issues.append(_input_issue(written, problem))
-    if issues:
-        raise JobValidationError(tuple(issues))
+    if issues := provider_reference_issues(provider, payload):
+        raise JobValidationError(issues)
 
 
 class _StandardOperations:
@@ -320,6 +282,7 @@ def create_standard_app(
             maintenance.cancel()
             with suppress(asyncio.CancelledError):
                 await maintenance
+            cache.close()
 
     app.router.lifespan_context = lifespan
     return app

@@ -607,13 +607,13 @@ class MinimaxH3MaxCameraControlsConfig(FalModel):
         description="Return the generated video as base64 instead of a CDN URL.",
     )
     prompt_expansion_mode: MinimaxH3MaxPromptExpansionMode = Field(
-        ...,
+        default="balanced",
         description=(
             "How much effort to spend rewriting the prompt before generation. "
             "'disabled' skips prompt expansion. 'balanced' returns in about a second. "
             "'quality' spends up to ~30s on a richer prompt."
         ),
-        json_schema_extra={"default": "balanced", "ui": {"important": True}},
+        json_schema_extra={"ui": {"important": True}},
     )
     image_url: str = Field(
         ...,
@@ -819,13 +819,13 @@ class MinimaxH3MaxTurboImageToVideoConfig(FalModel):
         description="Return the generated video as base64 instead of a CDN URL.",
     )
     prompt_expansion_mode: MinimaxH3MaxPromptExpansionMode = Field(
-        ...,
+        default="balanced",
         description=(
             "How much effort to spend rewriting the prompt before generation. "
             "'disabled' skips prompt expansion. 'balanced' returns in about a second. "
             "'quality' spends up to ~30s on a richer prompt."
         ),
-        json_schema_extra={"default": "balanced", "ui": {"important": True}},
+        json_schema_extra={"ui": {"important": True}},
     )
     image_url: str | None = Field(
         default=None,
@@ -1027,13 +1027,13 @@ class MinimaxH3MaxTurboReferenceToVideoConfig(MinimaxH3ReferenceBaseConfig):
         json_schema_extra={"ui": {"important": True}},
     )
     prompt_expansion_mode: MinimaxH3MaxPromptExpansionMode = Field(
-        ...,
+        default="balanced",
         description=(
             "How much effort to spend rewriting the prompt before generation. "
             "'disabled' skips prompt expansion. 'balanced' returns in about a second. "
             "'quality' spends up to ~30s on a richer prompt."
         ),
-        json_schema_extra={"default": "balanced", "ui": {"important": True}},
+        json_schema_extra={"ui": {"important": True}},
     )
     reference_conditions: list[H3MaxTurboReferenceCondition] = Field(
         default_factory=list,
@@ -1296,13 +1296,13 @@ class MinimaxH3MaxTurboTextToVideoConfig(FalModel):
         description="Return the generated video as base64 instead of a CDN URL.",
     )
     prompt_expansion_mode: MinimaxH3MaxPromptExpansionMode = Field(
-        ...,
+        default="balanced",
         description=(
             "How much effort to spend rewriting the prompt before generation. "
             "'disabled' skips prompt expansion. 'balanced' returns in about a second. "
             "'quality' spends up to ~30s on a richer prompt."
         ),
-        json_schema_extra={"default": "balanced", "ui": {"important": True}},
+        json_schema_extra={"ui": {"important": True}},
     )
     aspect_ratio: Literal["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] = Field(
         default="16:9",
@@ -1331,13 +1331,12 @@ class MinimaxH3MaxTextToVideoConfig(MinimaxH3MaxTurboTextToVideoConfig):
     app_id: ClassVar[str] = "minimax/h3-max/text-to-video"
 
     prompt_expansion_mode: MinimaxH3MaxPromptExpansionMode = Field(
-        ...,
+        default="balanced",
         description=(
             "How much effort to spend rewriting the prompt before generation. "
             "'disabled' skips prompt expansion. 'balanced' returns in about a second. "
             "'quality' spends up to ~30s on a richer prompt."
         ),
-        json_schema_extra={"default": "balanced"},
     )
 
 

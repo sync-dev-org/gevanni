@@ -1,6 +1,6 @@
 {
   "source": "https://docs.dev.runwayml.com/openapi.json",
-  "sha256": "e9e4e81ad4fb297b6d5ac85d16d710eebcc905d675aea3fa9b5dd314371fc9e5",
+  "sha256": "b41b01829f87dee5b13e321728f40a9fcc4b39558779ec28409a409bf6cfd2d8",
   "models": {
     "text_to_image/gen4_image": {
       "type": "object",
@@ -883,6 +883,24 @@
       "required": ["promptText"],
       "additionalProperties": false
     },
+    "text_to_mesh/tripo3d_h3_5": {
+      "type": "object",
+      "properties": {
+        "faceLimit": {"type": "integer", "minimum": 1000, "maximum": 5000000},
+        "texture": {"default": true, "type": "boolean"},
+        "pbr": {"default": true, "type": "boolean"},
+        "textureQuality": {"default": "standard", "type": "string", "enum": ["standard", "detailed", "extreme"]},
+        "geometryQuality": {"default": "standard", "type": "string", "enum": ["standard", "detailed"]},
+        "modelSeed": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647},
+        "textureSeed": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647},
+        "autoSize": {"default": false, "type": "boolean"},
+        "upscale": {"default": false, "type": "boolean"},
+        "promptText": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "imageSeed": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647}
+      },
+      "required": ["promptText"],
+      "additionalProperties": false
+    },
     "text_to_mesh/hunyuan_3d_3_1_pro": {
       "type": "object",
       "properties": {
@@ -905,6 +923,25 @@
         "modelSeed": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647},
         "textureSeed": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647},
         "autoSize": {"default": false, "type": "boolean"},
+        "referenceImages": {"minItems": 1, "maxItems": 4, "type": "array", "items": {"type": "object", "properties": {"uri": {"anyOf": [{"type": "string", "minLength": 13, "maxLength": 2048, "pattern": "^https:\\/\\/.*"}, {"type": "string", "minLength": 13, "maxLength": 5000, "pattern": "^runway:\\/\\/.*"}, {"type": "string", "minLength": 13, "maxLength": 5242880, "pattern": "^data:image\\/.*"}]}, "type": {"type": "string", "enum": ["front", "left", "back", "right"]}}, "required": ["uri"], "additionalProperties": false}},
+        "textureAlignment": {"type": "string", "enum": ["original_image", "geometry"]},
+        "orientation": {"type": "string", "enum": ["default", "align_image"]}
+      },
+      "required": ["referenceImages"],
+      "additionalProperties": false
+    },
+    "image_to_mesh/tripo3d_h3_5": {
+      "type": "object",
+      "properties": {
+        "faceLimit": {"type": "integer", "minimum": 1000, "maximum": 5000000},
+        "texture": {"default": true, "type": "boolean"},
+        "pbr": {"default": true, "type": "boolean"},
+        "textureQuality": {"default": "standard", "type": "string", "enum": ["standard", "detailed", "extreme"]},
+        "geometryQuality": {"default": "standard", "type": "string", "enum": ["standard", "detailed"]},
+        "modelSeed": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647},
+        "textureSeed": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647},
+        "autoSize": {"default": false, "type": "boolean"},
+        "upscale": {"default": false, "type": "boolean"},
         "referenceImages": {"minItems": 1, "maxItems": 4, "type": "array", "items": {"type": "object", "properties": {"uri": {"anyOf": [{"type": "string", "minLength": 13, "maxLength": 2048, "pattern": "^https:\\/\\/.*"}, {"type": "string", "minLength": 13, "maxLength": 5000, "pattern": "^runway:\\/\\/.*"}, {"type": "string", "minLength": 13, "maxLength": 5242880, "pattern": "^data:image\\/.*"}]}, "type": {"type": "string", "enum": ["front", "left", "back", "right"]}}, "required": ["uri"], "additionalProperties": false}},
         "textureAlignment": {"type": "string", "enum": ["original_image", "geometry"]},
         "orientation": {"type": "string", "enum": ["default", "align_image"]}
@@ -11387,6 +11424,88 @@
               }
             },
             "required": [
+              "uri"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "referenceVideos": {
+          "minItems": 0,
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "video"
+              },
+              "uri": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 13,
+                    "maxLength": 2048,
+                    "pattern": "^https:\\/\\/.*"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 13,
+                    "maxLength": 5000,
+                    "pattern": "^runway:\\/\\/.*"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 13,
+                    "maxLength": 5242880,
+                    "pattern": "^data:video\\/.*"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "uri"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "referenceAudio": {
+          "minItems": 0,
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "audio"
+              },
+              "uri": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 13,
+                    "maxLength": 2048,
+                    "pattern": "^https:\\/\\/.*"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 13,
+                    "maxLength": 5000,
+                    "pattern": "^runway:\\/\\/.*"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 13,
+                    "maxLength": 5242880,
+                    "pattern": "^data:audio\\/.*"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "type",
               "uri"
             ],
             "additionalProperties": false

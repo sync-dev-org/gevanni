@@ -77,12 +77,12 @@ def test_minimax_h3_max_turbo_reference_to_video_accepts_all_fields(
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-def test_minimax_h3_max_turbo_reference_to_video_preserves_required_schema_default(
+def test_minimax_h3_max_turbo_reference_to_video_declares_optional_expansion_mode(
     config_class: type[BaseFalConfig],
 ) -> None:
-    """Minimax h3 max turbo reference to video preserves required schema default."""
+    """Minimax h3 max turbo reference to video declares an optional expansion mode."""
     schema = config_class.model_json_schema()
-    assert set(schema.get("required", [])) == {"prompt", "prompt_expansion_mode"}
+    assert set(schema.get("required", [])) == {"prompt"}
     assert schema["properties"]["prompt_expansion_mode"]["default"] == "balanced"
 
 
@@ -288,7 +288,6 @@ def test_minimax_h3_max_turbo_reference_to_video_limits_total_files(
     ("parameters", "needle"),
     [
         ({"prompt_expansion_mode": "balanced"}, "prompt"),
-        ({"prompt": "A quiet ocean at dusk."}, "prompt_expansion_mode"),
         ({**PARAMETERS, "prompt_expansion_mode": None}, "prompt_expansion_mode"),
         ({**PARAMETERS, "prompt": ""}, "prompt"),
         ({**PARAMETERS, "prompt": "x" * 50001}, "prompt"),

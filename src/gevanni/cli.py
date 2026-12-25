@@ -84,7 +84,9 @@ def serve(
     cache_dir: Annotated[
         Path | None,
         typer.Option(
-            "--cache-dir", help="Input and artifact cache directory (default: <root>/cache)."
+            "--cache-dir",
+            help="Input and artifact cache directory (default: <root>/cache). "
+            "Only one server can use a cache directory at a time.",
         ),
     ] = None,
     cache_max_bytes: Annotated[

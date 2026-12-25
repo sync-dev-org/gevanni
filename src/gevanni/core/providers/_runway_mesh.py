@@ -1,6 +1,6 @@
 """Runway text-to-mesh and image-to-mesh generation."""
 
-from typing import Annotated, Literal, Self
+from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import AfterValidator, ConfigDict, Field, model_validator
 from pydantic_core import PydanticCustomError
@@ -48,6 +48,7 @@ def _check_front_view(views: list[HunyuanView] | list[Seed3D30View]) -> None:
 
 class TripoMesh(RunwayModel):
     seed_field = "modelSeed"
+    standard_face_limit: ClassVar[int] = 1500000
     faceLimit: int = Field(default_factory=lambda: None, ge=1000, le=2000000)
     texture: bool = True
     pbr: bool = True
@@ -56,6 +57,26 @@ class TripoMesh(RunwayModel):
     modelSeed: int = Field(default_factory=lambda: None, ge=-2147483648, le=2147483647)
     textureSeed: int = Field(default_factory=lambda: None, ge=-2147483648, le=2147483647)
     autoSize: bool = False
+
+    @model_validator(mode="after")
+    def _check_face_limit(self) -> Self:
+        limit = self.standard_face_limit
+        if self.geometryQuality == "standard" and (self.faceLimit or 0) > limit:
+            raise FieldRuleError(
+                "{0} is above {limit}, the maximum when {1} is standard, its default. "
+                "Lower {0} to {limit} or less, or set {1} to detailed.",
+                "faceLimit",
+                "geometryQuality",
+                limit=limit,
+            )
+        return self
+
+
+class TripoH35Mesh(TripoMesh):
+    standard_face_limit = 2000000
+    faceLimit: int = Field(default_factory=lambda: None, ge=1000, le=5000000)
+    textureQuality: Literal["standard", "detailed", "extreme"] = "standard"
+    upscale: bool = False
 
 
 class HunyuanMesh(RunwayModel):
@@ -81,6 +102,11 @@ class TripoTextToMesh(TripoMesh):
         json_schema_extra={"ui": {"field": "textarea", "important": True}},
     )
     imageSeed: int = Field(default_factory=lambda: None, ge=-2147483648, le=2147483647)
+
+
+class TripoH35TextToMesh(TripoH35Mesh, TripoTextToMesh):
+    endpoint = "text_to_mesh"
+    model_name = "tripo3d_h3_5"
 
 
 class HunyuanTextToMesh(HunyuanMesh):
@@ -115,6 +141,11 @@ class TripoImageToMesh(TripoMesh):
                 expected=", ".join(expected),
             )
         return self
+
+
+class TripoH35ImageToMesh(TripoH35Mesh, TripoImageToMesh):
+    endpoint = "image_to_mesh"
+    model_name = "tripo3d_h3_5"
 
 
 class HunyuanImageToMesh(HunyuanMesh):
@@ -168,8 +199,10 @@ class Seed3D30(RunwayModel):
 
 MODELS = (
     TripoTextToMesh,
+    TripoH35TextToMesh,
     HunyuanTextToMesh,
     TripoImageToMesh,
+    TripoH35ImageToMesh,
     HunyuanImageToMesh,
     Trellis2,
     Seed3D30,

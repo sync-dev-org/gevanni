@@ -1,0 +1,353 @@
+{
+  "retrieved": "2026-12-25",
+  "models": {
+    "meta/muse-image-2.0/text-to-image": {
+      "source": "https://docs.higgsfield.ai/docs/models/muse-image-2-0/text-to-image.md",
+      "sha256": "5015d40cd44749fa361f1025d7f430ff2eb0c4bfa39b8a63f0035b53af374f89",
+      "schema": {
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "maxLength": 600000,
+            "minLength": 1
+          },
+          "resolution": {
+            "enum": [
+              "1k",
+              "2k"
+            ],
+            "type": "string",
+            "default": "2k"
+          },
+          "aspect_ratio": {
+            "enum": [
+              "auto",
+              "1:1",
+              "16:9",
+              "9:16",
+              "4:3",
+              "3:4",
+              "3:2",
+              "2:3",
+              "4:5",
+              "5:4",
+              "21:9"
+            ],
+            "type": "string",
+            "default": "9:16"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "meta/muse-image-2.0/edit": {
+      "source": "https://docs.higgsfield.ai/docs/models/muse-image-2-0/edit.md",
+      "sha256": "5fc969688ad0c0c46d2fa880ceba243fa02ecae204b5a29cc1e461ddaac7e933",
+      "schema": {
+        "type": "object",
+        "required": [
+          "prompt",
+          "image_urls"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "maxLength": 600000,
+            "minLength": 1
+          },
+          "image_urls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            },
+            "maxItems": 10,
+            "minItems": 1
+          },
+          "resolution": {
+            "enum": [
+              "1k",
+              "2k"
+            ],
+            "type": "string",
+            "default": "2k"
+          },
+          "aspect_ratio": {
+            "enum": [
+              "auto",
+              "1:1",
+              "16:9",
+              "9:16",
+              "4:3",
+              "3:4",
+              "3:2",
+              "2:3",
+              "4:5",
+              "5:4",
+              "21:9"
+            ],
+            "type": "string",
+            "default": "9:16"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "meta/muse-video-2.0/text-to-video": {
+      "source": "https://docs.higgsfield.ai/docs/models/muse-video-2-0/text-to-video.md",
+      "sha256": "40f0b324d0992deafd8222f3c12d5df750328b83bebdcf8e7fdfa84a88f1e425",
+      "schema": {
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "maxLength": 32000,
+            "minLength": 1
+          },
+          "duration": {
+            "type": "integer",
+            "default": 10,
+            "maximum": 30,
+            "minimum": 4
+          },
+          "resolution": {
+            "enum": [
+              "720p"
+            ],
+            "type": "string",
+            "default": "720p"
+          },
+          "aspect_ratio": {
+            "enum": [
+              "16:9",
+              "9:16",
+              "4:3",
+              "3:4",
+              "1:1",
+              "21:9"
+            ],
+            "type": "string",
+            "default": "16:9"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "meta/muse-video-2.0/reference-to-video": {
+      "source": "https://docs.higgsfield.ai/docs/models/muse-video-2-0/reference-to-video.md",
+      "sha256": "14436683cfd289674bdc3d77caa016f74d0db711b7aedff623e9f57697784547",
+      "schema": {
+        "not": {
+          "properties": {
+            "audio_urls": {
+              "maxItems": 0
+            },
+            "image_urls": {
+              "maxItems": 0
+            },
+            "video_urls": {
+              "maxItems": 0
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "maxLength": 32000,
+            "minLength": 1
+          },
+          "duration": {
+            "type": "integer",
+            "default": 10,
+            "maximum": 30,
+            "minimum": 4
+          },
+          "audio_urls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            },
+            "maxItems": 5
+          },
+          "image_urls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            },
+            "maxItems": 20
+          },
+          "resolution": {
+            "enum": [
+              "720p"
+            ],
+            "type": "string",
+            "default": "720p"
+          },
+          "video_urls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            },
+            "default": [],
+            "maxItems": 5
+          },
+          "aspect_ratio": {
+            "enum": [
+              "16:9",
+              "9:16",
+              "4:3",
+              "3:4",
+              "1:1",
+              "21:9"
+            ],
+            "type": "string",
+            "default": "16:9"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "meta/muse-video-2.0/edit": {
+      "source": "https://docs.higgsfield.ai/docs/models/muse-video-2-0/edit.md",
+      "sha256": "a02566c3ed7c05f928e39830cdbaeec8e62117ae3bb66afa9f3c9cf973ca2ad7",
+      "schema": {
+        "type": "object",
+        "required": [
+          "prompt",
+          "video_url"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "maxLength": 32000,
+            "minLength": 1
+          },
+          "duration": {
+            "type": "integer",
+            "default": 10,
+            "maximum": 30,
+            "minimum": 4
+          },
+          "video_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "image_urls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            },
+            "maxItems": 20
+          },
+          "resolution": {
+            "enum": [
+              "720p"
+            ],
+            "type": "string",
+            "default": "720p"
+          },
+          "aspect_ratio": {
+            "enum": [
+              "16:9",
+              "9:16",
+              "4:3",
+              "3:4",
+              "1:1",
+              "21:9"
+            ],
+            "type": "string",
+            "default": "16:9"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "meta/muse-video-2.0/extend": {
+      "source": "https://docs.higgsfield.ai/docs/models/muse-video-2-0/extend.md",
+      "sha256": "1191fd5af2cbbb7223883425a24540b1e868b4ca28b86bc34657ec7a4710029b",
+      "schema": {
+        "type": "object",
+        "required": [
+          "prompt",
+          "video_url"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "maxLength": 32000,
+            "minLength": 1
+          },
+          "duration": {
+            "type": "integer",
+            "default": 10,
+            "maximum": 30,
+            "minimum": 4
+          },
+          "video_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "audio_urls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            },
+            "maxItems": 5
+          },
+          "image_urls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            },
+            "maxItems": 20
+          },
+          "resolution": {
+            "enum": [
+              "720p"
+            ],
+            "type": "string",
+            "default": "720p"
+          },
+          "video_urls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            },
+            "maxItems": 5
+          },
+          "aspect_ratio": {
+            "enum": [
+              "16:9",
+              "9:16",
+              "4:3",
+              "3:4",
+              "1:1",
+              "21:9"
+            ],
+            "type": "string",
+            "default": "16:9"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

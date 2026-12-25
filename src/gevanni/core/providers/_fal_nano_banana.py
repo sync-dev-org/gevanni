@@ -6,7 +6,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
 from gevanni.core.inputs import FileURLFields
-from gevanni.core.providers._fal_models import FalModel, require_png_for_transparency
+from gevanni.core.providers._fal_models import (
+    FalModel,
+    ImageSize,
+    ImageSizePreset,
+    limit_image_size,
+    require_png_for_transparency,
+)
 
 NanoBananaAspectRatio = Literal[
     "21:9", "16:9", "3:2", "4:3", "5:4", "1:1", "4:5", "3:4", "2:3", "9:16"
@@ -378,7 +384,8 @@ class NanoBananaProEditConfig(NanoBananaProCommon):
     image_urls: list[str] = Field(
         default_factory=list,
         description=(
-            "The URLs of the images to use for image-to-image generation or image editing."
+            "The URLs of the images to use for image-to-image generation or image editing. "
+            "Required unless `history` or `context` is provided."
         ),
         json_schema_extra={"ui": {"important": True}},
     )
@@ -387,6 +394,12 @@ class NanoBananaProEditConfig(NanoBananaProCommon):
         description=("The aspect ratio of the generated image, including 1:4, 4:1, 1:8 and 8:1."),
         json_schema_extra={"ui": {"important": True}},
     )
+
+    @model_validator(mode="after")
+    def validate_input_context(self) -> Self:
+        if not (self.image_urls or self.history or self.context):
+            raise FieldRuleError.one_of("image_urls", "history", "context")
+        return self
 
 
 class NanoBanana2Common(NanoBananaProCommon):
@@ -474,7 +487,8 @@ class NanoBanana2EditConfig(NanoBanana2Common):
         default_factory=list,
         description=(
             "The URLs of the images to use for image-to-image generation or image editing. "
-            "Optional when at least one of `video_url`, `audio_url`, or `pdf_url` is provided."
+            "Optional when at least one of `video_url`, `audio_url`, `pdf_url`, `history` or "
+            "`context` is provided."
         ),
         json_schema_extra={"ui": {"important": True}},
     )
@@ -511,8 +525,9 @@ class NanoBanana2EditConfig(NanoBanana2Common):
     @model_validator(mode="after")
     def validate_input_context(self) -> Self:
         # The description makes image_urls optional only when another input is given.
-        if not (self.image_urls or self.video_url or self.audio_url or self.pdf_url):
-            raise FieldRuleError.one_of("image_urls", "video_url", "audio_url", "pdf_url")
+        sources = ("image_urls", "video_url", "audio_url", "pdf_url", "history", "context")
+        if not any(getattr(self, source) for source in sources):
+            raise FieldRuleError.one_of(*sources)
         return self
 
 
@@ -801,6 +816,15 @@ class NanoBanana3EditConfig(NanoBanana3Common, NanoBanana21EditCommon):
         default_factory=lambda: None,
         description=NanoBanana21EditCommon.model_fields["pdf_url"].description,
     )
+    image_size: ImageSizePreset | ImageSize | None = Field(
+        default_factory=lambda: None,
+        description=(
+            "Exact output size in pixels, as a width and height or a preset name. Overrides "
+            "`resolution` and `aspect_ratio`. The total area must be between 512x512 and "
+            "2048x2048 pixels and the aspect ratio between 1:8 and 8:1. Cannot be combined "
+            "with `mask_url`, because masked edits keep the dimensions of the base image."
+        ),
+    )
     mask_url: str | None = Field(
         default_factory=lambda: None,
         description=(
@@ -814,4 +838,11 @@ class NanoBanana3EditConfig(NanoBanana3Common, NanoBanana21EditCommon):
     def validate_mask_image(self) -> Self:
         if self.mask_url is not None and not self.image_urls:
             raise FieldRuleError.requires("mask_url", "image_urls")
+        return self
+
+    @model_validator(mode="after")
+    def validate_image_size(self) -> Self:
+        limit_image_size(self, min_area=512 * 512, max_area=2048 * 2048, max_ratio=8)
+        if self.image_size is not None and self.mask_url is not None:
+            raise FieldRuleError.conflict("image_size", "mask_url")
         return self

@@ -130,7 +130,13 @@ FRACTION = {"type": "number", "minimum": 0, "maximum": 1, "default": 0.5}
 SHARPNESS = {"type": "integer", "minimum": 1, "maximum": 5, "default": 5}
 TOPAZ_IMAGES = {
     "topaz/wonder-4": {},
-    "topaz/standard-2": dict.fromkeys(("sharpen", "fix_compression", "denoise"), FRACTION),
+    "topaz/standard-2": {
+        **dict.fromkeys(("sharpen", "fix_compression", "denoise"), FRACTION),
+        "subject_detection": choices("All", "Foreground", "Background") | {"default": "All"},
+        "face_enhancement": BOOLEAN | {"default": True},
+        "face_enhancement_strength": FRACTION | {"default": 0.8},
+        "face_enhancement_creativity": FRACTION | {"default": 0},
+    },
 }
 TOPAZ_VIDEOS = {
     "topaz/starlight-2.7": {
@@ -218,7 +224,10 @@ def test_topaz_lists_the_new_models_with_separate_express_ids(client):
 @pytest.mark.req("SP-GEVANNI-223")
 @pytest.mark.parametrize("app_id", TOPAZ_IMAGES)
 def test_topaz_image_schemas_match_the_model_parameters(client, app_id):
-    """The 2026-12-21 Wonder 4 and Standard 2 docs define shared and model-specific inputs."""
+    """Topaz's model docs define the shared and model-specific inputs.
+
+    The Wonder 4 page was read on 2026-12-21 and the Standard 2 page on 2026-12-25.
+    """
     actual = schema_for(client, "topaz", app_id)
     expected = object_schema(IMAGE_PROPERTIES | TOPAZ_IMAGES[app_id])
     assert without_annotations(actual) == without_annotations(expected)

@@ -13,6 +13,7 @@ from gevanni.core.providers._fal_models import (
     limit_video_elements,
     validate_kling_combo_element,
     validate_kling_image_element,
+    validate_kling_storyboard,
     validate_prompt_choice,
     validate_prompt_references,
 )
@@ -58,6 +59,7 @@ class KlingO3MultiPromptElement(BaseModel):
 
     prompt: str = Field(
         ...,
+        max_length=512,
         description="The prompt for this shot.",
         json_schema_extra={"ui": {"field": "textarea"}},
     )
@@ -158,18 +160,23 @@ class KlingVideoO3ProImageToVideoConfig(FalModel):
     shot_type: KlingO3ShotType = Field(
         default="customize",
         description=(
-            "The type of multi-shot video generation. intelligent lets the model "
-            "automatically determine shot structure."
+            "The type of multi-shot video generation. customize uses the shots in "
+            "multi_prompt and is required with it. intelligent lets the model determine "
+            "the shot structure from a single prompt."
         ),
     )
     end_image_url: str | None = Field(
         default=None,
-        description="URL of the end frame image (optional).",
+        description="URL of the end frame image (optional). Not supported with multi_prompt.",
         json_schema_extra={"ui": {"important": True}},
     )
     multi_prompt: list[KlingO3MultiPromptElement] | None = Field(
         default=None,
-        description="List of prompts for multi-shot video generation.",
+        description=(
+            "Multi-shot storyboard. Each shot has its own prompt (at most 512 characters) and "
+            "duration; the total duration must not exceed 15 seconds. Cannot be combined with "
+            "prompt or end_image_url, and requires shot_type customize."
+        ),
         json_schema_extra={"ui": {"important": True}},
     )
     duration: KlingO3Duration = Field(
@@ -190,6 +197,7 @@ class KlingVideoO3ProImageToVideoConfig(FalModel):
     @model_validator(mode="after")
     def validate_kling_o3_i2v_constraints(self) -> Self:
         validate_prompt_choice(self)
+        validate_kling_storyboard(self)
         return self
 
 
@@ -237,7 +245,7 @@ class KlingVideoO3ProReferenceToVideoConfig(FalModel):
     )
     end_image_url: str | None = Field(
         default=None,
-        description="Image to use as the last frame of the video.",
+        description="Image to use as the last frame of the video. Not supported with multi_prompt.",
         json_schema_extra={"ui": {"important": True}},
     )
     generate_audio: bool = Field(
@@ -252,8 +260,9 @@ class KlingVideoO3ProReferenceToVideoConfig(FalModel):
     shot_type: KlingO3ShotType = Field(
         default="customize",
         description=(
-            "The type of multi-shot video generation. intelligent lets the model "
-            "automatically determine shot structure."
+            "The type of multi-shot video generation. customize uses the shots in "
+            "multi_prompt and is required with it. intelligent lets the model determine "
+            "the shot structure from a single prompt."
         ),
     )
     elements: list[KlingO3ComboElementInput] | None = Field(
@@ -273,13 +282,18 @@ class KlingVideoO3ProReferenceToVideoConfig(FalModel):
     )
     multi_prompt: list[KlingO3MultiPromptElement] | None = Field(
         default=None,
-        description="List of prompts for multi-shot video generation.",
+        description=(
+            "Multi-shot storyboard. Each shot has its own prompt (at most 512 characters) and "
+            "duration; the total duration must not exceed 15 seconds. Cannot be combined with "
+            "prompt or end_image_url, and requires shot_type customize."
+        ),
         json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_kling_o3_r2v_constraints(self) -> Self:
         validate_prompt_choice(self)
+        validate_kling_storyboard(self)
         if limit_video_elements(self.elements, 1):
             limit_total(
                 self,
@@ -346,8 +360,9 @@ class KlingVideoO3ProTextToVideoConfig(FalModel):
     shot_type: KlingO3ShotType = Field(
         default="customize",
         description=(
-            "The type of multi-shot video generation. intelligent lets the model "
-            "automatically determine shot structure."
+            "The type of multi-shot video generation. customize uses the shots in "
+            "multi_prompt and is required with it. intelligent lets the model determine "
+            "the shot structure from a single prompt."
         ),
     )
     duration: KlingO3Duration = Field(
@@ -366,13 +381,18 @@ class KlingVideoO3ProTextToVideoConfig(FalModel):
     )
     multi_prompt: list[KlingO3MultiPromptElement] | None = Field(
         default=None,
-        description="List of prompts for multi-shot video generation.",
+        description=(
+            "Multi-shot storyboard. Each shot has its own prompt (at most 512 characters) and "
+            "duration; the total duration must not exceed 15 seconds. Cannot be combined with "
+            "prompt, and requires shot_type customize."
+        ),
         json_schema_extra={"ui": {"important": True}},
     )
 
     @model_validator(mode="after")
     def validate_kling_o3_t2v_constraints(self) -> Self:
         validate_prompt_choice(self)
+        validate_kling_storyboard(self)
         return self
 
 

@@ -168,7 +168,7 @@ class Session:
         on_event: GenerationObserver | None = None,
         stop: asyncio.Event | None = None,
     ) -> Result:
-        """Run one generation. Stop is observed until the first generation request begins."""
+        """Run one generation. Stop is observed until the provider may have accepted a request."""
         try:
             try:
                 if parameters is None:

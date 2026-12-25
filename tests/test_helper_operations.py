@@ -455,6 +455,33 @@ def test_previews_use_unrelated_read_only_paths_and_chosen_destinations(tmp_path
 
 
 @pytest.mark.req("SP-GEVANNI-54")
+def test_contact_sheet_keeps_the_proportions_of_images_with_different_sizes(tmp_path):
+    """Each image is halved and centered in a cell that fits the widest and the tallest image."""
+    from gevanni.helper import write_contact_sheet
+
+    image = pytest.importorskip("PIL.Image")
+    sources = []
+    # The colors identify the images in the sheet by their order.
+    for index, size in enumerate(((128, 128), (192, 96), (80, 200))):
+        color = tuple(255 if channel == index else 0 for channel in range(3))
+        source = tmp_path / f"{index}.png"
+        image.new("RGB", size, color).save(source)
+        sources.append(source)
+    sheet = tmp_path / "sheet.jpg"
+
+    report = write_contact_sheet(sources, path=sheet)
+
+    assert report.paths == (sheet,) and not report.warnings
+    with image.open(sheet) as loaded:
+        assert loaded.size == (2 * 96, 2 * 100)
+        areas = [band.point(lambda value: 255 * (value > 127)).getbbox() for band in loaded.split()]
+    expected = [(16, 18, 80, 82), (96, 26, 192, 74), (28, 100, 68, 200)]
+    for area, edges in zip(areas, expected, strict=True):
+        # JPEG blurs an edge by up to two pixels where the colors share a block.
+        assert area == pytest.approx(edges, abs=2)
+
+
+@pytest.mark.req("SP-GEVANNI-54")
 @pytest.mark.req("SP-GEVANNI-57")
 @pytest.mark.req("SP-GEVANNI-58")
 @pytest.mark.parametrize("operation", ["contact", "thumbnail", "comparison"])

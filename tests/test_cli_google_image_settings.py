@@ -22,7 +22,10 @@ from gevanni.core import Job, JobValidationError, Session
 
 
 @pytest.fixture
-def image_cli(monkeypatch, create_cli):
+def image_cli(tmp_path, monkeypatch, create_cli):
+    marker = tmp_path / "test-adc.json"
+    marker.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(marker))
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
     monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "https://gemini.test")
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "test-project")

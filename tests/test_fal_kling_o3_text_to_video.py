@@ -36,14 +36,14 @@ def test_kling_o3_4k_text_to_video_accepts_multi_prompt() -> None:
             KlingO3MultiPromptElement(prompt="Close-up of the pilot.", duration="6"),
         ],
         aspect_ratio="9:16",
-        shot_type="intelligent",
+        shot_type="customize",
         duration="10",
         generate_audio=True,
     )
     assert config.prompt is None
     assert config.app_id == "fal-ai/kling-video/o3/4k/text-to-video"
     assert config.aspect_ratio == "9:16"
-    assert config.shot_type == "intelligent"
+    assert config.shot_type == "customize"
     assert config.duration == "10"
     assert config.generate_audio is True
 

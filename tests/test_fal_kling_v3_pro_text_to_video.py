@@ -36,7 +36,7 @@ def test_kling_v3_pro_text_to_video_accepts_multi_prompt_request() -> None:
         ],
         duration="7",
         generate_audio=False,
-        shot_type="intelligent",
+        shot_type="customize",
         aspect_ratio="9:16",
         negative_prompt="blur",
         cfg_scale=0,

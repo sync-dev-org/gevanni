@@ -3,14 +3,19 @@
 import asyncio
 import gzip
 import hashlib
+import io
 import json
 import os
+import sys
 from copy import deepcopy
 from email import policy
 from email.parser import BytesParser
+from types import SimpleNamespace
 
+import httpcore
 import httpx
 import pytest
+from test_client_failures import backend_socket, read_request
 
 JOB = {"app_id": "example-model", "parameters": {"prompt": "Example"}}
 METADATA = {"destination": {"album": 12}}
@@ -519,6 +524,47 @@ def test_connection_settings_and_provider_discovery(monkeypatch, capsys):
     assert "new-provider" in capsys.readouterr().out
     assert invoke(["providers", "--server", "https://chosen.example"]) == 0
     assert requests[-1].url.host == "chosen.example"
+
+
+@pytest.mark.req("SP-GEVANNI-119")
+@pytest.mark.parametrize(
+    ("host", "connection"),
+    [
+        ("localhost", ("localhost", 8716)),
+        ("127.0.0.1", ("127.0.0.1", 8716)),
+        ("127.8.0.1", ("127.8.0.1", 8716)),
+        ("[::1]", ("::1", 8716)),
+        ("backend.example", ("proxy.example", 3128)),
+        ("10.0.0.1", ("proxy.example", 3128)),
+    ],
+)
+def test_only_loopback_backends_bypass_the_operating_system_proxy(monkeypatch, host, connection):
+    """An OS proxy without exceptions receives requests for other hosts but none for loopback."""
+    from gevanni_cli import Client
+
+    # HTTPX reads the Windows and macOS proxy settings through this function.
+    monkeypatch.setattr("httpx._utils.getproxies", lambda: {"http": "http://proxy.example:3128"})
+    connect = httpcore.AnyIOBackend.connect_tcp
+    connections = []
+
+    async def respond(reader, writer):
+        await read_request(reader)
+        writer.write(b'HTTP/1.1 200 OK\r\nContent-Length: 16\r\n\r\n{"providers":[]}')
+        await writer.drain()
+
+    async def list_providers():
+        async with backend_socket(respond) as local_port:
+
+            async def connect_locally(backend, host, port, **options):
+                connections.append((host, port))
+                return await connect(backend, "127.0.0.1", local_port, **options)
+
+            monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", connect_locally)
+            async with Client(f"http://{host}:8716") as client:
+                return await client.list_providers()
+
+    assert asyncio.run(list_providers()) == {"providers": []}
+    assert connections == [connection]
 
 
 @pytest.mark.req("SP-GEVANNI-198")
@@ -1036,6 +1082,116 @@ def test_run_reads_job_status_and_saves_results_after_sse(tmp_path, monkeypatch,
     record = tmp_path / "accepted-id" / "job.json"
     assert json.loads(record.read_text(encoding="utf-8"))["id"] == "accepted-id"
     assert (record.parent / "1-1.glb").read_bytes() == ARTIFACT
+
+
+@pytest.mark.req("SP-GEVANNI-182")
+@pytest.mark.req("SP-GEVANNI-188")
+@pytest.mark.req("SP-GEVANNI-198")
+def test_run_saves_a_job_whose_prompt_contains_unicode_line_separators(tmp_path, monkeypatch):
+    """Unicode separators in a completed job do not prevent gev from saving its artifacts."""
+    prompt = "one\u2028two\u2029three\u0085four"
+    snapshot = {**Backend().snapshot, "job": {**JOB, "parameters": {"prompt": prompt}}}
+    event = f"data: {json.dumps(snapshot, ensure_ascii=False)}\n\n"
+
+    def event_response():
+        return httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, content=event.encode()
+        )
+
+    code, calls = run_with_events(tmp_path, monkeypatch, event_response)
+    assert code == 0
+    assert [method for method, _ in calls].count("POST") == 1
+    assert (tmp_path / "accepted-id" / "1-1.glb").read_bytes() == ARTIFACT
+
+
+@pytest.mark.req("SP-GEVANNI-182")
+@pytest.mark.req("SP-GEVANNI-198")
+@pytest.mark.req("SP-GEVANNI-201")
+@pytest.mark.parametrize("ending", ["\n", "\r", "\r\n"], ids=["LF", "CR", "CRLF"])
+@pytest.mark.parametrize("chunk_size", [1, 4096])
+def test_events_end_lines_only_at_cr_lf_or_crlf(ending, chunk_size):
+    """Unicode separators stay in event values, even if chunks divide a CRLF or a character."""
+    from gevanni_cli import Client
+
+    events = [
+        {"status": "running", "message": "one\u2028two\u2029three\u0085four"},
+        {"status": "completed"},
+    ]
+    lines = []
+    for event in events:
+        # Data on several lines exposes a CRLF that is mistaken for two line endings.
+        text = json.dumps(event, ensure_ascii=False, indent=1)
+        lines += [": keepalive", *(f"data: {line}" for line in text.split("\n")), ""]
+    body = "".join(line + ending for line in lines).encode()
+
+    class Chunks(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for start in range(0, len(body), chunk_size):
+                yield body[start : start + chunk_size]
+
+    def respond(request):
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Chunks())
+
+    async def consume():
+        async with Client("http://127.0.0.1", transport=httpx.MockTransport(respond)) as client:
+            return [event async for event in client.iter_events("job")]
+
+    assert asyncio.run(consume()) == events
+
+
+@pytest.mark.req("SP-GEVANNI-174")
+@pytest.mark.parametrize(
+    ("encoding", "prompt"),
+    [
+        ("utf-8", "\u9ce5 \U0001f426"),
+        ("cp932", "\u9ce5 \U0001f426"),
+        # Python encodes the wave dash in cp932 as a different character without an error.
+        ("cp932", "\u9ce5\u301c"),
+        ("cp1252", "\u9ce5 \U0001f426"),
+    ],
+    ids=["utf-8", "cp932", "cp932-wave-dash", "cp1252"],
+)
+def test_run_reports_the_saved_values_in_any_stdout_encoding(
+    tmp_path, monkeypatch, encoding, prompt
+):
+    """A saved job exits with 0 and prints its values as JSON, unescaped if stdout is UTF-8."""
+    backend = Backend()
+    backend.snapshot["tasks"][0]["parameters"]["prompt"] = prompt
+    invoke = invoke_backend(monkeypatch, backend)
+    config = tmp_path / "job.json"
+    config.write_text(json.dumps(JOB), encoding="utf-8")
+    stdout = io.TextIOWrapper(io.BytesIO(), encoding=encoding, newline="\n")
+    monkeypatch.setattr(sys, "stdout", stdout)
+    args = ["sample", "run", "-c", str(config), "--out", str(tmp_path)]
+    assert invoke([*args, "--server", "http://127.0.0.1"]) == 0
+    stdout.flush()
+    printed = stdout.buffer.getvalue().decode(encoding)
+    expected = {key: backend.snapshot[key] for key in ("id", "status", "tasks")}
+    assert json.loads(printed) == expected
+    if encoding == "utf-8":
+        assert printed == json.dumps(expected, ensure_ascii=False, indent=2) + "\n"
+    assert (tmp_path / "accepted-id" / "1-1.glb").read_bytes() == ARTIFACT
+
+
+@pytest.mark.req("SP-GEVANNI-174")
+@pytest.mark.parametrize("closed", [True, False], ids=["closed", "without-encoding"])
+def test_run_succeeds_if_stdout_is_closed_or_has_no_encoding(tmp_path, monkeypatch, closed):
+    """A saved job exits with 0 even if stdout is closed or its replacement has no encoding."""
+    backend = Backend()
+    backend.snapshot["tasks"][0]["parameters"]["prompt"] = "\u9ce5 \U0001f426"
+    invoke = invoke_backend(monkeypatch, backend)
+    config = tmp_path / "job.json"
+    config.write_text(json.dumps(JOB), encoding="utf-8")
+    printed = []
+    # Python sets sys.stdout to None if its file descriptor is closed at startup.
+    stdout = None if closed else SimpleNamespace(write=printed.append)
+    monkeypatch.setattr(sys, "stdout", stdout)
+    args = ["sample", "run", "-c", str(config), "--out", str(tmp_path)]
+    assert invoke([*args, "--server", "http://127.0.0.1"]) == 0
+    if not closed:
+        expected = {key: backend.snapshot[key] for key in ("id", "status", "tasks")}
+        assert "".join(printed) == json.dumps(expected, ensure_ascii=False, indent=2) + "\n"
+    assert (tmp_path / "accepted-id" / "1-1.glb").read_bytes() == ARTIFACT
 
 
 @pytest.mark.req("SP-GEVANNI-66")

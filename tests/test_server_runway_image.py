@@ -7,6 +7,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from runway_openapi_support import documented_models
 
 
 @pytest.mark.req("SP-GEVANNI-215")
@@ -23,12 +24,7 @@ def test_runway_rest_lists_image_mesh_and_recipe_schemas_with_ui_fields(cli_serv
         "image_to_mesh",
         "recipes",
     }
-    fixture = Path(__file__).with_name("fixtures") / "runway-openapi-models.json"
-    expected = {
-        model
-        for model in json.loads(fixture.read_text())["models"]
-        if model.split("/", 1)[0] in groups
-    }
+    expected = {model for model in documented_models() if model.split("/", 1)[0] in groups}
     client = cli_service().client
     response = client.get("/api/providers/runway/models")
     assert response.status_code == 200

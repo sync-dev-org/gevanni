@@ -28,6 +28,21 @@ from gevanni.core.parameters import (
 from gevanni.core.providers.base import NO_VALUE, Interaction, Provider
 from gevanni.core.results import InteractionReference
 
+# "Generation blocked codes" in https://aistudio.google.com/docs/api-errors.md
+_CONTENT_BLOCK_CODES = (
+    "safety",
+    "recitation",
+    "language",
+    "prohibited_content",
+    "spii",
+    "blocklist",
+    "image_safety",
+    "image_prohibited_content",
+    "image_recitation",
+    "image_other",
+    "content_blocked",
+)
+
 
 class GeminiModel(MediaParameters):
     output_type: ClassVar[Literal["image", "video"]]
@@ -288,7 +303,19 @@ class GoogleInteractionsProvider(Provider):
 
     @classmethod
     def _response_status(cls, payload: dict[str, Any]) -> str:
-        return cls.normalize_status(payload.get("status"))
+        """Read an interaction's state, telling a blocked generation from other failures."""
+        status = cls.normalize_status(payload.get("status"))
+        errors = payload.get("errors")
+        if (
+            status == "failed"
+            and isinstance(errors, list)
+            and any(
+                isinstance(error, dict) and error.get("code") in _CONTENT_BLOCK_CODES
+                for error in errors
+            )
+        ):
+            return "rejected"
+        return status
 
     @classmethod
     def _interpret(

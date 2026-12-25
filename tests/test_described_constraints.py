@@ -450,8 +450,15 @@ DESCRIBED_RULES = [
     (
         "fal-ai/nano-banana-2/edit",
         {"prompt": "Edit this."},
-        [("image_urls",), ("video_url",), ("audio_url",), ("pdf_url",)],
-        "image_urls, video_url, audio_url, or pdf_url is required",
+        [
+            ("image_urls",),
+            ("video_url",),
+            ("audio_url",),
+            ("pdf_url",),
+            ("history",),
+            ("context",),
+        ],
+        "image_urls, video_url, audio_url, pdf_url, history, or context is required",
     ),
     (
         "openai/gpt-image-2.5/flare/text-to-image",

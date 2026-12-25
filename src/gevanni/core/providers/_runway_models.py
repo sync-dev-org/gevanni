@@ -100,6 +100,12 @@ UPLOAD_MIME_TYPES = frozenset().union(*_MIME_TYPES.values())
 _MEDIA_KIND = "gevanni.runway_media_kind"
 
 
+def upload_mime(file: LocalFile) -> str | None:
+    """Return the file's MIME type as Runway's input guide spells it."""
+    mime = input_mime(file)
+    return "video/x-matroska" if mime == "video/matroska" else mime
+
+
 def _reference_kind(value: str) -> ReferenceKind:
     if value.startswith(("https://", "runway://", "data:")):
         return "url"
@@ -269,7 +275,7 @@ class RunwayModel(Model):
 
         references = cls._check_references(model.model_dump(exclude_unset=True), {})
         for source in resolved_inputs(model, {}, set(), set()):
-            mime = input_mime(source.file)
+            mime = upload_mime(source.file)
             _, kinds = references.get(source.location, (None, set()))
             if mime not in _allowed_mimes(kinds):
                 media = " or ".join(sorted(kinds)) if kinds else "media"

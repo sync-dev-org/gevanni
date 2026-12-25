@@ -219,6 +219,31 @@ def validate_prompt_choice(
         raise FieldRuleError.conflict("prompt", "multi_prompt")
 
 
+def validate_kling_storyboard(model: BaseModel) -> None:
+    """Shots in multi_prompt stay within 15 seconds and exclude the options they cannot use."""
+    if model.multi_prompt is None:
+        return
+    total = sum(int(shot.duration) for shot in model.multi_prompt)
+    if total > 15:
+        raise FieldRuleError(
+            "The shot durations in {0} add up to {total} seconds, but they may add up "
+            "to at most 15 seconds. Shorten or remove shots in {0}.",
+            "multi_prompt",
+            total=total,
+        )
+    shot_type = getattr(model, "shot_type", "customize")
+    if shot_type != "customize":
+        raise FieldRuleError(
+            '{0} requires {1} to be "customize", but {1} is "{shot_type}". '
+            'Set {1} to "customize", or leave {0} empty and write a single prompt.',
+            "multi_prompt",
+            "shot_type",
+            shot_type=shot_type,
+        )
+    if getattr(model, "end_image_url", None) is not None:
+        raise FieldRuleError.conflict("multi_prompt", "end_image_url")
+
+
 _REFERENCE_TAGS = {"elements": "@Element", "image_urls": "@Image"}
 
 

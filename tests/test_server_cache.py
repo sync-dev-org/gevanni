@@ -5,6 +5,7 @@ import pytest
 
 from gevanni.server import ProviderResult, ResultArtifact, ResultDelivery
 from gevanni.server.cache import CacheCapacityError, DiskCache
+from gevanni.server.failures import CacheInUseError
 
 DAY = 24 * 60 * 60
 
@@ -49,6 +50,7 @@ def test_artifact_urls_survive_restart_until_expiry_and_open_reads_finish(tmp_pa
     assert len(set(keys)) == 3
 
     clock[0] += DAY - 1
+    stored.close()
     restarted = cache(tmp_path, clock)
     for key, expected in zip(keys, (b"first", b"second", b"first"), strict=True):
         with restarted.open_artifact(key) as artifact:
@@ -144,3 +146,75 @@ def test_concurrent_writes_share_the_same_capacity(tmp_path):
             await writing
 
     asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-181")
+@pytest.mark.req("SP-GEVANNI-228")
+def test_second_cache_is_refused_until_the_first_closes_and_keeps_its_files(tmp_path):
+    """The owner finishes its write and keeps a borrowed input; its successor removes leftovers."""
+    clock = [1_000]
+    owner = cache(tmp_path, clock)
+    entry = asyncio.run(owner.store_input(chunks(b"in"), filename="in", mime_type="text/plain"))
+
+    async def output():
+        yield b"first"
+        with pytest.raises(CacheInUseError):
+            cache(tmp_path, clock)
+        yield b"second"
+
+    result = ResultDelivery(
+        ProviderResult("completed", None, None, None, {}),
+        (ResultArtifact(1, "text/plain", ".txt", output()),),
+    )
+    with owner.open_input(entry.key) as borrowed:
+        clock[0] += DAY
+        ack = asyncio.run(owner(result))
+        assert borrowed.path.read_bytes() == b"in"
+    owner.close()
+
+    leftover = tmp_path / ".pending-interrupted"
+    leftover.mkdir()
+    successor = cache(tmp_path, clock)
+    assert not leftover.exists()
+    with successor.open_artifact(cache_id(ack.artifact_refs[0])) as artifact:
+        assert artifact.path.read_bytes() == b"firstsecond"
+
+
+@pytest.mark.req("SP-GEVANNI-72")
+@pytest.mark.req("SP-GEVANNI-180")
+@pytest.mark.parametrize("metadata", [None, b""], ids=["missing", "empty"])
+def test_restart_removes_an_incomplete_item_and_serves_the_others(tmp_path, caplog, metadata):
+    """An item without readable metadata neither blocks startup nor uses the cache capacity."""
+    clock = [1_000]
+    stored = cache(tmp_path, clock)
+    ack = asyncio.run(stored(delivery(b"broken", b"kept")))
+    broken, kept = map(cache_id, ack.artifact_refs)
+    stored.close()
+    path = tmp_path / broken / "metadata.json"
+    if metadata is None:
+        path.unlink()
+    else:
+        path.write_bytes(metadata)
+
+    restarted = cache(tmp_path, clock, max_bytes=8)
+    assert not path.parent.exists()
+    assert "incomplete item" in caplog.text
+    with restarted.open_artifact(kept) as artifact:
+        assert artifact.path.read_bytes() == b"kept"
+    asyncio.run(restarted(delivery(b"room")))
+
+
+@pytest.mark.req("SP-GEVANNI-72")
+def test_restart_continues_when_leftovers_cannot_be_removed(tmp_path):
+    """Items the service may not delete do not stop it from accepting results."""
+    leftovers = [tmp_path / ".pending-interrupted", tmp_path / ("0" * 32)]
+    for directory in leftovers:
+        directory.mkdir()
+        (directory / "content").write_bytes(b"partial")
+        directory.chmod(0o500)
+    try:
+        asyncio.run(cache(tmp_path, [1_000])(delivery(b"new")))
+    finally:
+        for directory in leftovers:
+            if directory.exists():
+                directory.chmod(0o700)

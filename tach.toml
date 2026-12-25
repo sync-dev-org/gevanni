@@ -371,6 +371,14 @@ path = "gevanni.core.providers._higgs_kling_45_preview"
 depends_on = ["gevanni.core.providers._higgs_models"]
 
 [[modules]]
+path = "gevanni.core.providers._higgs_muse_video"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._higgs_models"]
+
+[[modules]]
+path = "gevanni.core.providers._higgs_muse_image"
+depends_on = ["gevanni.core.providers._higgs_models"]
+
+[[modules]]
 path = "gevanni.core.providers._higgs_ads_studio"
 depends_on = ["gevanni.core.providers._higgs_models"]
 
@@ -430,6 +438,8 @@ depends_on = [
     "gevanni.core.providers._higgs_seedance_2",
     "gevanni.core.providers._higgs_seedance_25",
     "gevanni.core.providers._higgs_kling_45_preview",
+    "gevanni.core.providers._higgs_muse_video",
+    "gevanni.core.providers._higgs_muse_image",
     "gevanni.core.providers._higgs_models",
     "gevanni.core.providers._higgs_ads_studio",
     "gevanni.core.providers._higgs_ideogram",
@@ -727,6 +737,7 @@ depends_on = [
     "gevanni.server.rest",
     "gevanni.server.schema",
     "gevanni.server.standard",
+    "gevanni.server.validation",
 ]
 
 [[modules]]
@@ -831,7 +842,7 @@ depends_on = [
     "gevanni.server.jobs",
     "gevanni.server.provider_operations",
     "gevanni.server.rest",
-    "gevanni.server.schema",
+    "gevanni.server.validation",
 ]
 
 [[modules]]
@@ -910,6 +921,7 @@ expose = [
     "^standard_authorize$",
     "^ResultArtifactInfo$",
     "^create_app$",
+    "^input_reference_issues$",
     "^AttemptEvent$",
     "^AttemptIdentity$",
     "^AttemptObserver$",

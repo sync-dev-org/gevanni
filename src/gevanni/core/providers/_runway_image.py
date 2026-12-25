@@ -6,7 +6,7 @@ from typing import Annotated, Literal, Self
 from pydantic import BeforeValidator, ConfigDict, Field, model_validator
 from pydantic_core import PydanticCustomError
 
-from gevanni.core.errors import FieldRuleError
+from gevanni.core.errors import FieldRuleError, reject_repeats
 from gevanni.core.inputs import input_mime
 from gevanni.core.models import Model
 from gevanni.core.providers._runway_gen4 import ReferenceImage
@@ -1443,6 +1443,13 @@ class MuseImage2(RunwayModel):
         json_schema_extra={"ui": {"important": True}},
     )
     outputCount: int = Field(default_factory=lambda: None, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def _check_tags(self) -> Self:
+        # An image without a tag is identified by its index, which never repeats.
+        tags = [image.tag or index for index, image in enumerate(self.referenceImages or ())]
+        reject_repeats("referenceImages", tags, "tag")
+        return self
 
 
 class MagnificPrecisionUpscalerV2(RunwayModel):

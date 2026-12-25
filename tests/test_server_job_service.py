@@ -1018,6 +1018,101 @@ def test_recovered_image_is_embedded_only_with_a_complete_record(http_boundary, 
 
 
 @pytest.mark.req("SP-GEVANNI-97")
+@pytest.mark.req("SP-GEVANNI-106")
+@pytest.mark.req("SP-GEVANNI-178")
+def test_recovered_runway_image_embeds_its_generation_record(http_boundary, tmp_path, monkeypatch):
+    """The record delivered with a generated image is complete enough to embed on recovery."""
+    import hashlib
+
+    from test_image_metadata import image_bytes, read_record
+
+    from gevanni.core import InputFile, RunwayConfig
+    from gevanni.server import AttemptIdentity, JobService, RecoveryOrigin, ResultAcknowledgement
+
+    model = "text_to_image/gen4_image"
+    runway = next(provider for provider in default_registry().all() if provider.name == "runway")
+    monkeypatch.setattr(runway, "minimum_poll_interval", 0)
+    monkeypatch.setattr(runway.model_for(model), "poll_interval", 0)
+    png = image_bytes()
+    source = tmp_path / "internal-cache-path"
+    source.write_bytes(png)
+    sha256 = hashlib.sha256(png).hexdigest()
+    descriptor = {"digest": f"sha256:{sha256}", "filename": "boat.png", "mime_type": "image/png"}
+    generations = []
+
+    def resolve(value):
+        assert value == descriptor
+        return InputFile(source, value["filename"], value["mime_type"])
+
+    def respond(request):
+        path = request.url.path
+        if path == "/v1/uploads":
+            upload = {"uploadUrl": "https://files.test/form", "fields": {"key": "a"}}
+            return httpx.Response(200, json={**upload, "runwayUri": "runway://uploaded"})
+        if path == "/form":
+            return httpx.Response(204)
+        if path == "/v1/text_to_image":
+            generations.append(json.loads(request.content)["referenceImages"])
+            return httpx.Response(200, json={"id": "task-1"})
+        if path == "/v1/tasks/task-1":
+            output = ["https://files.test/result.png"]
+            return httpx.Response(200, json={"status": "SUCCEEDED", "output": output})
+        assert path == "/result.png"
+        return httpx.Response(200, headers={"Content-Type": "image/png"}, content=png)
+
+    http_boundary(respond)
+
+    async def exercise():
+        done = asyncio.Event()
+        received = []
+
+        async def sink(delivery):
+            (artifact,) = delivery.artifacts
+            received.append((delivery, b"".join([chunk async for chunk in artifact.chunks])))
+            return ResultAcknowledgement()
+
+        service = JobService(
+            result_sink=sink,
+            provider_config=lambda _: RunwayConfig(
+                api_key="synthetic-key", base_url="https://provider.test"
+            ),
+            on_attempt=lambda event: done.set() if event.phase == "finished" else None,
+        )
+        accepted = await service.submit(
+            "runway",
+            {
+                "app_id": model,
+                "parameters": {
+                    "promptText": "A paper boat",
+                    "ratio": "1280:720",
+                    "referenceImages": [{"uri": descriptor}],
+                },
+            },
+            input_resolver=resolve,
+        )
+        await asyncio.wait_for(done.wait(), 6)
+        (task,) = service.get_job(accepted.job_id).tasks
+        assert task.status == "completed", task.failure
+        original = received[0][0].record
+        await service.recover_result(
+            "runway",
+            task.result.reference,
+            origin=RecoveryOrigin(AttemptIdentity(accepted.job_id, 1, "attempt"), original),
+            input_resolver=resolve,
+        )
+        assert generations == [[{"uri": "runway://uploaded"}]]
+        for delivery, data in received:
+            assert delivery.record is not None and not delivery.warnings
+            assert delivery.record["input_files"] == [{"input": descriptor, "sha256": sha256}]
+            embedded = read_record(data)
+            assert embedded["input_files"] == delivery.record["input_files"]
+            assert embedded["parameters"] == original["parameters"]
+        assert len(received) == 2
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-97")
 @pytest.mark.req("SP-GEVANNI-176")
 @pytest.mark.req("SP-GEVANNI-178")
 @pytest.mark.req("SP-GEVANNI-192")

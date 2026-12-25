@@ -284,19 +284,48 @@ def test_video_estimates_preserve_each_endpoints_availability(tmp_path, app_id):
     ],
 )
 @pytest.mark.parametrize(
-    ("app_id", "endpoint", "model", "defaults"),
+    ("app_id", "endpoint", "model", "parameters", "sent"),
     [
-        ("topaz/wonder-4", "enhance-gen", "Wonder 4", {}),
+        ("topaz/wonder-4", "enhance-gen", "Wonder 4", {}, {}),
         (
             "topaz/standard-2",
             "enhance",
             "Standard V2",
-            {"sharpen": "0.5", "fix_compression": "0.5", "denoise": "0.5"},
+            {},
+            {
+                "sharpen": "0.5",
+                "fix_compression": "0.5",
+                "denoise": "0.5",
+                "subject_detection": "All",
+                "face_enhancement": "true",
+                "face_enhancement_strength": "0.8",
+                "face_enhancement_creativity": "0",
+            },
+        ),
+        (
+            "topaz/standard-2",
+            "enhance",
+            "Standard V2",
+            {
+                "subject_detection": "Foreground",
+                "face_enhancement": False,
+                "face_enhancement_strength": 0.25,
+                "face_enhancement_creativity": 0.75,
+            },
+            {
+                "sharpen": "0.5",
+                "fix_compression": "0.5",
+                "denoise": "0.5",
+                "subject_detection": "Foreground",
+                "face_enhancement": "false",
+                "face_enhancement_strength": "0.25",
+                "face_enhancement_creativity": "0.75",
+            },
         ),
     ],
 )
 def test_topaz_image_models_send_the_correct_multipart_request(
-    tmp_path, app_id, endpoint, model, defaults, source_field, value
+    tmp_path, app_id, endpoint, model, parameters, sent, source_field, value
 ):
     """Both image endpoints receive exactly one source in a multipart form.
 
@@ -338,7 +367,7 @@ def test_topaz_image_models_send_the_correct_multipart_request(
             "model": model.encode(),
             "output_format": b"jpeg",
             "crop_to_fill": b"false",
-            **{key: value.encode() for key, value in defaults.items()},
+            **{key: value.encode() for key, value in sent.items()},
         }
         return httpx.Response(200, json={"process_id": "image-job", "status": "Pending"})
 
@@ -349,7 +378,8 @@ def test_topaz_image_models_send_the_correct_multipart_request(
             transport=httpx.MockTransport(respond),
             poll_interval=0,
         ) as session:
-            result = await session.run(Job(app_id=app_id, parameters={source_field: value}))
+            job = Job(app_id=app_id, parameters=parameters | {source_field: value})
+            result = await session.run(job)
             assert result.reference is not None
             assert result.reference.request_id == "image-job"
             assert result.reference.model == app_id

@@ -310,26 +310,22 @@ def test_rest_validation_rejects_local_paths_without_disclosing_provider_keys(
     assert key not in response.text
 
 
-def _assert_topaz_job_rejected(tmp_path, payload, location):
+def _assert_job_rejected(tmp_path, provider, config, payload, location):
     from server_fixtures import standard_app
-
-    from gevanni.core import TopazConfig
 
     sent = []
 
     def respond(request):
         sent.append(request.method)
-        return httpx.Response(400, json={"message": "invalid rate"})
+        return httpx.Response(400, json={"message": "invalid job"})
 
     app = standard_app(
-        tmp_path,
-        provider_config=lambda _: TopazConfig(api_key="a", base_url="https://provider.test"),
-        transport=httpx.MockTransport(respond),
+        tmp_path, provider_config=lambda _: config, transport=httpx.MockTransport(respond)
     )
     # Send an overflowing JSON number without converting it to a quoted string.
     body = json.dumps(payload).replace("Infinity", "1e999")
-    route = "/api/providers/topaz/jobs"
-    with TestClient(app) as client:
+    route = f"/api/providers/{provider}/jobs"
+    with TestClient(app, raise_server_exceptions=False) as client:
         responses = [
             client.post(url, content=body, headers={"content-type": "application/json"})
             for url in (f"{route}/validate", route)
@@ -342,6 +338,13 @@ def _assert_topaz_job_rejected(tmp_path, payload, location):
         assert issue["location"] == location
         assert issue["message"] and "input" not in issue
     assert sent == []
+
+
+def _assert_topaz_job_rejected(tmp_path, payload, location):
+    from gevanni.core import TopazConfig
+
+    config = TopazConfig(api_key="a", base_url="https://provider.test")
+    _assert_job_rejected(tmp_path, "topaz", config, payload, location)
 
 
 @pytest.mark.req("SP-GEVANNI-66")
@@ -410,6 +413,91 @@ def test_overridden_nonfinite_nested_axis_number_is_rejected(tmp_path, topaz_exp
         topaz_express_job,
         ["matrix_axes", "axes", 0, "values", 0, "aws_credentials", "duration"],
     )
+
+
+CUT_EMOJI = "bird \ud83d"
+
+
+@pytest.mark.req("SP-GEVANNI-66")
+@pytest.mark.req("SP-GEVANNI-74")
+@pytest.mark.parametrize(
+    ("changes", "location"),
+    [
+        ({"parameters": {"prompt": CUT_EMOJI}}, ["parameters", "prompt"]),
+        (
+            {
+                "parameters": {
+                    "speakers": [
+                        {"speaker_id": "A", "voice": "Kore"},
+                        {"speaker_id": "B", "voice": "Puck"},
+                    ],
+                    "turns": [
+                        {"speaker_id": "A", "text": "hello"},
+                        {"speaker_id": "B", "text": "hi", "style_instructions": CUT_EMOJI},
+                    ],
+                }
+            },
+            ["parameters", "turns", 1, "style_instructions"],
+        ),
+        (
+            {"matrix_axes": [{"field": "prompt", "values": ["hello", CUT_EMOJI]}]},
+            ["matrix_axes", "axes", 0, "values", 1],
+        ),
+        (
+            {
+                "matrix_axes": [
+                    {
+                        "fields": ["prompt", "style_instructions"],
+                        "value_set": [["hello", None], ["hello", CUT_EMOJI]],
+                    }
+                ]
+            },
+            ["matrix_axes", "axes", 0, "value_set", 1, 1],
+        ),
+        ({"client_metadata": {"notes": [CUT_EMOJI]}}, ["client_metadata", "notes", 0]),
+        ({"parameters": {"prompt": "hello", CUT_EMOJI: "a"}}, ["parameters"]),
+    ],
+    ids=["field", "nested", "matrix_value", "matrix_row", "client_metadata", "field_name"],
+)
+def test_unpaired_surrogates_are_rejected_at_their_location(tmp_path, changes, location):
+    """Text that no response could return is refused before any cell reaches the provider."""
+    payload = {
+        "app_id": "google/gemini-3.8-flash-lite-tts",
+        "parameters": {"prompt": "hello", "style_instructions": "calm"},
+        **changes,
+    }
+    if axes := payload.get("matrix_axes"):
+        payload["matrix_axes"] = {"mode": "cartesian", "axes": axes}
+    _assert_job_rejected(tmp_path, "fal", CONFIG, payload, location)
+
+
+@pytest.mark.req("SP-GEVANNI-66")
+def test_an_emoji_written_as_a_surrogate_pair_reaches_the_provider(tmp_path):
+    """The JSON escape of a complete emoji is ordinary text in the request and the job status."""
+    from server_fixtures import standard_app
+
+    prompts = []
+
+    def respond(request):
+        if request.method == "POST":
+            prompts.append(json.loads(request.content)["prompt"])
+        return fal_response(request)
+
+    app = standard_app(
+        tmp_path, provider_config=lambda _: CONFIG, transport=httpx.MockTransport(respond)
+    )
+    body = json.dumps(job(parameters={"prompt": "bird \N{BIRD}"}))
+    assert "\\ud83d\\udc26" in body
+    with TestClient(app) as client:
+        headers = {"content-type": "application/json"}
+        route = "/api/providers/fal/jobs"
+        assert client.post(f"{route}/validate", content=body, headers=headers).status_code == 200
+        accepted = client.post(route, content=body, headers=headers)
+        assert accepted.status_code == 202
+        events = sse_data(client.get(f"{accepted.json()['status_url']}/events"))
+    assert events[-1]["status"] == "completed"
+    assert events[-1]["tasks"][0]["parameters"]["prompt"] == "bird \N{BIRD}"
+    assert prompts == ["bird \N{BIRD}"]
 
 
 class RecordingOperations:
@@ -523,6 +611,7 @@ def test_job_and_axis_keep_only_the_supplied_credential_fields(
 @pytest.mark.req("SP-GEVANNI-169")
 @pytest.mark.req("SP-GEVANNI-170")
 @pytest.mark.req("SP-GEVANNI-190")
+@pytest.mark.req("SP-GEVANNI-228")
 def test_recovery_uses_current_settings_and_cache_after_restart(tmp_path, http_boundary):
     """A restart loses job IDs but preserves known artifact URLs and permits safe recovery."""
     from gevanni.server import create_standard_app

@@ -29,22 +29,21 @@ def test_kling_o3_pro_image_to_video_accepts_schema_defaults() -> None:
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-def test_kling_o3_4k_image_to_video_accepts_end_frame_and_multi_prompt() -> None:
-    """Kling o3 4k image to video accepts end frame and multi prompt."""
+def test_kling_o3_4k_image_to_video_accepts_multi_prompt() -> None:
+    """Kling o3 4k image to video accepts customize shots without an end frame."""
     config = KlingVideoO34kImageToVideoConfig(
         image_url="https://example.com/start.png",
-        end_image_url="https://example.com/end.png",
         multi_prompt=[
             KlingO3MultiPromptElement(prompt="First shot.", duration="3"),
             KlingO3MultiPromptElement(prompt="Second shot.", duration="5"),
         ],
         duration="8",
         generate_audio=True,
-        shot_type="intelligent",
+        shot_type="customize",
     )
     assert config.app_id == "fal-ai/kling-video/o3/4k/image-to-video"
     assert config.prompt is None
-    assert config.end_image_url == "https://example.com/end.png"
+    assert config.end_image_url is None
     assert config.duration == "8"
     assert config.generate_audio is True
 

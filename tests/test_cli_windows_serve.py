@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from contextlib import closing
 from pathlib import Path
 
 import httpx
@@ -67,6 +68,38 @@ raise SystemExit(main())
     content = (root / "logs" / "serve.log").read_text(encoding="utf-8")
     assert "Traceback" in content
     assert "The server runtime could not initialize" in content
+
+
+@pytest.mark.req("SP-GEVANNI-228")
+def test_background_launcher_leaves_a_cache_in_use_unchanged(tmp_path):
+    """A second background service logs how to proceed and keeps the first server's files."""
+    from gevanni.server.cache import DiskCache
+
+    root = tmp_path / ".gevanni"
+    writing = root / "cache" / ".pending-result" / "content"
+    code = """
+import sys
+from pathlib import Path
+import uvicorn
+from gevanni._windows_serve import main
+
+home = Path(sys.argv[1])
+Path.home = classmethod(lambda cls: home)
+uvicorn.run = lambda *args, **options: None
+sys.stdout = sys.stderr = None
+raise SystemExit(main())
+"""
+    with closing(DiskCache(root / "cache", max_bytes=100, artifact_url=str)):
+        writing.parent.mkdir()
+        writing.write_bytes(b"partial")
+        result = subprocess.run(
+            [sys.executable, "-c", code, str(tmp_path)], capture_output=True, timeout=120
+        )
+    assert writing.read_bytes() == b"partial"
+    assert result.returncode == 1, result.stderr
+    content = (root / "logs" / "serve.log").read_text(encoding="utf-8")
+    assert str(root / "cache") in content
+    assert "--cache-dir" in content
 
 
 @pytest.mark.req("SP-GEVANNI-184")

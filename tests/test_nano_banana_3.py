@@ -50,6 +50,9 @@ def service(tmp_path, monkeypatch):
     monkeypatch.setenv("GOOGLE_VERTEX_BASE_URL", "https://vertex.test")
     monkeypatch.setenv("FAL_KEY", "synthetic-key")
     monkeypatch.setenv("FAL_QUEUE_RUN_HOST", "https://fal.test")
+    marker = tmp_path / "test-adc.json"
+    marker.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(marker))
     monkeypatch.setattr(google.auth, "default", lambda **kwargs: (AnonymousCredentials(), None))
     submissions = []
 
@@ -223,7 +226,10 @@ def test_agent_platform_nano_banana_3_offers_supported_safety_settings(service):
 @pytest.mark.req("SP-GEVANNI-206")
 @pytest.mark.parametrize("model", FAL_MODELS)
 def test_fal_nano_banana_3_schema_matches_openapi(service, model):
-    """The REST schema exposes the fields and constraints in fal's 2026-12-18 OpenAPI."""
+    """The REST schema exposes the fields and constraints in fal's 2026-12-25 OpenAPI.
+
+    Source: https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=<model>
+    """
     client, submissions = service
     schema = _schema(client, "fal", model)
     assert schema["required"] == ["prompt"]
@@ -272,6 +278,16 @@ def test_fal_nano_banana_3_schema_matches_openapi(service, model):
             dict.fromkeys(("video_url", "pdf_url", "mask_url"), _nullable({"type": "string"}))
         )
         expected["image_urls"] = {"type": "array", "items": {"type": "string"}}
+        presets = ["square_hd", "square", "portrait_4_3", "portrait_16_9"]
+        presets += ["landscape_4_3", "landscape_16_9"]
+        size = {"$ref": "#/$defs/ImageSize"}
+        expected["image_size"] = {"anyOf": [_string_enum(presets), size, {"type": "null"}]}
+        side = {"type": "integer", "exclusiveMinimum": 0, "maximum": 14142, "default": 512}
+        sides = schema["$defs"]["ImageSize"]["properties"]
+        assert {
+            name: {key: val for key, val in shape.items() if key != "title"}
+            for name, shape in sides.items()
+        } == {"width": side, "height": side}
     actual = {
         field: {key: val for key, val in shape.items() if key not in {"title", "description", "ui"}}
         for field, shape in schema["properties"].items()

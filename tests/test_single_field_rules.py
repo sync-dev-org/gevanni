@@ -176,7 +176,7 @@ def test_luma_keyframe_indexes_declare_that_they_are_not_negative():
 
 @pytest.mark.req("SP-GEVANNI-165")
 def test_hyper3d_bone_length_written_as_null_is_reported_on_that_bone():
-    """A bone length written as null names the bone's length and says to leave it out."""
+    """A bone length written as null is refused as not a number at that bone's length."""
     message = _rule(
         _issues(
             "fal",
@@ -192,8 +192,7 @@ def test_hyper3d_bone_length_written_as_null_is_reported_on_that_bone():
         ),
         ("hierarchy", 1, "length"),
     )
-    assert message.startswith("length is null")
-    assert "Leave length out" in message
+    assert message == "Input should be a valid number"
 
 
 @pytest.mark.req("SP-GEVANNI-165")

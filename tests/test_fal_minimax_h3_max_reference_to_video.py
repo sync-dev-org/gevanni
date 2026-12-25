@@ -131,10 +131,10 @@ def test_minimax_h3_max_reference_to_video_accepts_all_fields() -> None:
 
 
 @pytest.mark.req("SP-GEVANNI-59")
-def test_minimax_h3_max_reference_to_video_preserves_required_default_in_schema() -> None:
-    """Minimax h3 max reference to video preserves required default in schema."""
+def test_minimax_h3_max_reference_to_video_declares_optional_expansion_mode() -> None:
+    """Minimax h3 max reference to video declares an optional expansion mode."""
     schema = MinimaxH3MaxReferenceToVideoConfig.model_json_schema()
-    assert set(schema.get("required", [])) == {"prompt", "prompt_expansion_mode"}
+    assert set(schema.get("required", [])) == {"prompt"}
     assert schema["properties"]["prompt_expansion_mode"]["default"] == "balanced"
 
 
@@ -283,7 +283,14 @@ def test_minimax_h3_max_reference_to_video_accepts_audio_without_visual_referenc
     ("payload", "needle"),
     [
         ({"app_id": APP_ID, "prompt_expansion_mode": "balanced"}, "prompt"),
-        ({"app_id": APP_ID, "prompt": "Use Image 1 as the reference."}, "prompt_expansion_mode"),
+        (
+            {
+                "app_id": APP_ID,
+                "prompt": "Use Image 1 as the reference.",
+                "prompt_expansion_mode": None,
+            },
+            "prompt_expansion_mode",
+        ),
         ({"app_id": APP_ID, "prompt": "", "prompt_expansion_mode": "balanced"}, "prompt"),
         ({"app_id": APP_ID, "prompt": "x" * 50001, "prompt_expansion_mode": "balanced"}, "prompt"),
         (

@@ -19,15 +19,8 @@ HAPPYWAN_4K_RATIOS = (
 
 _JPEG_PNG = {"image/jpeg", "image/jpg", "image/png"}
 _MP4_MOV = {"video/mp4", "video/quicktime"}
-_MP3_M4A_WAV = {
-    "audio/mpeg",
-    "audio/mp3",
-    "audio/mp4",
-    "audio/x-m4a",
-    "audio/wav",
-    "audio/wave",
-    "audio/x-wav",
-}
+_MP3_WAV = {"audio/mpeg", "audio/mp3", "audio/wav", "audio/wave", "audio/x-wav"}
+_MP3_M4A_WAV = _MP3_WAV | {"audio/mp4", "audio/x-m4a"}
 
 
 def _check_format(value, location, allowed, expected):
@@ -56,10 +49,18 @@ def hailuo_edit_formats(model):
     reference_video_formats(model)
 
 
+def _reference_audio_formats(model, allowed, expected):
+    for index, audio in enumerate(model.referenceAudio or ()):
+        _check_format(audio.uri, ("referenceAudio", index, "uri"), allowed, expected)
+
+
+def muse_audio_formats(model):
+    _reference_audio_formats(model, _MP3_WAV, "MP3 or WAV")
+
+
 def pixverse_text_formats(model):
     reference_video_formats(model)
-    for index, audio in enumerate(model.referenceAudio or ()):
-        _check_format(audio.uri, ("referenceAudio", index, "uri"), _MP3_M4A_WAV, "MP3, M4A or WAV")
+    _reference_audio_formats(model, _MP3_M4A_WAV, "MP3, M4A or WAV")
 
 
 def pixverse_edit_formats(model):

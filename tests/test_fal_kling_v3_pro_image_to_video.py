@@ -43,7 +43,6 @@ def test_kling_v3_pro_image_to_video_accepts_multi_prompt_and_elements() -> None
         start_image_url="https://example.com/start.png",
         duration="10",
         generate_audio=False,
-        end_image_url="https://example.com/end.png",
         elements=[
             KlingV3ComboElementInput(
                 frontal_image_url="https://example.com/character-front.png",
@@ -51,13 +50,13 @@ def test_kling_v3_pro_image_to_video_accepts_multi_prompt_and_elements() -> None
             ),
             KlingV3ComboElementInput(video_url="https://example.com/prop.mp4", voice_id="voice_1"),
         ],
-        shot_type="intelligent",
+        shot_type="customize",
         negative_prompt="low detail",
         cfg_scale=1.0,
     )
     assert config.duration == "10"
     assert config.generate_audio is False
-    assert config.shot_type == "intelligent"
+    assert config.shot_type == "customize"
     assert config.cfg_scale == 1.0
     assert len(config.elements or []) == 2
 

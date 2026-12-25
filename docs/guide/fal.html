@@ -15,7 +15,7 @@
 
   <header class="top">
     <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
-    <p class="top-meta">version 1.3.1 · MIT License · Python 3.12+</p>
+    <p class="top-meta">version 1.4.0 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
       <a href="index.html" aria-current="true">Guide</a>
       <a class="top-install" href="install.html">Install</a>
@@ -126,6 +126,7 @@ gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
         <dt><code>resolution</code></dt><dd>The resolution of the generated image. Besides <code>1K</code> (default), <code>2K</code>, and <code>4K</code>, you can choose <code>8K</code>.</dd>
         <dt><code>background</code></dt><dd>The background of the generated image. Set one of <code>auto</code> (default), <code>transparent</code>, or <code>opaque</code>.</dd>
         <dt><code>enable_image_search</code></dt><dd>Whether the generation uses Google image search. The default is <code>false</code>.</dd>
+        <dt><code>image_size</code> (editing model only)</dt><dd>The exact output size, as <code>width</code> and <code>height</code> in pixels or a preset such as <code>square_hd</code>. The area must be between 512x512 and 2048x2048 pixels and the aspect ratio between 1:8 and 8:1. It overrides <code>resolution</code> and <code>aspect_ratio</code>, and cannot be combined with <code>mask_url</code>.</dd>
         <dt><code>mask_url</code> (editing model only)</dt><dd>A black-and-white PNG mask that marks the area to edit. Make it the same size as the first image in <code>image_urls</code>; white pixels mark the area to edit, and black pixels mark the area to keep. You can omit it. Like the other URL fields, it accepts a local file path, a public URL, or an <code>input</code> object.</dd>
       </dl>
       <pre><code class="language-json" data-job="fal">{
@@ -186,7 +187,7 @@ gev fal schema alibaba/qwen-image-3/text-to-image</code></pre>
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.3.1.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.4.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

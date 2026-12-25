@@ -243,7 +243,7 @@ class Wonder4(UpscaleImageJobConfig):
 class Standard2(UpscaleImageJobConfig):
     """Standard 2 precision image enhancement.
 
-    Source (2026-12-21):
+    Source (2026-12-25):
     https://developer.topazlabs.com/image-models/upscaling-and-enhancement/precision/standard-2.md
     """
 
@@ -251,13 +251,29 @@ class Standard2(UpscaleImageJobConfig):
     model_name: ClassVar[str] = "Standard V2"
     create_endpoint: ClassVar[str] = "image/v1/enhance/async"
     estimate_endpoint: ClassVar[str] = "image/v1/estimate"
-    form_parameter_names: ClassVar[tuple[str, ...]] = ("sharpen", "fix_compression", "denoise")
+    form_parameter_names: ClassVar[tuple[str, ...]] = (
+        "sharpen",
+        "fix_compression",
+        "denoise",
+        "subject_detection",
+        "face_enhancement",
+        "face_enhancement_strength",
+        "face_enhancement_creativity",
+    )
 
     sharpen: float = Field(default=0.5, ge=0, le=1, json_schema_extra={"ui": {"important": True}})
     fix_compression: float = Field(
         default=0.5, ge=0, le=1, json_schema_extra={"ui": {"important": True}}
     )
     denoise: float = Field(default=0.5, ge=0, le=1, json_schema_extra={"ui": {"important": True}})
+    subject_detection: Literal["All", "Foreground", "Background"] = "All"
+    face_enhancement: bool = True
+    face_enhancement_strength: float = Field(
+        default=0.8, ge=0, le=1, description="Has no effect when face_enhancement is false."
+    )
+    face_enhancement_creativity: float = Field(
+        default=0, ge=0, le=1, description="Has no effect when face_enhancement is false."
+    )
 
 
 SourceSize = Annotated[int, Field(ge=1)]

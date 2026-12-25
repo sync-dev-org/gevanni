@@ -1,7 +1,10 @@
-"""The service handles disconnected Windows transports without hiding other failures."""
+"""The service owns its cache and handles disconnected Windows transports."""
 
 import asyncio
 import socket
+import subprocess
+import sys
+import time
 from asyncio.proactor_events import _ProactorBasePipeTransport
 
 import pytest
@@ -115,3 +118,47 @@ def test_serve_passes_other_failures_to_default_exception_handler(tmp_path, monk
             peer.close()
 
     _run_service_lifespan(tmp_path, monkeypatch, check)
+
+
+@pytest.mark.req("SP-GEVANNI-228")
+def test_serve_refuses_a_cache_until_its_owning_process_is_killed(tmp_path, monkeypatch, capsys):
+    """Startup explains how to avoid a cache in use, and works once the owner has died."""
+    import uvicorn
+
+    started = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **options: started.append(app))
+    code = """
+import sys
+from pathlib import Path
+from gevanni.server import create_standard_app
+
+app = create_standard_app(Path(sys.argv[1]))
+print("ready", flush=True)
+sys.stdin.read()
+"""
+    with subprocess.Popen(
+        [sys.executable, "-c", code, str(tmp_path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as owner:
+        try:
+            assert owner.stdout.readline() == "ready\n"
+            with pytest.raises(SystemExit) as stopped:
+                serve(tmp_path)
+        finally:
+            owner.kill()
+    assert stopped.value.code == 1
+    (message,) = capsys.readouterr().err.splitlines()
+    assert str(tmp_path / "cache") in message
+    assert "--cache-dir" in message
+    assert not started
+
+    # Windows may release a killed process's lock shortly after the process ends.
+    deadline = time.monotonic() + 15
+    while not started:
+        try:
+            serve(tmp_path)
+        except SystemExit:
+            assert time.monotonic() < deadline, "The killed process still holds the cache"
+            time.sleep(0.05)

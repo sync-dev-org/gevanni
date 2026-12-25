@@ -31,3 +31,7 @@ input. Running these jobs sends generation requests; validation sends none.
 
 - https://fal.ai/models/alibaba/qwen-image-3/edit/api
 - https://fal.ai/models/kling/v4/flash/reference-to-video/api
+
+`higgs-muse-models.json` records the input schemas that Higgsfield published for
+Muse Image 2.0 and Muse Video 2.0, read on 2026-12-25, with the URL and SHA-256 of
+each page. Capturing and testing them sends no generation requests.
