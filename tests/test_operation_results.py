@@ -8,7 +8,17 @@ import pytest
 from task_support import artifact_bytes, run_task
 from typer.testing import CliRunner
 
-from gevanni.core import GeminiConfig, Media, Session
+from gevanni.core import (
+    AcceptedInteractionError,
+    APIError,
+    FalConfig,
+    GeminiConfig,
+    HiggsfieldConfig,
+    InteractionReference,
+    Media,
+    Session,
+    TopazConfig,
+)
 from gevanni.core.models import Model
 from gevanni.core.providers.base import Interaction, Provider
 from gevanni.server import Job
@@ -361,6 +371,78 @@ def test_cancel_acknowledgement_requires_a_status_fetch(confirmed):
 
     asyncio.run(exercise())
     assert [request.method for request in requests] == ["POST", "GET"]
+
+
+CANCELLATIONS = {
+    # provider: (reference fields, provider status after cancellation)
+    "higgs": (
+        {
+            "status_url": "https://api.test/requests/accepted-1/status",
+            "cancel_url": "https://api.test/requests/accepted-1/cancel",
+        },
+        "canceled",
+    ),
+    "fal": (
+        {
+            "model": "openai/gpt-image-2",
+            "status_url": "https://api.test/requests/accepted-1/status",
+            "cancel_url": "https://api.test/requests/accepted-1/cancel",
+        },
+        "CANCELLED",
+    ),
+    "topaz": ({"model": "topaz/bloom-2"}, "Cancelled"),
+}
+
+
+def cancellation_session(provider, respond):
+    config = {"higgs": HiggsfieldConfig, "fal": FalConfig, "topaz": TopazConfig}[provider](
+        api_key="synthetic-id:synthetic-key", base_url="https://api.test"
+    )
+    return Session(provider, config=config, transport=httpx.MockTransport(respond))
+
+
+@pytest.mark.req("SP-GEVANNI-47")
+@pytest.mark.req("SP-GEVANNI-48")
+@pytest.mark.parametrize("outcome", ["refused", "unconfirmed", "confirmed"])
+@pytest.mark.parametrize("provider", CANCELLATIONS)
+def test_cancel_failure_tells_a_refused_request_from_an_unconfirmed_state(provider, outcome):
+    """After an accepted cancellation, a failed status read keeps the reference and its cause."""
+    fields, cancelled = CANCELLATIONS[provider]
+    reference = InteractionReference("accepted-1", **fields)
+    methods = []
+
+    def respond(request):
+        methods.append(request.method)
+        if len(methods) == 1:
+            return httpx.Response(400 if outcome == "refused" else 202)
+        if outcome == "unconfirmed":
+            return httpx.Response(404, json={"detail": "gone"})
+        return httpx.Response(200, json={"request_id": "accepted-1", "status": cancelled})
+
+    async def exercise():
+        async with cancellation_session(provider, respond) as session:
+            return await session.cancel(reference)
+
+    if outcome == "confirmed":
+        result = asyncio.run(exercise())
+        assert (result.status, result.provider_status) == ("cancelled", cancelled)
+        assert "cancellation_requested" not in result.metadata
+    elif outcome == "refused":
+        with pytest.raises(APIError) as caught:
+            asyncio.run(exercise())
+        assert caught.value.status_code == 400
+    else:
+        with pytest.raises(AcceptedInteractionError) as caught:
+            asyncio.run(exercise())
+        error = caught.value
+        assert error.reference == reference
+        assert (error.request_id, error.status) == ("accepted-1", "in_progress")
+        assert error.result.metadata["cancellation_requested"] is True
+        assert "accepted the cancellation request" in str(error)
+        assert "could not be confirmed" in str(error)
+        assert isinstance(error.cause, APIError)
+        assert error.cause.status_code == 404
+    assert methods[1:] == ([] if outcome == "refused" else ["GET"])
 
 
 @pytest.mark.req("SP-GEVANNI-48")

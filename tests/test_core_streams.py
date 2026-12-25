@@ -372,25 +372,34 @@ def test_partial_download_only_resumes_the_same_representation(version):
 
 
 @pytest.mark.req("SP-GEVANNI-36")
-@pytest.mark.req("SP-GEVANNI-39")
 @pytest.mark.req("SP-GEVANNI-53")
-def test_artifact_read_deadline_does_not_cancel_the_consumer():
-    """An expired download closes on the next read without cancelling the waiting consumer."""
-    media = MediaBody()
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_time_spent_by_the_consumer_does_not_use_up_the_download(interrupted):
+    """After slow processing the next read continues, or recovers with the whole deadline."""
+    now = 0
+    media = InterruptedBody() if interrupted else MediaBody()
+
+    def respond(request):
+        if "range" not in request.headers:
+            return httpx.Response(200, stream=media, headers={"ETag": '"v1"'})
+        return httpx.Response(
+            206, content=b"second", headers={"ETag": '"v1"', "Content-Range": "bytes 5-10/11"}
+        )
 
     async def exercise():
+        nonlocal now
         async with (
             RestClient(
                 "https://files.test/",
-                retry_policy=RetryPolicy(deadline=0.1),
-                transport=httpx.MockTransport(lambda request: httpx.Response(200, stream=media)),
+                retry_policy=RetryPolicy(delay=0, jitter=0),
+                transport=httpx.MockTransport(respond),
+                clock=lambda: now,
             ) as client,
             aclosing(client.download_chunks("artifact")) as chunks,
         ):
             assert await anext(chunks) == b"first"
-            await asyncio.sleep(0.2)
-            with pytest.raises(httpx.ReadTimeout):
-                await anext(chunks)
+            now = 301
+            assert [chunk async for chunk in chunks] == [b"second"]
             assert media.closed
 
     asyncio.run(exercise())
@@ -435,19 +444,22 @@ def test_header_failures_and_range_reads_share_the_artifact_attempt_limit():
 
 
 @pytest.mark.req("SP-GEVANNI-53")
-def test_range_request_uses_time_remaining_after_the_initial_body_read():
-    """A resumed request cannot restart the artifact's elapsed-time allowance."""
+@pytest.mark.parametrize("answered", [True, False])
+def test_range_request_has_the_whole_deadline_after_data_arrives(answered):
+    """Delivered data renews the time for a resumed request, which still has to end."""
+    now = 0.0
 
     class SlowInterruptedBody(InterruptedBody):
         async def __aiter__(self):
-            await asyncio.sleep(0.3)
+            nonlocal now
+            now = 0.9
             async for chunk in super().__aiter__():
                 yield chunk
 
     async def respond(request):
         if "range" not in request.headers:
             return httpx.Response(200, stream=SlowInterruptedBody(), headers={"ETag": '"v1"'})
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(0.3 if answered else 30)
         return httpx.Response(
             206, content=b"second", headers={"ETag": '"v1"', "Content-Range": "bytes 5-10/11"}
         )
@@ -456,14 +468,18 @@ def test_range_request_uses_time_remaining_after_the_initial_body_read():
         async with (
             RestClient(
                 "https://files.test/",
-                retry_policy=RetryPolicy(deadline=0.5, delay=0, jitter=0),
+                retry_policy=RetryPolicy(deadline=1.0, delay=0, jitter=0),
                 transport=httpx.MockTransport(respond),
+                clock=lambda: now,
             ) as client,
             aclosing(client.download_chunks("artifact")) as chunks,
         ):
             assert await anext(chunks) == b"first"
-            with pytest.raises(httpx.TimeoutException):
-                await anext(chunks)
+            if answered:
+                assert await anext(chunks) == b"second"
+            else:
+                with pytest.raises(httpx.TimeoutException):
+                    await anext(chunks)
 
     asyncio.run(exercise())
 

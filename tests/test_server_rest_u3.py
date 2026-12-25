@@ -520,6 +520,9 @@ def test_job_and_axis_keep_only_the_supplied_credential_fields(
 @pytest.mark.req("SP-GEVANNI-176")
 @pytest.mark.req("SP-GEVANNI-182")
 @pytest.mark.req("SP-GEVANNI-185")
+@pytest.mark.req("SP-GEVANNI-169")
+@pytest.mark.req("SP-GEVANNI-170")
+@pytest.mark.req("SP-GEVANNI-190")
 def test_recovery_uses_current_settings_and_cache_after_restart(tmp_path, http_boundary):
     """A restart loses job IDs but preserves known artifact URLs and permits safe recovery."""
     from gevanni.server import create_standard_app
@@ -592,6 +595,7 @@ def test_recovery_uses_current_settings_and_cache_after_restart(tmp_path, http_b
 @pytest.mark.req("SP-GEVANNI-182")
 @pytest.mark.req("SP-GEVANNI-195")
 @pytest.mark.req("SP-GEVANNI-196")
+@pytest.mark.req("SP-GEVANNI-170")
 def test_embedded_auth_precedes_operations_and_sse_reads_the_same_record(http_boundary):
     """Only the authenticated owner receives the common job JSON and SSE snapshots."""
     sent = []

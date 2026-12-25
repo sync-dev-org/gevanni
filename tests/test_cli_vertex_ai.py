@@ -1524,6 +1524,7 @@ def test_vertex_lyria3_http_errors_close_the_stream_without_resubmitting(
 
 
 @pytest.mark.req("SP-GEVANNI-4")
+@pytest.mark.req("SP-GEVANNI-227")
 @pytest.mark.parametrize("app_id", LYRIA3_MODELS)
 def test_vertex_lyria3_requires_global_before_authentication(
     write_job, adc, monkeypatch, lyria3_transport, app_id, create_cli

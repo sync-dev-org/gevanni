@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.3.1
+
+### Fixes
+
+- Downloads no longer stop 300 seconds after they start while data is still arriving.
+  A download that receives no data for 60 seconds is retried.
+- Status requests that get no response are retried after 60 seconds instead of failing
+  after 300 seconds.
+- When a provider accepts a cancellation but the generation's state cannot be read
+  afterward, `gevanni.core` raises `AcceptedInteractionError` instead of `APIError`,
+  and the REST error `type` becomes `accepted_interaction`. The error keeps the
+  reference needed to check the generation again and the original failure in `cause`.
+  Python programs that caught only `APIError` here should also catch
+  `AcceptedInteractionError`.
+- `gev openai` retries status requests that fail with HTTP 502 or 504. Requests that
+  create a generation are still sent only once.
+- `gpt-transcribe` accepts the same audio files whether they are given by path or
+  uploaded, including uploads labeled `audio/wav`, `audio/mp3`, `audio/x-m4a`,
+  `audio/x-flac`, or `audio/webm`, and uploaded `.mpga` files.
+- The `gevanni-cli` package includes the MIT license text.
+
+### Documentation
+
+- The guide, the bundled Claude Code Skill, and `gevanni serve --help` match the actual
+  behavior in six places, including the values a matrix axis needs in `parameters` and
+  the input that `gev topaz estimate` takes. After updating `gevanni-cli`, run
+  `gev skill install` again to update the Skill.
+
 ## 1.3.0
 
 ### Features

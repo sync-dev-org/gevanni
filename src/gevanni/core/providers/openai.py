@@ -18,7 +18,6 @@ from gevanni.core.errors import FieldRuleError, HTTPErrorDetails, reject_repeats
 from gevanni.core.http import BaseURL
 from gevanni.core.inputs import InputFile, LocalFile, resolve_local
 from gevanni.core.jobs import Job
-from gevanni.core.media import extension_for_mime
 from gevanni.core.models import Model
 from gevanni.core.providers._openai import (
     GPTImage2,
@@ -201,6 +200,24 @@ _TRANSCRIPTION_EXTENSIONS = {
     ".wav",
     ".webm",
 }
+_TRANSCRIPTION_MIME_TYPES = {
+    "audio/flac",
+    "audio/mp3",
+    "audio/mp4",
+    "audio/mpeg",
+    "audio/ogg",
+    "audio/vnd.wave",
+    "audio/wav",
+    "audio/webm",
+    "audio/x-flac",
+    "audio/x-m4a",
+    "audio/x-wav",
+    "video/mp4",
+    "video/mpeg",
+    "video/webm",
+    # An input whose format was not identified, such as an uploaded .mpga file.
+    "application/octet-stream",
+}
 
 
 class GPTTranscribe(Model):
@@ -214,10 +231,11 @@ class GPTTranscribe(Model):
 
     @model_validator(mode="after")
     def supported_audio(self) -> Self:
-        extensions = [self.file.suffix.lower()]
+        supported = self.file.suffix.lower() in _TRANSCRIPTION_EXTENSIONS
         if isinstance(self.file, InputFile):
-            extensions.append(extension_for_mime(self.file.mime_type))
-        if any(extension not in _TRANSCRIPTION_EXTENSIONS for extension in extensions):
+            mime_type = self.file.mime_type.partition(";")[0].lower()
+            supported = supported and mime_type in _TRANSCRIPTION_MIME_TYPES
+        if not supported:
             raise FieldRuleError(
                 "{0} is not a supported audio file. Use a file ending in {extensions} in {0}.",
                 "file",
@@ -303,7 +321,7 @@ class OpenAIProvider(Provider):
             code=code,
             message=message,
             request_id=headers.get("x-request-id"),
-            retryable=status_code in {429, 500, 503} and not limited,
+            retryable=status_code in {429, 500, 502, 503, 504} and not limited,
         )
 
     @classmethod

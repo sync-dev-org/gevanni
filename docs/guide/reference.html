@@ -15,7 +15,7 @@
 
   <header class="top">
     <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
-    <p class="top-meta">version 0.64.3 · MIT License · Python 3.12+</p>
+    <p class="top-meta">version 1.3.1 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
       <a href="index.html" aria-current="true">Guide</a>
       <a class="top-install" href="install.html">Install</a>
@@ -114,7 +114,7 @@
         <dt><code>gev fal upload reference.png reference.mp4</code></dt>
         <dd><p>Uploads local files to the fal.ai CDN and prints each path and URL separated by a tab.</p><p>Options: <code>FILE</code> (one or more)</p></dd>
         <dt><code>gev topaz estimate -c job.json</code></dt>
-        <dd><p>Estimates the cost of a Topaz job.</p><p>Options: <code>-c</code>, <code>--config</code> (required)</p></dd>
+        <dd><p>Estimates the cost of a Topaz job. For a local input file, first run <code>gev topaz upload-input</code> and put the returned <code>input</code> object in <code>source_path</code>.</p><p>Options: <code>-c</code>, <code>--config</code> (required)</p></dd>
         <dt><code>gev topaz credits</code></dt>
         <dd><p>Prints your available Topaz credits.</p></dd>
       </dl>
@@ -133,8 +133,8 @@
           <thead><tr><th scope="col">Code</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
             <tr><th scope="row"><code>0</code></th><td data-label="Meaning">Success.</td></tr>
-            <tr><th scope="row"><code>1</code></th><td data-label="Meaning">A validation, communication, storage, or input failure. A missing server URL also gives <code>1</code>.</td></tr>
-            <tr><th scope="row"><code>2</code></th><td data-label="Meaning">In <code>run</code> and <code>fetch</code>, some task ended as <code>failed</code>, <code>cancelled</code>, or similar. In <code>cancel</code>, some task is neither cancelled, completed, nor unsubmitted. In <code>retry</code>, a recovered generation is not complete yet. In any command, the arguments are wrong (a required option is missing, a value is not a positive integer, <code>retry</code> has none of its three inputs, and so on). For wrong arguments, <code>gev</code> prints the usage and the reason to standard error and doesn't connect to the server.</td></tr>
+            <tr><th scope="row"><code>1</code></th><td data-label="Meaning">A validation, communication, storage, or input failure. The code is also <code>1</code> when a task reason is printed or the server URL is missing.</td></tr>
+            <tr><th scope="row"><code>2</code></th><td data-label="Meaning">In <code>run</code> and <code>fetch</code>, some task ended as <code>failed</code>, <code>cancelled</code>, or similar, and no task reason is printed. In <code>cancel</code>, some task is neither cancelled, completed, nor unsubmitted. In <code>retry</code>, a recovered generation is not complete yet. In any command, the arguments are wrong (a required option is missing, a value is not a positive integer, <code>retry</code> has none of its three inputs, and so on). For wrong arguments, <code>gev</code> prints the usage and the reason to standard error and doesn't connect to the server.</td></tr>
             <tr><th scope="row"><code>130</code></th><td data-label="Meaning">Stopped with Ctrl-C.</td></tr>
           </tbody>
         </table>
@@ -222,7 +222,7 @@
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.3.0.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.3.1.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

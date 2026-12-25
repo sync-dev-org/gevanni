@@ -15,7 +15,7 @@ def two_images(request):
 
 
 @pytest.mark.req("SP-GEVANNI-66")
-@pytest.mark.req("SP-GEVANNI-116")
+@pytest.mark.req("SP-GEVANNI-100")
 def test_cli_submits_tasks_without_output_settings(tmp_path, cli_service, monkeypatch):
     """CLI results identify artifacts and their source task."""
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")

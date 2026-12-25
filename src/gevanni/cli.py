@@ -48,8 +48,10 @@ def main(
         "tasks across all jobs. Input and result files expire 24 hours after writing. "
         "Provider credentials belong in this process's environment.\n"
         "Cannot write the root: omit --root for ~/.gevanni or choose a writable directory. "
-        "Missing server dependencies: install 'gevanni[server]'. Corporate TLS issues: "
-        "see `gev --help` for OS certificates and uv --system-certs.\n"
+        "Missing server dependencies: install 'gevanni[server]'.\n"
+        "Corporate TLS issues: provider API requests use the OS certificate store. Ask your "
+        "administrator to install the corporate root certificate there. To install through the "
+        "same network, use `uv --system-certs tool install 'gevanni[server,media]'`.\n"
         "Keep this process running while clients use the API. Ctrl-C stops the service. "
         "Provider work may continue after the service stops.",
     )

@@ -676,6 +676,81 @@ def test_transcription_requires_an_existing_local_audio_file(tmp_path, monkeypat
             session.validate(Job(app_id="gpt-transcribe", parameters=parameters))
 
 
+@pytest.mark.req("SP-GEVANNI-79")
+@pytest.mark.req("SP-GEVANNI-38")
+@pytest.mark.parametrize(
+    ("filename", "mime_type"),
+    [
+        ("speech.wav", "audio/wav"),
+        ("speech.mp3", "audio/mp3"),
+        ("speech.m4a", "audio/x-m4a"),
+        ("speech.flac", "audio/x-flac"),
+        ("speech.webm", "audio/webm"),
+        ("speech.webm", "audio/webm;codecs=opus"),
+        # gevanni has no MIME for .mpga, so an upload of it is stored as unidentified bytes.
+        ("speech.mpga", "application/octet-stream"),
+    ],
+)
+def test_transcription_accepts_the_same_audio_as_a_path_and_as_an_input_file(
+    tmp_path, filename, mime_type
+):
+    """Supported audio validates by path and under the MIME names that callers attach to it."""
+    path = tmp_path / filename
+    path.write_bytes(b"audio")
+    session = Session("openai", transport=httpx.MockTransport(lambda request: pytest.fail()))
+    for file in (path, InputFile(path, filename, mime_type)):
+        session.validate(CoreJob(app_id="gpt-transcribe", parameters={"file": file}))
+
+
+@pytest.mark.req("SP-GEVANNI-79")
+@pytest.mark.req("SP-GEVANNI-38")
+@pytest.mark.parametrize(
+    ("filename", "mime_type"),
+    [
+        ("speech.aac", "audio/aac"),
+        ("speech.aac", "audio/wav"),
+        ("speech.wav", "audio/aac"),
+        ("speech.wav", "image/png"),
+        ("notes.txt", "text/plain"),
+        ("speech", "application/octet-stream"),
+    ],
+)
+def test_transcription_rejects_input_files_with_an_unsupported_name_or_mime(
+    tmp_path, filename, mime_type
+):
+    """An input file needs both a supported extension and the MIME of a supported format."""
+    path = tmp_path / filename
+    path.write_bytes(b"content")
+    session = Session("openai", transport=httpx.MockTransport(lambda request: pytest.fail()))
+    files = [InputFile(path, filename, mime_type)]
+    if path.suffix != ".wav":
+        files.append(path)
+    for file in files:
+        with pytest.raises(JobValidationError) as caught:
+            session.validate(CoreJob(app_id="gpt-transcribe", parameters={"file": file}))
+        assert [issue.location for issue in caught.value.issues] == [("file",)]
+
+
+@pytest.mark.req("SP-GEVANNI-79")
+@pytest.mark.req("SP-GEVANNI-38")
+def test_rest_accepts_a_transcription_upload_labelled_audio_wav(tmp_path):
+    """An upload sent with Content-Type audio/wav passes validation for transcription."""
+    TestClient = pytest.importorskip("fastapi.testclient").TestClient
+    from server_fixtures import standard_app, upload_input
+
+    speech = tmp_path / "speech.wav"
+    speech.write_bytes(b"RIFF-audio")
+    with TestClient(standard_app(tmp_path / "root")) as client:
+        stored = upload_input(client, speech, "audio/wav")
+        assert stored["mime_type"] == "audio/wav"
+        response = client.post(
+            "/api/providers/openai/jobs/validate",
+            json={"app_id": "gpt-transcribe", "parameters": {"file": stored}},
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "valid"
+
+
 @pytest.mark.req("SP-GEVANNI-78")
 def test_edit_model_without_input_images_says_images_are_needed():
     """An edit job without image or images fails validation with a message naming the inputs."""

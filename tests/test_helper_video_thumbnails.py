@@ -7,7 +7,7 @@ from gevanni.core import InputFile
 from gevanni.helper import write_thumbnail
 
 
-@pytest.mark.req("SP-GEVANNI-141")
+@pytest.mark.req("SP-GEVANNI-58")
 @pytest.mark.req("SP-GEVANNI-111")
 @pytest.mark.parametrize("stored", [False, True], ids=["local", "stored-input"])
 def test_video_thumbnail_preserves_its_read_only_source(tmp_path, stored):
@@ -25,7 +25,7 @@ def test_video_thumbnail_preserves_its_read_only_source(tmp_path, stored):
     assert path.read_bytes() == original
 
 
-@pytest.mark.req("SP-GEVANNI-141")
+@pytest.mark.req("SP-GEVANNI-55")
 def test_large_video_thumbnail_fits_the_same_image_limit(tmp_path):
     """A landscape video is reduced to a 1024px JPEG while keeping the selected green frame."""
     cv2 = pytest.importorskip("cv2")

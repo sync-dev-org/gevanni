@@ -126,7 +126,6 @@ def schema_service(tmp_path):
 
 
 @pytest.mark.req("SP-GEVANNI-64")
-@pytest.mark.req("SP-GEVANNI-160")
 @pytest.mark.req("SP-GEVANNI-161")
 @pytest.mark.parametrize(("provider", "model"), MODELS)
 def test_model_schema_exposes_authored_main_controls(schema_service, provider, model):

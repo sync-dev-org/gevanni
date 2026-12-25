@@ -109,16 +109,23 @@ class RetryPolicy:
     delay: float = 1.0
     deadline: float = 300.0
     jitter: float = 0.25
+    # How long one retryable attempt may go without connecting or receiving data.
+    # Three silent attempts and their waits fit within the deadline.
+    attempt_timeout: float = 60.0
 
     def __post_init__(self) -> None:
         if (
             self.attempts < 1
-            or not all(math.isfinite(value) for value in (self.delay, self.deadline, self.jitter))
+            or not all(
+                math.isfinite(value)
+                for value in (self.delay, self.deadline, self.jitter, self.attempt_timeout)
+            )
             or self.delay < 0
             or self.deadline <= 0
             or self.jitter < 0
+            or self.attempt_timeout <= 0
         ):
-            raise ValueError("Retry attempts and deadline must be positive; delays nonnegative")
+            raise ValueError("Retry attempts and time limits must be positive; delays nonnegative")
 
 
 @dataclass
@@ -236,6 +243,11 @@ class RestClient:
         self._error_parser = error_parser
         self._idempotency_header = idempotency_header
         self._retry_policy = retry_policy
+        # HTTPX writes a buffered body in one piece, so a shorter write limit would
+        # cut off slow uploads. Connecting and each read are bounded per attempt.
+        self._attempt_timeout = httpx.Timeout(
+            timeout, connect=retry_policy.attempt_timeout, read=retry_policy.attempt_timeout
+        ).as_dict()
         self._sleep = sleep if sleep is not None else asyncio.sleep
         self._random = random
         self._clock = clock
@@ -423,14 +435,17 @@ class RestClient:
                     await request.aread()
                 history = []
                 while True:
-                    can_retry = (
+                    can_retry = not stream_request and (
                         can_create_retry
                         if create
                         else retry and request.method in {"GET", "HEAD", "OPTIONS", "PUT", "DELETE"}
                     )
+                    if can_retry and not create:
+                        # A creation may stay silent until a synchronous generation ends.
+                        request.extensions["timeout"] = self._attempt_timeout
                     response = await self._send_with_retries(
                         request,
-                        retry=can_retry and not stream_request,
+                        retry=can_retry,
                         authenticated=authenticated,
                         streaming=streaming,
                         deadline=deadline,
@@ -473,7 +488,7 @@ class RestClient:
                     await request.aread()
                     await response.aclose()
                 if budget is not None:
-                    # The download times individual reads. A yielded chunk belongs to the caller.
+                    # HTTPX times individual reads. A yielded chunk belongs to the caller.
                     timeout.reschedule(None)
                 yield response
         except (httpx.ConnectError, httpx.ConnectTimeout) as error:
@@ -570,20 +585,6 @@ class RestClient:
         ) as response:
             yield response
 
-    async def _read_chunk(
-        self, chunks: AsyncIterator[bytes], response: httpx.Response, deadline: float
-    ) -> bytes | None:
-        remaining = deadline - self._clock()
-        try:
-            if remaining <= 0:
-                raise TimeoutError
-            async with asyncio.timeout(remaining):
-                return await anext(chunks, None)
-        except TimeoutError:
-            raise _http_diagnostic(
-                httpx.ReadTimeout, "Artifact read deadline exceeded", request=response.request
-            ) from None
-
     async def download_chunks(
         self, url: str, *, authenticated: bool = False
     ) -> AsyncIterator[bytes]:
@@ -608,7 +609,7 @@ class RestClient:
                 chunks = response.aiter_bytes()
                 while True:
                     try:
-                        chunk = await self._read_chunk(chunks, response, budget.deadline)
+                        chunk = await anext(chunks, None)
                         if chunk is None:
                             if download.size in (None, download.sent):
                                 return
@@ -622,10 +623,7 @@ class RestClient:
                         # handing over the last chunk, while we can still retry it.
                         final = end == download.size
                         if final:
-                            excess = (
-                                await self._read_chunk(chunks, response, budget.deadline)
-                                is not None
-                            )
+                            excess = await anext(chunks, None) is not None
                         else:
                             excess = download.size is not None and end > download.size
                     except httpx.TransportError as error:
@@ -642,4 +640,7 @@ class RestClient:
                     yield chunk
                     if final:
                         return
+                    # The deadline bounds recovery without data, not a steady transfer
+                    # or the time the caller spent on the chunk.
+                    budget.deadline = self._clock() + self._retry_policy.deadline
             await self._wait_for_retry(failure, budget.deadline, budget=budget)

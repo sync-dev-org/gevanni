@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 @pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-65")
 @pytest.mark.req("SP-GEVANNI-106")
-@pytest.mark.req("SP-GEVANNI-107")
+@pytest.mark.req("SP-GEVANNI-187")
 def test_validate_uses_uploaded_inputs_in_shared_cache_without_cli_credentials(
     cli_service, write_job, tmp_path, monkeypatch
 ):

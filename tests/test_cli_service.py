@@ -67,7 +67,8 @@ def test_upload_leaves_media_identification_to_service(tmp_path, monkeypatch, ho
 @pytest.mark.req("SP-GEVANNI-100")
 @pytest.mark.req("SP-GEVANNI-6")
 @pytest.mark.req("SP-GEVANNI-42")
-@pytest.mark.req("SP-GEVANNI-92")
+@pytest.mark.req("SP-GEVANNI-66")
+@pytest.mark.req("SP-GEVANNI-188")
 def test_run_submits_unmodified_job_to_service_without_reading_provider_credentials(
     cli_service, write_job, raw_response, monkeypatch, tmp_path
 ):

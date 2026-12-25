@@ -35,6 +35,7 @@ def completed_job(client):
         time.sleep(0.01)
 
 
+@pytest.mark.req("SP-GEVANNI-119")
 @pytest.mark.req("SP-GEVANNI-120")
 @pytest.mark.parametrize("origin", ["https://unrelated.test", "null"])
 @pytest.mark.parametrize("operation", ["submit", "upload", "cancel", "delete"])
@@ -124,6 +125,7 @@ def test_origin_rule_covers_new_routes_and_all_unsafe_methods(origin_service):
 
 
 @pytest.mark.req("SP-GEVANNI-120")
+@pytest.mark.req("SP-GEVANNI-119")
 def test_origin_uses_trusted_proxy_scheme_and_host_without_forwarded_host(origin_service):
     """HTTPS requests use the trusted scheme and public Host, ignoring X-Forwarded-Host."""
     client = origin_service.client

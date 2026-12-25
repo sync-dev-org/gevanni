@@ -292,6 +292,8 @@ ERRORS = [
     (429, "slow_down", True),
     (503, "server_is_overloaded", True),
     (500, "server_error", True),
+    (502, "bad_gateway", True),
+    (504, "gateway_timeout", True),
     (429, "credit_balance_exhausted", False),
     (429, "organization_spend_limit_exceeded", False),
     (429, "project_spend_limit_exceeded", False),
@@ -352,9 +354,45 @@ def test_status_retries_follow_openai_errors_and_retain_the_public_details(statu
     assert delays == ([2.25, 2.25] if retryable else [])
 
 
+@pytest.mark.req("SP-GEVANNI-52")
+@pytest.mark.req("SP-GEVANNI-53")
+@pytest.mark.parametrize("status", [502, 504])
+def test_polling_continues_after_one_gateway_failure(status):
+    """One gateway error page during polling does not end an accepted generation."""
+    from gevanni.core.providers.openai import OpenAIConfig, OpenAIProvider
+
+    replies = [
+        httpx.Response(200, json=response("queued", output=[])),
+        httpx.Response(status, text="<html>gateway failure</html>"),
+        httpx.Response(200, json=response()),
+    ]
+    methods = []
+
+    def respond(request):
+        methods.append(request.method)
+        return replies[len(methods) - 1]
+
+    async def exercise():
+        async with RestClient(
+            "https://openai.test/v1/",
+            error_parser=OpenAIProvider.parse_error,
+            transport=httpx.MockTransport(respond),
+            retry_policy=RetryPolicy(delay=0),
+        ) as client:
+            provider = OpenAIProvider(client, config=OpenAIConfig().resolved())
+            job = question()
+            return await Runner(provider, poll_interval=0).run(job, provider.validate(job))
+
+    result = asyncio.run(exercise())
+    assert (result.status, result.request_id) == ("completed", "resp-1")
+    assert methods == ["POST", "GET", "GET"]
+
+
 @pytest.mark.req("SP-GEVANNI-81")
 @pytest.mark.req("SP-GEVANNI-53")
-@pytest.mark.parametrize("failure", ["rate_limit", "overload", "transport"])
+@pytest.mark.parametrize(
+    "failure", ["rate_limit", "overload", "bad_gateway", "gateway_timeout", "transport"]
+)
 def test_creation_is_never_retried(failure):
     """An unsafe creation is submitted once even for a recoverable HTTP or connection failure."""
     requests = []
@@ -364,7 +402,9 @@ def test_creation_is_never_retried(failure):
         if failure == "transport":
             raise httpx.ConnectError("lost connection", request=request)
         return httpx.Response(
-            429 if failure == "rate_limit" else 503,
+            {"rate_limit": 429, "overload": 503, "bad_gateway": 502, "gateway_timeout": 504}[
+                failure
+            ],
             json={"error": {"code": "slow_down", "message": "busy"}},
         )
 

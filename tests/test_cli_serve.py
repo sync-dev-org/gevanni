@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 
 @pytest.mark.req("SP-GEVANNI-72")
+@pytest.mark.req("SP-GEVANNI-119")
 @pytest.mark.parametrize(
     "options,host,port",
     [([], "127.0.0.1", 8716), (["--host", "localhost", "--port", "8311"], "localhost", 8311)],

@@ -34,10 +34,24 @@ create two tasks:
 
 An axis can also set several fields together. Each entry in `value_set` lists
 one value per field, in the order of `fields`. A `null` value keeps that field's
-value from `parameters`. This axis creates two tasks:
+value from `parameters`. Also set a value in `parameters` for each field that an
+axis changes. Validation rejects an axis that names a field missing from
+`parameters`. This job creates two tasks:
 
 ```json
-{"fields": ["prompt", "aspect_ratio"], "value_set": [["Day", "16:9"], ["Night", null]]}
+{
+  "app_id": "gemini-nano-banana-2.1",
+  "parameters": {"prompt": "Day", "aspect_ratio": "1:1"},
+  "matrix_axes": {
+    "mode": "cartesian",
+    "axes": [
+      {
+        "fields": ["prompt", "aspect_ratio"],
+        "value_set": [["Day", "16:9"], ["Night", null]]
+      }
+    ]
+  }
+}
 ```
 
 `client_metadata` is an optional top-level JSON object. `gev` sends it with the
@@ -58,7 +72,9 @@ local path and CDN URL as TSV. Put the URL in a field that accepts it.
 
 For Topaz, `gev topaz estimate -c job.json` estimates the job's cost before you
 run it, and `gev topaz credits` shows the available credits. Neither command
-creates a job.
+creates a job. Unlike `validate` and `run`, `estimate` does not upload local
+files. Run `gev topaz upload-input FILE` first and put the returned `input`
+object in `source_path`.
 
 Do not add `output_dir`, `slug`, or output `version` to generation jobs. The
 service stores artifacts; download or export them after generation. Validate with

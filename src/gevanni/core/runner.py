@@ -309,8 +309,22 @@ class Runner:
         reference = self.provider.operation_reference(request_id, "cancel")
         interaction = await self.provider.cancel(reference)
         if interaction is None:
-            reference = self.provider.operation_reference(reference, "fetch")
-            interaction = await self.provider.fetch(reference)
+            try:
+                reference = self.provider.operation_reference(reference, "fetch")
+                interaction = await self.provider.fetch(reference)
+            except AcceptedInteractionError:
+                # The provider confirmed the state, but its result could not be retrieved.
+                raise
+            except Exception as error:
+                raise AcceptedInteractionError(
+                    reference.request_id,
+                    "in_progress",
+                    error,
+                    reference=reference,
+                    metadata={"cancellation_requested": True},
+                    message="The provider accepted the cancellation request, but the "
+                    "generation's status could not be confirmed.",
+                ) from None
         interaction = _continue_interaction(interaction, reference=reference)
         return self._public_result(interaction)
 

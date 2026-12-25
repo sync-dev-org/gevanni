@@ -682,6 +682,7 @@ def test_rest_schema_declares_the_number_of_reference_images_for_nano_banana_edi
 
 
 @pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.req("SP-GEVANNI-211")
 @pytest.mark.parametrize("model", GEMINI_IMAGE_MODELS)
 def test_gemini_image_models_use_the_images_api_with_a_bearer_key(model):
     """litellm serves Gemini image models as image_generation, so they post to v1/images."""
@@ -710,6 +711,7 @@ def test_gemini_image_models_use_the_images_api_with_a_bearer_key(model):
 
 
 @pytest.mark.req("SP-GEVANNI-152")
+@pytest.mark.req("SP-GEVANNI-211")
 @pytest.mark.parametrize("model", GEMINI_IMAGE_MODELS)
 def test_gemini_image_references_post_multipart_edits_with_a_bearer_key(tmp_path, model):
     """Reference images send the prompt and image[] files to v1/images/edits."""
