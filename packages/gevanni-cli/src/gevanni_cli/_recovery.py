@@ -137,13 +137,14 @@ async def _recover(
     try:
         outcome = await client.recover_result(provider, reference, origin=origin)
         status = outcome["result"]["status"]
-        if status == "completed":
+        receipt = outcome["result"].get("receipt")
+        if outcome["artifacts"] or receipt is not None:
             paths = await write_recovery(
                 outcome, destination, client._download, snapshot=snapshot, task_number=task_number
             )
             for path in paths:
                 print(path)
-            if receipt := outcome["result"].get("receipt"):
+            if receipt is not None:
                 print(stdout_json(receipt))
     except _CLI_CONNECTION_ERRORS:
         print(f"{label}: Could not retrieve the result from the backend.", file=sys.stderr)

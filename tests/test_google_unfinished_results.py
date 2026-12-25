@@ -164,6 +164,22 @@ def test_agent_platform_refusal_is_read_whatever_content_accompanies_it(content)
 
 
 @pytest.mark.req("SP-GEVANNI-46")
+@pytest.mark.parametrize("model", [IMAGE_MODEL, SPEECH_MODEL])
+def test_agent_platform_token_limit_keeps_explanation_as_metadata(model):
+    """A token limit with only an explanation leaves the result incomplete without media."""
+    candidate = {
+        "content": {"parts": [{"text": "The generation reached the token limit."}]},
+        "finishReason": "MAX_TOKENS",
+    }
+
+    result = generate_content({"candidates": [candidate]}, model)
+
+    assert (result.status, result.provider_status) == ("incomplete", "MAX_TOKENS")
+    assert result.metadata["candidates"] == [candidate]
+    assert result.artifacts == ()
+
+
+@pytest.mark.req("SP-GEVANNI-46")
 @pytest.mark.req("SP-GEVANNI-49")
 @pytest.mark.req("SP-GEVANNI-75")
 def test_agent_platform_missing_image_failure_keeps_the_provider_reason():
@@ -188,19 +204,33 @@ def test_agent_platform_missing_image_failure_keeps_the_provider_reason():
 @pytest.mark.parametrize(
     "model,mime_type", [(IMAGE_MODEL, "image/png"), (SPEECH_MODEL, "audio/wav")]
 )
-@pytest.mark.parametrize("reason,provider_status", [("STOP", None), ("MAX_TOKENS", "MAX_TOKENS")])
-def test_agent_platform_media_is_always_delivered(model, mime_type, reason, provider_status):
-    """Returned media stays a completed result; only an unusual stop adds its reason.
-
-    STOP is the natural stopping point and MAX_TOKENS the token limit in
-    https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1/GenerateContentResponse
-    (fetched 2026-12-25).
-    """
+@pytest.mark.parametrize(
+    "reason,status",
+    [
+        ("SAFETY", "incomplete"),
+        ("RECITATION", "incomplete"),
+        ("BLOCKLIST", "incomplete"),
+        ("PROHIBITED_CONTENT", "incomplete"),
+        ("SPII", "incomplete"),
+        ("MODEL_ARMOR", "incomplete"),
+        ("IMAGE_SAFETY", "incomplete"),
+        ("IMAGE_PROHIBITED_CONTENT", "incomplete"),
+        ("IMAGE_RECITATION", "incomplete"),
+        ("MAX_TOKENS", "incomplete"),
+        ("CONTINUATION", "incomplete"),
+        ("STOP", "completed"),
+        ("OTHER", "completed"),
+        ("MALFORMED_RESPONSE", "completed"),
+    ],
+)
+def test_agent_platform_delivers_media_and_reports_early_stops(model, mime_type, reason, status):
+    """Images and audio survive early stops, with the result state and original reason."""
     candidate = {"content": {"parts": [inline(mime_type, b"media")]}, "finishReason": reason}
 
     result = generate_content({"candidates": [candidate], "usageMetadata": USAGE}, model)
 
-    assert (result.status, result.provider_status) == ("completed", provider_status)
+    assert result.status == status
+    assert result.provider_status == (None if reason == "STOP" else reason)
     assert set(result.metadata) == {"usageMetadata", "submitted_at", "completed_at"}
     [artifact] = result.artifacts
     assert artifact.mime_type == mime_type
@@ -252,6 +282,91 @@ def test_the_same_failed_interaction_has_the_same_state_in_every_provider(operat
     } == dict.fromkeys(CONFIGS, (status, "failed", errors))
 
 
+@pytest.mark.req("SP-GEVANNI-46")
+@pytest.mark.parametrize("provider", CONFIGS)
+@pytest.mark.parametrize("with_output", [True, False])
+def test_incomplete_omni_interaction_keeps_returned_video(provider, with_output):
+    """Each Interactions adapter returns incomplete with exactly the video it received."""
+    parts = [{"type": "video", "mime_type": "video/mp4", "data": "dmlkZW8="}] if with_output else []
+    payload = {
+        "id": "video-1",
+        "status": "incomplete",
+        "model": VIDEO_MODEL,
+        "steps": [{"type": "model_output", "content": parts}],
+    }
+    reference = InteractionReference("video-1", model=VIDEO_MODEL)
+    result = exercise(
+        provider, httpx.Response(200, json=payload), lambda session: session.fetch(reference)
+    )
+    assert (result.status, result.provider_status) == ("incomplete", "incomplete")
+    assert [asyncio.run(artifact_bytes(item)) for item in result.artifacts] == (
+        [b"video"] if with_output else []
+    )
+
+
+@pytest.mark.req("SP-GEVANNI-46")
+def test_incomplete_gemini_interaction_with_empty_audio_has_no_artifact():
+    """An unusable audio part leaves the result incomplete without a download."""
+    audio = {"type": "audio", "mime_type": "audio/wav", "data": ""}
+    payload = {
+        "id": "speech-1",
+        "status": "incomplete",
+        "model": SPEECH_MODEL,
+        "steps": [{"type": "model_output", "content": [audio]}],
+    }
+    result = generate("gemini", SPEECH_MODEL, httpx.Response(200, json=payload))
+    assert (result.status, result.provider_status) == ("incomplete", "incomplete")
+    assert result.artifacts == ()
+
+
+@pytest.mark.req("SP-GEVANNI-36")
+@pytest.mark.req("SP-GEVANNI-46")
+@pytest.mark.parametrize(
+    "status,has_readable_parts",
+    [
+        pytest.param("incomplete", True, id="incomplete-mixed"),
+        pytest.param("incomplete", False, id="incomplete-unreadable"),
+        pytest.param("completed", True, id="completed-mixed"),
+    ],
+)
+def test_gemini_keeps_readable_music_parts_when_generation_stops(status, has_readable_parts):
+    """Readable parts stay in order, and completed responses still reject invalid media."""
+    unreadable = [
+        {"type": "audio", "mime_type": "audio/wav", "data": ""},
+        {"type": "audio", "mime_type": "audio/wav"},
+        {"type": "audio", "mime_type": "audio/wav", "data": "!"},
+        {"type": "text", "text": 42},
+    ]
+    parts = unreadable
+    if has_readable_parts:
+        parts = [
+            {"type": "audio", "mime_type": "audio/wav", "data": "YQ=="},
+            *unreadable,
+            {"type": "text", "text": "Caption"},
+            {"type": "audio", "mime_type": "audio/wav", "data": "Yg=="},
+        ]
+    payload = {
+        "id": "music-1",
+        "status": status,
+        "model": "lyria-3.5",
+        "steps": [{"type": "model_output", "content": parts}],
+    }
+    response = httpx.Response(200, json=payload)
+    if status == "completed":
+        with pytest.raises(AcceptedInteractionError) as caught:
+            generate("gemini", payload["model"], response)
+        assert caught.value.status == "completed"
+        assert "empty audio output" in str(caught.value.cause)
+        return
+
+    result = generate("gemini", payload["model"], response)
+    assert (result.status, result.provider_status) == ("incomplete", "incomplete")
+    expected = [("audio/wav", b"a"), ("text/plain", b"Caption"), ("audio/wav", b"b")]
+    assert [(item.mime_type, asyncio.run(artifact_bytes(item))) for item in result.artifacts] == (
+        expected if has_readable_parts else []
+    )
+
+
 def music_stream(*events):
     started = {
         "event_type": "interaction.start",
@@ -261,6 +376,45 @@ def music_stream(*events):
         200,
         headers={"content-type": "text/event-stream", "x-goog-request-id": "request-1"},
         text="".join(f"data: {json.dumps(event)}\n\n" for event in (started, *events)),
+    )
+
+
+@pytest.mark.req("SP-GEVANNI-31")
+@pytest.mark.req("SP-GEVANNI-46")
+@pytest.mark.parametrize("audio", [None, b"", b"partial media"])
+def test_incomplete_lyria3_stream_keeps_received_output(audio):
+    """Lyria 3 preserves returned text and audio without treating empty audio as an error."""
+    events = []
+    if audio is not None:
+        events.extend(
+            [
+                {"event_type": "content.start", "index": 1, "content": {"type": "audio"}},
+                {
+                    "event_type": "content.delta",
+                    "index": 1,
+                    "delta": {
+                        "mime_type": "audio/mpeg",
+                        "data": base64.b64encode(audio).decode(),
+                    },
+                },
+            ]
+        )
+    if audio:
+        events.extend(
+            [
+                {"event_type": "content.start", "index": 0, "content": {"type": "text"}},
+                {"event_type": "content.delta", "index": 0, "delta": {"text": "Caption"}},
+            ]
+        )
+    events.append({"event_type": "interaction.complete", "interaction": {"status": "incomplete"}})
+    result = generate("vertex-ai", "lyria-3-clip-preview", music_stream(*events))
+    assert (result.status, result.provider_status, result.request_id) == (
+        "incomplete",
+        "incomplete",
+        None,
+    )
+    assert [(item.mime_type, asyncio.run(artifact_bytes(item))) for item in result.artifacts] == (
+        [("text/plain", b"Caption"), ("audio/mpeg", audio)] if audio else []
     )
 
 

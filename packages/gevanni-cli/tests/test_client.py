@@ -115,6 +115,25 @@ def invoke_backend(monkeypatch, backend):
     return cli.main
 
 
+@pytest.mark.req("SP-GEVANNI-45")
+@pytest.mark.req("SP-GEVANNI-188")
+def test_run_writes_partial_output_and_exits_with_code_two(tmp_path, monkeypatch):
+    """An incomplete task still writes its returned bytes and records its state."""
+    backend = Backend()
+    backend.snapshot["status"] = "failed"
+    backend.snapshot["tasks"][0]["status"] = "incomplete"
+    invoke = invoke_backend(monkeypatch, backend)
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps(JOB), encoding="utf-8")
+    output = tmp_path / "accepted-id"
+
+    args = ["sample", "run", "-c", str(config), "--server", "https://backend.example"]
+    assert invoke([*args, "--out", str(tmp_path)]) == 2
+    assert (output / "1-1.glb").read_bytes() == ARTIFACT
+    [task] = json.loads((output / "job.json").read_bytes())["tasks"]
+    assert task["status"] == "incomplete"
+
+
 @pytest.mark.req("SP-GEVANNI-224")
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
 def test_cli_validates_utf8_jobs_with_an_optional_bom(tmp_path, monkeypatch, capsys, encoding):

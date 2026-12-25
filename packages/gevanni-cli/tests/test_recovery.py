@@ -95,6 +95,32 @@ class RecoveryBackend:
                 pytest.fail(f"Unexpected request: {request.method} {request.url.path}")
 
 
+@pytest.mark.req("SP-GEVANNI-45")
+@pytest.mark.req("SP-GEVANNI-188")
+def test_retry_saves_partial_output_once_from_a_record_without_artifacts(tmp_path, monkeypatch):
+    """Recovery adds the returned bytes to the old record and skips the saved file on retry."""
+    record = job_record()
+    record["tasks"][1]["status"] = "incomplete"
+    (tmp_path / "1-1.png").write_bytes(b"already saved")
+    path = tmp_path / "job.json"
+    path.write_text(json.dumps(record), encoding="utf-8")
+    backend = RecoveryBackend(recovery={**RECOVERY, "result": {**RESULT, "status": "incomplete"}})
+    invoke = invoke_backend(monkeypatch, backend)
+    args = ["sample", "retry", "--job-record", str(path), "--server", "https://backend.example"]
+
+    assert invoke(args) == 2
+    saved = tmp_path / "2-1.glb"
+    assert saved.read_bytes() == ARTIFACT
+    (entry,) = json.loads(path.read_bytes())["tasks"][1]["artifacts"]
+    assert entry["filename"] == saved.name
+    assert entry["sha256"] == hashlib.sha256(ARTIFACT).hexdigest()
+    before = saved.stat()
+    assert invoke(args) == 0
+    assert saved.read_bytes() == ARTIFACT
+    assert saved.stat().st_mtime_ns == before.st_mtime_ns
+    assert [call[0] for call in backend.calls] == ["POST", "GET"]
+
+
 @pytest.mark.req("SP-GEVANNI-199")
 @pytest.mark.req("SP-GEVANNI-201")
 @pytest.mark.parametrize("status_received", [False, True])

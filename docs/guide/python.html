@@ -15,7 +15,7 @@
 
   <header class="top">
     <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
-    <p class="top-meta">version 1.5.0 · MIT License · Python 3.12+</p>
+    <p class="top-meta">version 1.6.0 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
       <a href="index.html" aria-current="true">Guide</a>
       <a class="top-install" href="install.html">Install</a>
@@ -244,7 +244,7 @@ async def submit_and_export(server_url):
         <li><code>submit</code> accepts the job and starts running it, and <code>get_job</code> returns the current state.</li>
         <li><code>await stop_submissions(job_id)</code> stops the tasks not sent yet as <code>not_submitted</code> and returns the current state without waiting for tasks to finish. Generations already started continue until their results are handed over. If a generation request never reached the provider, or was refused with HTTP 429 or 503, it is not sent again and the task ends as failed with that error.</li>
         <li><code>cancel_job(job_id)</code> also asks the provider to cancel generations that were accepted and are in progress.</li>
-        <li>The result sink reads the stream of each artifact and returns a <code>ResultAcknowledgement</code> after it has received the whole result. The job components mark a task completed only after receipt is confirmed.</li>
+        <li>The result sink reads the stream of each artifact and returns a <code>ResultAcknowledgement</code> after it has received the result. The job components finalize a task with artifacts or an external-output receipt only after the sink confirms receipt. The task keeps the provider result's <code>completed</code> or <code>incomplete</code> status.</li>
         <li>A single allocation process enforces both the per-process limit (8 by default) and the per-job <code>max_concurrency</code>.</li>
       </ul>
       <p><code>gevanni.server.input_reference_issues(provider, job)</code> returns the issues that the standard server reports for broken URLs and files that were not uploaded. It returns an empty tuple when there are none, and it does not open files or contact the provider.</p>
@@ -315,7 +315,7 @@ report = write_thumbnail(Path("artifact.png"), path=Path("preview.jpg"))</code><
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.5.0.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.6.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

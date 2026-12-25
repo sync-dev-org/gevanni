@@ -154,9 +154,10 @@ def test_background_response_polls_then_preserves_the_complete_answer(tmp_path, 
 
 @pytest.mark.req("SP-GEVANNI-77")
 @pytest.mark.req("SP-GEVANNI-46")
+@pytest.mark.req("SP-GEVANNI-75")
 @pytest.mark.parametrize("status", ["failed", "cancelled", "incomplete"])
-def test_terminal_response_states_stop_polling_without_artifacts(tmp_path, status):
-    """Provider failure, cancellation and truncation remain results and retain their details."""
+def test_terminal_response_states_stop_polling_and_keep_partial_answers(tmp_path, status):
+    """Truncation preserves the returned answer, and failure and cancellation omit artifacts."""
     requests = []
     payload = response(status, error={"code": "model_error", "message": "stopped"})
 
@@ -171,9 +172,89 @@ def test_terminal_response_states_stop_polling_without_artifacts(tmp_path, statu
     result = asyncio.run(exercise())
     assert (result.status, result.provider_status, result.request_id) == (status, status, "resp-1")
     assert result.metadata["error"] == payload["error"]
-    assert result.artifacts == ()
+    if status == "incomplete":
+        (artifact,) = result.artifacts
+        assert artifact.mime_type == "application/json"
+        assert (
+            asyncio.run(artifact_bytes(artifact))
+            == (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode()
+        )
+    else:
+        assert result.artifacts == ()
     assert len(requests) == 1
     assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.req("SP-GEVANNI-46")
+@pytest.mark.req("SP-GEVANNI-75")
+@pytest.mark.parametrize("output", [[], [{"type": "reasoning", "summary": []}]])
+def test_incomplete_response_without_an_answer_has_no_artifact(output):
+    """A response that stops before answering keeps its state without an artifact."""
+    payload = response(
+        "incomplete", output=output, incomplete_details={"reason": "max_output_tokens"}
+    )
+
+    async def exercise():
+        async with Session(
+            "openai",
+            transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload)),
+        ) as session:
+            return await session.fetch("resp-1")
+
+    result = asyncio.run(exercise())
+    assert (result.status, result.provider_status) == ("incomplete", "incomplete")
+    assert result.metadata["incomplete_details"] == payload["incomplete_details"]
+    assert result.artifacts == ()
+
+
+@pytest.mark.req("SP-GEVANNI-46")
+@pytest.mark.req("SP-GEVANNI-75")
+@pytest.mark.parametrize(
+    "item,has_output",
+    [
+        pytest.param({"type": "message", "content": []}, False, id="empty-content"),
+        pytest.param(
+            {"type": "message", "content": [{"type": "output_text", "text": ""}]},
+            False,
+            id="empty-text",
+        ),
+        pytest.param(
+            {"type": "message", "content": [{"type": "refusal", "refusal": ""}]},
+            False,
+            id="empty-refusal",
+        ),
+        pytest.param(
+            {"type": "message", "content": [{"type": "output_text", "text": "Partial"}]},
+            True,
+            id="answer",
+        ),
+        pytest.param(
+            {"type": "message", "content": [{"type": "refusal", "refusal": "I cannot answer."}]},
+            True,
+            id="refusal",
+        ),
+        pytest.param({"type": "function_call", "name": "lookup"}, True, id="tool-call"),
+    ],
+)
+def test_incomplete_response_keeps_the_payload_when_it_contains_output(item, has_output):
+    """Only visible message content or another output item makes the response worth saving."""
+    payload = response("incomplete", output=[{"type": "reasoning", "summary": []}, item])
+
+    async def exercise():
+        async with Session(
+            "openai",
+            transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload)),
+        ) as session:
+            return await session.fetch("resp-1")
+
+    result = asyncio.run(exercise())
+    assert (result.status, result.provider_status) == ("incomplete", "incomplete")
+    if has_output:
+        (artifact,) = result.artifacts
+        assert artifact.mime_type == "application/json"
+        assert json.loads(asyncio.run(artifact_bytes(artifact))) == payload
+    else:
+        assert result.artifacts == ()
 
 
 @pytest.mark.req("SP-GEVANNI-77")

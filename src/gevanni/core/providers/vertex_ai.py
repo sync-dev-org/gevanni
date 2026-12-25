@@ -347,8 +347,10 @@ class VertexAIProvider(GoogleInteractionsProvider):
                     )
                 )
         status = "completed"
-        if not media:
-            # Media that was returned is delivered even when the generation stopped early.
+        if media and reason in _FINISH_REASON_STATUSES:
+            # Deliver the media and report that the generation stopped early.
+            status = "incomplete"
+        elif not media:
             status = _FINISH_REASON_STATUSES.get(reason, status)
             if block_reason := (payload.get("promptFeedback") or {}).get("blockReason"):
                 status, reason = "rejected", block_reason
@@ -473,7 +475,7 @@ class VertexAIProvider(GoogleInteractionsProvider):
             for key, value in interaction.items()
             if key not in {"status", "steps", "outputs"} and not (key == "id" and value == "")
         }
-        if status != "completed":
+        if status not in {"completed", "incomplete"}:
             return Interaction(
                 request_id=None,
                 status=status,
@@ -484,6 +486,8 @@ class VertexAIProvider(GoogleInteractionsProvider):
         has_audio = False
         for _, content in sorted(contents.items()):
             data = b"".join(content["chunks"])
+            if status == "incomplete" and not data:
+                continue
             if content["type"] == "audio":
                 if not data:
                     raise ValueError("Lyria 3 returned empty audio content")
@@ -492,10 +496,14 @@ class VertexAIProvider(GoogleInteractionsProvider):
             else:
                 mime_type = "text/plain"
             media.append(Media(mime_type=mime_type, data=data))
-        if not has_audio:
+        if status == "completed" and not has_audio:
             raise ValueError("Lyria 3 completed without audio output")
         return Interaction(
-            request_id=None, status="completed", media=tuple(media), metadata=metadata
+            request_id=None,
+            status=status,
+            media=tuple(media),
+            provider_status=interaction["status"] if status == "incomplete" else None,
+            metadata=metadata,
         )
 
     async def create(

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.6.0
+
+### Changes
+
+- Generations that the provider cut short keep the output it returned, with the
+  `incomplete` status. Artifacts from Gemini Interactions, litellm Omni, OpenAI Responses,
+  and Agent Platform Lyria 3 were lost before. `gev run` saves them and still exits with 2.
+  If the provider returned a request ID, `gev PROVIDER retry` recovers them without a new
+  generation.
+- `gev vertex-ai` reports `incomplete` instead of `completed` when Agent Platform returns
+  an image or speech but stopped at a token limit or in content moderation. The artifacts
+  are still delivered, and `provider_status` keeps the provider's reason.
+- Migration: upgrade gevanni-webui to 0.12.0 or later first, because older versions do not
+  save the artifacts of `incomplete` tasks. A program with its own result sink now also
+  receives `incomplete` results; read `result.status` instead of treating every delivery as
+  completed. A job with an `incomplete` task can be `failed` and still hold artifacts.
+
 ## 1.5.0
 
 ### Features

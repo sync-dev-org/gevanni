@@ -167,12 +167,13 @@ def test_video_job_polls_background_interaction_then_saves_output(
 
 @pytest.mark.req("SP-GEVANNI-3")
 @pytest.mark.req("SP-GEVANNI-5")
+@pytest.mark.req("SP-GEVANNI-46")
 @pytest.mark.parametrize("status", ["failed", "cancelled", "incomplete", "requires_action"])
 @pytest.mark.parametrize("operation", ["run", "fetch"])
-def test_unsuccessful_interaction_never_saves_media(
+def test_terminal_interaction_keeps_media_when_generation_is_incomplete(
     tmp_path, write_job, raw_response, status, operation
 ):
-    """Noncompleted interactions keep their status and do not save response media as success."""
+    """An incomplete result delivers returned media while other non-success states omit it."""
     from gevanni.core import GeminiConfig, Session
     from gevanni.server import Job
 
@@ -195,7 +196,11 @@ def test_unsuccessful_interaction_never_saves_media(
     result = asyncio.run(exercise())
     assert result.request_id == "image-001"
     assert result.status == status
-    assert result.artifacts == ()
+    if status == "incomplete":
+        (artifact,) = result.artifacts
+        assert asyncio.run(artifact_bytes(artifact)) == b"generated image"
+    else:
+        assert result.artifacts == ()
     assert not (tmp_path / "output").exists()
 
 

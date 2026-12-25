@@ -9,7 +9,13 @@ import httpx
 import pytest
 from server_fixtures import use_job_providers
 
-from gevanni.core import FalConfig, InteractionReference, JobValidationError, default_registry
+from gevanni.core import (
+    FalConfig,
+    GeminiConfig,
+    InteractionReference,
+    JobValidationError,
+    default_registry,
+)
 
 MODEL = "alibaba/qwen-image-3/text-to-image"
 EDIT_MODEL = "alibaba/qwen-image-3/edit"
@@ -295,6 +301,88 @@ def test_generation_records_use_the_standard_models_declarations(
         assert not delivery.warnings
         assert delivery.record["parameters"]["source_external"] == written
         assert read_record(data)["parameters"]["source_external"] == embedded
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.req("SP-GEVANNI-97")
+@pytest.mark.req("SP-GEVANNI-102")
+@pytest.mark.req("SP-GEVANNI-192")
+@pytest.mark.parametrize("cancel_delivery", [False, True])
+def test_incomplete_generation_stays_pending_until_delivery_finishes(
+    http_boundary, cancel_delivery
+):
+    """The sink sees the partial output and its timestamps before confirmation or cancellation."""
+    requests = []
+
+    def respond(request):
+        requests.append(request.method)
+        return httpx.Response(
+            200,
+            json={
+                "id": "partial-answer",
+                "status": "incomplete",
+                "steps": [
+                    {"type": "model_output", "content": [{"type": "text", "text": "Partial"}]}
+                ],
+            },
+        )
+
+    http_boundary(respond)
+
+    async def exercise():
+        from gevanni.server import JobService, ResultAcknowledgement
+
+        reached = asyncio.Event()
+        release = asyncio.Event()
+        finished = asyncio.Event()
+        received = []
+
+        def observe(event):
+            if event.phase == "finished":
+                finished.set()
+                reached.set()
+
+        async def sink(delivery):
+            (artifact,) = delivery.artifacts
+            received.append(
+                (delivery, json.loads(b"".join([part async for part in artifact.chunks])))
+            )
+            reached.set()
+            await release.wait()
+            return ResultAcknowledgement(("partial",))
+
+        config = GeminiConfig(api_key="example", base_url="https://provider.test")
+        service = JobService(result_sink=sink, provider_config=lambda _: config, on_attempt=observe)
+        accepted = await service.submit(
+            "gemini", {"app_id": "gemini-nano-banana-2.1", "parameters": {"prompt": "Bird"}}
+        )
+        await asyncio.wait_for(reached.wait(), 5)
+        assert len(received) == 1
+        delivery, value = received[0]
+        assert delivery.result.status == "incomplete"
+        assert value["steps"][0]["content"][0]["text"] == "Partial"
+        (record,) = delivery.record["results"]
+        assert record["status"] == "incomplete"
+        assert record["submitted_at"] and record["completed_at"] >= record["submitted_at"]
+        assert not finished.is_set()
+        if cancel_delivery:
+            await asyncio.wait_for(service.cancel_job(accepted.job_id), 5)
+        else:
+            release.set()
+        await asyncio.wait_for(finished.wait(), 5)
+        (task,) = service.get_job(accepted.job_id).tasks
+        if cancel_delivery:
+            assert (task.status, task.result.status, task.cancellation.status) == (
+                "cancelled",
+                "incomplete",
+                "incomplete",
+            )
+            assert task.acknowledgement is None
+        else:
+            assert task.status == "incomplete"
+            assert task.acknowledgement.artifact_refs == ("partial",)
+        assert requests == ["POST"]
 
     asyncio.run(exercise())
 

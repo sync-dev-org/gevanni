@@ -68,6 +68,7 @@ class _Task:
     worker: asyncio.Task | None = None
     session: Session | None = None
     provider_finished: bool = False
+    has_output: bool = False
     input_files: tuple[dict[str, Any], ...] = ()
 
     @property
@@ -301,7 +302,7 @@ class JobService:
         async with self._capacity.acquire(), session:
             result = await session.fetch(reference)
             acknowledgement = None
-            if result.status == "completed":
+            if result.artifacts or result.receipt is not None:
                 record = recovery_record(
                     origin.record if origin else None,
                     result,
@@ -354,11 +355,7 @@ class JobService:
 
     async def _cancel_task(self, task: _Task) -> None:
         while not task.finished:
-            if (
-                task.provider_finished
-                and task.result.status == "completed"
-                and not task.acknowledgement
-            ):
+            if task.has_output and task.acknowledgement is None:
                 # Generation already ended. Stop receiving results before confirmation.
                 task.cancellation = CancellationResult(status=task.result.status)
                 await self._stop_task(task)
@@ -478,8 +475,9 @@ class JobService:
         )
         task.result = result_info(result)
         task.provider_finished = True
+        task.has_output = bool(result.artifacts) or result.receipt is not None
         task.changed.set()
-        if result.status == "completed":
+        if task.has_output:
             record = await generation_record(
                 unit.record_job or unit.job,
                 result,

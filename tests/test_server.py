@@ -26,6 +26,51 @@ def service(tmp_path, monkeypatch):
         yield client
 
 
+@pytest.mark.req("SP-GEVANNI-176")
+@pytest.mark.req("SP-GEVANNI-192")
+@pytest.mark.parametrize("operation", ["run", "recover"])
+def test_standard_server_publishes_partial_output_urls(
+    tmp_path, monkeypatch, raw_response, operation
+):
+    """Run and recovery expose the same incomplete bytes, and recovery makes no creation request."""
+    from server_fixtures import standard_app
+
+    monkeypatch.setenv("GEMINI_API_KEY", "example")
+    payload = raw_response("image_create")
+    payload["status"] = "incomplete"
+    requests = []
+
+    def respond(request):
+        requests.append(request.method)
+        return httpx.Response(200, json=payload)
+
+    with TestClient(standard_app(tmp_path, transport=httpx.MockTransport(respond))) as client:
+        if operation == "run":
+            accepted = client.post("/api/providers/gemini/jobs", json=job()).raise_for_status()
+            status_url = accepted.json()["status_url"]
+            client.get(f"{status_url}/events").raise_for_status()
+            snapshot = client.get(status_url).raise_for_status().json()
+            assert snapshot["status"] == "failed"
+            [task] = snapshot["tasks"]
+            assert task["status"] == "incomplete"
+            provider_result = task["provider_result"]
+            artifacts = task["artifacts"]
+        else:
+            response = (
+                client.post(
+                    "/api/providers/gemini/recover", json={"reference": {"request_id": "image-001"}}
+                )
+                .raise_for_status()
+                .json()
+            )
+            provider_result = response["result"]
+            artifacts = response["artifacts"]
+        assert provider_result["status"] == "incomplete"
+        (artifact,) = artifacts
+        assert client.get(artifact["url"]).raise_for_status().content == b"generated image"
+    assert requests == (["POST"] if operation == "run" else ["GET"])
+
+
 @pytest.mark.req("SP-GEVANNI-64")
 def test_lists_and_schemas_use_registered_models_without_credentials(service):
     """All providers expose their own model identifiers and parameter schemas."""

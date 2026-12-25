@@ -351,10 +351,10 @@ class GoogleInteractionsProvider(Provider):
                 }
             },
         )
-        if status != "completed":
+        if status not in {"completed", "incomplete"}:
             return interaction
         try:
-            media, value = cls._outputs(payload)
+            media, value = cls._outputs(payload, incomplete=status == "incomplete")
         except Exception as error:
             if not creating:
                 raise
@@ -373,38 +373,59 @@ class GoogleInteractionsProvider(Provider):
         return InteractionReference(request_id, model=reported_model or model)
 
     @classmethod
-    def _outputs(cls, payload):
+    def _output_media(cls, part, *, music: bool) -> Media | None:
+        kind = part.get("type")
+        if kind == "text" and music:
+            text = part.get("text")
+            if not isinstance(text, str):
+                raise ValueError("Gemini returned music text without text data")
+            return Media(mime_type="text/plain", data=text.encode("utf-8"))
+        if kind not in {"image", "video", "audio"}:
+            return None
+        uri = part.get("uri")
+        if kind == "video" and cls._video_delivery_uri and isinstance(uri, str) and uri:
+            return Media(part["mime_type"], url=uri, _authenticated_download=True)
+        if not isinstance(part.get("data"), str):
+            raise ValueError("Gemini returned media without inline data")
+        data = base64.b64decode(part["data"], validate=True)
+        if kind == "audio" and not data:
+            raise ValueError("Gemini returned empty audio output")
+        return Media(mime_type=part["mime_type"], data=data)
+
+    @classmethod
+    def _outputs(cls, payload, *, incomplete: bool):
         response_model = cls.models.get(payload.get("model"))
         music = response_model is not None and issubclass(response_model, MusicPromptParameters)
         media = []
         has_audio = False
-        output_steps = [
-            step for step in payload.get("steps", []) if step.get("type") == "model_output"
-        ]
-        for step in output_steps:
-            for part in step.get("content", []):
-                kind = part.get("type")
-                if kind == "text" and music:
-                    text = part.get("text")
-                    if not isinstance(text, str):
-                        raise ValueError("Gemini returned music text without text data")
-                    media.append(Media(mime_type="text/plain", data=text.encode("utf-8")))
+        steps = payload.get("steps", [])
+        if incomplete and not isinstance(steps, list):
+            return (), NO_VALUE
+        output_steps = []
+        for step in steps:
+            if incomplete and not isinstance(step, dict):
+                continue
+            if step.get("type") != "model_output":
+                continue
+            parts = step.get("content", [])
+            if incomplete and not isinstance(parts, list):
+                continue
+            readable_parts = []
+            for part in parts:
+                try:
+                    item = cls._output_media(part, music=music)
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    if not incomplete:
+                        raise
                     continue
-                if kind not in {"image", "video", "audio"}:
-                    continue
-                uri = part.get("uri")
-                if kind == "video" and cls._video_delivery_uri and isinstance(uri, str) and uri:
-                    media.append(Media(part["mime_type"], url=uri, _authenticated_download=True))
-                    continue
-                if not isinstance(part.get("data"), str):
-                    raise ValueError("Gemini returned media without inline data")
-                data = base64.b64decode(part["data"], validate=True)
-                if kind == "audio":
-                    if not data:
-                        raise ValueError("Gemini returned empty audio output")
-                    has_audio = True
-                media.append(Media(mime_type=part["mime_type"], data=data))
-        if music and not has_audio:
+                if item is not None:
+                    media.append(item)
+                    has_audio = has_audio or part["type"] == "audio"
+                readable_parts.append(part)
+            if incomplete and len(readable_parts) != len(parts):
+                step = {**step, "content": readable_parts}
+            output_steps.append(step)
+        if not incomplete and music and not has_audio:
             if any(item.mime_type != "text/plain" for item in media):
                 raise ValueError("Gemini music completed without audio output")
             media.clear()

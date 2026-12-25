@@ -19,6 +19,8 @@ from gevanni.core.models import Model
 from gevanni.core.providers.base import NO_VALUE, Interaction, Provider
 from gevanni.core.results import Artifact, InteractionReference, Result
 
+_OUTPUT_STATUSES = {"completed", "incomplete"}
+
 
 def _continue_interaction(
     interaction: Interaction,
@@ -176,7 +178,7 @@ class Runner:
                 interaction, poll_interval, poll_timeout, refresh=refresh
             )
             result = self._result(interaction)
-            if result.status == "completed":
+            if result.artifacts or result.receipt is not None:
                 result = replace(result, metadata={**result.metadata, "submitted_at": submitted_at})
             await _notify(
                 on_event,
@@ -254,7 +256,7 @@ class Runner:
             raise _accepted_error(interaction, error) from None
 
     async def _resolve_media_types(self, interaction: Interaction) -> Interaction:
-        if interaction.status != "completed" or not interaction.media:
+        if interaction.status not in _OUTPUT_STATUSES or not interaction.media:
             return interaction
         try:
             media = [await self.provider.resolve_media_type(item) for item in interaction.media]
@@ -343,14 +345,13 @@ class Runner:
 
     def _result(self, interaction: Interaction) -> Result:
         result = self._public_result(interaction)
-        if interaction.status != "completed":
+        if interaction.status not in _OUTPUT_STATUSES:
             return result
-        result = replace(
-            result, metadata={**result.metadata, "completed_at": datetime.now(UTC).isoformat()}
-        )
         media = () if result.receipt is not None else interaction.media
         if not media and result.receipt is None:
             if interaction.value is NO_VALUE:
+                if interaction.status == "incomplete":
+                    return result
                 raise ValueError(
                     f"Interaction {interaction.request_id} completed without model media output"
                 )
@@ -373,7 +374,8 @@ class Runner:
             )
             for item in media
         )
-        return replace(result, artifacts=artifacts)
+        metadata = {**result.metadata, "completed_at": datetime.now(UTC).isoformat()}
+        return replace(result, artifacts=artifacts, metadata=metadata)
 
     def _open_download(self, interaction: Interaction, media: Media):
         return aclosing(self._download(interaction, media))

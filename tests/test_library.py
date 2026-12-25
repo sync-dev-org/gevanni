@@ -605,13 +605,15 @@ def test_null_id_storage_failure_and_refresh_failure_are_safe(tmp_path):
 @pytest.mark.req("SP-GEVANNI-39")
 @pytest.mark.parametrize("status", ["failed", "cancelled", "incomplete"])
 def test_provider_terminal_states_are_results(status):
-    """Provider terminal failures remain result states rather than processing exceptions."""
+    """Terminal responses return their state even when no artifact can be delivered."""
     from gevanni.core import GeminiConfig, Job, Session
 
+    payload = image_response(status=status)
+    if status == "incomplete":
+        payload["steps"] = []
+
     async def exercise():
-        transport = httpx.MockTransport(
-            lambda request: httpx.Response(200, json=image_response(status=status))
-        )
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
         async with Session(
             "gemini", config=GeminiConfig(api_key="synthetic-key"), transport=transport
         ) as session:

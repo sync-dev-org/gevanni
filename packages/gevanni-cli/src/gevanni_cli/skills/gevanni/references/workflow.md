@@ -86,11 +86,12 @@ gev gemini retry --job-id JOB_ID
 ```
 
 Fetch retrieves current task states and stored artifact information. Tasks may
-still be in progress. Cancel preserves completed results and asks providers to
+still be in progress. Cancel preserves confirmed artifacts and asks providers to
 cancel accepted unfinished tasks when supported. Retry checks accepted
-generations and saves completed results. Recover one task with `--task NUMBER`
-or recover all unsaved tasks that have typed references. Retry can also use a
-local job record or a typed provider reference on its own. See
+generations and saves artifacts from completed or incomplete results. Recover
+one task with `--task NUMBER` or recover all unsaved tasks that have typed
+references. Retry can also use a local job record or a typed provider reference
+on its own. See
 [recovery.md](recovery.md) for the three input forms.
 
 ## Save generated files
@@ -100,6 +101,8 @@ local job record or a typed provider reference on its own. See
 named after the ID returned by the backend. If you need one artifact, get its
 task and artifact numbers from the job and consult `gev PROVIDER download --help`.
 
-Check the task states and confirm which files were saved before reporting the
-result. An external-output receipt records delivery by the provider.
+An `incomplete` task can have artifacts if the provider returned output before
+stopping. A `failed` job can contain those artifacts. Check the task states and
+which files were saved before reporting the result. An external-output receipt
+records delivery by the provider.
 [recovery.md](recovery.md) covers incomplete jobs and interrupted operations.

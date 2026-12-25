@@ -38,7 +38,7 @@ from gevanni.core.providers._openai import (
     create_image,
     send_request,
 )
-from gevanni.core.providers.base import Interaction, Provider
+from gevanni.core.providers.base import NO_VALUE, Interaction, Provider
 from gevanni.core.results import InteractionReference
 
 
@@ -250,6 +250,24 @@ class GPTTranscribe(Model):
         }
 
 
+def _has_response_output(output: Any) -> bool:
+    if not isinstance(output, list):
+        return False
+    for item in output:
+        match item:
+            case {"type": "message", "content": list(parts)}:
+                for part in parts:
+                    match part:
+                        case {"type": "output_text", "text": str(text)} | {
+                            "type": "refusal",
+                            "refusal": str(text),
+                        } if text:
+                            return True
+            case {"type": str(kind)} if kind not in {"message", "reasoning"}:
+                return True
+    return False
+
+
 class OpenAIProvider(Provider):
     name = "openai"
     config_type = OpenAIConfig
@@ -343,13 +361,16 @@ class OpenAIProvider(Provider):
         }
         if "x-request-id" in response.headers:
             metadata["request_id"] = response.headers["x-request-id"]
+        value = payload
+        if status == "incomplete" and not _has_response_output(payload.get("output")):
+            value = NO_VALUE
         return Interaction(
             request_id,
             status,
             reference=InteractionReference(request_id, model=payload.get("model") or model),
             provider_status=raw_status,
             metadata=metadata,
-            value=payload,
+            value=value,
         )
 
     async def create(

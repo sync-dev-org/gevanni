@@ -15,7 +15,7 @@
 
   <header class="top">
     <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
-    <p class="top-meta">version 1.5.0 · MIT License · Python 3.12+</p>
+    <p class="top-meta">version 1.6.0 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
       <a href="index.html" aria-current="true">Guide</a>
       <a class="top-install" href="install.html">Install</a>
@@ -88,7 +88,7 @@
       </div>
 
       <h2 id="retry"><span class="no">02</span>Three inputs to retry<a class="anchor" href="#retry" aria-label="Link to this section">#</a></h2>
-      <p><code>retry</code> takes the generation to recover in one of the following three forms. With any input, it asks the provider for the state; if the generation has completed, it fetches and writes the artifacts, and if not, it prints the current state.</p>
+      <p><code>retry</code> takes the generation to recover in one of the following three forms. It checks the provider for the existing result and writes any artifacts the provider returns for a <code>completed</code> or <code>incomplete</code> generation. It reports the current state.</p>
 
       <h3 id="job-record">From a saved job.json</h3>
       <pre><code>gev gemini retry --job-record ./generated/JOB_ID/job.json</code></pre>
@@ -119,9 +119,9 @@
 
       <h2 id="output"><span class="no">03</span>Output of retry<a class="anchor" href="#output" aria-label="Link to this section">#</a></h2>
       <ul>
-        <li>For a completed generation, the command prints the paths of the written files to standard output. When the provider wrote the output to external storage, it prints the receipt.</li>
+        <li>The command prints the paths of the files it writes to standard output. When the provider wrote the output to external storage, it prints the receipt.</li>
         <li>It prints the state of each task (such as <code>Task 2: completed</code>) to standard error.</li>
-        <li>The exit code is <code>0</code> when everything has completed, <code>2</code> when something has not completed, for example because it is still processing, and <code>1</code> when recovery input is missing or communication fails.</li>
+        <li>The exit code is <code>0</code> when all checked tasks have completed or when skipping tasks with saved artifacts leaves nothing to check, <code>2</code> when a checked task has a state other than <code>completed</code>, and <code>1</code> when recovery input is missing or communication fails.</li>
         <li>It never overwrites existing artifact files. However many times you run <code>retry</code> on the same job or the same <code>request_id</code>, the contents of files already written stay the same.</li>
       </ul>
       <p>Artifacts recovered through the standard server are also stored again in the server cache, with new URLs. Those URLs also work for 24 hours after the server writes the files.</p>
@@ -159,7 +159,7 @@
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.5.0.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.6.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

@@ -15,7 +15,7 @@
 
   <header class="top">
     <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
-    <p class="top-meta">version 1.5.0 · MIT License · Python 3.12+</p>
+    <p class="top-meta">version 1.6.0 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
       <a href="index.html" aria-current="true">Guide</a>
       <a class="top-install" href="install.html">Install</a>
@@ -149,7 +149,7 @@
 }</code></pre>
       <dl>
         <dt><code>id</code></dt><dd>The job ID that the server issued.</dd>
-        <dt><code>status</code> (job)</dt><dd>The state of the whole job. Values include <code>queued</code>, <code>in_progress</code>, <code>completed</code>, <code>failed</code>, <code>partial_failure</code> (some tasks completed and some failed), and <code>cancelled</code>.</dd>
+        <dt><code>status</code> (job)</dt><dd>The state of the whole job. Values include <code>queued</code>, <code>in_progress</code>, <code>completed</code>, <code>failed</code>, <code>partial_failure</code> (some tasks completed and some ended unsuccessfully), and <code>cancelled</code>. A <code>failed</code> job can contain artifacts from an <code>incomplete</code> task.</dd>
         <dt><code>tasks[].label</code></dt><dd>The values combined by <code>matrix_axes</code>. The resolved values of all fields are in <code>tasks[].parameters</code>.</dd>
         <dt><code>tasks[].seed</code></dt><dd>The value of the model's declared seed field, whether written in the job or <a href="jobs.html#seed">assigned by the server</a>. The value is <code>null</code> when the model declares no seed field or the task leaves it empty. A written seed for an undeclared field appears in <code>parameters</code>.</dd>
         <dt><code>tasks[].reference</code></dt><dd>The value used to ask later about a generation that the provider accepted. It holds <code>request_id</code> and the fields the provider needs for later operations. <a href="recovery.html">retry</a> uses this value. It is <code>null</code> for synchronous APIs that return no acceptance ID.</dd>
@@ -170,7 +170,7 @@
             <tr><th scope="row"><code>failed</code></th><td data-label="Meaning">The provider's processing or saving the artifacts failed.</td></tr>
             <tr><th scope="row"><code>cancelled</code></th><td data-label="Meaning">The provider confirmed the cancellation.</td></tr>
             <tr><th scope="row"><code>rejected</code></th><td data-label="Meaning">The provider refused the generation in content moderation.</td></tr>
-            <tr><th scope="row"><code>incomplete</code></th><td data-label="Meaning">The provider stopped the generation before it finished.</td></tr>
+            <tr><th scope="row"><code>incomplete</code></th><td data-label="Meaning">The provider stopped the generation before it finished. The result can include artifacts the provider returned before stopping.</td></tr>
             <tr><th scope="row"><code>not_submitted</code></th><td data-label="Meaning">Ended without being sent to the provider, for example because of cancellation.</td></tr>
             <tr><th scope="row"><code>requires_action</code></th><td data-label="Meaning">The provider is waiting for an action by the user. gevanni does not poll the state automatically.</td></tr>
           </tbody>
@@ -186,7 +186,7 @@
       <ul>
         <li>Tasks not sent yet end without being sent (<code>not_submitted</code>).</li>
         <li>For tasks that the provider accepted and that have not finished, gevanni requests cancellation if the provider supports it. An accepted cancellation request alone does not make a task <code>cancelled</code>; gevanni fetches the provider state again to confirm it.</li>
-        <li>Artifacts of completed tasks remain.</li>
+        <li>Artifacts that the result sink has already received and confirmed remain available.</li>
       </ul>
       <p>When every task is <code>cancelled</code>, <code>completed</code>, or <code>not_submitted</code>, <code>cancel</code> exits with code <code>0</code>. For a provider that does not support cancellation, the state that the provider confirmed is shown as it is.</p>
 
@@ -261,7 +261,7 @@
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.5.0.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.6.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

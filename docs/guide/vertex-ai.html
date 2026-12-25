@@ -15,7 +15,7 @@
 
   <header class="top">
     <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
-    <p class="top-meta">version 1.5.0 · MIT License · Python 3.12+</p>
+    <p class="top-meta">version 1.6.0 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
       <a href="index.html" aria-current="true">Guide</a>
       <a class="top-install" href="install.html">Install</a>
@@ -166,7 +166,7 @@ gevanni serve</code></pre>
 }</code></pre>
       <ul>
         <li>Lyria 3 works only when the location is <code>global</code>.</li>
-        <li>The server calls the Interactions API with <code>stream: true</code> and <code>store: false</code>, reads the streaming response to the end, and then saves it. If the stream ends before <code>interaction.complete</code>, the task fails. If the stream reports an error, the task fails with the provider's code and message. If the interaction finishes in a state other than <code>completed</code>, the task ends in that state and no music is saved.</li>
+        <li>The server calls the Interactions API with <code>stream: true</code> and <code>store: false</code>, reads the streaming response to the end, and then saves it. If the stream ends before <code>interaction.complete</code>, the task fails. If the stream reports an error, the task fails with the provider's code and message. If the interaction finishes in a state other than <code>completed</code>, the task ends in that state. For <code>incomplete</code>, the server saves the audio and text returned before the stop; for other states, it saves no music.</li>
         <li>The artifacts are MP3 audio and text with lyrics and a description.</li>
       </ul>
 
@@ -196,7 +196,7 @@ gevanni serve</code></pre>
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.5.0.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.6.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>
