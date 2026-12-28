@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.10.0
+
+### Features
+
+- 32 more models have the `ui.input_choices` hint in their parameter schemas, 56 in total. The
+  hint names the fields to choose from and says whether at least one or exactly one needs a
+  value. The new models are Nano Banana edits, FLUX 3.1, PixVerse V7, H3 Max, Luma Ray 3.2,
+  Motion to Code, and Mureka models of `gev fal`; reference-to-video and Happy Wan
+  image-to-video models of `gev higgs`; and `text_to_image/nano_banana_3` and
+  `text_to_music/eleven_music_v2_5` of `gev runway`. Validation and the values sent to
+  providers did not change.
+
 ## 1.9.0
 
 ### Features

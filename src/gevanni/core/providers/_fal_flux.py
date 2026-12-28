@@ -961,6 +961,9 @@ class Flux31ImageToVideoConfig(Flux31TextToVideoConfig):
 
 class Flux31ReferenceToVideoConfig(Flux31TextToVideoConfig):
     app_id: ClassVar[str] = "blackforestlabs/flux-3.1/reference-to-video"
+    _reference_fields: ClassVar = ("image_urls", "video_urls", "audio_urls")
+    _input_choices = (("at_least_one_of", _reference_fields),)
+
     image_urls: Omittable[list[str]] = Field(
         max_length=8,
         description="Reference images, named image 1, image 2, and so on in the prompt.",
@@ -979,8 +982,7 @@ class Flux31ReferenceToVideoConfig(Flux31TextToVideoConfig):
 
     @model_validator(mode="after")
     def validate_reference_count(self) -> Self:
-        sources = ("image_urls", "video_urls", "audio_urls")
         if not (self.image_urls or self.video_urls or self.audio_urls):
-            raise FieldRuleError.one_of(*sources)
-        limit_total(self, 8, *sources, unit="references")
+            raise FieldRuleError.one_of(*self._reference_fields)
+        limit_total(self, 8, *self._reference_fields, unit="references")
         return self

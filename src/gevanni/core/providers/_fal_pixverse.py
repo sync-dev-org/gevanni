@@ -236,6 +236,8 @@ class PixverseV7AudioReference(PixverseV7NamedReference):
 
 class PixverseV7ReferenceToVideoConfig(PixverseV7BaseConfig):
     app_id: ClassVar[str] = "pixverse/v7/reference-to-video"
+    _input_choices = (("at_least_one_of", ("image_references", "video_references")),)
+
     prompt: str = Field(
         max_length=20_000,
         description="Text describing the video and the role of each @ref_name.",

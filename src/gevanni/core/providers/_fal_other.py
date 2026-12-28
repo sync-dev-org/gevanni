@@ -586,6 +586,8 @@ class MossImageConfig(FalModel):
 class MotionToCodeConfig(FalModel):
     output_modalities = ("text",)
     seed_field: ClassVar[str | None] = None
+    _source_fields: ClassVar = ("prompt", "video_url", "image_url")
+    _input_choices = (("at_least_one_of", _source_fields),)
 
     prompt: str = Field(
         default="",
@@ -640,7 +642,7 @@ class MotionToCodeConfig(FalModel):
         if self.video_url and self.image_url:
             raise FieldRuleError.conflict("video_url", "image_url")
         if not (self.prompt or self.video_url or self.image_url):
-            raise FieldRuleError.one_of("prompt", "video_url", "image_url")
+            raise FieldRuleError.one_of(*self._source_fields)
         return self
 
 

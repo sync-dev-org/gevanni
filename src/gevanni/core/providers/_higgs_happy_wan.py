@@ -1,6 +1,6 @@
 """Happy Wan and Happy Wan Prime video generation, editing, and extension."""
 
-from typing import Annotated, Literal, Self
+from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -55,6 +55,8 @@ class HappyWanImageToVideo(_HappyWanWithAspectRatio):
     """Generate a video from a first frame, a last frame, or both with Happy Wan."""
 
     app_id = "alibaba/happy-wan/image-to-video"
+    _reference_fields: ClassVar = ("image_url", "end_image_url")
+    _input_choices = (("at_least_one_of", _reference_fields),)
 
     mode: Literal["i2v"] = "i2v"
     image_url: _OptionalFrame = Field(default_factory=lambda: None)
@@ -63,7 +65,7 @@ class HappyWanImageToVideo(_HappyWanWithAspectRatio):
     @model_validator(mode="after")
     def _require_frame(self) -> Self:
         if not (self.image_url or self.end_image_url):
-            raise FieldRuleError.one_of("image_url", "end_image_url")
+            raise FieldRuleError.one_of(*self._reference_fields)
         return self
 
 
@@ -71,6 +73,8 @@ class HappyWanReferenceToVideo(_HappyWanWithAspectRatio):
     """Generate a video from image, video, or audio references with Happy Wan."""
 
     app_id = "alibaba/happy-wan/reference-to-video"
+    _reference_fields: ClassVar = ("image_urls", "video_urls", "audio_urls")
+    _input_choices = (("at_least_one_of", _reference_fields),)
 
     mode: Literal["omni_reference"] = "omni_reference"
     image_urls: _ImageReferences = Field(default_factory=list)
@@ -80,7 +84,7 @@ class HappyWanReferenceToVideo(_HappyWanWithAspectRatio):
     @model_validator(mode="after")
     def _require_reference(self) -> Self:
         if not (self.image_urls or self.video_urls or self.audio_urls):
-            raise FieldRuleError.one_of("image_urls", "video_urls", "audio_urls")
+            raise FieldRuleError.one_of(*self._reference_fields)
         return self
 
 

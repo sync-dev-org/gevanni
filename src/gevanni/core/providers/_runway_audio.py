@@ -1,7 +1,7 @@
 """Runway audio request models and their input rules."""
 
 import re
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import ConfigDict, Field, model_validator
 
@@ -415,6 +415,8 @@ class _CompositionPlan(Model):
 class ElevenMusicV25(RunwayModel):
     endpoint = "text_to_music"
     model_name = "eleven_music_v2_5"
+    _source_fields: ClassVar = ("promptText", "compositionPlan")
+    _input_choices = (("exactly_one_of", _source_fields),)
 
     promptText: PrimaryText = Field(
         default_factory=lambda: None,
@@ -453,7 +455,7 @@ class ElevenMusicV25(RunwayModel):
                     conflicts=" and ".join(conflicts),
                 )
         elif self.promptText is None:
-            raise FieldRuleError.exactly_one_of("promptText", "compositionPlan")
+            raise FieldRuleError.exactly_one_of(*self._source_fields)
         return self
 
 

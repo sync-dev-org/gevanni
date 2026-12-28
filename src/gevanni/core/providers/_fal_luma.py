@@ -231,6 +231,9 @@ class LumaRay32ImageToVideoConfig(FalModel):
     seed_field: ClassVar[str | None] = None
 
     app_id: ClassVar[str] = "luma/agent/ray/v3.2/image-to-video"
+    _reference_fields: ClassVar = ("image_url", "keyframes")
+    _input_choices = (("at_least_one_of", _reference_fields),)
+
     prompt: str = Field(
         ...,
         min_length=1,
@@ -330,7 +333,7 @@ class LumaRay32ImageToVideoConfig(FalModel):
                 fields.append("loop")
             raise FieldRuleError(message, *fields)
         if not has_image_anchor and not has_keyframes:
-            raise FieldRuleError.one_of("image_url", "keyframes")
+            raise FieldRuleError.one_of(*self._reference_fields)
         if has_image_anchor and has_keyframes:
             raise FieldRuleError.conflict("image_url", "keyframes")
         if self.duration == "10s" and not has_keyframes:

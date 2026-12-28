@@ -1,6 +1,6 @@
 """MiniMax H3 video generation."""
 
-from typing import Literal, Self
+from typing import ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -41,6 +41,8 @@ class MiniMaxH3ReferenceToVideo(_MiniMaxH3):
     """Generate a 2K video from image or video references with MiniMax H3."""
 
     app_id = "minimax/h3/reference-to-video"
+    _reference_fields: ClassVar = ("image_urls", "video_urls")
+    _input_choices = (("at_least_one_of", _reference_fields),)
 
     audio_urls: list[HiggsfieldURL] = Field(default_factory=list, min_length=0, max_length=3)
     image_urls: list[HiggsfieldURL] = Field(
@@ -66,5 +68,5 @@ class MiniMaxH3ReferenceToVideo(_MiniMaxH3):
                     "image_urls",
                     "video_urls",
                 )
-            raise FieldRuleError.one_of("image_urls", "video_urls")
+            raise FieldRuleError.one_of(*self._reference_fields)
         return self

@@ -1,6 +1,6 @@
 """Wan 2.7 video generation."""
 
-from typing import Literal, Self
+from typing import ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -46,6 +46,8 @@ class Wan27ReferenceToVideo(_Wan27):
     """Generate a video from up to five image and video references with Wan 2.7."""
 
     app_id = "wan/v2.7/reference-to-video"
+    _reference_fields: ClassVar = ("image_urls", "video_urls")
+    _input_choices = (("at_least_one_of", _reference_fields),)
 
     prompt: str = Field(json_schema_extra=_PROMPT_UI)
     duration: int = Field(default=5, ge=2, le=10)
@@ -61,7 +63,7 @@ class Wan27ReferenceToVideo(_Wan27):
     def _check_references(self) -> Self:
         total = len(self.image_urls) + len(self.video_urls)
         if total == 0:
-            raise FieldRuleError.one_of("image_urls", "video_urls")
+            raise FieldRuleError.one_of(*self._reference_fields)
         if total > 5:
             raise FieldRuleError(
                 "{all_fields} allow at most 5 references in total. "

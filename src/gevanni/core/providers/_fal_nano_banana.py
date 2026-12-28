@@ -374,6 +374,9 @@ class NanoBananaProConfig(NanoBananaProCommon):
 
 class NanoBananaProEditConfig(NanoBananaProCommon):
     app_id: ClassVar[str] = "fal-ai/nano-banana-pro/edit"
+    _reference_fields: ClassVar = ("image_urls", "history", "context")
+    _input_choices = (("at_least_one_of", _reference_fields),)
+
     prompt: str = Field(
         ...,
         min_length=3,
@@ -398,7 +401,7 @@ class NanoBananaProEditConfig(NanoBananaProCommon):
     @model_validator(mode="after")
     def validate_input_context(self) -> Self:
         if not (self.image_urls or self.history or self.context):
-            raise FieldRuleError.one_of("image_urls", "history", "context")
+            raise FieldRuleError.one_of(*self._reference_fields)
         return self
 
 
@@ -475,6 +478,16 @@ class NanoBanana2Config(NanoBanana2Common):
 
 class NanoBanana2EditConfig(NanoBanana2Common):
     app_id: ClassVar[str] = "fal-ai/nano-banana-2/edit"
+    _reference_fields: ClassVar = (
+        "image_urls",
+        "video_url",
+        "audio_url",
+        "pdf_url",
+        "history",
+        "context",
+    )
+    _input_choices = (("at_least_one_of", _reference_fields),)
+
     prompt: str = Field(
         ...,
         min_length=3,
@@ -525,9 +538,8 @@ class NanoBanana2EditConfig(NanoBanana2Common):
     @model_validator(mode="after")
     def validate_input_context(self) -> Self:
         # The description makes image_urls optional only when another input is given.
-        sources = ("image_urls", "video_url", "audio_url", "pdf_url", "history", "context")
-        if not any(getattr(self, source) for source in sources):
-            raise FieldRuleError.one_of(*sources)
+        if not any(getattr(self, source) for source in self._reference_fields):
+            raise FieldRuleError.one_of(*self._reference_fields)
         return self
 
 
@@ -730,6 +742,9 @@ NanoBananaEditImageURLs = Annotated[
 class NanoBanana21EditCommon(NanoBanana21Common):
     """Shared edit parameters for Nano Banana 2.1 and 3."""
 
+    _reference_fields: ClassVar = ("image_urls", "video_url", "pdf_url")
+    _input_choices = (("at_least_one_of", _reference_fields),)
+
     prompt: str = Field(
         ...,
         min_length=3,
@@ -764,7 +779,7 @@ class NanoBanana21EditCommon(NanoBanana21Common):
     @model_validator(mode="after")
     def validate_input_context(self) -> Self:
         if not (self.image_urls or self.video_url or self.pdf_url):
-            raise FieldRuleError.one_of("image_urls", "video_url", "pdf_url")
+            raise FieldRuleError.one_of(*self._reference_fields)
         return self
 
 

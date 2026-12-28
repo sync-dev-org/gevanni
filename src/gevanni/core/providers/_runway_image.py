@@ -1281,6 +1281,8 @@ _NANO_BANANA_3_SVG_SIZES = (
 class NanoBanana3(RunwayModel):
     endpoint = "text_to_image"
     model_name = "nano_banana_3"
+    _input_choices = (("at_least_one_of", ("ratio", "maskUri")),)
+
     promptText: str = Field(
         min_length=1,
         max_length=45000,

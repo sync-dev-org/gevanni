@@ -22,6 +22,8 @@ class _MurekaBaseConfig(FalModel):
 
 class MurekaInstrumentalConfig(_MurekaBaseConfig):
     app_id: ClassVar[str] = "mureka/v8/generate/instrumental"
+    _source_fields: ClassVar = ("prompt", "instrumental_id")
+    _input_choices = (("exactly_one_of", _source_fields),)
 
     prompt: str | None = Field(
         default=None,
@@ -46,12 +48,14 @@ class MurekaInstrumentalConfig(_MurekaBaseConfig):
     @model_validator(mode="after")
     def validate_instrumental_source(self) -> Self:
         if (self.prompt is None) == (self.instrumental_id is None):
-            raise FieldRuleError.exactly_one_of("prompt", "instrumental_id")
+            raise FieldRuleError.exactly_one_of(*self._source_fields)
         return self
 
 
 class MurekaSongConfig(_MurekaBaseConfig):
     app_id: ClassVar[str] = "mureka/v8/generate/song"
+    _source_fields: ClassVar = ("prompt", "lyrics")
+    _input_choices = (("at_least_one_of", _source_fields),)
 
     lyrics: str | None = Field(
         default=None,
@@ -130,7 +134,7 @@ class MurekaSongConfig(_MurekaBaseConfig):
     @model_validator(mode="after")
     def validate_song_inputs(self) -> Self:
         if self.lyrics is None and self.prompt is None:
-            raise FieldRuleError.one_of("prompt", "lyrics")
+            raise FieldRuleError.one_of(*self._source_fields)
         if self.lyrics is not None:
             if self.prompt is not None and len(self.prompt) > 1024:
                 raise FieldRuleError(
@@ -151,6 +155,8 @@ class MurekaSongConfig(_MurekaBaseConfig):
 
 class MurekaSoundtrackConfig(_MurekaBaseConfig):
     app_id: ClassVar[str] = "mureka/v8/generate/soundtrack"
+    _source_fields: ClassVar = ("image_id", "video_id")
+    _input_choices = (("exactly_one_of", _source_fields),)
 
     video_id: str | None = Field(
         default=None,
@@ -201,7 +207,7 @@ class MurekaSoundtrackConfig(_MurekaBaseConfig):
     @model_validator(mode="after")
     def validate_soundtrack_inputs(self) -> Self:
         if (self.image_id is None) == (self.video_id is None):
-            raise FieldRuleError.exactly_one_of("image_id", "video_id")
+            raise FieldRuleError.exactly_one_of(*self._source_fields)
         if (
             self.audio_start is not None
             and self.audio_end is not None
@@ -218,6 +224,9 @@ class MurekaSoundtrackConfig(_MurekaBaseConfig):
 
 
 class _MurekaSongSourceConfig(_MurekaBaseConfig):
+    _source_fields: ClassVar = ("song_id", "upload_audio_id")
+    _input_choices = (("exactly_one_of", _source_fields),)
+
     song_id: str | None = Field(
         default=None,
         min_length=1,
@@ -238,7 +247,7 @@ class _MurekaSongSourceConfig(_MurekaBaseConfig):
     @model_validator(mode="after")
     def validate_song_source(self) -> Self:
         if (self.song_id is None) == (self.upload_audio_id is None):
-            raise FieldRuleError.exactly_one_of("song_id", "upload_audio_id")
+            raise FieldRuleError.exactly_one_of(*self._source_fields)
         return self
 
 

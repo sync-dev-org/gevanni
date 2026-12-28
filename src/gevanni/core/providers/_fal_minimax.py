@@ -1070,6 +1070,14 @@ class MinimaxH3MaxTurboReferenceToVideoConfig(MinimaxH3ReferenceBaseConfig):
 
 class MinimaxH3MaxReferenceToVideoConfig(MinimaxH3MaxTurboReferenceToVideoConfig):
     app_id: ClassVar[str] = "minimax/h3-max/reference-to-video"
+    _reference_fields: ClassVar = (
+        "reference_image_urls",
+        "reference_video_urls",
+        "reference_audio_urls",
+        "reference_conditions",
+    )
+    _input_choices = (("at_least_one_of", _reference_fields),)
+
     image_url: Annotated[str, Field(min_length=1)] | None = Field(
         default=None,
         description=(
@@ -1108,17 +1116,11 @@ class MinimaxH3MaxReferenceToVideoConfig(MinimaxH3MaxTurboReferenceToVideoConfig
     @model_validator(mode="after")
     def validate_middle_keyframe(self) -> Self:
         # fal's backend refused both of these with a 422 (called directly on 2026-12-10).
-        references = (
-            "reference_image_urls",
-            "reference_video_urls",
-            "reference_audio_urls",
-            "reference_conditions",
-        )
-        if not any(getattr(self, field) for field in references):
+        if not any(getattr(self, field) for field in self._reference_fields):
             raise FieldRuleError(
                 "{0}, {1}, {2} or {3} needs a value, because this model generates from references. "
                 "Write a value in one of them.",
-                *references,
+                *self._reference_fields,
             )
         if self.middle_frame_time is not None:
             frame = int(self.middle_frame_time * 24 + 0.5)

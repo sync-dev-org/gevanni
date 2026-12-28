@@ -1,6 +1,6 @@
 """Higgsfield model definitions for Seedance 2.5."""
 
-from typing import Literal, Self
+from typing import ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -62,6 +62,8 @@ class Seedance25ReferenceToVideo(_Seedance25Parameters):
     """Seedance 2.5 — Reference to video."""
 
     app_id = "bytedance/seedance-2.5/reference-to-video"
+    _reference_fields: ClassVar = ("image_urls", "video_urls", "audio_urls")
+    _input_choices = (("at_least_one_of", _reference_fields),)
 
     prompt: str = Field(
         default_factory=lambda: None,
@@ -92,7 +94,7 @@ class Seedance25ReferenceToVideo(_Seedance25Parameters):
     @model_validator(mode="after")
     def validate_references(self) -> Self:
         if not (self.image_urls or self.video_urls or self.audio_urls):
-            raise FieldRuleError.one_of("image_urls", "video_urls", "audio_urls")
+            raise FieldRuleError.one_of(*self._reference_fields)
         return self
 
 
