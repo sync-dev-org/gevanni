@@ -15,6 +15,7 @@ _Location = tuple[str | int, ...]
 _ReferenceProblem = Literal["path", "invalid_url"]
 _WritebackTarget = Literal["record", "image"]
 _OutputModality = Literal["image", "video", "audio", "3d", "text", "data"]
+_InputChoice = tuple[Literal["at_least_one_of", "exactly_one_of"], tuple[str, ...]]
 _WRITEBACK_TARGETS = "gevanni.writeback_exclusions"
 # Keep non-finite numbers intact so strict JSON writers reject them instead of writing null.
 _PARAMETER_JSON = TypeAdapter(Any, config=ConfigDict(ser_json_inf_nan="constants"))
@@ -260,6 +261,7 @@ class Model(BaseModel, frozen=True):
     # Intended products of the model. None means the output kinds are unknown.
     output_modalities: ClassVar[tuple[_OutputModality, ...] | None] = None
     seed_field: ClassVar[str | None] = None
+    _input_choices: ClassVar[tuple[_InputChoice, ...]] = ()
     poll_interval: ClassVar[float | None] = None
     poll_timeout: ClassVar[float | None] = None
 
@@ -353,10 +355,18 @@ class Model(BaseModel, frozen=True):
     def parameter_schema(cls) -> JsonSchemaValue:
         """Return the model's parameter JSON Schema used by the REST API.
 
-        The seed marker is UI metadata. Validation and values sent to the provider
-        still follow the model's field definitions.
+        The seed marker and input choices are UI metadata. The model's field definitions
+        still govern validation and the values sent to the provider.
         """
         schema = cls.model_json_schema()
+        if cls._input_choices:
+            schema["ui"] = {
+                **schema.get("ui", {}),
+                "input_choices": [
+                    {"rule_kind": kind, "fields": list(fields)}
+                    for kind, fields in cls._input_choices
+                ],
+            }
         seed_field = cls.seed_field
         properties = schema.get("properties", {})
         if seed_field is None or seed_field not in properties:

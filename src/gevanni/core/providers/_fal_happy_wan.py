@@ -55,6 +55,9 @@ class HappyWanTextToVideoConfig(HappyWanGenerateConfig):
 
 class HappyWanImageToVideoConfig(HappyWanGenerateConfig):
     app_id: ClassVar[str] = "alibaba/happy-wan/image-to-video"
+    _frame_fields: ClassVar = ("start_image_url", "end_image_url")
+    _input_choices = (("at_least_one_of", _frame_fields),)
+
     start_image_url: str | None = Field(
         default_factory=lambda: None,
         description="Starting frame for the generated video.",
@@ -69,7 +72,7 @@ class HappyWanImageToVideoConfig(HappyWanGenerateConfig):
     @model_validator(mode="after")
     def require_a_frame(self) -> Self:
         if self.start_image_url is None and self.end_image_url is None:
-            raise FieldRuleError.one_of("start_image_url", "end_image_url")
+            raise FieldRuleError.one_of(*self._frame_fields)
         return self
 
 

@@ -743,6 +743,9 @@ class ExpressVideoJobConfig(VideoJobConfig):
     """Express submission accepts a local upload or an external source without decoding it."""
 
     express: ClassVar[bool] = True
+    _source_fields: ClassVar = ("source_path", "source_external")
+    _input_choices = (("at_least_one_of", _source_fields),)
+
     source_path: ExpressSourcePath = None
     source_external: ExternalStorage | None = Field(
         default=None, json_schema_extra={"ui": {"important": True}}
@@ -767,7 +770,7 @@ class ExpressVideoJobConfig(VideoJobConfig):
             return self
         source = self._validated_source_file()
         if source is None:
-            raise FieldRuleError.one_of("source_path", "source_external")
+            raise FieldRuleError.one_of(*self._source_fields)
         if isinstance(source, InputFile) and not source.exists():
             raise ValueError(f"{source}: source_path does not exist")
         if self.source_container is None:

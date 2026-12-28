@@ -632,7 +632,7 @@ def test_rest_discovers_sync_models_and_both_luna_input_schemas(tmp_path, monkey
             res = client.get("/api/providers/openai/schema", params={"model": model})
             assert res.status_code == 200
             schema = res.json()
-            assert schema == OpenAIProvider.model_for(model).model_json_schema()
+            assert schema == OpenAIProvider.model_for(model).parameter_schema()
             fields = schema["properties"]
             if model in IMAGE_MODELS or model in edits:
                 assert {"prompt", "n"} <= fields.keys()

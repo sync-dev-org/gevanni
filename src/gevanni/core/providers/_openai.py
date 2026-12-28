@@ -2,7 +2,7 @@
 
 import base64
 from contextlib import ExitStack
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, ClassVar, Literal, Self
 
 import httpx
 from pydantic import (
@@ -104,6 +104,9 @@ class GPTImageModel(Model):
 class GPTImageEditModel(GPTImageModel):
     """Edit images using either multipart local files or JSON URL references."""
 
+    _edit_image_fields: ClassVar = ("image", "images")
+    _input_choices = (("at_least_one_of", _edit_image_fields),)
+
     image: LocalFile | list[LocalFile] | SkipJsonSchema[None] = Field(
         default=None, json_schema_extra=_important_without_default
     )
@@ -119,10 +122,10 @@ class GPTImageEditModel(GPTImageModel):
     @model_validator(mode="after")
     def valid_edit_inputs(self) -> Self:
         if self.image is None and self.images is None:
-            raise FieldRuleError.one_of("image", "images")
+            raise FieldRuleError.one_of(*self._edit_image_fields)
         if self.image is not None and self.images is not None:
-            raise FieldRuleError.conflict("image", "images")
-        for name in ("image", "images"):
+            raise FieldRuleError.conflict(*self._edit_image_fields)
+        for name in self._edit_image_fields:
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise FieldRuleError(
                     "{0} is null, but it must hold edit inputs when it is given. "

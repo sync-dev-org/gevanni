@@ -261,6 +261,9 @@ class MeshyV6LiteRetextureConfig(MeshyV7RetextureConfig):
 class MeshyN1RetextureConfig(FalModel):
     output_modalities = ("3d",)
     app_id: ClassVar[str] = "meshy/n1/retexture"
+    _reference_fields: ClassVar = ("image_style_url", "multiview_image_urls")
+    _input_choices = (("exactly_one_of", _reference_fields),)
+
     model_url: str = Field(
         default=...,
         description=(
@@ -304,7 +307,7 @@ class MeshyN1RetextureConfig(FalModel):
     @model_validator(mode="after")
     def validate_reference_source(self) -> Self:
         if (self.image_style_url is None) == (self.multiview_image_urls is None):
-            raise FieldRuleError.exactly_one_of("image_style_url", "multiview_image_urls")
+            raise FieldRuleError.exactly_one_of(*self._reference_fields)
         return self
 
 

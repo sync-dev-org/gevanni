@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.9.0
+
+### Features
+
+- Parameter schemas of 24 models tell which fields to choose from when no single field is
+  required. The top-level `ui.input_choices` list names the fields and says whether at least
+  one (`at_least_one_of`) or exactly one (`exactly_one_of`) needs a value, for example `image`
+  or `images` for GPT Image edits. It covers the GPT Image edit models of `gev openai` and
+  `gev litellm`, the Topaz video `/express` models, `alibaba/happy-wan/image-to-video`, and
+  `meshy/n1/retexture`. A model without the hint leaves its choices unspecified. The hint does
+  not change validation or the values sent to providers.
+
 ## 1.8.0
 
 ### Features
