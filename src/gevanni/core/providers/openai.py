@@ -224,7 +224,7 @@ class GPTTranscribe(Model):
     output_modalities = ("text",)
     app_id = "gpt-transcribe"
 
-    file: LocalFile
+    file: LocalFile = Field(json_schema_extra={"ui": {"media": ["audio", "video"]}})
     response_format: Literal["json"] = "json"
 
     local_audio = field_validator("file", mode="wrap")(resolve_local)

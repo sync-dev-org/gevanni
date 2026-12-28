@@ -194,6 +194,7 @@ class MeshyV7RetextureConfig(FalModel):
             ".stl formats. Can be a publicly accessible URL or data URI with MIME type "
             "application/octet-stream."
         ),
+        json_schema_extra={"ui": {"media": ["3d"]}},
     )
     text_style_prompt: str | None = Field(
         default=None,
@@ -267,6 +268,7 @@ class MeshyN1RetextureConfig(FalModel):
             ".fbx, .stl formats. Can be a publicly accessible URL or data URI with MIME "
             "type application/octet-stream."
         ),
+        json_schema_extra={"ui": {"media": ["3d"]}},
     )
     image_style_url: str | None = Field(
         default=None,
@@ -356,6 +358,7 @@ class MeshyRiggingConfig(_MeshyRiggingConfig):
             "generation tool. The model must be a humanoid character with clearly defined "
             "limbs."
         ),
+        json_schema_extra={"ui": {"media": ["3d"]}},
     )
     enable_animation: bool = Field(
         default=False,
@@ -388,6 +391,7 @@ class MeshyRiggingMultiAnimationConfig(_MeshyRiggingConfig):
             "any other 3D generation tool. The model must be a humanoid character with "
             "clearly defined limbs."
         ),
+        json_schema_extra={"ui": {"media": ["3d"]}},
     )
     animation_action_ids: list[Annotated[int, Field(ge=0, le=696)]] = Field(
         default=...,

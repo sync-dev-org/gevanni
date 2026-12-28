@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.0
+
+### Features
+
+- Cross-field validation issues can name the kind of rule that failed. `ValidationIssue`
+  has an optional `rule_kind`: `conflict`, `requires`, `at_least_one_of`, `exactly_one_of`,
+  or `all_or_none`. REST and SSE include `rule_kind` only on issues that have one. Locations
+  and messages did not change, and many rules still report no kind.
+- Parameter schemas mark the media kinds that selected fields accept with `ui.media`, a list
+  of `image`, `video`, `audio`, `3d`, and `document`. The hint covers the source fields of
+  `gev topaz`, `gpt-transcribe`, and fal.ai fields whose names do not tell the kind, such as
+  `model_url` and `file_url`. A field without the hint leaves its kinds unspecified. The hint
+  does not change validation or the values sent to providers.
+
 ## 1.7.0
 
 ### Changes

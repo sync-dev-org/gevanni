@@ -1,6 +1,5 @@
 """Secret-safe, typed provider failures for REST clients."""
 
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
@@ -75,7 +74,13 @@ def _typed_payload(error: Exception) -> dict[str, Any]:
             "retry_after": error.retry_after,
         }
     if isinstance(error, JobValidationError):
-        return {"type": "job_validation", "issues": [asdict(issue) for issue in error.issues]}
+        issues = []
+        for issue in error.issues:
+            entry = {"location": issue.location, "message": issue.message}
+            if issue.rule_kind is not None:
+                entry["rule_kind"] = issue.rule_kind
+            issues.append(entry)
+        return {"type": "job_validation", "issues": issues}
     if isinstance(error, OperationNotSupportedError):
         return {
             "type": "operation_not_supported",

@@ -418,7 +418,7 @@ class MurekaFilesUploadConfig(FalModel):
             "(10,485,760 bytes) or smaller, except for purpose='soundtrack', which accepts "
             "videos up to 100 MB (104,857,600 bytes) and images up to 50 MB (52,428,800 bytes)."
         ),
-        json_schema_extra={"ui": {"important": True}},
+        json_schema_extra={"ui": {"important": True, "media": ["audio", "image", "video"]}},
     )
     purpose: Literal[
         "reference",

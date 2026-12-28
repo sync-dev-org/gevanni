@@ -1003,6 +1003,7 @@ class H3MaxTurboReferenceCondition(FileURLFields):
         ...,
         min_length=1,
         description="URL of the reference media.",
+        json_schema_extra={"ui": {"media": ["image", "video", "audio"]}},
     )
 
 

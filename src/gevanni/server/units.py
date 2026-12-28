@@ -185,7 +185,7 @@ def expand(
             if job.matrix_axes is None:
                 raise JobValidationError(failures) from None
             issues.extend(
-                ValidationIssue(("cells", number, *(issue.location or ())), issue.message)
+                replace(issue, location=("cells", number, *(issue.location or ())))
                 for issue in failures
             )
             continue

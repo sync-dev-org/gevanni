@@ -298,6 +298,56 @@ def test_invalid_jobs_report_library_validation_issues(service, payload, locatio
     assert location in [issue["location"] for issue in response.json()["error"]["issues"]]
 
 
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize("matrix", [False, True], ids=["job", "matrix-cell"])
+def test_rest_validation_reports_rule_kind_for_conflicting_fields(service, matrix):
+    """REST includes the field rule kind with each location, including a matrix cell's index."""
+    parameters = {
+        "prompt": "Use Audio 1 as the voice.",
+        "prompt_expansion_mode": "balanced",
+        "reference_image_urls": ["https://input.test/reference.png"],
+        "target_audio_url": "https://input.test/target.wav",
+        "reference_audio_urls": ["https://input.test/reference.wav"],
+    }
+    payload = {"app_id": "minimax/h3-max/reference-to-video", "parameters": parameters}
+    prefix = []
+    if matrix:
+        payload["matrix_axes"] = {
+            "mode": "cartesian",
+            "axes": [
+                {
+                    "field": "reference_audio_urls",
+                    "values": [[], parameters["reference_audio_urls"]],
+                }
+            ],
+        }
+        prefix = ["cells", 2]
+    response = service.post("/api/providers/fal/jobs/validate", json=payload)
+    assert response.status_code == 422, response.text
+    message = (
+        "target_audio_url cannot be combined with reference_audio_urls. "
+        "Leave target_audio_url or reference_audio_urls empty."
+    )
+    assert response.json()["error"] == {
+        "type": "job_validation",
+        "issues": [
+            {"location": [*prefix, field], "message": message, "rule_kind": "conflict"}
+            for field in ("target_audio_url", "reference_audio_urls")
+        ],
+    }
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_rest_validation_omits_rule_kind_for_a_missing_field(service):
+    """A field that is simply required has the original two keys in the REST issue."""
+    response = service.post("/api/providers/gemini/jobs/validate", json={"parameters": {}})
+    assert response.status_code == 422, response.text
+    assert response.json()["error"] == {
+        "type": "job_validation",
+        "issues": [{"location": ["app_id"], "message": "Field required"}],
+    }
+
+
 @pytest.mark.req("SP-GEVANNI-187")
 @pytest.mark.parametrize("provider", ["fal", "topaz"])
 def test_standard_inputs_accept_urls_and_reject_paths_including_nested_fal_media(

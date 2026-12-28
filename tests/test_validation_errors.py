@@ -5,7 +5,13 @@ from typing import Self
 import pytest
 from pydantic import BaseModel, ValidationError, model_validator
 
-from gevanni.core import Job, ValidationIssue, default_registry, validation_error
+from gevanni.core import (
+    Job,
+    JobValidationError,
+    ValidationIssue,
+    default_registry,
+    validation_error,
+)
 from gevanni.core.errors import FieldRuleError
 
 PROVIDERS = {provider.name: provider for provider in default_registry().all()}
@@ -67,8 +73,78 @@ def test_rule_failures_keep_only_the_rule_message_without_a_location(kind):
 
 @pytest.mark.req("SP-GEVANNI-165")
 def test_builtin_field_failures_keep_their_location_and_wording():
-    """The library's own field failures keep their field location and their sentence."""
-    assert _issues(_RuleModel, {}) == (ValidationIssue(("count",), "Field required"),)
+    """The library's own field failures keep their location and wording and have no rule kind."""
+    (issue,) = _issues(_RuleModel, {})
+    assert issue.location == ("count",)
+    assert issue.message == "Field required"
+    assert issue.rule_kind is None
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+@pytest.mark.parametrize(
+    ("factory", "rule_kind", "message"),
+    [
+        (
+            FieldRuleError.conflict,
+            "conflict",
+            "first cannot be combined with second. Leave first or second empty.",
+        ),
+        (
+            FieldRuleError.requires,
+            "requires",
+            "first requires second. Write a value in second, or leave first empty.",
+        ),
+        (
+            FieldRuleError.one_of,
+            "at_least_one_of",
+            "first or second is required. Write a value in one of them.",
+        ),
+        (
+            FieldRuleError.exactly_one_of,
+            "exactly_one_of",
+            "Exactly one of first and second must have a value. "
+            "Write a value in one of them and leave the others empty.",
+        ),
+        (
+            FieldRuleError.together,
+            "all_or_none",
+            "first and second must be given together. "
+            "Write a value in each of them, or leave them all empty.",
+        ),
+    ],
+    ids=["conflict", "requires", "at-least-one", "exactly-one", "all-or-none"],
+)
+def test_field_rules_report_the_same_kind_and_message_on_each_field(factory, rule_kind, message):
+    """Each field named by a rule receives its kind and the original diagnostic."""
+
+    class InvalidPair(BaseModel):
+        @model_validator(mode="after")
+        def reject_pair(self) -> Self:
+            raise factory("first", "second")
+
+    issues = _issues(InvalidPair, {})
+    assert [(issue.location, issue.message) for issue in issues] == [
+        (("first",), message),
+        (("second",), message),
+    ]
+    assert [issue.rule_kind for issue in issues] == [rule_kind, rule_kind]
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_validation_can_normalize_a_reported_issue_without_losing_its_kind():
+    """Converting a validation failure preserves its kind when normalizing an empty location."""
+    issue = ValidationIssue((), "Write a value in the required field.", rule_kind="requires")
+    (normalized,) = validation_error(JobValidationError((issue,))).issues
+    assert normalized.location is None
+    assert normalized.message == issue.message
+    assert normalized.rule_kind == "requires"
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_validation_issue_accepts_location_and_message_as_positional_arguments():
+    """Python callers can still construct an issue from just a location and a message."""
+    issue = ValidationIssue(("count",), "Field required")
+    assert (issue.location, issue.message) == (("count",), "Field required")
 
 
 @pytest.mark.req("SP-GEVANNI-165")
@@ -128,10 +204,12 @@ def test_rule_names_each_field_once_for_its_locations_and_its_message(names):
     """
     first, second = names
     message = f"{first} cannot be combined with {second}. Leave {second} empty."
-    assert _issues(_PairModel, {"first": "a", "second": "b", "names": names}) == (
+    issues = _issues(_PairModel, {"first": "a", "second": "b", "names": names})
+    assert issues == (
         ValidationIssue((first,), message),
         ValidationIssue((second,), message),
     )
+    assert all(issue.rule_kind is None for issue in issues)
 
 
 @pytest.mark.req("SP-GEVANNI-165")
@@ -187,6 +265,24 @@ def test_kling_element_rule_is_located_at_the_element():
         ("elements", 1, "frontal_image_url"),
         ("elements", 1, "video_url"),
     ]
+
+
+@pytest.mark.req("SP-GEVANNI-165")
+def test_kling_element_missing_media_reports_the_kind_at_the_list_item():
+    """An empty Kling element reports the at-least-one rule at each of its media fields."""
+    issues = _fal_issues(
+        "fal-ai/kling-video/o3/pro/reference-to-video",
+        {
+            "prompt": "Animate @Element1 and @Element2.",
+            "elements": [{"frontal_image_url": "https://example.com/front.png"}, {}],
+        },
+    )
+    assert [issue.location for issue in issues] == [
+        ("elements", 1, "frontal_image_url"),
+        ("elements", 1, "reference_image_urls"),
+        ("elements", 1, "video_url"),
+    ]
+    assert [issue.rule_kind for issue in issues] == ["at_least_one_of"] * 3
 
 
 @pytest.mark.req("SP-GEVANNI-165")

@@ -127,7 +127,7 @@ class Hyper3dLowpolyMeshTo3dConfig(_LowpolyConfig):
         ...,
         min_length=1,
         description="URL of the mesh to simplify: OBJ, GLB, STL, FBX, USD, USDA, USDZ, or USDC.",
-        json_schema_extra={"ui": {"important": True}},
+        json_schema_extra={"ui": {"important": True, "media": ["3d"]}},
     )
     transfer_texture: bool = Field(
         default=True,
@@ -189,7 +189,7 @@ class Hyper3dRiggingConfig(FalModel):
             "centers and uniformly scales the model, but does not automatically rotate it to "
             "face forward. Correct the orientation before exporting and uploading."
         ),
-        json_schema_extra={"ui": {"important": True}},
+        json_schema_extra={"ui": {"important": True, "media": ["3d"]}},
     )
     skeleton_description: str | None = Field(
         default=None,
@@ -249,6 +249,7 @@ class Hyper3dRiggingConfig(FalModel):
             "exactly one Take. Mutually exclusive with animation_presets; leave both empty for "
             "an unanimated export."
         ),
+        json_schema_extra={"ui": {"media": ["3d"]}},
     )
     skinning_method: Literal["shell", "core"] = Field(
         default="shell",

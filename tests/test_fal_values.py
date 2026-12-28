@@ -90,6 +90,8 @@ def test_value_model_schemas_preserve_falx_fields_with_playground_metadata(case,
         owner = expected_schema["$defs"][definition] if definition else expected_schema
         field = owner["properties"][field_name]
         field["ui"] = {**field.get("ui", {}), "field": "textarea"}
+    if case["app_id"] == "mureka/api/files/upload":
+        expected_schema["properties"]["file_url"]["ui"]["media"] = ["audio", "image", "video"]
     for name in LOCAL_INPUT_FIELDS.get(case["app_id"], ()):
         field = expected_schema["properties"][name]
         if "type" in field:

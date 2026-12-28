@@ -140,3 +140,89 @@ def test_model_schema_exposes_authored_main_controls(schema_service, provider, m
     assert set(schema.get("required", ())) | important
     declared = PROVIDERS[provider].model_for(model).parameter_schema()
     assert schema == declared
+
+
+def schema_media_hints(schema, path=()):
+    if isinstance(schema, dict):
+        ui = schema.get("ui", {})
+        if "media" in ui:
+            yield path, ui["media"]
+        for key, child in schema.items():
+            yield from schema_media_hints(child, (*path, key))
+    elif isinstance(schema, list):
+        for index, child in enumerate(schema):
+            yield from schema_media_hints(child, (*path, index))
+
+
+@pytest.fixture(scope="module")
+def model_schemas():
+    return {
+        (provider.name, model): provider.model_for(model).parameter_schema()
+        for provider in default_registry().all()
+        for model in provider.models
+    }
+
+
+@pytest.mark.req("SP-GEVANNI-231")
+def test_model_schema_marks_only_planned_media_fields(model_schemas):
+    """The planned model fields advertise their permitted media, including nested inputs."""
+    expected_fields = {
+        ("openai", "gpt-transcribe"): {"file": ["audio", "video"]},
+        ("fal", "alibaba/wan-3.0/reference-to-video"): {"file_url": ["document"]},
+        ("fal", "alibaba/wan-3.0-prime/reference-to-video"): {"file_url": ["document"]},
+        ("fal", "bria/video/erase/mask"): {"mask_video_url": ["video"]},
+        ("fal", "mureka/api/files/upload"): {"file_url": ["audio", "image", "video"]},
+        ("fal", "hyper3d/rigging"): {"model_url": ["3d"], "animation_urls": ["3d"]},
+    }
+    for model in (
+        "hyper3d/lowpoly/mesh-to-3d",
+        "meshy/n1/retexture",
+        "meshy/rigging",
+        "meshy/rigging/multi-animation",
+        "meshy/v6-lite/retexture",
+        "meshy/v6/retexture",
+        "meshy/v7/retexture",
+    ):
+        expected_fields["fal", model] = {"model_url": ["3d"]}
+    for model in ("bloom-2", "bloom-creative", "bloom-realism", "wonder-4", "standard-2"):
+        expected_fields["topaz", f"topaz/{model}"] = {
+            "source_path": ["image"],
+            "source_url": ["image"],
+        }
+    for model in TOPAZ_VIDEO:
+        expected_fields["topaz", model] = {"source_path": ["video"]}
+        expected_fields["topaz", f"{model}/express"] = {"source_path": ["video"]}
+    expected = {
+        model: {("properties", field): kinds for field, kinds in fields.items()}
+        for model, fields in expected_fields.items()
+    }
+    for model in ("minimax/h3-max/reference-to-video", "minimax/h3-max-turbo/reference-to-video"):
+        key = ("fal", model)
+        item = model_schemas[key]["properties"]["reference_conditions"]["items"]
+        url_path = (*item["$ref"].removeprefix("#/").split("/"), "properties", "url")
+        expected[key] = {url_path: ["image", "video", "audio"]}
+
+    actual = {}
+    for model, schema in model_schemas.items():
+        if hints := dict(schema_media_hints(schema)):
+            actual[model] = hints
+    assert actual == expected
+
+
+@pytest.mark.req("SP-GEVANNI-231")
+def test_model_schema_media_hints_are_nonempty_lists_of_distinct_kinds(model_schemas):
+    """Every media hint consists of one or more distinct supported media kinds."""
+    hints = [
+        (model, path, kinds)
+        for model, schema in model_schemas.items()
+        for path, kinds in schema_media_hints(schema)
+    ]
+    assert hints, "No model schema advertises media kinds"
+    for model, path, kinds in hints:
+        assert isinstance(kinds, list) and kinds, (model, path, kinds)
+        assert all(kind in ("image", "video", "audio", "3d", "document") for kind in kinds), (
+            model,
+            path,
+            kinds,
+        )
+        assert len(kinds) == len(set(kinds)), (model, path, kinds)

@@ -707,7 +707,7 @@ class BriaVideoEraseMaskConfig(BriaVideoEraseConfig):
     mask_video_url: str = Field(
         ...,
         description="Input video to mask erase object from. duration must be less than 5s.",
-        json_schema_extra={"ui": {"important": True}},
+        json_schema_extra={"ui": {"important": True, "media": ["video"]}},
     )
 
 

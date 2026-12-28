@@ -71,12 +71,12 @@ class ImageJobConfig(TopazModel):
     source_path: str | InputFile | None = Field(
         default=None,
         description="Local image path to upload as multipart form-data image.",
-        json_schema_extra={"ui": {"important": True}},
+        json_schema_extra={"ui": {"important": True, "media": ["image"]}},
     )
     source_url: str | None = Field(
         default=None,
         description="Public URL of the source image.",
-        json_schema_extra={"ui": {"important": True}},
+        json_schema_extra={"ui": {"important": True, "media": ["image"]}},
     )
     source_id: str | None = Field(
         default=None,
@@ -443,7 +443,7 @@ class VideoJobConfig(TopazModel):
     express: ClassVar[bool] = False
     encoder_profiles: ClassVar[dict[str, tuple[str, ...]]] = _ENCODER_PROFILES
     encoder_containers: ClassVar[dict[str, tuple[OutputContainer, ...]]] = _ENCODER_CONTAINERS
-    source_path: str | InputFile
+    source_path: str | InputFile = Field(json_schema_extra={"ui": {"media": ["video"]}})
     destination_external: ExternalStorage | None = None
     source_container: SourceContainer | None = None
     source_size: SourceSize | None = None
@@ -732,7 +732,7 @@ class VideoJobConfig(TopazModel):
 
 
 ExpressSourcePath = Annotated[
-    str | InputFile | None, Field(json_schema_extra={"ui": {"important": True}})
+    str | InputFile | None, Field(json_schema_extra={"ui": {"important": True, "media": ["video"]}})
 ]
 ExpressSourceContainer = Annotated[
     SourceContainer | None, Field(json_schema_extra={"ui": {"important": True}})

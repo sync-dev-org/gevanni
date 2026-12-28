@@ -3,7 +3,7 @@
 import json
 from collections.abc import Iterator, Mapping, Sequence
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from ssl import SSLCertVerificationError
 from typing import Any
 
@@ -27,6 +27,7 @@ class GevanniError(Exception):
 class ValidationIssue:
     location: tuple[str | int, ...] | None
     message: str
+    rule_kind: str | None = None
 
 
 class FieldRuleError(ValueError):
@@ -40,9 +41,14 @@ class FieldRuleError(ValueError):
     """
 
     def __init__(
-        self, template: str, *fields: str | tuple[str | int, ...], **values: object
+        self,
+        template: str,
+        *fields: str | tuple[str | int, ...],
+        rule_kind: str | None = None,
+        **values: object,
     ) -> None:
         self.fields = tuple(field if isinstance(field, tuple) else (field,) for field in fields)
+        self.rule_kind = rule_kind
         names = [_field_name(field) for field in self.fields]
         super().__init__(
             template.format(
@@ -56,17 +62,31 @@ class FieldRuleError(ValueError):
     @classmethod
     def conflict(cls, first: str, second: str) -> "FieldRuleError":
         """Two fields that hold values and cannot both be used."""
-        return cls("{0} cannot be combined with {1}. Leave {0} or {1} empty.", first, second)
+        return cls(
+            "{0} cannot be combined with {1}. Leave {0} or {1} empty.",
+            first,
+            second,
+            rule_kind="conflict",
+        )
 
     @classmethod
     def requires(cls, field: str, required: str) -> "FieldRuleError":
         """A field whose value needs a value in another field."""
-        return cls("{0} requires {1}. Write a value in {1}, or leave {0} empty.", field, required)
+        return cls(
+            "{0} requires {1}. Write a value in {1}, or leave {0} empty.",
+            field,
+            required,
+            rule_kind="requires",
+        )
 
     @classmethod
     def one_of(cls, *fields: str | tuple[str | int, ...]) -> "FieldRuleError":
         """Fields of which at least one needs a value."""
-        return cls("{any_field} is required. Write a value in one of them.", *fields)
+        return cls(
+            "{any_field} is required. Write a value in one of them.",
+            *fields,
+            rule_kind="at_least_one_of",
+        )
 
     @classmethod
     def exactly_one_of(cls, *fields: str | tuple[str | int, ...]) -> "FieldRuleError":
@@ -75,6 +95,7 @@ class FieldRuleError(ValueError):
             "Exactly one of {all_fields} must have a value. "
             "Write a value in one of them and leave the others empty.",
             *fields,
+            rule_kind="exactly_one_of",
         )
 
     @classmethod
@@ -84,6 +105,7 @@ class FieldRuleError(ValueError):
             "{all_fields} must be given together. "
             "Write a value in each of them, or leave them all empty.",
             *fields,
+            rule_kind="all_or_none",
         )
 
 
@@ -247,7 +269,7 @@ def _library_issues(item: Any) -> Iterator[ValidationIssue]:
     cause = item.get("ctx", {}).get("error")
     if isinstance(cause, FieldRuleError):
         for field in cause.fields:
-            yield ValidationIssue((*location, *field), str(cause))
+            yield ValidationIssue((*location, *field), str(cause), rule_kind=cause.rule_kind)
         return
     message = item["msg"].removeprefix(_LIBRARY_PREFIXES.get(item["type"], ""))
     yield ValidationIssue(location or None, message)
@@ -261,9 +283,7 @@ def validation_error(error: Exception) -> JobValidationError:
             for issue in _library_issues(item)
         )
     elif isinstance(error, JobValidationError):
-        issues = tuple(
-            ValidationIssue(item.location or None, item.message) for item in error.issues
-        )
+        issues = tuple(replace(item, location=item.location or None) for item in error.issues)
     else:
         issues = (ValidationIssue(None, str(error)),)
     return JobValidationError(issues)

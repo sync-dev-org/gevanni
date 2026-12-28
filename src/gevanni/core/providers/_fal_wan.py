@@ -179,7 +179,7 @@ class Wan30PrimeReferenceToVideoConfig(FalModel):
     file_url: str | None = Field(
         default=None,
         description="Document URL to base the video on. Requires enable_thinking=true.",
-        json_schema_extra={"ui": {"important": True}},
+        json_schema_extra={"ui": {"important": True, "media": ["document"]}},
     )
     web_url: str | None = Field(
         default=None,
