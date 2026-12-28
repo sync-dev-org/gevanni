@@ -1344,34 +1344,6 @@ class StarlightFast3(SourceFrameRateVideo):
     model_code: ClassVar[str] = "slf-3"
 
 
-class StarlightHQ(StarlightCommon):
-    """Starlight HQ video enhancement config.
-
-    Raw source: developer.topazlabs.com/video-models/starlight/starlight-hq.md
-    """
-
-    app_id: ClassVar[str] = "topaz/starlight-hq"
-    model_code: ClassVar[str] = "slhq-1"
-    filter_parameter_names: ClassVar[tuple[str, ...]] = (
-        "start_idx",
-        "end_idx",
-        "upscaling_factor",
-        "low_sharpness",
-        "keep_original",
-        "ffmpeg_encoding",
-        "ffmpeg_preproc_filters",
-    )
-
-    start_idx: int = Field(default=0, ge=0)
-    end_idx: float = Field(default=1000000.0, ge=0)
-    upscaling_factor: float = Field(
-        default=1.0, gt=0, json_schema_extra={"ui": {"important": True}}
-    )
-    low_sharpness: bool = False
-    keep_original: bool = False
-    ffmpeg_preproc_filters: str = ""
-
-
 class StarlightMini(StarlightCommon):
     """Starlight Mini video enhancement config.
 
@@ -1389,36 +1361,6 @@ class StarlightMini(StarlightCommon):
         default=1.0, gt=0, json_schema_extra={"ui": {"important": True}}
     )
     ffmpeg_preproc_filters: str = ""
-
-
-class StarlightSharp(StarlightCommon):
-    """Starlight Sharp video enhancement config.
-
-    Raw source: developer.topazlabs.com/video-models/starlight/starlight-sharp.md
-    """
-
-    app_id: ClassVar[str] = "topaz/starlight-sharp"
-    model_code: ClassVar[str] = "wonder-1"
-    filter_parameter_names: ClassVar[tuple[str, ...]] = (
-        "start_idx",
-        "end_idx",
-        "upscaling_factor",
-        "low_sharpness",
-        "keep_original",
-        "ffmpeg_encoding",
-        "wm_path",
-        "ffmpeg_preproc_filters",
-    )
-
-    start_idx: int = Field(default=0, ge=0)
-    end_idx: float = Field(default=1000000.0, ge=0)
-    upscaling_factor: float = Field(
-        default=1.0, gt=0, json_schema_extra={"ui": {"important": True}}
-    )
-    low_sharpness: bool = False
-    keep_original: bool = False
-    ffmpeg_preproc_filters: str = ""
-    wm_path: str | None = None
 
 
 class Hyperion3Hdr(SourceFrameRateVideo):
@@ -1520,22 +1462,10 @@ class StarlightFast3Express(StarlightFast3, ExpressVideoWithMetadata):
     audio_transfer: Literal["Copy", "Convert", "None"] = "None"
 
 
-class StarlightHQExpress(ExpressVideoJobConfig, StarlightHQ):
-    """Starlight HQ on the video/express endpoint."""
-
-    app_id: ClassVar[str] = "topaz/starlight-hq/express"
-
-
 class StarlightMiniExpress(ExpressVideoJobConfig, StarlightMini):
     """Starlight Mini on the video/express endpoint."""
 
     app_id: ClassVar[str] = "topaz/starlight-mini/express"
-
-
-class StarlightSharpExpress(ExpressVideoJobConfig, StarlightSharp):
-    """Starlight Sharp on the video/express endpoint."""
-
-    app_id: ClassVar[str] = "topaz/starlight-sharp/express"
 
 
 class Hyperion3HdrExpress(Hyperion3Hdr, ExpressVideoWithMetadata):

@@ -21,9 +21,7 @@ VIDEO_MODELS = {
     "topaz/starlight-2.7": "sl-2.7",
     "topaz/starlight-fast-2": "slf-2",
     "topaz/starlight-fast-3": "slf-3",
-    "topaz/starlight-hq": "slhq-1",
     "topaz/starlight-mini": "slm-1",
-    "topaz/starlight-sharp": "wonder-1",
     "topaz/hyperion-3-hdr": "hyp-3",
 }
 ENDPOINT_MODELS = [app_id + suffix for app_id in VIDEO_MODELS for suffix in ("", "/express")]

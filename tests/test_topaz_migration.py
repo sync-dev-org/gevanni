@@ -20,7 +20,12 @@ from gevanni.server import Job
 REFERENCE = json.loads(
     (Path(__file__).parent / "fixtures" / "topaz-models-d1ef1fe.json").read_text(encoding="utf-8")
 )
-MODELS = REFERENCE["models"]
+RETIRED_MODELS = {"topaz/starlight-hq", "topaz/starlight-sharp"}
+MODELS = {
+    app_id: contract
+    for app_id, contract in REFERENCE["models"].items()
+    if app_id not in RETIRED_MODELS
+}
 VIDEO_MODELS = [app_id for app_id, contract in MODELS.items() if contract["family"] == "video"]
 CASES = [
     pytest.param(app_id, case, id=f"{app_id}-{case['name']}")
@@ -200,12 +205,11 @@ def test_bloom_creative_requires_every_grain_setting(missing):
     "app_id,updates",
     [
         ("topaz/bloom-realism", {"face_preservation": True}),
-        ("topaz/starlight-hq", {"wm_path": "watermark.png"}),
         ("topaz/starlight-mini", {"keep_original": False}),
     ],
 )
 def test_model_variants_reject_parameters_belonging_to_other_models(app_id, updates, migration_job):
-    """Realism, HQ and Mini reject options supported only by sibling models."""
+    """Realism and Mini reject options supported only by sibling models."""
     with pytest.raises(ValidationError) as caught:
         TopazProvider.validate(migration_job(app_id, parameters_for(app_id, **updates)))
     assert caught.value.errors()[0]["type"] == "extra_forbidden"

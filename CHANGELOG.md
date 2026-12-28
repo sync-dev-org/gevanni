@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.7.0
+
+### Changes
+
+- `gev topaz` no longer accepts `topaz/starlight-sharp`, `topaz/starlight-hq`, and their
+  `/express` IDs. Topaz Labs will retire both models no sooner than January 1, 2027, and
+  requests to retired models fail. `gev topaz validate` and `gev topaz run` reject these IDs
+  as unknown models before anything is sent.
+- Migration: use `topaz/starlight-2.7` or `topaz/starlight-2.7/express`, which Topaz Labs
+  recommends as the replacement. Results and prices can differ, so try it on your own
+  footage first.
+
 ## 1.6.0
 
 ### Changes

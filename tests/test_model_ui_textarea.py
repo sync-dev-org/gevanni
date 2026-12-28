@@ -166,9 +166,7 @@ TOPAZ_VIDEO = (
     "topaz/starlight-2.7",
     "topaz/starlight-fast-2",
     "topaz/starlight-fast-3",
-    "topaz/starlight-hq",
     "topaz/starlight-mini",
-    "topaz/starlight-sharp",
     "topaz/hyperion-3-hdr",
 )
 # The author's choice for the other providers (SP-GEVANNI-162): prompts, system instructions, text

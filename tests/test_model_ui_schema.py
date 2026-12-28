@@ -52,9 +52,7 @@ TOPAZ_VIDEO = {
     "topaz/starlight-2.7": {"sharpness"},
     "topaz/starlight-fast-2": {"output_frame_rate", "upscaling_factor"},
     "topaz/starlight-fast-3": {"output_frame_rate"},
-    "topaz/starlight-hq": {"output_frame_rate", "upscaling_factor"},
     "topaz/starlight-mini": {"output_frame_rate", "upscaling_factor"},
-    "topaz/starlight-sharp": {"output_frame_rate", "upscaling_factor"},
     "topaz/hyperion-3-hdr": {"video_encoder"},
 }
 TOPAZ_IMAGE_CONTROLS = {"source_path", "source_url", "source_id", "output_width", "output_height"}
