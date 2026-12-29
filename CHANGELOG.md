@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.11.0
+
+### Features
+
+- `matrix_axes` can change a field that `parameters` does not contain. A `null` axis value keeps
+  the value from `parameters` if present and leaves the field unset otherwise. Models that
+  reject unknown fields still reject a misspelled axis field that has a value before anything
+  is sent, and the issue is now located at the cell and the field, for example
+  `cells / 1 / imag_size`. Jobs that already write the field in `parameters` behave as before.
+
 ## 1.10.0
 
 ### Features

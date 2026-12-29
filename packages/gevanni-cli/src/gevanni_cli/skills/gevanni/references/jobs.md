@@ -33,15 +33,15 @@ create two tasks:
 ```
 
 An axis can also set several fields together. Each entry in `value_set` lists
-one value per field, in the order of `fields`. A `null` value keeps that field's
-value from `parameters`. Also set a value in `parameters` for each field that an
-axis changes. Validation rejects an axis that names a field missing from
-`parameters`. This job creates two tasks:
+one value per field, in the order of `fields`. A field that an axis changes
+does not need a value in `parameters`. A `null` value keeps the value from
+`parameters` if present and leaves the field unset otherwise. This job creates
+two tasks. The second task leaves the aspect ratio unset:
 
 ```json
 {
   "app_id": "gemini-nano-banana-2.1",
-  "parameters": {"prompt": "Day", "aspect_ratio": "1:1"},
+  "parameters": {"prompt": "Day"},
   "matrix_axes": {
     "mode": "cartesian",
     "axes": [

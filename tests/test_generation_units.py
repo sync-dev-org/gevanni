@@ -45,6 +45,30 @@ def test_grouped_axis_and_single_axis_form_the_cartesian_product():
     assert tasks[-1].label == {"prompt": None, "negative_prompt": "rain", "num_images": 3}
 
 
+@pytest.mark.req("SP-GEVANNI-44")
+@pytest.mark.parametrize(
+    "axis",
+    [
+        pytest.param({"field": "image_size", "values": ["1K", "2K"]}, id="field"),
+        pytest.param(
+            {"fields": ["prompt", "image_size"], "value_set": [["A", "1K"], ["B", "2K"]]},
+            id="fields",
+        ),
+    ],
+)
+def test_matrix_supplies_missing_parameter_values_to_tasks(axis):
+    """Both axis forms supply values for fields omitted from the job parameters."""
+    tasks = JobService(result_sink=reject_delivery).validate_job(
+        "gemini",
+        {
+            "app_id": "gemini-3.1-flash-image",
+            "parameters": {"prompt": "base"},
+            "matrix_axes": {"mode": "cartesian", "axes": [axis]},
+        },
+    )
+    assert [task.parameters["image_size"] for task in tasks] == ["1K", "2K"]
+
+
 @pytest.mark.req("SP-GEVANNI-197")
 @pytest.mark.parametrize("metadata", [None, [], "value", {"score": [float("nan")]}])
 def test_job_rejects_metadata_that_cannot_be_forwarded_as_a_json_object(metadata):

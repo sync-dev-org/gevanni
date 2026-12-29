@@ -80,6 +80,31 @@ def test_cli_uploads_the_job_file_selected_by_the_written_path(
     assert b"\r\n\r\n" + expected.read_bytes() + b"\r\n" in uploads[-1]
 
 
+@pytest.mark.req("SP-GEVANNI-44")
+@pytest.mark.req("SP-GEVANNI-187")
+def test_cli_uploads_an_input_written_only_in_a_matrix_axis(
+    tmp_path, write_job, recorded_cli_service
+):
+    """CLI validation uploads an axis-only local file and sends it in the axis."""
+    create, posts = recorded_cli_service
+    local = tmp_path / "reference.png"
+    local.write_bytes(b"reference")
+    configuration = write_job(
+        parameters={"prompt": "Bird"},
+        matrix_axes={"mode": "cartesian", "axes": [{"field": "images", "values": [[local.name]]}]},
+    )
+    result = CliRunner().invoke(
+        cli_app(), ["gemini", "validate", "-c", str(configuration), "--server", create().url]
+    )
+    assert result.exit_code == 0, result.output
+    assert [path for path, _ in posts] == ["/api/uploads", "/api/providers/gemini/jobs/validate"]
+    submitted = posts[-1][1]
+    assert submitted["parameters"] == {"prompt": "Bird"}
+    [[image]] = submitted["matrix_axes"]["axes"][0]["values"]
+    assert image["filename"] == local.name
+    assert image["cache_id"]
+
+
 @pytest.mark.req("SP-GEVANNI-38")
 @pytest.mark.req("SP-GEVANNI-187")
 @pytest.mark.skipif(os.name == "nt", reason="Windows does not allow colons in filenames")

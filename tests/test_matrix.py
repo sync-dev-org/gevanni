@@ -48,15 +48,25 @@ def test_matrix_job_preserves_axes_in_memory_and_when_loading_a_stored_mapping(t
         matrix_axes({"field": "prompt", "value_set": [["A"]]}),
         matrix_axes({"field": "prompt", "values": ["A"], "fields": ["prompt"]}),
         matrix_axes({"field": "prompt", "values": ["A"], "unknown": True}),
-        matrix_axes({"field": "absent", "values": ["A"]}),
-        matrix_axes({"fields": ["prompt", "absent"], "value_set": [["A", 1]]}),
     ],
 )
 def test_invalid_matrix_axes_are_rejected_as_matrix_input(axes):
-    """Malformed axes and references to absent parameters identify the invalid matrix input."""
+    """Malformed axes identify the invalid matrix input."""
     with pytest.raises(JobValidationError) as caught:
         Job(app_id="example-image", parameters={"prompt": "base", "width": 4}, matrix_axes=axes)
     assert all(issue.location != ("matrix_axes",) for issue in caught.value.issues)
+
+
+@pytest.mark.req("SP-GEVANNI-44")
+def test_job_accepts_image_size_written_only_in_the_matrix(tmp_path):
+    """A Gemini image job can specify its image size solely in a single-field axis."""
+    payload = {
+        "app_id": "gemini-3.1-flash-image",
+        "parameters": {"prompt": "x"},
+        "matrix_axes": matrix_axes({"field": "image_size", "values": ["1K"]}),
+    }
+    job = Job.from_mapping(payload, base_dir=tmp_path)
+    assert job.model_dump(exclude_unset=True, exclude_none=True) == payload
 
 
 class MatrixModel(ExampleModel):

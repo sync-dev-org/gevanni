@@ -15,7 +15,7 @@
 
   <header class="top">
     <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
-    <p class="top-meta">version 1.10.0 · MIT License · Python 3.12+</p>
+    <p class="top-meta">version 1.11.0 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
       <a href="index.html" aria-current="true">Guide</a>
       <a class="top-install" href="install.html">Install</a>
@@ -90,7 +90,7 @@
             <tr><th scope="row"><code>parameters</code></th><td data-label="Required">Required</td><td data-label="Meaning">A JSON object with the model's fields. Check the field names, types, and defaults with <code>gev PROVIDER schema MODEL</code>.</td></tr>
             <tr><th scope="row"><code>iterations</code></th><td data-label="Required">Default 1</td><td data-label="Meaning">How many times to run the same generation, as an integer of 1 or more.</td></tr>
             <tr><th scope="row"><code>max_concurrency</code></th><td data-label="Required">Default 8</td><td data-label="Meaning">The maximum number of this job's tasks that run at the same time, as an integer of 1 or more.</td></tr>
-            <tr><th scope="row"><code>matrix_axes</code></th><td data-label="Required">Optional</td><td data-label="Meaning">Creates tasks from combinations of <code>parameters</code> values.</td></tr>
+            <tr><th scope="row"><code>matrix_axes</code></th><td data-label="Required">Optional</td><td data-label="Meaning">Creates tasks from combinations of model parameter values.</td></tr>
             <tr><th scope="row"><code>client_metadata</code></th><td data-label="Required">Optional</td><td data-label="Meaning">Any JSON object to pass on to where the results go.</td></tr>
           </tbody>
         </table>
@@ -147,10 +147,10 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
       <p>The server draws automatic seeds from the field's accepted range, between 0 and 2,147,483,647. Within a job it uses every available value once before repeating any. The server adds no seed when the task uses settings that prevent a seed, such as <code>sample_count</code> on Lyria 2 or <code>prompt</code> on ElevenLabs Music v2.5. For a matrix job it checks each cell separately.</p>
 
       <h2 id="matrix"><span class="no">05</span>Combine values<a class="anchor" href="#matrix" aria-label="Link to this section">#</a></h2>
-      <p><code>matrix_axes</code> lists values of <code>parameters</code> fields axis by axis and turns every combination (the Cartesian product) into a task. <code>mode</code> accepts only <code>"cartesian"</code>. The following job has 2 prompt values and 3 aspect ratio values, so it has 6 tasks.</p>
+      <p><code>matrix_axes</code> groups model parameter values into axes and turns every combination (the Cartesian product) into a task. <code>mode</code> accepts only <code>"cartesian"</code>. The following job has 2 prompt values and 3 aspect ratio values, so it has 6 tasks.</p>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
-  "parameters": {"prompt": "A lighthouse at dawn", "aspect_ratio": "1:1"},
+  "parameters": {"prompt": "A lighthouse at dawn"},
   "matrix_axes": {
     "mode": "cartesian",
     "axes": [
@@ -160,17 +160,17 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
   }
 }</code></pre>
       <ul>
-        <li>Also set a value in <code>parameters</code> for each field that an axis changes. Validation rejects an axis that names a field missing from <code>parameters</code>.</li>
+        <li>A field that an axis changes does not need a value in <code>parameters</code>. A <code>null</code> value keeps the value from <code>parameters</code> if present and leaves the field unset otherwise.</li>
         <li>Task numbers run with the first axis on the outside and the last axis on the inside, with each axis's values in the order you wrote them. In the job above, tasks 1 to 3 use <code>"A lighthouse at dawn"</code> and tasks 4 to 6 use <code>"A lighthouse in fog"</code>.</li>
         <li>Each task has its combined values as a display label.</li>
         <li>In a job with <code>matrix_axes</code>, <code>iterations</code> is treated as 1. To create the same combination more than once, submit the job more than once or make the seed field an axis.</li>
       </ul>
 
       <h3 id="matrix-fields">Change several fields together</h3>
-      <p>To change several fields together in one axis, list the field names in <code>fields</code> and the sets of values in <code>value_set</code>. Each row of <code>value_set</code> has one value per field, in the same order as <code>fields</code>. A <code>null</code> value keeps that field at its <code>parameters</code> value.</p>
+      <p>To change several fields together in one axis, list the field names in <code>fields</code> and the sets of values in <code>value_set</code>. Each row of <code>value_set</code> has one value per field, in the same order as <code>fields</code>.</p>
       <pre><code class="language-json" data-job="gemini">{
   "app_id": "gemini-nano-banana-2.1",
-  "parameters": {"prompt": "Day", "aspect_ratio": "1:1"},
+  "parameters": {"prompt": "Day"},
   "matrix_axes": {
     "mode": "cartesian",
     "axes": [
@@ -178,7 +178,7 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
     ]
   }
 }</code></pre>
-      <p>This job has 2 tasks. Task 1 uses <code>"Day"</code> and <code>"16:9"</code>. Task 2 uses <code>"Night"</code> and <code>"1:1"</code>, unchanged from <code>parameters</code>. One axis can't have both a <code>field</code> and <code>values</code> pair and a <code>fields</code> and <code>value_set</code> pair.</p>
+      <p>This job has 2 tasks. Task 1 uses <code>"Day"</code> and <code>"16:9"</code>. Task 2 uses <code>"Night"</code> and leaves the aspect ratio unset. One axis can't have both a <code>field</code> and <code>values</code> pair and a <code>fields</code> and <code>value_set</code> pair.</p>
 
       <h2 id="inputs"><span class="no">06</span>Use local files as inputs<a class="anchor" href="#inputs" aria-label="Link to this section">#</a></h2>
       <p>For models that take images or video as input, write the paths of local files in the model's input fields (<code>images</code>, <code>source_path</code>, <code>image_urls</code>, and so on). You can also write paths in <code>matrix_axes</code> values.</p>
@@ -259,7 +259,7 @@ gev gemini schema gemini-nano-banana-2.1</code></pre>
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.10.0.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.11.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

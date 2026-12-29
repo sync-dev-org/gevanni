@@ -152,19 +152,6 @@ class Job(ModelJobFields):
             raise ValueError("client_metadata must contain JSON values") from None
         return value
 
-    @model_validator(mode="after")
-    def matrix_parameters_exist(self) -> Self:
-        if self.matrix_axes is not None:
-            missing = [
-                field
-                for axis in self.matrix_axes.axes
-                for field in axis.parameter_fields
-                if field not in self.parameters
-            ]
-            if missing:
-                raise ValueError(f"matrix_axes references unknown parameter fields: {missing!r}")
-        return self
-
     @classmethod
     def from_mapping(cls, payload: Mapping[str, Any], *, base_dir: Path) -> Self:
         if isinstance(payload, Mapping):

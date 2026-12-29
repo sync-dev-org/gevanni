@@ -1,7 +1,11 @@
+import json
+
 import httpx
 import pytest
+from task_support import reject_delivery
 
-from gevanni.core import default_registry
+from gevanni.core import GeminiConfig, JobValidationError, default_registry
+from gevanni.server import JobService
 
 TestClient = pytest.importorskip("fastapi.testclient").TestClient
 pytest.importorskip("python_multipart")
@@ -296,6 +300,56 @@ def test_invalid_jobs_report_library_validation_issues(service, payload, locatio
     assert response.status_code == 422
     assert response.json()["error"]["type"] == "job_validation"
     assert location in [issue["location"] for issue in response.json()["error"]["issues"]]
+
+
+@pytest.mark.req("SP-GEVANNI-44")
+@pytest.mark.req("SP-GEVANNI-74")
+def test_unknown_matrix_field_is_rejected_at_its_cell_location(service):
+    """Job validation and REST locate a misspelled model field before sending the job."""
+    payload = job(
+        matrix_axes={"mode": "cartesian", "axes": [{"field": "imag_size", "values": ["1K"]}]}
+    )
+    location = ("cells", 1, "imag_size")
+    with pytest.raises(JobValidationError) as caught:
+        JobService(result_sink=reject_delivery).validate_job("gemini", payload)
+    assert [issue.location for issue in caught.value.issues] == [location]
+    for route in ("/jobs/validate", "/jobs"):
+        response = service.post(f"/api/providers/gemini{route}", json=payload)
+        assert response.status_code == 422, response.text
+        error = response.json()["error"]
+        assert error["type"] == "job_validation"
+        assert [issue["location"] for issue in error["issues"]] == [list(location)]
+
+
+@pytest.mark.req("SP-GEVANNI-44")
+def test_null_matrix_value_sends_the_same_request_as_an_omitted_field(tmp_path):
+    """A null axis value for an omitted image size leaves it out of the provider request."""
+    from server_fixtures import standard_app
+    from test_library import image_response
+
+    requests = []
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json=image_response())
+
+    base = {"app_id": "gemini-3.1-flash-image", "parameters": {"prompt": "Bird", "seed": 17}}
+    matrix = {"mode": "cartesian", "axes": [{"field": "image_size", "values": [None]}]}
+    app = standard_app(
+        tmp_path,
+        transport=httpx.MockTransport(respond),
+        provider_config=lambda _: GeminiConfig(
+            api_key="synthetic", base_url="https://provider.test"
+        ),
+    )
+    with TestClient(app) as client:
+        for payload in (base, {**base, "matrix_axes": matrix}):
+            accepted = client.post("/api/providers/gemini/jobs", json=payload)
+            assert accepted.status_code == 202, accepted.text
+            client.get(f"{accepted.json()['status_url']}/events").raise_for_status()
+    plain, cell = requests
+    assert cell == plain
+    assert "image_size" not in cell["response_format"]
 
 
 @pytest.mark.req("SP-GEVANNI-165")
