@@ -240,6 +240,30 @@ class Wonder4(UpscaleImageJobConfig):
     model_name: ClassVar[str] = "Wonder 4"
 
 
+class DenoiseMax(ImageJobConfig):
+    """Denoise an image at its original resolution.
+
+    Source (2026-12-29):
+    https://developer.topazlabs.com/image-models/denoising/denoise-max.md
+    """
+
+    app_id: ClassVar[str] = "topaz/denoise-max"
+    model_name: ClassVar[str] = "Denoise Max"
+    create_endpoint: ClassVar[str] = "image/v1/denoise-gen/async"
+    form_parameter_names: ClassVar[tuple[str, ...]] = ("strength",)
+    output_width: ClassVar[None] = None
+    output_height: ClassVar[None] = None
+    crop_to_fill: ClassVar[None] = None
+
+    strength: float = Field(
+        default=1.0,
+        ge=0.01,
+        le=1,
+        description="Noise removal strength. Lower values preserve more grain.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+
+
 class Standard2(UpscaleImageJobConfig):
     """Standard 2 precision image enhancement.
 
@@ -1366,15 +1390,10 @@ class StarlightMini(StarlightCommon):
     ffmpeg_preproc_filters: str = ""
 
 
-class Hyperion3Hdr(SourceFrameRateVideo):
-    """Hyperion 3 SDR to HDR conversion.
+class _HyperionVideo(SourceFrameRateVideo):
+    """Hyperion filters preserve source dimensions and emit EXR without a video container."""
 
-    Source (2026-12-21):
-    https://developer.topazlabs.com/video-models/other-utilities/hyperion-3-hdr-sdr-to-hdr.md
-    """
-
-    app_id: ClassVar[str] = "topaz/hyperion-3-hdr"
-    model_code: ClassVar[str] = "hyp-3"
+    model_label: ClassVar[str]
     encoder_profiles: ClassVar[dict[str, tuple[str, ...]]] = {
         "H265": ("Main10",),
         "ProRes": (*SourceFrameRateVideo.encoder_profiles["ProRes"], "4444 XQ"),
@@ -1385,12 +1404,6 @@ class Hyperion3Hdr(SourceFrameRateVideo):
         "ProRes": _ENCODER_CONTAINERS["ProRes"],
         "EXR": (),
     }
-    video_encoder: Literal["H265", "ProRes", "EXR"] | None = Field(
-        default="H265", json_schema_extra={"ui": {"important": True}}
-    )
-    output_frame_rate: float | None = Field(
-        default=None, gt=0, description="Hyperion 3 HDR keeps the source frame rate."
-    )
 
     @model_validator(mode="after")
     def validate_output_dimensions(self) -> Self:
@@ -1401,9 +1414,10 @@ class Hyperion3Hdr(SourceFrameRateVideo):
             fields.extend(("output_height", "input_height"))
         if fields:
             raise FieldRuleError(
-                "Hyperion 3 HDR keeps the source resolution, but {all_fields} disagree. "
+                "{model} keeps the source resolution, but {all_fields} disagree. "
                 "Set the output dimensions to the input size ({width}x{height}).",
                 *fields,
+                model=self.model_label,
                 width=self.input_width,
                 height=self.input_height,
             )
@@ -1413,6 +1427,80 @@ class Hyperion3Hdr(SourceFrameRateVideo):
         if self.video_encoder == "EXR":
             return None
         return super()._effective_output_container()
+
+
+class Hyperion3Hdr(_HyperionVideo):
+    """Hyperion 3 SDR to HDR conversion.
+
+    Source (2026-12-21):
+    https://developer.topazlabs.com/video-models/other-utilities/hyperion-3-hdr-sdr-to-hdr.md
+    """
+
+    app_id: ClassVar[str] = "topaz/hyperion-3-hdr"
+    model_label: ClassVar[str] = "Hyperion 3 HDR"
+    model_code: ClassVar[str] = "hyp-3"
+    video_encoder: Literal["H265", "ProRes", "EXR"] | None = Field(
+        default="H265", json_schema_extra={"ui": {"important": True}}
+    )
+    output_frame_rate: float | None = Field(
+        default=None, gt=0, description="Hyperion 3 HDR keeps the source frame rate."
+    )
+
+
+class Hyperion3BitDepth(_HyperionVideo):
+    """Convert SDR video to a higher bit depth at the source resolution and frame rate.
+
+    Source (2026-12-29):
+    https://developer.topazlabs.com/video-models/other-utilities/hyperion-3-bit-depth.md
+    """
+
+    app_id: ClassVar[str] = "topaz/hyperion-3-bit-depth"
+    model_label: ClassVar[str] = "Hyperion 3 Bit-Depth"
+    model_code: ClassVar[str] = "hbd-1"
+    encoder_profiles: ClassVar[dict[str, tuple[str, ...]]] = {
+        **_ENCODER_PROFILES,
+        **_HyperionVideo.encoder_profiles,
+        "EXR": ("ACEScg", *_HyperionVideo.encoder_profiles["EXR"]),
+    }
+    encoder_containers: ClassVar[dict[str, tuple[OutputContainer, ...]]] = {
+        **_ENCODER_CONTAINERS,
+        **_HyperionVideo.encoder_containers,
+    }
+    filter_parameter_names: ClassVar[tuple[str, ...]] = (
+        "quant_strength",
+        "noise_strength",
+        "compression_strength",
+        "max_value_increase",
+        "min_value_decrease",
+    )
+
+    video_encoder: Literal["AV1", "H264", "H265", "ProRes", "VP9", "EXR"] | None = Field(
+        default="H265",
+        description=(
+            "Use H.265, ProRes, or EXR for higher bit depth. "
+            "H.264, AV1, and VP9 output 8-bit video."
+        ),
+        json_schema_extra={"ui": {"important": True}},
+    )
+    dynamic_compression_level: Literal["Low", "Mid", "High"] | None = Field(
+        default="High",
+        description="Defaults to High with H.264, H.265, or AV1 when no video bitrate is set.",
+        json_schema_extra=lambda schema: schema.pop("default", None),
+    )
+    output_frame_rate: float | None = Field(
+        default=None, gt=0, description="Hyperion 3 Bit-Depth keeps the source frame rate."
+    )
+    quant_strength: float = Field(
+        default=0.5,
+        ge=0,
+        le=1,
+        description="Banding reduction.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    noise_strength: float = Field(default=0, ge=0, le=1, description="Noise and grain removal.")
+    compression_strength: float = Field(default=0.5, ge=0, le=1, description="Artifact removal.")
+    max_value_increase: float = Field(default=0, ge=0, le=1, description="Highlight expansion.")
+    min_value_decrease: float = Field(default=0, ge=0, le=1, description="Shadow expansion.")
 
 
 class ProteusExpress(ExpressVideoJobConfig, Proteus):
@@ -1475,6 +1563,17 @@ class Hyperion3HdrExpress(Hyperion3Hdr, ExpressVideoWithMetadata):
     """Hyperion 3 HDR on the video/express endpoint."""
 
     app_id: ClassVar[str] = "topaz/hyperion-3-hdr/express"
+    source_path: ExpressSourcePath = None
+    source_container: ExpressSourceContainer = None
+    source_size: SourceSize | None = None
+    audio_transfer: Literal["Copy", "Convert", "None"] = "None"
+
+
+class Hyperion3BitDepthExpress(Hyperion3BitDepth, ExpressVideoWithMetadata):
+    """Hyperion 3 Bit-Depth on the video/express endpoint."""
+
+    app_id: ClassVar[str] = "topaz/hyperion-3-bit-depth/express"
+    _input_choices = ()
     source_path: ExpressSourcePath = None
     source_container: ExpressSourceContainer = None
     source_size: SourceSize | None = None

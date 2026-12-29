@@ -15,7 +15,7 @@
 
   <header class="top">
     <p class="name"><a href="../index.html" aria-label="gevanni introduction">gevanni</a></p>
-    <p class="top-meta">version 1.11.0 · MIT License · Python 3.12+</p>
+    <p class="top-meta">version 1.12.0 · MIT License · Python 3.12+</p>
     <nav aria-label="Site">
       <a href="index.html" aria-current="true">Guide</a>
       <a class="top-install" href="install.html">Install</a>
@@ -85,16 +85,18 @@ gevanni serve</code></pre>
         <table>
           <thead><tr><th scope="col">Input</th><th scope="col">Model</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Image</th><td data-label="Model"><code>topaz/bloom-2</code>, <code>topaz/bloom-creative</code>, <code>topaz/bloom-realism</code>, <code>topaz/wonder-4</code>, <code>topaz/standard-2</code></td></tr>
-            <tr><th scope="row">Video</th><td data-label="Model"><code>topaz/proteus</code>, <code>topaz/astra-2</code>, <code>topaz/hyperion-3-hdr</code></td></tr>
+            <tr><th scope="row">Image</th><td data-label="Model"><code>topaz/bloom-2</code>, <code>topaz/bloom-creative</code>, <code>topaz/bloom-realism</code>, <code>topaz/wonder-4</code>, <code>topaz/standard-2</code>, <code>topaz/denoise-max</code></td></tr>
+            <tr><th scope="row">Video</th><td data-label="Model"><code>topaz/proteus</code>, <code>topaz/astra-2</code>, <code>topaz/hyperion-3-hdr</code>, <code>topaz/hyperion-3-bit-depth</code></td></tr>
             <tr><th scope="row">Video (Starlight)</th><td data-label="Model"><code>topaz/starlight-precise-2.5</code>, <code>topaz/starlight-precise-2.6</code>, <code>topaz/starlight-2.7</code>, <code>topaz/starlight-fast-2</code>, <code>topaz/starlight-fast-3</code>, <code>topaz/starlight-mini</code></td></tr>
             <tr><th scope="row">Video (express)</th><td data-label="Model">Each video model ID followed by <code>/express</code> (<code>topaz/proteus/express</code> and so on)</td></tr>
           </tbody>
         </table>
       </div>
       <p>Wonder 4 enhances images automatically. Standard 2 lets you set <code>sharpen</code>, <code>fix_compression</code>, and <code>denoise</code> from 0 to 1. Each control defaults to 0.5. Topaz also enhances faces by default. Set <code>face_enhancement</code> to <code>false</code> to turn this off, or adjust <code>face_enhancement_strength</code> and <code>face_enhancement_creativity</code>. <code>subject_detection</code> selects <code>All</code> (default), <code>Foreground</code>, or <code>Background</code>.</p>
-      <p>Starlight 2.7 offers <code>sharpness</code> from 1 to 5 and caps each output dimension at 4096 pixels. Both Starlight 2.7 and Hyperion 3 HDR support H.265 in MKV and ProRes 422 Proxy or 422 LT in MOV. For ProRes Standard in MOV, Starlight Fast 3 accepts both <code>422</code> and <code>422 Std</code> in <code>video_profile</code>.</p>
+      <p>Denoise Max removes noise and grain at the original image size. Set <code>strength</code> from 0.01 to 1.0. Lower values preserve more grain.</p>
+      <p>Starlight 2.7 offers <code>sharpness</code> from 1 to 5 and caps each output dimension at 4096 pixels. Starlight 2.7 and both Hyperion models support H.265 in MKV and ProRes 422 Proxy or 422 LT in MOV. For ProRes Standard in MOV, Starlight Fast 3 and both Hyperion models accept <code>422</code> and <code>422 Std</code> in <code>video_profile</code>.</p>
       <p>Hyperion 3 HDR uses Main 10 for H.265. To get a ZIP of EXR frames, set its <code>video_encoder</code> to <code>EXR</code> and leave <code>output_container</code> unset.</p>
+      <p>Hyperion 3 Bit-Depth increases precision while preserving the original brightness, resolution, and frame rate. Use <code>topaz/hyperion-3-bit-depth</code> or <code>topaz/hyperion-3-bit-depth/express</code>. For higher bit depth, choose H.265, ProRes, or EXR. H.264, AV1, and VP9 produce 8-bit video. For a ZIP of EXR frames, set <code>video_encoder</code> to <code>EXR</code> and leave <code>output_container</code> unset.</p>
 
       <h2 id="image"><span class="no">03</span>Images<a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
       <pre><code class="language-json" data-job="topaz">{
@@ -124,7 +126,7 @@ gevanni serve</code></pre>
       <ul>
         <li>The server sends a request to Topaz <code>video/</code>, then transfers the video it holds to Topaz.</li>
         <li>For the input size, frame rate, frame count, duration, file size, and container, the server uses the values in the job as they are, and fills in missing values from the uploaded video and the original file name. Reading video information needs the <code>media</code> extra. When the job sets all the information, you can validate it without the <code>media</code> extra.</li>
-        <li>Starlight 2.7, Starlight Fast 3, and Hyperion 3 HDR keep the source frame rate on both endpoints. Omit <code>output_frame_rate</code> or set it to match <code>frame_rate</code>. Hyperion 3 HDR also keeps the source size. Set <code>output_width</code> and <code>output_height</code> to the input dimensions.</li>
+        <li>Starlight 2.7, Starlight Fast 3, Hyperion 3 HDR, and Hyperion 3 Bit-Depth keep the source frame rate on both endpoints. Omit <code>output_frame_rate</code> or set it to match <code>frame_rate</code>. Both Hyperion models also keep the source size. Set <code>output_width</code> and <code>output_height</code> to the input dimensions.</li>
         <li>If the server cannot infer the container from the file extension, set <code>source_container</code> to the actual input format, such as <code>mp4</code>.</li>
         <li>A local <code>source_path</code> must point to a readable local file, for both standard and express models. A missing file or a file without read permission causes an error before submission to the provider, which shows the position of <code>source_path</code>, even when the job sets all the video information.</li>
         <li>The server waits for completion by polling the state every 2 seconds for up to 1800 seconds for images, and every 15 seconds for up to 64800 seconds for video.</li>
@@ -188,7 +190,7 @@ gev topaz credits</code></pre>
   </div>
 
   <footer class="foot">
-    <p>This guide describes gevanni and gevanni-cli v1.11.0.</p>
+    <p>This guide describes gevanni and gevanni-cli v1.12.0.</p>
     <nav aria-label="Related links">
       <a href="../index.html">Introduction</a>
       <a href="https://github.com/sync-dev-org/gevanni">GitHub</a>

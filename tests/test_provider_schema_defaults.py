@@ -180,7 +180,10 @@ def input_examples(provider, app_id, schema, definitions, audio_file):
             "input_width": width,
             "input_height": height,
         }
-        if app_id.removesuffix("/express") == "topaz/hyperion-3-hdr":
+        if app_id.removesuffix("/express") in {
+            "topaz/hyperion-3-hdr",
+            "topaz/hyperion-3-bit-depth",
+        }:
             base = base | {"output_width": width, "output_height": height}
         video_file = audio_file.with_suffix(".mp4")
         video_file.write_bytes(b"video source")
@@ -200,6 +203,7 @@ def input_examples(provider, app_id, schema, definitions, audio_file):
                 "topaz/starlight-2.7/express",
                 "topaz/starlight-fast-3/express",
                 "topaz/hyperion-3-hdr/express",
+                "topaz/hyperion-3-bit-depth/express",
             }:
                 yield external_source
                 yield base | {"source_path": str(video_file)}

@@ -158,6 +158,7 @@ from gevanni.core.providers._fal_ideogram import (
     IdeogramV4TilingLoraConfig,
     IdeogramV46Config,
     IdeogramV46EditConfig,
+    IdeogramV46LayerizeConfig,
     IdeogramVectorImageToVectorConfig,
     IdeogramVectorTextToVectorConfig,
 )
@@ -220,6 +221,7 @@ from gevanni.core.providers._fal_kling_v4_image import (
 from gevanni.core.providers._fal_kling_v45_preview import (
     KlingV45PreviewDraftToVideoConfig,
     KlingV45PreviewImageToVideoConfig,
+    KlingV45PreviewReferenceToVideoConfig,
     KlingV45PreviewTextToVideoConfig,
 )
 from gevanni.core.providers._fal_kotoba import KotobaSttV1SpeechToTextConfig
@@ -305,6 +307,8 @@ from gevanni.core.providers._fal_models import (
     _local_input_paths,
 )
 from gevanni.core.providers._fal_mureka import (
+    Mureka96InstrumentalConfig,
+    Mureka96SongConfig,
     MurekaFilesUploadConfig,
     MurekaInstrumentalConfig,
     MurekaSongConfig,
@@ -338,6 +342,9 @@ from gevanni.core.providers._fal_other import (
     MireloSfx20TextToAudioConfig,
     MireloSfx20VideoToAudioConfig,
     MireloSfx20VideoToVideoConfig,
+    MireloSfx21TextToAudioConfig,
+    MireloSfx21VideoToAudioConfig,
+    MireloSfx21VideoToVideoConfig,
     Mischief1ImageToVideoConfig,
     Moge2Config,
     Moge3Config,
@@ -401,6 +408,9 @@ from gevanni.core.providers._fal_seedance import (
     Seedance25UsImageToVideoConfig,
     Seedance25UsReferenceToVideoConfig,
     Seedance25UsTextToVideoConfig,
+    Seedance26FlashImageToVideoConfig,
+    Seedance26FlashReferenceToVideoConfig,
+    Seedance26FlashTextToVideoConfig,
     Seedance26ImageToVideoConfig,
     Seedance26ReferenceToVideoConfig,
     Seedance26TextToVideoConfig,
@@ -432,6 +442,7 @@ from gevanni.core.providers._fal_sonilo import (
 )
 from gevanni.core.providers._fal_topaz import (
     TopazAdjustImageConfig,
+    TopazBitDepthVideoConfig,
     TopazDeblurVideoConfig,
     TopazDenoiseImageConfig,
     TopazDenoiseVideoConfig,
@@ -446,6 +457,11 @@ from gevanni.core.providers._fal_topaz import (
     TopazUpscaleVideoCreativeConfig,
     TopazUpscaleVideoGenerativeConfig,
     TopazUpscaleVideoPrecisionConfig,
+)
+from gevanni.core.providers._fal_tripo import (
+    TripoH35ImageTo3dConfig,
+    TripoH35MultiviewTo3dConfig,
+    TripoH35TextTo3dConfig,
 )
 from gevanni.core.providers._fal_veo3 import (
     Veo3ImageToVideoConfig,
@@ -589,6 +605,8 @@ class FalProvider(Provider):
                 KotobaSttV1SpeechToTextConfig,
                 Hyper3dRiggingAnimationsConfig,
                 MurekaFilesUploadConfig,
+                Mureka96InstrumentalConfig,
+                Mureka96SongConfig,
                 Sam31ImageRleConfig,
                 Sam31VideoRleConfig,
                 Gemini38FlashLiteTtsConfig,
@@ -654,6 +672,7 @@ class FalProvider(Provider):
                 KlingV4VideoToVideoEditConfig,
                 KlingV45PreviewDraftToVideoConfig,
                 KlingV45PreviewImageToVideoConfig,
+                KlingV45PreviewReferenceToVideoConfig,
                 KlingV45PreviewTextToVideoConfig,
                 KlingVideoO34kImageToVideoConfig,
                 KlingVideoO34kReferenceToVideoConfig,
@@ -728,9 +747,15 @@ class FalProvider(Provider):
                 MeshyV75ImageTo3dConfig,
                 MeshyV75MultiImageTo3dConfig,
                 MeshyV75TextTo3dConfig,
+                TripoH35ImageTo3dConfig,
+                TripoH35MultiviewTo3dConfig,
+                TripoH35TextTo3dConfig,
                 MireloSfx20TextToAudioConfig,
                 MireloSfx20VideoToAudioConfig,
                 MireloSfx20VideoToVideoConfig,
+                MireloSfx21TextToAudioConfig,
+                MireloSfx21VideoToAudioConfig,
+                MireloSfx21VideoToVideoConfig,
                 Mischief1ImageToVideoConfig,
                 Moge2Config,
                 Moge3Config,
@@ -759,6 +784,7 @@ class FalProvider(Provider):
                 SoniloV11VideoToVideoMusicConfig,
                 SoniloV11VideoToVideoSoundEffectsConfig,
                 TopazAdjustImageConfig,
+                TopazBitDepthVideoConfig,
                 TopazDeblurVideoConfig,
                 TopazDenoiseImageConfig,
                 TopazDenoiseVideoConfig,
@@ -822,6 +848,7 @@ class FalProvider(Provider):
                 IdeogramV4Config,
                 IdeogramV46Config,
                 IdeogramV46EditConfig,
+                IdeogramV46LayerizeConfig,
                 IdeogramV4InstantConfig,
                 IdeogramV4FastConfig,
                 IdeogramV4LoraConfig,
@@ -862,6 +889,9 @@ class FalProvider(Provider):
                 Seedance25UsImageToVideoConfig,
                 Seedance25UsReferenceToVideoConfig,
                 Seedance25UsTextToVideoConfig,
+                Seedance26FlashImageToVideoConfig,
+                Seedance26FlashReferenceToVideoConfig,
+                Seedance26FlashTextToVideoConfig,
                 Seedance26ImageToVideoConfig,
                 Seedance26ReferenceToVideoConfig,
                 Seedance26TextToVideoConfig,

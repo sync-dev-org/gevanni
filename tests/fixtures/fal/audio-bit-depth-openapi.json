@@ -1,0 +1,497 @@
+{
+  "source": "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=",
+  "retrieved": "2026-12-29",
+  "models": {
+    "mirelo-ai/sfx2.1/text-to-audio": {
+      "properties": {
+        "duration": {
+          "maximum": 600,
+          "type": "number",
+          "minimum": 0.1,
+          "default": 30
+        },
+        "negative_prompt": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "num_samples": {
+          "maximum": 4,
+          "type": "integer",
+          "minimum": 1,
+          "default": 2
+        },
+        "prompt": {
+          "maxLength": 2000,
+          "type": "string",
+          "minLength": 1
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "maximum": 9223372036854776000,
+              "type": "integer",
+              "minimum": -1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "upload_audio_bitrate_kbps": {
+          "anyOf": [
+            {
+              "maximum": 320,
+              "type": "integer",
+              "minimum": 32
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "upload_audio_format": {
+          "default": "wav",
+          "type": "string",
+          "enum": [
+            "wav",
+            "mp3",
+            "aac",
+            "flac"
+          ]
+        }
+      },
+      "required": [
+        "prompt"
+      ]
+    },
+    "mirelo-ai/sfx2.1/video-to-audio": {
+      "properties": {
+        "duration": {
+          "maximum": 600,
+          "type": "number",
+          "minimum": 1,
+          "default": 10
+        },
+        "negative_prompt": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "num_samples": {
+          "maximum": 4,
+          "type": "integer",
+          "minimum": 1,
+          "default": 2
+        },
+        "preserve_speech": {
+          "default": true,
+          "type": "boolean"
+        },
+        "return_speech": {
+          "default": false,
+          "type": "boolean"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "maximum": 18446744073709552000,
+              "type": "integer",
+              "minimum": -1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text_prompt": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "upload_audio_bitrate_kbps": {
+          "anyOf": [
+            {
+              "maximum": 320,
+              "type": "integer",
+              "minimum": 32
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "upload_audio_format": {
+          "default": "wav",
+          "type": "string",
+          "enum": [
+            "wav",
+            "mp3",
+            "aac",
+            "flac"
+          ]
+        },
+        "video_url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "video_url"
+      ]
+    },
+    "mirelo-ai/sfx2.1/video-to-video": {
+      "properties": {
+        "duration": {
+          "maximum": 600,
+          "type": "number",
+          "minimum": 1,
+          "default": 10
+        },
+        "negative_prompt": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "num_samples": {
+          "maximum": 4,
+          "type": "integer",
+          "minimum": 1,
+          "default": 2
+        },
+        "preserve_speech": {
+          "default": true,
+          "type": "boolean"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "maximum": 18446744073709552000,
+              "type": "integer",
+              "minimum": -1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text_prompt": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "video_url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "video_url"
+      ]
+    },
+    "mureka/v9.6/generate/instrumental": {
+      "properties": {
+        "duration": {
+          "anyOf": [
+            {
+              "minimum": 120,
+              "type": "integer",
+              "maximum": 300
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "enable_safety_checker": {
+          "default": true,
+          "type": "boolean"
+        },
+        "instrumental_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "num_outputs": {
+          "minimum": 1,
+          "default": 1,
+          "type": "integer",
+          "maximum": 3
+        },
+        "output_format": {
+          "default": "mp3",
+          "enum": [
+            "mp3",
+            "wav",
+            "flac"
+          ],
+          "type": "string"
+        },
+        "prompt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": []
+    },
+    "mureka/v9.6/generate/song": {
+      "properties": {
+        "duration": {
+          "anyOf": [
+            {
+              "minimum": 120,
+              "type": "integer",
+              "maximum": 300
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "enable_safety_checker": {
+          "default": true,
+          "type": "boolean"
+        },
+        "gender": {
+          "anyOf": [
+            {
+              "enum": [
+                "female",
+                "male"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lyrics": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 5000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "melody_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "num_outputs": {
+          "minimum": 1,
+          "default": 1,
+          "type": "integer",
+          "maximum": 3
+        },
+        "output_format": {
+          "default": "mp3",
+          "enum": [
+            "mp3",
+            "wav",
+            "flac"
+          ],
+          "type": "string"
+        },
+        "prompt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reference_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "styles": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "pop",
+                  "rock",
+                  "jazz",
+                  "r&b",
+                  "edm",
+                  "ambient",
+                  "folk",
+                  "latin",
+                  "k-pop",
+                  "j-pop",
+                  "house",
+                  "gospel",
+                  "lo-fi"
+                ],
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vocal_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": []
+    },
+    "topaz/bit-depth/video": {
+      "properties": {
+        "compression_strength": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "enable_safety_checker": {
+          "type": "boolean",
+          "default": true
+        },
+        "max_value_increase": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "min_value_decrease": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "noise_strength": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "output_format": {
+          "enum": [
+            "mp4",
+            "prores"
+          ],
+          "type": "string",
+          "default": "mp4"
+        },
+        "quant_strength": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "video_url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "video_url"
+      ]
+    }
+  }
+}

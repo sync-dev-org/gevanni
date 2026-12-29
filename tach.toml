@@ -250,6 +250,10 @@ path = "gevanni.core.providers._fal_topaz"
 depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
 
 [[modules]]
+path = "gevanni.core.providers._fal_tripo"
+depends_on = ["gevanni.core.errors", "gevanni.core.providers._fal_models"]
+
+[[modules]]
 path = "gevanni.core.providers._fal_veo3"
 depends_on = ["gevanni.core.providers._fal_models"]
 
@@ -526,6 +530,7 @@ depends_on = [
     "gevanni.core.providers._fal_seedream",
     "gevanni.core.providers._fal_sonilo",
     "gevanni.core.providers._fal_topaz",
+    "gevanni.core.providers._fal_tripo",
     "gevanni.core.providers._fal_veo3",
     "gevanni.core.providers._fal_vidu",
     "gevanni.core.providers._fal_wan",

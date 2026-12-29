@@ -54,6 +54,7 @@ TOPAZ_VIDEO = {
     "topaz/starlight-fast-3": {"output_frame_rate"},
     "topaz/starlight-mini": {"output_frame_rate", "upscaling_factor"},
     "topaz/hyperion-3-hdr": {"video_encoder"},
+    "topaz/hyperion-3-bit-depth": {"video_encoder", "quant_strength"},
 }
 TOPAZ_IMAGE_CONTROLS = {"source_path", "source_url", "source_id", "output_width", "output_height"}
 EXPECTED_IMPORTANT = {
@@ -94,6 +95,7 @@ EXPECTED_IMPORTANT = {
             TOPAZ_IMAGE_CONTROLS | {"prompt", "creativity"},
         ),
         "topaz/wonder-4": TOPAZ_IMAGE_CONTROLS,
+        "topaz/denoise-max": {"source_path", "source_url", "source_id", "strength"},
         "topaz/standard-2": TOPAZ_IMAGE_CONTROLS | {"sharpen", "fix_compression", "denoise"},
         **TOPAZ_VIDEO,
         **{
@@ -184,7 +186,14 @@ def test_model_schema_marks_only_planned_media_fields(model_schemas):
         "meshy/v7/retexture",
     ):
         expected_fields["fal", model] = {"model_url": ["3d"]}
-    for model in ("bloom-2", "bloom-creative", "bloom-realism", "wonder-4", "standard-2"):
+    for model in (
+        "bloom-2",
+        "bloom-creative",
+        "bloom-realism",
+        "wonder-4",
+        "standard-2",
+        "denoise-max",
+    ):
         expected_fields["topaz", f"topaz/{model}"] = {
             "source_path": ["image"],
             "source_url": ["image"],

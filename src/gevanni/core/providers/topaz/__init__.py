@@ -21,6 +21,9 @@ from gevanni.core.providers.topaz.models import (
     Bloom2,
     BloomCreative,
     BloomRealism,
+    DenoiseMax,
+    Hyperion3BitDepth,
+    Hyperion3BitDepthExpress,
     Hyperion3Hdr,
     Hyperion3HdrExpress,
     ImageJobConfig,
@@ -79,6 +82,7 @@ class TopazProvider(Provider):
             BloomRealism,
             Wonder4,
             Standard2,
+            DenoiseMax,
             StarlightPrecise25,
             StarlightPrecise25Express,
             StarlightPrecise26,
@@ -93,6 +97,8 @@ class TopazProvider(Provider):
             StarlightMiniExpress,
             Hyperion3Hdr,
             Hyperion3HdrExpress,
+            Hyperion3BitDepth,
+            Hyperion3BitDepthExpress,
         )
     }
     status_map = {
@@ -201,7 +207,7 @@ class TopazProvider(Provider):
         endpoint, payload = prepared
         if endpoint == "video/":
             response = await self.client.request("POST", endpoint, json=payload, create=True)
-        elif payload["model"] in (Standard2.model_name, Wonder4.model_name):
+        elif payload["model"] in (Standard2.model_name, Wonder4.model_name, DenoiseMax.model_name):
             fields = (
                 "model",
                 "input_width",
@@ -212,6 +218,8 @@ class TopazProvider(Provider):
                 "crop_to_fill",
             )
             form = {name: (None, payload[name]) for name in fields if name in payload}
+            if payload["model"] == DenoiseMax.model_name:
+                form["category"] = (None, "Denoise")
             response = await self.client.request("POST", endpoint, files=form)
         else:
             response = await self.client.request("POST", endpoint, data=payload)

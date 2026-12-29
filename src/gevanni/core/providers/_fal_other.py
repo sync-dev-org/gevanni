@@ -324,6 +324,18 @@ class MireloSfx20VideoToAudioConfig(MireloSfx20VideoToVideoConfig, _MireloSfx20A
     )
 
 
+class MireloSfx21TextToAudioConfig(MireloSfx20TextToAudioConfig):
+    app_id: ClassVar[str] = "mirelo-ai/sfx2.1/text-to-audio"
+
+
+class MireloSfx21VideoToAudioConfig(MireloSfx20VideoToAudioConfig):
+    app_id: ClassVar[str] = "mirelo-ai/sfx2.1/video-to-audio"
+
+
+class MireloSfx21VideoToVideoConfig(MireloSfx20VideoToVideoConfig):
+    app_id: ClassVar[str] = "mirelo-ai/sfx2.1/video-to-video"
+
+
 class Mischief1ImageToVideoConfig(FalModel):
     output_modalities = ("video",)
     seed_field: ClassVar[str | None] = "seed"

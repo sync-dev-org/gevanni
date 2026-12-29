@@ -239,6 +239,31 @@ class IdeogramV46Config(_IdeogramV46BaseConfig):
     )
 
 
+class IdeogramV46LayerizeConfig(FalModel):
+    output_modalities = ("image",)
+    app_id: ClassVar[str] = "ideogram/v4.6/layerize"
+    image_url: str = Field(description="The flat image to split into layers.")
+    prompt: str | None = Field(
+        default_factory=lambda: None,
+        min_length=1,
+        max_length=2048,
+        description="Describe what to separate into layers. Omit to separate distinct objects.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
+    )
+    editable_text: bool = Field(
+        default=False, description="Return lettering as editable text layers with style and font."
+    )
+    resolution: Literal["auto", "1K", "2K"] = Field(
+        default="auto", description="Layer resolution tier. Auto lets the model choose."
+    )
+    sync_mode: bool = Field(
+        default=False, description="Return media as data URLs and omit it from request history."
+    )
+    enable_safety_checker: bool = Field(
+        default=True, description="Disabling safety checks requires account authorization."
+    )
+
+
 class IdeogramV46EditConfig(_IdeogramV46BaseConfig):
     app_id: ClassVar[str] = "ideogram/v4.6/edit"
     image_url: str = Field(..., description="Primary source image to edit.")

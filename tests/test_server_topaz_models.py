@@ -13,6 +13,9 @@ pytest.importorskip("python_multipart")
 FAL_OPENAPI = json.loads(
     (Path(__file__).parent / "fixtures/fal/topaz-video-openapi.json").read_text()
 )["models"]
+FAL_AUDIO_TOPAZ_OPENAPI = json.loads(
+    (Path(__file__).parent / "fixtures/fal/audio-bit-depth-openapi.json").read_text()
+)["models"]
 KEYWORDS = ("type", "enum", "minimum", "maximum", "anyOf")
 STRING = {"type": "string"}
 BOOLEAN = {"type": "boolean"}
@@ -152,6 +155,11 @@ TOPAZ_VIDEOS = {
 }
 
 
+TOPAZ_BIT_DEPTH = json.loads(
+    (Path(__file__).parent / "fixtures/topaz-bit-depth-denoise-max.json").read_text()
+)
+
+
 @pytest.fixture(scope="module")
 def client(tmp_path_factory):
     with TestClient(standard_app(tmp_path_factory.mktemp("topaz-model-schemas"))) as client:
@@ -211,13 +219,63 @@ def test_fal_topaz_schemas_match_the_openapi_fields_and_keep_existing_defaults(c
             )
 
 
+@pytest.mark.req("SP-GEVANNI-222")
+@pytest.mark.parametrize("app_id", FAL_AUDIO_TOPAZ_OPENAPI)
+def test_fal_audio_and_bit_depth_rest_schemas_match_openapi(client, app_id):
+    """The fal queue OpenAPI (2026-12-29) defines the six audio and Bit Depth job schemas."""
+    reference = FAL_AUDIO_TOPAZ_OPENAPI[app_id]
+    schema = schema_for(client, "fal", app_id)
+    assert sorted(schema.get("required", [])) == sorted(reference["required"])
+    assert schema["properties"].keys() == reference["properties"].keys()
+
+    def contract(field):
+        supported = set(KEYWORDS) | {"minLength", "maxLength", "minItems", "maxItems", "items"}
+        return {
+            key: [contract(member) for member in value]
+            if key == "anyOf"
+            else contract(value)
+            if key == "items"
+            else value
+            for key, value in field.items()
+            if key in supported
+        }
+
+    for name, expected in reference["properties"].items():
+        actual = schema["properties"][name]
+        if name == "video_url":
+            assert actual["anyOf"] == [expected, STORED_INPUT_SCHEMA]
+        else:
+            assert contract(actual) == {
+                key: value for key, value in expected.items() if key != "default"
+            }
+            # gevanni may expose null as the default for an omitted nullable field.
+            assert actual.get("default") == expected.get("default")
+
+
+@pytest.mark.req("SP-GEVANNI-223")
+def test_denoise_max_rest_schema_uses_the_source_size(client):
+    """The Topaz Denoise Max and Image Request Parameters pages (2026-12-29) define its inputs."""
+    actual = schema_for(client, "topaz", "topaz/denoise-max")
+    shared_fields = {
+        name: value
+        for name, value in IMAGE_PROPERTIES.items()
+        if name not in {"output_height", "output_width", "crop_to_fill"}
+    }
+    properties = shared_fields | TOPAZ_BIT_DEPTH["models"]["topaz/denoise-max"]
+    assert without_annotations(actual) == without_annotations(object_schema(properties))
+
+
 @pytest.mark.req("SP-GEVANNI-223")
 def test_topaz_lists_the_new_models_with_separate_express_ids(client):
-    """The Topaz model list includes all five additions and the three video express variants."""
+    """The Topaz list includes the documented image models and both IDs for each video model."""
     response = client.get("/api/providers/topaz/models")
     assert response.status_code == 200
     assert set(response.json()["models"]) >= (
-        TOPAZ_IMAGES.keys() | TOPAZ_VIDEOS.keys() | {f"{app}/express" for app in TOPAZ_VIDEOS}
+        TOPAZ_IMAGES.keys()
+        | TOPAZ_VIDEOS.keys()
+        | {f"{app}/express" for app in TOPAZ_VIDEOS}
+        | TOPAZ_BIT_DEPTH["models"].keys()
+        | {"topaz/hyperion-3-bit-depth/express"}
     )
 
 
@@ -259,12 +317,13 @@ def test_topaz_image_output_limit_uses_both_dimensions_when_supplied(client, app
 
 
 @pytest.mark.req("SP-GEVANNI-223")
-@pytest.mark.parametrize("app_id", TOPAZ_VIDEOS)
+@pytest.mark.parametrize("app_id", (*TOPAZ_VIDEOS, "topaz/hyperion-3-bit-depth"))
 @pytest.mark.parametrize("express", (False, True))
 def test_topaz_video_schemas_match_the_model_and_endpoint_parameters(client, app_id, express):
-    """The 2026-12-21 Topaz video docs define the shared and model-specific inputs."""
+    """The video docs (2026-12-21 and 2026-12-29) define the shared and model-specific inputs."""
     actual = schema_for(client, "topaz", app_id + ("/express" if express else ""))
-    properties = VIDEO_PROPERTIES | TOPAZ_VIDEOS[app_id]
+    model_properties = TOPAZ_VIDEOS.get(app_id, TOPAZ_BIT_DEPTH["models"].get(app_id))
+    properties = VIDEO_PROPERTIES | model_properties
     required = ("output_width", "output_height")
     if express:
         properties |= EXPRESS_PROPERTIES

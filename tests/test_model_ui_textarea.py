@@ -168,6 +168,7 @@ TOPAZ_VIDEO = (
     "topaz/starlight-fast-3",
     "topaz/starlight-mini",
     "topaz/hyperion-3-hdr",
+    "topaz/hyperion-3-bit-depth",
 )
 # The author's choice for the other providers (SP-GEVANNI-162): prompts, system instructions, text
 # to read aloud, style text, text input to a text model and a decision question's instructions.
@@ -208,7 +209,7 @@ EXPECTED_TEXTAREA = {
             ("topaz/bloom-2", "topaz/bloom-creative", "topaz/bloom-realism"), {"prompt"}
         ),
         **dict.fromkeys(("topaz/astra-2", "topaz/astra-2/express"), {"prompt"}),
-        **dict.fromkeys(("topaz/wonder-4", "topaz/standard-2"), set()),
+        **dict.fromkeys(("topaz/wonder-4", "topaz/standard-2", "topaz/denoise-max"), set()),
         **dict.fromkeys(TOPAZ_VIDEO, set()),
         **dict.fromkeys((model + "/express" for model in TOPAZ_VIDEO), set()),
     },

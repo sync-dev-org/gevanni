@@ -346,7 +346,7 @@ def test_prompt_reference_counts_the_entries_in_singular_or_plural(count, holds)
         },
     )
     assert [issue.location for issue in issues] == [("prompt",), ("elements",)]
-    assert f"but elements holds {holds}. " in issues[0].message
+    assert f"but elements holds {holds}, numbered from 1. " in issues[0].message
 
 
 _SPEAKERS = [{"name": "Ann", "voice": "Kore"}, {"name": "Ben", "voice": "Puck"}]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import ClassVar, Literal, Self
+from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -1835,6 +1835,43 @@ class Seedance26ReferenceToVideoConfig(Seedance26VideoConfig):
                 '{0} "{task}" requires a video. Write a video URL in {1}, or change {0}.',
                 "task",
                 "video_urls",
+                rule_kind="requires",
                 task=self.task,
             )
         return self
+
+
+Seedance26FlashResolution = Annotated[
+    Literal["720p", "1080p"],
+    Field(description="Output video resolution.", json_schema_extra={"ui": {"important": True}}),
+]
+
+
+class Seedance26FlashTextToVideoConfig(Seedance26TextToVideoConfig):
+    app_id: ClassVar[str] = "bytedance/seedance-2.6/flash/text-to-video"
+    resolution: Seedance26FlashResolution = "720p"
+
+
+class Seedance26FlashImageToVideoConfig(Seedance26ImageToVideoConfig):
+    app_id: ClassVar[str] = "bytedance/seedance-2.6/flash/image-to-video"
+    resolution: Seedance26FlashResolution = "720p"
+
+
+class Seedance26FlashReferenceToVideoConfig(Seedance26ReferenceToVideoConfig):
+    app_id: ClassVar[str] = "bytedance/seedance-2.6/flash/reference-to-video"
+    resolution: Seedance26FlashResolution = "720p"
+    image_urls: Omittable[list[str]] = Field(
+        max_length=10,
+        description="Up to 10 reference images. Refer to them as @Image1, @Image2, and so on.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    video_urls: Omittable[list[str]] = Field(
+        max_length=5,
+        description="Up to 5 reference videos. Refer to them as @Video1, @Video2, and so on.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    audio_urls: Omittable[list[str]] = Field(
+        max_length=5,
+        description="Up to 5 reference audio files. Refer to them as @Audio1, @Audio2, and so on.",
+        json_schema_extra={"ui": {"important": True}},
+    )

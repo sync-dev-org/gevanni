@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.12.0
+
+### Features
+
+- `gev fal` accepts 14 more models:
+  - Seedance 2.6 Flash: `bytedance/seedance-2.6/flash/text-to-video`, `image-to-video`, and
+    `reference-to-video`
+  - Kling 4.5 Preview from reference images: `kling/v4.5-preview/reference-to-video`
+  - Tripo H3.5: `tripo3d/h3.5/text-to-3d`, `image-to-3d`, and `multiview-to-3d`
+  - Mirelo SFX 2.1: `mirelo-ai/sfx2.1/text-to-audio`, `video-to-audio`, and `video-to-video`
+  - Mureka 9.6: `mureka/v9.6/generate/song` and `mureka/v9.6/generate/instrumental`, both
+    with the `ui.input_choices` hint
+  - Ideogram 4.6 Layerize, which splits an image into layers: `ideogram/v4.6/layerize`
+  - Topaz Bit Depth: `topaz/bit-depth/video`
+- `gev topaz` accepts `topaz/hyperion-3-bit-depth`, its `/express` ID, and
+  `topaz/denoise-max`.
+- The Seedance 2.6 rule that requires a reference video for editing and extending now reports
+  `rule_kind: "requires"`. Its location and message did not change.
+- Kling errors about an `@Image` or `@Element` number that has no entry now say that numbers
+  start at 1.
+
 ## 1.11.0
 
 ### Features

@@ -4,6 +4,7 @@ import math
 import re
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal, Self, TypeVar
+from unicodedata import decimal
 
 from pydantic import (
     BaseModel,
@@ -247,8 +248,10 @@ def validate_kling_storyboard(model: BaseModel) -> None:
 _REFERENCE_TAGS = {"elements": "@Element", "image_urls": "@Image"}
 
 
-def validate_prompt_references(model: BaseModel, *fields: str) -> None:
-    """@ElementN and @ImageN in the prompts refer to entries that exist in the named fields."""
+def validate_prompt_references(
+    model: BaseModel, *fields: str, alternate_tags: dict[str, str] | None = None
+) -> None:
+    """Check that numbered prompt tags refer to entries, including any supplied alternate tags."""
     prompts: list[tuple[str | tuple[str | int, ...], str]] = []
     if model.prompt is not None:
         prompts.append(("prompt", model.prompt))
@@ -256,18 +259,24 @@ def validate_prompt_references(model: BaseModel, *fields: str) -> None:
         prompts.append((("multi_prompt", index, "prompt"), shot.prompt))
     for location, text in prompts:
         for field in fields:
-            tag = _REFERENCE_TAGS[field]
+            tags = re.escape(_REFERENCE_TAGS[field])
+            if alternate_tags and field in alternate_tags:
+                tags += "|" + re.escape(alternate_tags[field])
             count = len(getattr(model, field) or [])
-            for match in re.finditer(rf"{tag}(\d+)", text):
-                index = int(match.group(1))
-                if not 1 <= index <= count:
+            max_index = str(count)
+            for match in re.finditer(rf"({tags})(\d+)", text):
+                tag, number = match.groups()
+                digits = number if number.isascii() else "".join(str(decimal(d)) for d in number)
+                digits = digits.lstrip("0")
+                # Decimal strings sort numerically by length and then by digits.
+                if not (1, "1") <= (len(digits), digits) <= (len(max_index), max_index):
                     raise FieldRuleError(
-                        "{0} refers to {tag}{index}, but {1} holds {count} {entries}. "
-                        "Add entries to {1}, or change {tag}{index} in {0}.",
+                        "{0} refers to {tag}{number}, but {1} holds {count} {entries}, "
+                        "numbered from 1. Add entries to {1}, or change {tag}{number} in {0}.",
                         location,
                         field,
                         tag=tag,
-                        index=index,
+                        number=number,
                         count=count,
                         entries="entry" if count == 1 else "entries",
                     )

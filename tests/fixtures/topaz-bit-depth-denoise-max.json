@@ -1,0 +1,34 @@
+{
+  "retrieved": "2026-12-29",
+  "sources": [
+    "https://developer.topazlabs.com/video-models/other-utilities/hyperion-3-bit-depth.md",
+    "https://developer.topazlabs.com/getting-started/request-parameters/video.md",
+    "https://developer.topazlabs.com/image-models/denoising/denoise-max.md",
+    "https://developer.topazlabs.com/getting-started/request-parameters/image.md"
+  ],
+  "models": {
+    "topaz/hyperion-3-bit-depth": {
+      "video_encoder": {
+        "anyOf": [
+          {"type": "string", "enum": ["AV1", "H264", "H265", "ProRes", "VP9", "EXR"]},
+          {"type": "null"}
+        ],
+        "default": "H265"
+      },
+      "dynamic_compression_level": {
+        "anyOf": [
+          {"type": "string", "enum": ["Low", "Mid", "High"]},
+          {"type": "null"}
+        ]
+      },
+      "quant_strength": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.5},
+      "noise_strength": {"type": "number", "minimum": 0, "maximum": 1, "default": 0},
+      "compression_strength": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.5},
+      "max_value_increase": {"type": "number", "minimum": 0, "maximum": 1, "default": 0},
+      "min_value_decrease": {"type": "number", "minimum": 0, "maximum": 1, "default": 0}
+    },
+    "topaz/denoise-max": {
+      "strength": {"type": "number", "minimum": 0.01, "maximum": 1, "default": 1}
+    }
+  }
+}

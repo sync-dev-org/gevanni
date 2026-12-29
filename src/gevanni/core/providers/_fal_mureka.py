@@ -9,6 +9,22 @@ from pydantic import Field, model_validator
 from gevanni.core.errors import FieldRuleError
 from gevanni.core.providers._fal_models import FalModel
 
+_MurekaStyle = Literal[
+    "pop",
+    "rock",
+    "jazz",
+    "r&b",
+    "edm",
+    "ambient",
+    "folk",
+    "latin",
+    "k-pop",
+    "j-pop",
+    "house",
+    "gospel",
+    "lo-fi",
+]
+
 
 class _MurekaBaseConfig(FalModel):
     output_modalities = ("audio",)
@@ -80,26 +96,7 @@ class MurekaSongConfig(_MurekaBaseConfig):
         min_length=1,
         description="Voice ID returned by /voice/clone.",
     )
-    styles: (
-        list[
-            Literal[
-                "pop",
-                "rock",
-                "jazz",
-                "r&b",
-                "edm",
-                "ambient",
-                "folk",
-                "latin",
-                "k-pop",
-                "j-pop",
-                "house",
-                "gospel",
-                "lo-fi",
-            ]
-        ]
-        | None
-    ) = Field(
+    styles: list[_MurekaStyle] | None = Field(
         default=None,
         min_length=1,
         description=(
@@ -144,13 +141,47 @@ class MurekaSongConfig(_MurekaBaseConfig):
                     "lyrics",
                     length=len(self.prompt),
                 )
-            if self.styles is not None:
+            if self.styles:
                 raise FieldRuleError.conflict("styles", "lyrics")
         if self.melody_id is not None:
             for source in ("prompt", "reference_id", "vocal_id"):
                 if getattr(self, source) is not None:
                     raise FieldRuleError.conflict("melody_id", source)
         return self
+
+
+class _Mureka96Options(FalModel):
+    output_format: Literal["mp3", "wav", "flac"] = Field(
+        default="mp3", description="Audio format of the generated files."
+    )
+    num_outputs: int = Field(
+        default=1, ge=1, le=3, description="Number of tracks to generate. Billed per track."
+    )
+    duration: int | None = Field(
+        default=None, ge=120, le=300, description="Target duration in seconds."
+    )
+
+
+class Mureka96InstrumentalConfig(MurekaInstrumentalConfig, _Mureka96Options):
+    app_id: ClassVar[str] = "mureka/v9.6/generate/instrumental"
+
+    @model_validator(mode="after")
+    def validate_instrumental_duration(self) -> Self:
+        if self.duration is not None and self.instrumental_id is not None:
+            raise FieldRuleError.conflict("duration", "instrumental_id")
+        return self
+
+
+class Mureka96SongConfig(MurekaSongConfig, _Mureka96Options):
+    app_id: ClassVar[str] = "mureka/v9.6/generate/song"
+
+    styles: list[_MurekaStyle] | None = Field(
+        default=None,
+        description=(
+            "Genres for prompt-to-song generation. Use with a prompt or leave empty. "
+            "An empty list has no effect."
+        ),
+    )
 
 
 class MurekaSoundtrackConfig(_MurekaBaseConfig):

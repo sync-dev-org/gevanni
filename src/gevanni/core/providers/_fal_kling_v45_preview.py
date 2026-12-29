@@ -7,7 +7,7 @@ from typing import Annotated, ClassVar, Literal, Self
 from pydantic import Field, model_validator
 
 from gevanni.core.errors import FieldRuleError
-from gevanni.core.providers._fal_models import FalModel
+from gevanni.core.providers._fal_models import FalModel, validate_prompt_references
 
 KlingV45PreviewDuration = Annotated[int, Field(ge=3, le=45)]
 
@@ -105,6 +105,36 @@ class KlingV45PreviewImageToVideoConfig(KlingV45PreviewVideoConfig):
             )
         if self.prompt is not None:
             _validate_prompt_length(self.prompt)
+        return self
+
+
+class KlingV45PreviewReferenceToVideoConfig(KlingV45PreviewVideoConfig):
+    app_id: ClassVar[str] = "kling/v4.5-preview/reference-to-video"
+    prompt: str = Field(
+        min_length=1,
+        max_length=52_000,
+        description="Describe the scene, action, and the role of each image. Use @Image1 "
+        "or @image_1 for the first image. English characters / 52000 + other characters "
+        "/ 22000 must not exceed 1.",
+        json_schema_extra={"ui": {"important": True, "field": "textarea"}},
+    )
+    image_urls: list[str] = Field(
+        min_length=1,
+        max_length=9,
+        description="One to nine reference images, in the order used in the prompt.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    aspect_ratio: Literal["auto", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] = Field(
+        default="auto",
+        description="Output aspect ratio. Auto recognizes the ratio from the prompt and "
+        "defaults to 16:9 if none is recognized.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+
+    @model_validator(mode="after")
+    def validate_prompt(self) -> Self:
+        _validate_prompt_length(self.prompt)
+        validate_prompt_references(self, "image_urls", alternate_tags={"image_urls": "@image_"})
         return self
 
 

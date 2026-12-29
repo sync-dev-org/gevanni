@@ -207,6 +207,37 @@ class TopazSdrToHdrVideoConfig(FalModel):
     )
 
 
+class TopazBitDepthVideoConfig(FalModel):
+    """Hyperion 3 Bit-Depth conversion. Queue OpenAPI retrieved 2026-12-29."""
+
+    output_modalities = ("video",)
+    seed_field: ClassVar[str | None] = None
+    app_id: ClassVar[str] = "topaz/bit-depth/video"
+
+    video_url: str = Field(description="URL of the 8-bit SDR video to convert to 10-bit.")
+    enable_safety_checker: bool = True
+    output_format: Literal["mp4", "prores"] = Field(
+        default="mp4",
+        description="Choose 10-bit H.265 in MP4 or 10-bit ProRes 422 HQ in MOV.",
+        json_schema_extra={"ui": {"important": True}},
+    )
+    quant_strength: float | None = Field(
+        default=None, ge=0, le=1, description="Banding reduction. Topaz defaults to 0.5."
+    )
+    noise_strength: float | None = Field(
+        default=None, ge=0, le=1, description="Noise and grain removal. Topaz defaults to 0."
+    )
+    compression_strength: float | None = Field(
+        default=None, ge=0, le=1, description="Artifact removal. Topaz defaults to 0.5."
+    )
+    max_value_increase: float | None = Field(
+        default=None, ge=0, le=1, description="Highlight expansion. Topaz defaults to 0."
+    )
+    min_value_decrease: float | None = Field(
+        default=None, ge=0, le=1, description="Shadow expansion. Topaz defaults to 0."
+    )
+
+
 class TopazSharpenImageConfig(TopazProcessImageCommon):
     app_id: ClassVar[str] = "topaz/sharpen/image"
     model: Literal[

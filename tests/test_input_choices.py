@@ -87,7 +87,7 @@ ADDITIONAL_CHOICES = (
     ),
     (
         "fal",
-        ("mureka/v8/generate/song", "mureka/v9/generate/song"),
+        ("mureka/v8/generate/song", "mureka/v9/generate/song", "mureka/v9.6/generate/song"),
         "at_least_one_of",
         ("prompt", "lyrics"),
     ),
@@ -99,7 +99,11 @@ ADDITIONAL_CHOICES = (
     ),
     (
         "fal",
-        ("mureka/v8/generate/instrumental", "mureka/v9/generate/instrumental"),
+        (
+            "mureka/v8/generate/instrumental",
+            "mureka/v9/generate/instrumental",
+            "mureka/v9.6/generate/instrumental",
+        ),
         "exactly_one_of",
         ("prompt", "instrumental_id"),
     ),
@@ -239,7 +243,7 @@ def advertised_choices(schemas):
 
 @pytest.mark.req("SP-GEVANNI-232")
 def test_parameter_schemas_advertise_the_planned_input_choices():
-    """The 56 models advertise the chosen fields in order and other models omit the hint."""
+    """The 58 models advertise the chosen fields in order and other models omit the hint."""
     schemas = (
         ((provider, model), PROVIDERS[provider].model_for(model).parameter_schema())
         for provider, model in model_keys()
@@ -249,7 +253,7 @@ def test_parameter_schemas_advertise_the_planned_input_choices():
 
 @pytest.mark.req("SP-GEVANNI-232")
 def test_rest_schemas_advertise_the_planned_input_choices(tmp_path):
-    """Stored schemas obtained through REST contain the same hints, limited to the 56 models."""
+    """Stored schemas obtained through REST contain the same hints, limited to the 58 models."""
     test_client = pytest.importorskip("fastapi.testclient").TestClient
     pytest.importorskip("python_multipart")
 

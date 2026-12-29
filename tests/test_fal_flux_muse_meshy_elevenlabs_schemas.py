@@ -1,4 +1,4 @@
-"""REST publishes the public fal input contracts adopted for the four model families."""
+"""REST publishes the input contracts fal documents for the adopted models."""
 
 import json
 from pathlib import Path
@@ -10,6 +10,11 @@ TestClient = pytest.importorskip("fastapi.testclient").TestClient
 
 OPENAPI = json.loads(
     (Path(__file__).parent / "fixtures/fal/flux-muse-meshy-elevenlabs-openapi.json").read_text(
+        encoding="utf-8"
+    )
+)
+VISUAL_OPENAPI = json.loads(
+    (Path(__file__).parent / "fixtures/fal/visual-models-2026-12-29-openapi.json").read_text(
         encoding="utf-8"
     )
 )
@@ -102,3 +107,47 @@ def test_new_fal_model_schema_marks_only_the_declared_seed(service, app_id):
     }
     assert set(marked) == ({"seed"} if app_id in seeded else set())
     assert all(value is True for value in marked.values())
+
+
+@pytest.mark.req("SP-GEVANNI-64")
+@pytest.mark.parametrize(
+    "app_id",
+    [
+        pytest.param(
+            model,
+            marks=pytest.mark.req(
+                "SP-GEVANNI-225" if model.startswith("kling/") else "SP-GEVANNI-222"
+            ),
+        )
+        for model in VISUAL_OPENAPI["models"]
+    ],
+)
+def test_visual_model_schema_matches_public_openapi(service, app_id):
+    """REST exposes the input contract documented in fal's OpenAPI on 2026-12-29."""
+    response = service.get("/api/providers/fal/schema", params={"model": app_id})
+    assert response.status_code == 200, response.json()
+    schema = response.json()
+    expected = contract(VISUAL_OPENAPI["models"][app_id], {})
+    if app_id == "bytedance/seedance-2.6/flash/reference-to-video":
+        for name, maximum in {"image_urls": 10, "video_urls": 5, "audio_urls": 5}.items():
+            expected["properties"][name]["maxItems"] = maximum
+    assert contract(schema, schema.get("$defs", {})) == expected
+
+
+@pytest.mark.req("SP-GEVANNI-167")
+@pytest.mark.parametrize("app_id", VISUAL_OPENAPI["models"])
+def test_visual_model_schema_marks_only_the_effective_seed(service, app_id):
+    """REST identifies the one seed used for reproducibility when the model declares one."""
+    response = service.get("/api/providers/fal/schema", params={"model": app_id})
+    assert response.status_code == 200, response.json()
+    marked = {
+        name: field["ui"]["seed"]
+        for name, field in response.json()["properties"].items()
+        if "seed" in field.get("ui", {})
+    }
+    if app_id.startswith("tripo3d/"):
+        assert marked == {"model_seed": True}
+    elif app_id == "bytedance/seedance-2.6/flash/reference-to-video":
+        assert marked == {"seed": True}
+    else:
+        assert marked == {}

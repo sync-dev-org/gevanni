@@ -1481,10 +1481,12 @@ def test_happy_wan_image_generation_needs_a_first_or_last_frame():
 @pytest.mark.req("SP-GEVANNI-222")
 @pytest.mark.parametrize("task", ["editing", "extension"])
 def test_seedance_26_video_tasks_need_a_reference_video(task):
-    """The editing and extension tasks use a source video."""
+    """Editing and extension report a video prerequisite on both fields."""
     app_id = "bytedance/seedance-2.6/reference-to-video"
     base = {"task": task}
-    fixes = _rule(_issues(app_id, base), ("task",), ("video_urls",))
+    issues = _issues(app_id, base)
+    fixes = _rule(issues, ("task",), ("video_urls",))
+    assert {issue.rule_kind for issue in issues} == {"requires"}
     assert "Write a video URL in video_urls" in fixes
     _accepts(app_id, base | {"video_urls": [URL]})
     _accepts(app_id, {"prompt": "A cloud drifts past the horizon."})

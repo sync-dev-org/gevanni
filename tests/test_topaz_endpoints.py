@@ -23,18 +23,20 @@ VIDEO_MODELS = {
     "topaz/starlight-fast-3": "slf-3",
     "topaz/starlight-mini": "slm-1",
     "topaz/hyperion-3-hdr": "hyp-3",
+    "topaz/hyperion-3-bit-depth": "hbd-1",
 }
 ENDPOINT_MODELS = [app_id + suffix for app_id in VIDEO_MODELS for suffix in ("", "/express")]
 METADATA_EXPRESS_MODELS = (
     "topaz/starlight-2.7/express",
     "topaz/starlight-fast-3/express",
     "topaz/hyperion-3-hdr/express",
+    "topaz/hyperion-3-bit-depth/express",
 )
 
 
 def endpoint_parameters(app_id, source, **updates):
     parameters = video_parameters(source)
-    if app_id.removesuffix("/express") == "topaz/hyperion-3-hdr":
+    if app_id.removesuffix("/express") in {"topaz/hyperion-3-hdr", "topaz/hyperion-3-bit-depth"}:
         parameters["output_width"] = parameters["input_width"]
         parameters["output_height"] = parameters["input_height"]
     return parameters | updates
